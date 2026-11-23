@@ -62,26 +62,9 @@ func runRelinkCommits(w io.Writer, itemID string, dryRun bool) error {
 	if !isGitRepo(repoRoot) {
 		return fmt.Errorf("relink-commits: %s is not a git repository", repoRoot)
 	}
-	var files []string
-	if itemID != "" {
-		id, rerr := workitem.ResolvePartialID(wipnoteDir, itemID)
-		if rerr != nil {
-			return rerr
-		}
-		path := workitem.NodePath(wipnoteDir, id)
-		if path == "" {
-			return fmt.Errorf("%s %s not found", workitem.KindForID(id), id)
-		}
-		files = []string{path}
-	} else {
-		for _, sub := range []string{"features", "bugs", "spikes"} {
-			_ = filepath.WalkDir(filepath.Join(wipnoteDir, sub), func(path string, d fs.DirEntry, werr error) error {
-				if werr == nil && !d.IsDir() && strings.HasSuffix(path, ".html") {
-					files = append(files, path)
-				}
-				return nil
-			})
-		}
+	files, err := relinkTargets(wipnoteDir, itemID)
+	if err != nil {
+		return err
 	}
 	p, err := workitem.Open(wipnoteDir, "claude-code")
 	if err != nil {
@@ -227,4 +210,30 @@ func sameWallClock(commit, recorded time.Time) bool {
 	const layout = "2006-01-02T15:04:05"
 	want := recorded.Format(layout)
 	return commit.Format(layout) == want || commit.UTC().Format(layout) == want || commit.Local().Format(layout) == want
+}
+
+// relinkTargets lists the work item files to check: the one itemID names, or
+// every feature, bug and spike.
+func relinkTargets(wipnoteDir, itemID string) ([]string, error) {
+	if itemID != "" {
+		id, err := workitem.ResolvePartialID(wipnoteDir, itemID)
+		if err != nil {
+			return nil, err
+		}
+		path := workitem.NodePath(wipnoteDir, id)
+		if path == "" {
+			return nil, fmt.Errorf("%s %s not found", workitem.KindForID(id), id)
+		}
+		return []string{path}, nil
+	}
+	var files []string
+	for _, sub := range []string{"features", "bugs", "spikes"} {
+		_ = filepath.WalkDir(filepath.Join(wipnoteDir, sub), func(path string, d fs.DirEntry, werr error) error {
+			if werr == nil && !d.IsDir() && strings.HasSuffix(path, ".html") {
+				files = append(files, path)
+			}
+			return nil
+		})
+	}
+	return files, nil
 }

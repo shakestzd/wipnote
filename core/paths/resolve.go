@@ -70,6 +70,8 @@ func ResolveProjectDir(opts ProjectDirOptions) (string, error) {
 	return dir, err
 }
 
+// wipnote:size-ok: one ordered list of ten resolution steps. Splitting it would
+// hide which step outranks which.
 func resolveProjectDir(opts ProjectDirOptions) (string, error) {
 	// 1. Explicit flag — highest priority, hard-fail on miss.
 	if opts.ExplicitDir != "" {
