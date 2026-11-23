@@ -104,10 +104,17 @@ func Load(storeDir, itemID string) ([]Change, error) {
 }
 
 // Replay folds changes into a record's state. It returns nil for a record that
-// has no changes or was deleted.
+// has no changes or was deleted. A delete wins over every other change, whatever
+// its clock: an edit made on one copy while another deleted the record would
+// otherwise bring back a record holding only the edited fields.
 func Replay(changes []Change) map[string]any {
 	var state map[string]any
 	for _, c := range changes {
+		for _, op := range c.Ops {
+			if op.Kind == KindDelete {
+				return nil
+			}
+		}
 		state = Apply(state, c.Ops)
 	}
 	return state

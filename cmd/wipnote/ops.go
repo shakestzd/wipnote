@@ -11,7 +11,7 @@ import (
 func opsCmd() *cobra.Command {
 	// Hidden: a maintenance check, kept out of the compact help agents read.
 	cmd := &cobra.Command{Use: "ops", Short: "Inspect the store's operation log", Hidden: true}
-	cmd.AddCommand(opsVerifyCmd())
+	cmd.AddCommand(opsVerifyCmd(), opsSyncCmd())
 	return cmd
 }
 
@@ -72,6 +72,58 @@ func runOpsVerify(w io.Writer, repair bool) error {
 	}
 	if left > 0 {
 		return fmt.Errorf("ops verify: %d log(s) are behind their HTML; run `wipnote ops verify --repair`", left)
+	}
+	return nil
+}
+
+func opsSyncCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "sync <folder>",
+		Short: "Merge this store's work items with other copies through a shared folder",
+		Long: `Two copies of a store, on two machines or for two people, merge through a
+plain folder that both can reach: a synced folder, a network share, or a
+checkout of any repository. Each copy runs this command with that folder.
+
+For every feature, bug and spike it takes in the change files the store lacks,
+writes the item's HTML from the merged log, and copies out the change files
+the folder lacks. Change files are immutable, so the order in which copies
+sync does not matter. When two copies changed the same field, the later change
+wins. Changes to different fields, properties or edges are all kept. A delete
+wins over any edit.
+
+It refuses a folder inside a wipnote store. It rejects an incoming file whose
+content does not match its name or whose clock is more than a day ahead.
+Plans, specs and tracks do not sync.`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runOpsSync(cmd.OutOrStdout(), args[0])
+		},
+	}
+	return cmd
+}
+
+func runOpsSync(w io.Writer, folder string) error {
+	wipnoteDir, err := findWipnoteDir()
+	if err != nil {
+		return err
+	}
+	r, err := workitem.SyncOpLog(wipnoteDir, folder)
+	for _, rej := range r.Rejected {
+		fmt.Fprintf(w, "rejected  %s\n", rej)
+	}
+	for _, id := range r.Updated {
+		fmt.Fprintf(w, "updated   %s\n", id)
+	}
+	for _, id := range r.Removed {
+		fmt.Fprintf(w, "removed   %s\n", id)
+	}
+	fmt.Fprintf(w, "Received %d change(s) and sent %d. Updated %d item(s), removed %d, rejected %d file(s).\n",
+		r.Received, r.Sent, len(r.Updated), len(r.Removed), len(r.Rejected))
+	if r.Skipped > 0 {
+		fmt.Fprintf(w, "%d item(s) in the folder are of a type that does not sync.\n", r.Skipped)
+	}
+	if err != nil {
+		return fmt.Errorf("ops sync: %w", err)
 	}
 	return nil
 }
