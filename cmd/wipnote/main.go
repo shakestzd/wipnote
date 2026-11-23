@@ -192,12 +192,16 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 		return nil
 	}
 	if launcherMayCreateStore(cmd) {
+		adoptMovedStore(os.Stderr)
 		autoMoveStore(os.Stderr, true)
 		if err := ensureLauncherStore(); err != nil {
 			return err
 		}
+		recordStoreID(os.Stderr)
 	} else if storeMoveOnAnyCommand(cmd) {
+		adoptMovedStore(os.Stderr)
 		autoMoveStore(os.Stderr, false)
+		recordStoreID(os.Stderr)
 	}
 	// Degrade gracefully: commands must not fail because session
 	// registration is unavailable.

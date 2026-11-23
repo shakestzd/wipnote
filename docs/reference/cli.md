@@ -122,6 +122,7 @@ Commands for data import, export, and index maintenance.
 | `backfill` | `wipnote backfill [feature-files\|tool-calls-feature]` | Rebuild derived tables |
 | `reindex` | `wipnote reindex` | Sync HTML work items to SQLite index |
 | `store move` | `wipnote store move [--dry-run] [--untrack]` | Move an in-tree `.wipnote/` store to the app store, so store commits stop landing on the project's branches. Every command does the copy on first use, and the launchers also do `--untrack`: one commit that removes the folder from the git index, then the folder is deleted. |
+| `store adopt` | `wipnote store adopt [store-id \| old-project-path \| store-path]` | Give this project the store of a folder that moved or was cloned again. A moved git repo needs no command: its git config names its store. With no argument, lists the stores whose project folder is gone. |
 
 ---
 

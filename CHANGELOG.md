@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `delegate` skill (preview) for `wipnote delegate run`: one codex exec, codex review, claude -p or ccx task call, with its result on the run page and a row in `.wipnote/delegations-ledger.html`. It ships to Claude Code and Codex, not to Antigravity. Interactive delegate commands (spawn, send, wait, stop and others) come in Release 2. Until Release 2 there are two one-shot paths: `wipnote delegate run` and the codex-herdr-pane mod, which stays installed (feat-cea63bd1)
 - `wipnote upgrade` / `wipnote update` — self-update CLI from GitHub releases with atomic binary replacement and self-test (feat-d16a24ac)
 
+- Every store has an id, shown by `wipnote status`. A git repo keeps the id in its local git config (`wipnote.storeId`), which git never commits. When the repo's folder moves, the first wipnote command in the new place re-keys the store to it. `wipnote store adopt` does the same by hand for a moved folder outside git and for a fresh clone (feat-0c25536f).
+
 ### Removed
 - `wipnote init --in-repo`. The app store is the only place wipnote keeps a project's store (feat-b153fe64).
 

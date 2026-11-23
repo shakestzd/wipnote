@@ -77,6 +77,9 @@ func runStatus(_ *cobra.Command, _ []string) error {
 	fmt.Printf("wipnote status  (%s)\n", dir)
 	if owner := filepath.Dir(dir); paths.IsExternalStore(owner) {
 		fmt.Printf("Code root: %s\n", paths.CodeRoot(owner))
+		if id := paths.StoreID(owner); id != "" {
+			fmt.Printf("Store id: %s\n", id)
+		}
 	}
 	fmt.Println()
 

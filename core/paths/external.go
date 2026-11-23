@@ -42,6 +42,9 @@ type projectFile struct {
 	// checkout's top (".wipnote", or "sub/.wipnote" for a nested store). A later
 	// launch untracks that path on branches that still hold it.
 	MovedFrom string `json:"moved_from,omitempty"`
+	// StoreID names the store itself. A repo keeps the same id in its local git
+	// config, so its store is found again after the folder moves.
+	StoreID string `json:"store_id,omitempty"`
 }
 
 // Store origins recorded in project.json.

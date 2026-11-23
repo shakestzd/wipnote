@@ -50,7 +50,7 @@ func createExternalStore(dir string, pf projectFile, seed func(storeDir string) 
 		return "", false, err
 	}
 	defer os.RemoveAll(tmp) //nolint:errcheck // nothing is left after the rename
-	pf.Kind, pf.CodeRoot = externalStoreKind, key
+	pf.Kind, pf.CodeRoot, pf.StoreID = externalStoreKind, key, newStoreID()
 	if err := buildShadowRoot(tmp, pf, seed); err != nil {
 		return "", false, err
 	}
@@ -59,10 +59,12 @@ func createExternalStore(dir string, pf projectFile, seed func(storeDir string) 
 		if again := ShadowRootFor(key); again == root && validStoreOwner(root) {
 			return root, false, nil
 		} else if again != root && os.Rename(tmp, again) == nil {
+			recordRepoStoreID(key, pf.StoreID)
 			return again, true, nil
 		}
 		return "", false, err
 	}
+	recordRepoStoreID(key, pf.StoreID)
 	return root, true, nil
 }
 
