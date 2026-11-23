@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/htmlparse"
+	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/oplog"
 )
 
@@ -19,15 +22,12 @@ const opLogOffEnv = "WIPNOTE_OPLOG"
 // not from the node in memory, so the log replays to exactly what the file
 // holds. A failure is reported and never fails the write (feat-981d04d9).
 func recordNodeOps(dir, id, html string) {
-	if os.Getenv(opLogOffEnv) == "off" {
+	if os.Getenv(opLogOffEnv) == "off" || !keepsOpLog(dir) {
 		return
 	}
-	node, err := htmlparse.ParseString(html)
+	state, err := nodeState(html)
 	if err == nil {
-		var state map[string]any
-		if state, err = oplog.State(node); err == nil {
-			_, err = oplog.Record(filepath.Dir(dir), id, state)
-		}
+		_, err = oplog.Record(filepath.Dir(dir), id, state)
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "wipnote: operation log for %s not updated: %v\n", id, err)
@@ -36,7 +36,7 @@ func recordNodeOps(dir, id, html string) {
 
 // recordNodeDelete appends a delete to the item's operation log.
 func recordNodeDelete(dir, id string) {
-	if os.Getenv(opLogOffEnv) == "off" {
+	if os.Getenv(opLogOffEnv) == "off" || !keepsOpLog(dir) {
 		return
 	}
 	if _, err := oplog.Record(filepath.Dir(dir), id, nil); err != nil {
@@ -44,8 +44,19 @@ func recordNodeDelete(dir, id string) {
 	}
 }
 
-// opLogCollections are the store folders whose records go through WriteNodeHTML.
-var opLogCollections = []string{"features", "bugs", "spikes", "tracks", "plans", "specs"}
+// opLogCollections are the store folders whose items keep a field-level log.
+// Plans and tracks sync as whole files instead (see oplog_sync_files.go), so a
+// field-level log for them would never be read.
+var opLogCollections = []string{"features", "bugs", "spikes"}
+
+func keepsOpLog(dir string) bool {
+	for _, c := range opLogCollections {
+		if filepath.Base(dir) == c {
+			return true
+		}
+	}
+	return false
+}
 
 // OpLogReport is the result of checking a store's operation logs.
 type OpLogReport struct {
@@ -82,11 +93,11 @@ func VerifyOpLog(storeDir string, repair bool) (OpLogReport, error) {
 // verifyOne checks one record and returns its id when its log was behind.
 func verifyOne(storeDir, path string, repair bool, r *OpLogReport) (string, error) {
 	defer LockFeatureForWrite(path)()
-	node, err := htmlparse.ParseFile(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	state, err := oplog.State(node)
+	state, err := nodeState(string(data))
 	if err != nil {
 		return "", err
 	}
@@ -108,4 +119,57 @@ func verifyOne(storeDir, path string, repair bool, r *OpLogReport) (string, erro
 		r.Repaired++
 	}
 	return id, nil
+}
+
+// sectionsField holds, in an item's logged state, the supplemental sections of
+// its HTML by class. They are not part of the node, so without this a copy of
+// the store built from the log would lose them.
+const sectionsField = "sections"
+
+// nodeState is the state an item's log holds for html: the parsed node, plus
+// its supplemental sections.
+func nodeState(html string) (map[string]any, error) {
+	node, err := htmlparse.ParseString(html)
+	if err != nil {
+		return nil, err
+	}
+	state, err := oplog.State(node)
+	if err != nil {
+		return nil, err
+	}
+	sections := map[string]any{}
+	for _, class := range supplementalClasses {
+		if s, ok := extractSection(html, class); ok {
+			sections[class] = s
+		}
+	}
+	if len(sections) > 0 {
+		state[sectionsField] = sections
+	}
+	return state, nil
+}
+
+// writeNodeFromState writes an item's HTML from a merged log state: the node,
+// with the state's supplemental sections in place of the file's own.
+func writeNodeFromState(dir string, node *models.Node, state map[string]any) error {
+	html, err := renderNodeHTML(node)
+	if err != nil {
+		return fmt.Errorf("render %s: %w", node.ID, err)
+	}
+	var sections []string
+	merged, _ := state[sectionsField].(map[string]any)
+	for _, class := range supplementalClasses {
+		if s, ok := merged[class].(string); ok && strings.HasPrefix(s, `<section class="`+class+`"`) {
+			sections = append(sections, s)
+		}
+	}
+	if len(sections) > 0 {
+		html = insertSections(html, sections)
+	}
+	path := filepath.Join(dir, node.ID+".html")
+	if err := filelock.WriteFileAtomic(path, []byte(html), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	recordNodeOps(dir, node.ID, html)
+	return nil
 }

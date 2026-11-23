@@ -172,9 +172,8 @@ func writeNodeHTMLUnlocked(dir string, node *models.Node) (string, error) {
 // Returns the merged HTML and ok=true when at least one section was carried
 // over; otherwise returns ("", false) so the caller writes the raw render.
 func preserveSupplementalSections(existing, rendered string) (string, bool) {
-	classes := []string{"spec", "compliance-findings"}
 	var preserved []string
-	for _, class := range classes {
+	for _, class := range supplementalClasses {
 		if section, ok := extractSection(existing, class); ok {
 			preserved = append(preserved, section)
 		}
@@ -182,12 +181,21 @@ func preserveSupplementalSections(existing, rendered string) (string, bool) {
 	if len(preserved) == 0 {
 		return "", false
 	}
+	return insertSections(rendered, preserved), true
+}
+
+// supplementalClasses are the sections the node template does not emit, in the
+// order they are written.
+var supplementalClasses = []string{"spec", "compliance-findings"}
+
+// insertSections puts sections just before </body> in rendered.
+func insertSections(rendered string, preserved []string) string {
 	insert := "\n" + strings.Join(preserved, "\n") + "\n"
 	bodyClose := strings.LastIndex(rendered, "</body>")
 	if bodyClose == -1 {
-		return rendered + insert, true
+		return rendered + insert
 	}
-	return rendered[:bodyClose] + insert + rendered[bodyClose:], true
+	return rendered[:bodyClose] + insert + rendered[bodyClose:]
 }
 
 // extractSection returns the first `<section class="<class>"...></section>`

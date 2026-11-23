@@ -175,3 +175,32 @@ func TestSyncOpLog_RefusesAFolderInsideAStore(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestSyncOpLog_SupplementalSectionsTravel(t *testing.T) {
+	a, b, folder := syncStores(t)
+	id := "feat-aaaa1111"
+	dir := filepath.Join(a, "features")
+	if _, err := WriteNodeHTML(dir, opLogNode(id)); err != nil {
+		t.Fatal(err)
+	}
+	// A writer outside WriteNodeHTML adds a spec section, as `spec generate` does.
+	path := filepath.Join(dir, id+".html")
+	html, _ := os.ReadFile(path)
+	section := `<section class="spec"><h2>Spec</h2><p>It must sync.</p></section>`
+	withSpec := strings.Replace(string(html), "</body>", section+"\n</body>", 1)
+	if err := os.WriteFile(path, []byte(withSpec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := VerifyOpLog(a, false); len(r.Behind) != 1 {
+		t.Fatalf("verify did not see the new section: %+v", r)
+	}
+	mustSync(t, a, folder)
+	mustSync(t, b, folder)
+	got, err := os.ReadFile(filepath.Join(b, "features", id+".html"))
+	if err != nil || !strings.Contains(string(got), section) {
+		t.Fatalf("b lacks the spec section (err=%v)", err)
+	}
+	if r, _ := VerifyOpLog(b, false); len(r.Behind) != 0 {
+		t.Errorf("b verify = %+v", r)
+	}
+}

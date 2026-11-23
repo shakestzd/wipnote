@@ -24,7 +24,7 @@ func opsVerifyCmd() *cobra.Command {
 .wipnote/ops/<id>/. Replaying an item's changes in file-name order gives the
 item's state.
 
-This command replays every feature, bug, spike, track, plan and spec and
+This command replays every feature, bug and spike and
 compares the result with the item's HTML, which stays the source of truth. A
 log is behind when the item was written before the log existed, or by a writer
 that skips it.
@@ -86,14 +86,17 @@ checkout of any repository. Each copy runs this command with that folder.
 
 For every feature, bug and spike it takes in the change files the store lacks,
 writes the item's HTML from the merged log, and copies out the change files
-the folder lacks. Change files are immutable, so the order in which copies
+the folder lacks. Plan and track files merge whole: the later write wins. The
+session, gate, delegation, claim and run ledgers merge row by row, so every
+copy keeps every row. Change files are immutable, so the order in which copies
 sync does not matter. When two copies changed the same field, the later change
 wins. Changes to different fields, properties or edges are all kept. A delete
 wins over any edit.
 
 It refuses a folder inside a wipnote store. It rejects an incoming file whose
 content does not match its name or whose clock is more than a day ahead.
-Plans, specs and tracks do not sync.`,
+Raw session transcripts and event files stay on the machine that made them.
+A deleted plan or track file comes back from another copy.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runOpsSync(cmd.OutOrStdout(), args[0])

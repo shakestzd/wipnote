@@ -47,7 +47,7 @@ const (
 
 // keyedFields are map fields whose keys change independently, so two writers
 // that set different keys both win.
-var keyedFields = map[string]bool{"properties": true}
+var keyedFields = map[string]bool{"properties": true, "rows": true, "sections": true}
 
 // Op is one operation. Key is empty for a whole-field operation. For an edge
 // operation Field is the relationship and Key the target id.
@@ -218,6 +218,12 @@ func edgeTarget(e any) string {
 // and returns how many operations it wrote. A nil state records a delete. It
 // writes nothing when the log already replays to state.
 func Record(storeDir, itemID string, state map[string]any) (int, error) {
+	return RecordAt(storeDir, itemID, state, time.Now())
+}
+
+// RecordAt is Record with the time the state was written, for a record whose
+// file was changed before this call: its modification time orders the change.
+func RecordAt(storeDir, itemID string, state map[string]any, at time.Time) (int, error) {
 	changes, err := Load(storeDir, itemID)
 	if err != nil {
 		return 0, err
@@ -230,7 +236,7 @@ func Record(storeDir, itemID string, state map[string]any) (int, error) {
 	if n := len(changes); n > 0 {
 		last = changes[n-1].Clock
 	}
-	return len(ops), appendChange(storeDir, itemID, last, ops)
+	return len(ops), appendChange(storeDir, itemID, last, ops, at)
 }
 
 // Check reports whether the record's log replays to state.
@@ -255,12 +261,12 @@ func State(record any) (map[string]any, error) {
 	return m, nil
 }
 
-func appendChange(storeDir, itemID, lastClock string, ops []Op) error {
+func appendChange(storeDir, itemID, lastClock string, ops []Op, at time.Time) error {
 	dir := Dir(storeDir, itemID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	c := Change{Item: itemID, Clock: nextClock(lastClock, time.Now()), Replica: replicaID(storeDir), Ops: ops}
+	c := Change{Item: itemID, Clock: nextClock(lastClock, at), Replica: replicaID(storeDir), Ops: ops}
 	data, err := json.MarshalIndent(c, "", " ")
 	if err != nil {
 		return err

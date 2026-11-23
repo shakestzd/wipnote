@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/oplog"
 )
@@ -53,6 +52,16 @@ func SyncOpLog(storeDir, exchangeDir string) (SyncReport, error) {
 			return r, fmt.Errorf("%s: %w", id, err)
 		}
 	}
+	rels, skippedFiles, err := syncFileRels(storeDir, exchangeDir)
+	if err != nil {
+		return r, err
+	}
+	r.Skipped += skippedFiles
+	for _, rel := range rels {
+		if err := syncFile(storeDir, exchangeDir, rel, &r); err != nil {
+			return r, fmt.Errorf("%s: %w", rel, err)
+		}
+	}
 	return r, nil
 }
 
@@ -84,6 +93,9 @@ func syncItemIDs(storeDir, exchangeDir string) (ids []string, skipped int, err e
 			return
 		}
 		seen[id] = true
+		if strings.HasPrefix(id, fileIDPrefix) {
+			return // a file record: syncFileRels handles it
+		}
 		for _, p := range syncIDPrefixes {
 			if strings.HasPrefix(id, p) {
 				ids = append(ids, id)
@@ -129,11 +141,11 @@ func syncOne(storeDir, exchangeDir, id string, r *SyncReport) error {
 
 	// The local HTML is the truth for local work: log it before merging.
 	if path != "" {
-		node, err := htmlparse.ParseFile(path)
+		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		state, err := oplog.State(node)
+		state, err := nodeState(string(data))
 		if err != nil {
 			return err
 		}
@@ -194,7 +206,7 @@ func renderFromLog(storeDir, id, path string, r *SyncReport) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if _, err := writeNodeHTMLUnlocked(dir, &node); err != nil {
+	if err := writeNodeFromState(dir, &node, state); err != nil {
 		return err
 	}
 	r.Updated = append(r.Updated, id)
