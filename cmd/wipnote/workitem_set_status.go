@@ -329,7 +329,13 @@ func (t *statusTransition) afterDone() {
 	// edges, BEFORE the artifact commit below so the durable record carries
 	// them (bug-0816b822). Non-fatal.
 	if shouldAutocommitWorkitemArtifact(t.typeName) {
-		autoLinkMessageDerivedCommits(os.Stderr, t.col, paths.CodeRoot(filepath.Dir(dir)), id, t.evidence.linkedCommits())
+		repoRoot := paths.CodeRoot(filepath.Dir(dir))
+		autoLinkMessageDerivedCommits(os.Stderr, t.col, repoRoot, id, t.evidence.linkedCommits())
+		// A rebase before the merge rewrote the hashes recorded while the work
+		// was in progress; point those links at the commits that exist.
+		if node, err := t.col.Get(id); err == nil && isGitRepo(repoRoot) {
+			relinkStaleCommits(os.Stderr, t.col, &commitIndex{repoRoot: repoRoot}, node, false)
+		}
 	}
 	if t.typeName == "spike" {
 		attachSpikeResearch(os.Stderr, t.p, id)
