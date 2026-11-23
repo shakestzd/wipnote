@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every store has an id, shown by `wipnote status`. A git repo keeps the id in its local git config (`wipnote.storeId`), which git never commits. When the repo's folder moves, the first wipnote command in the new place re-keys the store to it. `wipnote store adopt` does the same by hand for a moved folder outside git and for a fresh clone (feat-0c25536f).
 
 - `wipnote relink-commits [id] [--dry-run]` repairs commit links that a rebase or an amend left pointing at missing commits. It finds the replacing commit by subject and author time and notes the hash it replaces. A link with no match is kept and listed. Completing an item runs the repair for that item (feat-1ed82e6a).
+- Each work item write appends one immutable change file under `.wipnote/ops/<id>/`. A change holds the field, property and edge operations of that write, a hybrid logical clock and the id of the store copy. Replaying an item's changes in file-name order gives its state. The HTML stays the source of truth. `wipnote ops verify` checks that every log replays to its HTML, and `--repair` catches up items written before the log existed. Set `WIPNOTE_OPLOG=off` to stop writing the log (feat-981d04d9).
 
 ### Removed
 - `wipnote init --in-repo`. The app store is the only place wipnote keeps a project's store (feat-b153fe64).

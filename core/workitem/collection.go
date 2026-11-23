@@ -123,6 +123,7 @@ func (c *Collection) Delete(id string) error {
 	if err := os.Remove(path); err != nil {
 		return fmt.Errorf("delete %s/%s: %w", c.collectionName, id, err)
 	}
+	recordNodeDelete(c.Dir(), id)
 	return nil
 }
 

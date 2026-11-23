@@ -81,6 +81,9 @@ migrations/*.done
 **/.index-offset*
 **/.collector-pid
 **/state.json
+
+# This copy's name in the operation log; each copy of a store has its own
+ops/.replica
 `
 
 // upgradeMarker heads the lines the upgrader appends to an existing file.

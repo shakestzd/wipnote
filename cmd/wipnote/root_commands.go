@@ -120,7 +120,7 @@ func dataCommands() []cliinternal.GroupedCommand {
 		// (PostToolUse per-session, SessionStart project-wide, the daemon's
 		// own drain loop) are unaffected by this removal.
 		reindexCmd(),
-		relinkCommitsCmd(),
+		relinkCommitsCmd(), opsCmd(),
 		migrateCmd(),
 		migrateTracksCmd(),
 		cleanCmd(),

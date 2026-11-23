@@ -161,6 +161,7 @@ func writeNodeHTMLUnlocked(dir string, node *models.Node) (string, error) {
 	if err := filelock.WriteFileAtomic(path, []byte(html), 0o644); err != nil {
 		return "", fmt.Errorf("write %s: %w", path, err)
 	}
+	recordNodeOps(dir, node.ID, html)
 	return path, nil
 }
 

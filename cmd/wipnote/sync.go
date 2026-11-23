@@ -36,6 +36,7 @@ var runtimeStateFiles = map[string]bool{
 	".wipnote/writer.pid":        true,
 	".wipnote/writer.lease.pid":  true,
 	".wipnote/writer.lease.lock": true,
+	".wipnote/ops/.replica":      true,
 }
 
 // runtimeStateDirRe matches files under runtime-state subdirectories of
