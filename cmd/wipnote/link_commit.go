@@ -125,6 +125,11 @@ func writeCommitEdge(col edgeCollection, node *models.Node, itemID, repoRoot, sh
 		Title:        msg,
 		Since:        ts,
 	}
+	// The patch id lets relink-commits find this commit after a rewrite
+	// changes its hash, even when the subject changes too (feat-cef12cf2).
+	if pid := commitPatchID(repoRoot, fullHash); pid != "" {
+		edge.Properties = map[string]string{patchIDProp: pid}
+	}
 	if _, addErr := col.AddEdge(itemID, edge); addErr != nil {
 		return fullHash, msg, false, fmt.Errorf("link commit %s to %s: %w", slug.Truncate(fullHash, 10), itemID, addErr)
 	}

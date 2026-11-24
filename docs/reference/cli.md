@@ -121,7 +121,7 @@ Commands for data import, export, and index maintenance.
 | `ingest` | `wipnote ingest` | Ingest Claude Code session transcripts (JSONL) |
 | `backfill` | `wipnote backfill [feature-files\|tool-calls-feature]` | Rebuild derived tables |
 | `reindex` | `wipnote reindex` | Sync HTML work items to SQLite index |
-| `relink-commits` | `wipnote relink-commits [id] [--dry-run]` | Repair commit links that a rebase or amend left pointing at missing commits. Links with no match are kept and listed. |
+| `relink-commits` | `wipnote relink-commits [id] [--dry-run]` | Repair commit links whose commit no branch, remote branch, tag or HEAD reaches after a rebase, amend or reword. It matches by patch id, then by subject and author time. Links with no match are kept and listed. |
 | `ops verify` | `wipnote ops verify [--repair]` | Check that each work item's operation log replays to its HTML. `--repair` appends the change that catches a behind log up. |
 | `ops sync` | `wipnote ops sync <folder>` | Merge this store's work items, plans, tracks and ledgers with other copies through a shared plain folder. Each copy runs it with the same folder. |
 | `store move` | `wipnote store move [--dry-run] [--untrack]` | Move an in-tree `.wipnote/` store to the app store, so store commits stop landing on the project's branches. Every command does the copy on first use, and the launchers also do `--untrack`: one commit that removes the folder from the git index, then the folder is deleted. |

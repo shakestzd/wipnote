@@ -97,6 +97,41 @@ func autoCompleteFromCommit(commitMsg string, ctx *toolUseContext) []string {
 	return completed
 }
 
+// linkCommitCLIFn runs `wipnote <type> link-commit <id> <hash>`. A seam so
+// tests can see which link would be written without a wipnote binary.
+var linkCommitCLIFn = func(typeName, id, hash string) error {
+	return exec.Command(selfBinary(), typeName, "link-commit", id, hash).Run()
+}
+
+// linkCommitToActiveItem records a new commit on the work item the session is
+// working on, as a committed_in link in the store (feat-cef12cf2). The link
+// needs no work item id in the commit message, so a project's history and
+// pull requests stay free of wipnote ids. It returns the item linked, or "".
+//
+// A commit made in another repository fails to resolve in link-commit and
+// writes nothing. An amend links the new hash too. relink-commits later drops
+// the old one.
+func linkCommitToActiveItem(hash string, ctx *toolUseContext) string {
+	if hash == "" || ctx == nil {
+		return ""
+	}
+	id := ctx.FeatureID
+	if id == "" {
+		id = canonicalActiveWorkItem(ctx.ProjectDir, ctx.SessionID)
+	}
+	if id == "" && ctx.ParentSessionID != "" {
+		id = canonicalActiveWorkItem(ctx.ProjectDir, ctx.ParentSessionID)
+	}
+	if id == "" {
+		return ""
+	}
+	if err := linkCommitCLIFn(inferTypeName(id), id, hash); err != nil {
+		debugLog("", "[posttooluse] commit link %s → %s failed: %v", hash, id, err)
+		return ""
+	}
+	return id
+}
+
 // completeIfInProgressFn is the implementation used by completeIfInProgress.
 // It is a package-level variable so tests can inject a stub to avoid shelling
 // out to the CLI binary (which requires a real on-disk DB at a known path).
@@ -137,7 +172,10 @@ func completeIfInProgressImpl(projectDir, id string) bool {
 
 // gitCommitOutputRe matches the commit line from git commit output, e.g.:
 // "[main abc1234] commit message here"
-var gitCommitOutputRe = regexp.MustCompile(`\[[\w/\-]+\s+([0-9a-f]{7,40})\]\s+(.*)`)
+//
+// The text before the hash is free-form: a branch with a dot ("release/1.2"),
+// "main (root-commit)" for a first commit, or "detached HEAD".
+var gitCommitOutputRe = regexp.MustCompile(`\[[^\[\]]+\s([0-9a-f]{7,40})\]\s+(.*)`)
 
 // looksLikeGitCommit returns true when the bash command appears to be a git commit.
 func looksLikeGitCommit(cmd string) bool {

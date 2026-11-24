@@ -98,7 +98,9 @@ func postToolUseRespond(event *CloudEvent, ctx *toolUseContext) *HookResult {
 	// Auto-complete work items referenced in commit messages.
 	if event.ToolName == "Bash" && isSuccess(event.ToolResult) {
 		if cmd := extractBashCommand(event.ToolInput); looksLikeGitCommit(cmd) {
-			if _, msg := parseGitCommitOutput(summarizeToolOutput(event.ToolResult)); msg != "" {
+			if hash, msg := parseGitCommitOutput(summarizeToolOutput(event.ToolResult)); msg != "" {
+				// Link first: completion refuses a code item with no linked commit.
+				linkCommitToActiveItem(hash, ctx)
 				if completed := autoCompleteFromCommit(msg, ctx); len(completed) > 0 {
 					notice := fmt.Sprintf("Auto-completed: %s", strings.Join(completed, ", "))
 					if result.AdditionalContext != "" {
