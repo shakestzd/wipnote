@@ -87,6 +87,7 @@ func qualityCommands() []cliinternal.GroupedCommand {
 		specCmd(),
 		tddCmd(),
 		reviewCmd(),
+		prCmd(),
 		complianceCmd(),
 		reconcileCmd(),
 		launcherCmd(),

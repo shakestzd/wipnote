@@ -5,6 +5,19 @@ All notable changes to wipnote will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- `wipnote pr` prepares a branch for a pull request (feat-a2deb179):
+  - `audit` lists each commit, work item and changed file, then each problem with its fix. `--gate` exits non-zero on any problem.
+  - Audit flags commits with no item or several, fixup or wip subjects, split items and merge commits.
+  - Audit also flags uncommitted changes and a missing or stale review.
+  - A spike named beside one feature or bug is a reference. The feature or bug owns the commit.
+  - `reviewed` records an adversarial review as a git note on the tree in `refs/notes/wipnote-review`. The record survives `pr tidy` and goes stale on any new change.
+  - `tidy` rewrites the branch to one commit per work item and folds fixups into their target. It writes a backup ref first, keeps the tree identical, and restores the branch on a conflict. It never pushes.
+  - `body` prints the facts for the description and the repo's pull request template.
+- The injected instructions gain a "Before a pull request" section with these steps.
+
 ## [0.85.0] - 2026-10-29
 
 ### Added
