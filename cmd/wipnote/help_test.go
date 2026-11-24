@@ -136,11 +136,13 @@ func TestRenderCompactHelp_RealTree_Under71Lines(t *testing.T) {
 	// 71: the top-level `question` command (feat-be385b11) added one line.
 	// 72: the top-level `worktree` command (feat-742f6838) added one line.
 	// 73: the top-level `prose` command (feat-4151d2f0) added one line.
+	// 74: the store stack and `pr` (feat-a2deb179) each added one line on
+	// their own branch, so only the combined tree reaches 74.
 	root := buildRoot()
 	out := renderCompactHelp(root)
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(lines) > 73 {
-		t.Errorf("real CLI output exceeds 73 lines: got %d lines\noutput:\n%s", len(lines), out)
+	if len(lines) > 74 {
+		t.Errorf("real CLI output exceeds 74 lines: got %d lines\noutput:\n%s", len(lines), out)
 	}
 }
 
