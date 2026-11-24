@@ -9,6 +9,16 @@ This repo is tracked by wipnote. Its core job is **causal lineage**: `wipnote li
 - A code comment that cites an item id also states the reason in plain words. Bad: `// See bug-eb141e88.`
 - When the work is done: `wipnote check --gate --work-item <id>`, then `wipnote feature complete <id>` as a separate call. Add `--learning "<fact>"` for a durable lesson.
 
+## Before a pull request
+
+1. Run `wipnote pr audit` and fix what it lists.
+2. Get an adversarial review from a reviewer that did not write the code. Give it the diff, not your conclusions.
+3. Fix each finding in a `git commit --fixup=<commit>` on the work item's commit. Say why for any finding you leave open.
+4. Run the gate, then `wipnote pr reviewed --by <reviewer> --findings N --fixed N`.
+5. Run `wipnote pr tidy`, then `wipnote pr audit --gate`.
+6. Write the description from `wipnote pr body`, following the repo's template. Run `wipnote prose check` on it.
+7. Open a draft pull request only when the owner asks.
+
 ## Delegate when it helps
 
 Do small, clear changes yourself. Use a subagent for parallel, independent work or wide exploration. Brief it with the work item ID and a first command (`wipnote context-pack <id>` prints a brief). To hand work to another harness, or to a worker inside Herdr, use `wipnote delegate`: `wipnote delegate --help` has the steps. Do not call `codex exec`, `claude -p` or `ccx task` directly.

@@ -88,6 +88,10 @@ Commands for feature specs, test generation, code review, and quality enforcemen
 | `spec` | `wipnote spec [generate\|show] <feature-id>` | Generate or view feature specifications |
 | `tdd` | `wipnote tdd <feature-id>` | Generate test stubs from spec acceptance criteria |
 | `review` | `wipnote review` | Structured diff summary against base branch |
+| `pr audit` | `wipnote pr audit [--base B] [--json] [--gate]` | List each commit, work item and changed file on the branch, and what blocks a clean pull request. `--gate` exits non-zero on any problem |
+| `pr reviewed` | `wipnote pr reviewed --by R [--findings N] [--fixed N] [--note T]` | Record an adversarial review as a git note on `HEAD^{tree}` in `refs/notes/wipnote-review`. It survives `pr tidy` and goes stale on any new change |
+| `pr tidy` | `wipnote pr tidy [--base B] [--dry-run] [--allow-pushed]` | Rewrite the branch to one commit per work item. Writes a backup ref first and restores it on a conflict or a changed tree. Never pushes |
+| `pr body` | `wipnote pr body [--base B]` | Print the facts for a pull request description, then the repo's template or a default outline |
 | `compliance` | `wipnote compliance <feature-id>` | Score implementation against spec |
 | `check` | `wipnote check` | Run automated quality gate checks |
 | `health` | `wipnote health` | Code health metrics (module sizes, function lengths) |
