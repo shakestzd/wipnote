@@ -1,6 +1,7 @@
 package scratch
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -366,5 +367,91 @@ func TestCapture_LinkedScratchpadIsNotWalked(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(e.store, "scratch")); err == nil {
 		t.Error("a linked scratchpad left a scratch folder in the store")
+	}
+}
+
+// A large subfolder that sorts first must not starve the top-level drafts:
+// the walk reads the top level before any subfolder (seen live: a pass ended
+// inside a copied store and never reached later drafts).
+func TestCapture_TopLevelIsWalkedFirst(t *testing.T) {
+	e := newEnv(t)
+	for i := 0; i < 20; i++ {
+		e.write(fmt.Sprintf("aaa/note-%02d.md", i), "inner\n")
+	}
+	e.write("zzz-draft.md", "mine\n")
+	e.lim.maxFiles = 5
+
+	m, res := e.capture("")
+
+	if res.StoppedEarly != StopFileCount {
+		t.Fatalf("stopped = %q, want the file count limit", res.StoppedEarly)
+	}
+	if !row(t, m, "zzz-draft.md").Saved {
+		t.Error("the top-level draft was not saved before the subfolder used the budget")
+	}
+}
+
+// Drafts are saved down to MaxSaveDepth folders. Deeper folders are never
+// walked, and the folder that holds them gets one row for all of them.
+func TestCapture_DeepFoldersShareOneRow(t *testing.T) {
+	e := newEnv(t)
+	e.write("a/b/kept.md", "kept\n")
+	for i := 0; i < 30; i++ {
+		e.write(fmt.Sprintf("a/b/c%02d/deep.md", i), "deep\n")
+	}
+	e.write("a/b/c00/d/deeper.md", "deeper\n")
+	e.lim.maxFiles = 10 // thirty deep folders must not count against the walk
+
+	m, res := e.capture("")
+
+	if res.StoppedEarly != "" {
+		t.Errorf("stopped = %q, want a full walk", res.StoppedEarly)
+	}
+	if !row(t, m, "a/b/kept.md").Saved {
+		t.Error("a draft two folders down was not saved")
+	}
+	if r := row(t, m, "a/b"); r.Kind != KindTree || r.SkipReason != SkipDeep || r.Saved {
+		t.Errorf("row = %+v, want one deep row for the folder", r)
+	}
+	if len(m.Files) != 2 || e.hasCopy("a/b/c00/deep.md") {
+		t.Errorf("rows = %+v, want the draft and one deep row, no deep copy", m.Files)
+	}
+}
+
+// A copied store and a tool home are trees: one row each, nothing copied.
+func TestCapture_StoreCopyAndToolHomeAreTrees(t *testing.T) {
+	e := newEnv(t)
+	e.write("store-copy/sessions-ledger.html", "<html></html>\n")
+	e.write("store-copy/bugs/bug-1.html", "<html></html>\n")
+	e.write("cx-home/installation_id", "id\n")
+	e.write("cx-home/skills/x/SKILL.md", "skill\n")
+	e.write("fake-home/.claude/notes.md", "n\n")
+	e.write("draft.md", "mine\n")
+
+	m, _ := e.capture("")
+
+	e.wantSkipped(m, "store-copy", KindTree, SkipTree)
+	e.wantSkipped(m, "cx-home", KindTree, SkipTree)
+	e.wantSkipped(m, "fake-home", KindTree, SkipTree)
+	if len(m.Files) != 4 || !row(t, m, "draft.md").Saved {
+		t.Errorf("rows = %+v, want three tree rows and the saved draft", m.Files)
+	}
+}
+
+// Rows an older pass saved below a folder that is now one row keep their
+// state: the walk no longer reads there, so it cannot call them gone.
+func TestCapture_RowsBelowAPrunedFolderStayPresent(t *testing.T) {
+	e := newEnv(t)
+	e.write("copy/page.html", "<html></html>\n")
+	e.capture("")
+	e.write("copy/sessions-ledger.html", "<html></html>\n")
+
+	m, _ := e.capture("")
+
+	if r := row(t, m, "copy"); r.Kind != KindTree || r.SkipReason != SkipTree {
+		t.Errorf("row = %+v, want one tree row", r)
+	}
+	if r := row(t, m, "copy/page.html"); r.State != StatePresent || !r.Saved {
+		t.Errorf("row = %+v, want it kept as present and saved", r)
 	}
 }
