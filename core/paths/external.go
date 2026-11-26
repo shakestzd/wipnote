@@ -45,6 +45,9 @@ type projectFile struct {
 	// StoreID names the store itself. A repo keeps the same id in its local git
 	// config, so its store is found again after the folder moves.
 	StoreID string `json:"store_id,omitempty"`
+	// MadeOn is machineMark() of the machine that made the store. Absent in a
+	// store made before the mark existed, or where the system gives no id.
+	MadeOn string `json:"made_on,omitempty"`
 }
 
 // Store origins recorded in project.json.
