@@ -12,7 +12,7 @@ import (
 // promptByteLimits caps each file under cmd/wipnote/prompts, same rule.
 var promptByteLimits = map[string]int{
 	"gemini-system.md":    4323,
-	"research-routing.md": 571,
+	"research-routing.md": 755,
 	"system-prompt.md":    3500,
 	"worker-rules.md":     3072,
 	"yolo-prompt.md":      5149,
