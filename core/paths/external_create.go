@@ -45,6 +45,7 @@ func createExternalStore(dir string, pf projectFile, seed func(storeDir string) 
 	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
 		return "", false, err
 	}
+	sweepStaleTempRoots(filepath.Dir(root))
 	tmp, err := os.MkdirTemp(filepath.Dir(root), ".tmp-"+filepath.Base(root)+"-")
 	if err != nil {
 		return "", false, err
@@ -64,6 +65,28 @@ func createExternalStore(dir string, pf projectFile, seed func(storeDir string) 
 		return "", false, err
 	}
 	return root, true, nil
+}
+
+// staleTempRootAge is how old a half-built root must be before a later run
+// removes it. A run that is still copying a large store is younger.
+const staleTempRootAge = time.Hour
+
+// sweepStaleTempRoots removes the half-built roots that killed runs left in
+// the projects folder. A killed copy once left a full copy of a store there
+// for good, because only the run that made it removed it.
+func sweepStaleTempRoots(projects string) {
+	entries, err := os.ReadDir(projects)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), ".tmp-") {
+			continue
+		}
+		if fi, ierr := e.Info(); ierr == nil && time.Since(fi.ModTime()) > staleTempRootAge {
+			os.RemoveAll(filepath.Join(projects, e.Name())) //nolint:errcheck // a later run tries again
+		}
+	}
 }
 
 func buildShadowRoot(root string, pf projectFile, seed func(string) error) error {

@@ -130,7 +130,7 @@ func unmodifiedTrackedFiles(top, src string) map[string]bool {
 	if top == "" || err != nil {
 		return set
 	}
-	changed, err := gitRunner(top, "diff", "--name-only", "-z", "HEAD", "--", rel)
+	changed, err := storeMoveGit(top, "diff", "--name-only", "-z", "HEAD", "--", rel)
 	if err != nil {
 		return set
 	}
@@ -159,8 +159,8 @@ func projectCheckouts(w io.Writer, p storeMovePlan) []string {
 	if top == p.code {
 		return []string{p.code}
 	}
-	mine, merr := gitCommonDir(p.code)
-	if theirs, terr := gitCommonDir(top); merr == nil && terr == nil && mine == theirs {
+	mine, merr := storeMoveCommonDir(p.code)
+	if theirs, terr := storeMoveCommonDir(top); merr == nil && terr == nil && mine == theirs {
 		return []string{top}
 	}
 	if store := nearestStoreFolder(p.cwd, top, p.rel); store != "" {

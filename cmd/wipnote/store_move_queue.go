@@ -16,21 +16,34 @@ import (
 // with its hooks, also on a detached HEAD or in the middle of a rebase. An
 // intent that names a path outside the store stays queued.
 func dropMovedStoreIntents(w io.Writer, code, rel string) {
-	outbox, err := openCommitOutbox(code)
+	dropped := 0
+	// Each checkout keeps its own queue, so a linked worktree's queued store
+	// commits stayed behind when only the main checkout's queue was cleared.
+	for _, top := range storeMoveCheckouts(code) {
+		n, err := dropStoreIntentsOf(top, rel)
+		if err != nil {
+			fmt.Fprintf(w, "Could not clear the queued store commits of %s (%v). Do not run `wipnote commit-queue flush` for them: the app store already holds their files.\n", top, err)
+			continue
+		}
+		dropped += n
+	}
+	if dropped > 0 {
+		fmt.Fprintf(w, "Dropped %d queued store commit(s) for the project. The app store holds their files.\n", dropped)
+	}
+}
+
+// dropStoreIntentsOf clears the queue of the checkout at top and returns how
+// many intents it dropped.
+func dropStoreIntentsOf(top, rel string) (int, error) {
+	outbox, err := openCommitOutbox(top)
 	if err != nil {
-		return
+		return 0, nil
 	}
 	drop := func(commitqueue.Intent) error { return nil }
 	res, err := outbox.FlushMatching(drop, commitqueue.MaxAttempts, func(i commitqueue.Intent) bool {
-		return intentInsideStore(i, code, rel)
+		return intentInsideStore(i, top, rel)
 	})
-	if err != nil {
-		fmt.Fprintf(w, "Could not clear the project's queued store commits (%v). Do not run `wipnote commit-queue flush` for them: the app store already holds their files.\n", err)
-		return
-	}
-	if n := res.Committed + res.DeadLettered; n > 0 {
-		fmt.Fprintf(w, "Dropped %d queued store commit(s) for the project. The app store holds their files.\n", n)
-	}
+	return res.Committed + res.DeadLettered, err
 }
 
 // intentInsideStore reports an intent for the repo at code whose every path

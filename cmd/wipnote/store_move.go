@@ -70,6 +70,16 @@ type storeMovePlan struct {
 // only the working directory counts. ok is false when there is nothing to
 // move, and why says so.
 func planStoreMove() (p storeMovePlan, why string, ok bool) {
+	if p, why, ok = findStoreMove(); !ok {
+		return p, why, false
+	}
+	if why = unsafeStoreMove(p); why != "" {
+		return p, why, false
+	}
+	return p, "", true
+}
+
+func findStoreMove() (p storeMovePlan, why string, ok bool) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return p, err.Error(), false
@@ -111,7 +121,7 @@ func planStoreMove() (p storeMovePlan, why string, ok bool) {
 
 // checkoutTop is the top of the git checkout that holds dir, or dir.
 func checkoutTop(dir string) string {
-	out, err := gitRunner(dir, "rev-parse", "--show-toplevel")
+	out, err := storeMoveGit(dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return dir
 	}
@@ -167,7 +177,12 @@ func removeOldStore(w io.Writer, p storeMovePlan, busy func(top, reason string) 
 		if _, serr := os.Stat(filepath.Join(top, p.rel)); serr != nil && len(trackedStoreFiles(top, p.rel)) == 0 {
 			continue
 		}
-		if reason := checkoutBusy(top); reason != "" {
+		if reason := checkoutSkipReason(top, p.rel); reason != "" {
+			if strings.HasPrefix(reason, sparseSkipReason) {
+				// A wipnote process from before the move can still put runtime
+				// files in the folder, and no untrack will hide them here.
+				excludeStoreFolder(top, p.rel)
+			}
 			if err := busy(top, reason); err != nil {
 				return err
 			}
@@ -219,7 +234,7 @@ func printUntrackPlan(w io.Writer, p storeMovePlan) {
 			continue
 		}
 		changes++
-		if reason := checkoutBusy(top); reason != "" {
+		if reason := checkoutSkipReason(top, p.rel); reason != "" {
 			fmt.Fprintf(w, "Dry run: would stop at %s: %s.\n", top, reason)
 			continue
 		}
@@ -284,10 +299,7 @@ func storeMoveFiles(src string) ([]string, error) {
 // trackedStoreFiles lists the paths under rel in the index of the checkout at
 // top.
 func trackedStoreFiles(top, rel string) []string {
-	if !isGitRepo(top) {
-		return nil
-	}
-	out, err := gitRunner(top, "ls-files", "-z", "--", rel)
+	out, err := storeMoveGit(top, "ls-files", "-z", "--", rel)
 	if err != nil {
 		return nil
 	}
@@ -313,11 +325,11 @@ func printUntrackAdvice(w io.Writer, p storeMovePlan) {
 // folder covers a cherry-pick or revert of several commits between two picks,
 // when no *_HEAD file exists (PR 390 finding 8).
 func checkoutBusy(top string) string {
-	if _, err := gitRunner(top, "symbolic-ref", "-q", "HEAD"); err != nil {
+	if _, err := storeMoveGit(top, "symbolic-ref", "-q", "HEAD"); err != nil {
 		return "HEAD is detached"
 	}
 	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer"} {
-		out, err := gitRunner(top, "rev-parse", "--git-path", name)
+		out, err := storeMoveGit(top, "rev-parse", "--git-path", name)
 		if err != nil {
 			continue
 		}
@@ -343,7 +355,7 @@ func untrackInRepoStore(w io.Writer, top, rel string) error {
 	if n := len(trackedStoreFiles(top, rel)); n > 0 {
 		// --no-verify skips only pre-commit and commit-msg. An empty hooks path
 		// also keeps prepare-commit-msg and post-commit from running.
-		out, err := runGitMutationBatch(top,
+		out, err := storeMoveGitBatch(top,
 			[]string{"rm", "-r", "-q", "-f", "--", rel},
 			[]string{"-c", "core.hooksPath=" + os.DevNull, "commit", "-q", "--no-verify", "-m", untrackStoreMessage, "--", rel})
 		if err != nil {
@@ -360,7 +372,7 @@ func untrackInRepoStore(w io.Writer, top, rel string) error {
 // (PR 390 finding 4). It returns the error to report.
 func untrackFailed(top, rel string, cause error, out []byte) error {
 	src, why := filepath.Join(top, rel), strings.TrimSpace(string(out))
-	if _, err := runGitMutationBatch(top, []string{"reset", "-q", "--", rel}, []string{"checkout", "--", rel}); err != nil {
+	if _, err := storeMoveGitBatch(top, []string{"reset", "-q", "--", rel}, []string{"checkout", "--", rel}); err != nil {
 		return fmt.Errorf("store move: untrack %s: %v: %s (the app store keeps a copy; `git reset -q -- %s && git checkout -- %s` puts the tracked files back)", src, cause, why, rel, rel)
 	}
 	return fmt.Errorf("store move: untrack %s: %v: %s (wipnote put the index and the tracked files back, and the app store keeps a copy)", src, cause, why)
@@ -379,33 +391,6 @@ func deleteOldStoreFolder(w io.Writer, src string) error {
 	}
 	fmt.Fprintf(w, "Deleted %s.\n", src)
 	return nil
-}
-
-// excludeStoreFolder keeps a stray .wipnote/ out of the repo's `git status`. A
-// wipnote process started before the move can put runtime files back there.
-// The rule goes in the repo's own info/exclude, which git never commits.
-func excludeStoreFolder(top, rel string) {
-	line := "/" + filepath.ToSlash(rel) + "/"
-	commonDir, err := gitCommonDir(top)
-	if err != nil {
-		return
-	}
-	path := filepath.Join(commonDir, "info", "exclude")
-	existing, _ := os.ReadFile(path)
-	for _, l := range strings.Split(string(existing), "\n") {
-		if strings.TrimSpace(l) == line {
-			return
-		}
-	}
-	if os.MkdirAll(filepath.Dir(path), 0o755) != nil {
-		return
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	_, _ = f.WriteString("\n" + line + "\n")
 }
 
 // autoMoveStore takes a project's in-tree store out of the project
@@ -453,6 +438,9 @@ func autoMoveStore(w io.Writer, removeOld bool) {
 		return
 	}
 	err := removeOldStore(w, p, func(top, reason string) error {
+		if strings.HasPrefix(reason, sparseSkipReason) {
+			return nil // it would say the same on every launch
+		}
 		fmt.Fprintf(w, "wipnote: %s still holds %s and %s, so it stays for now. A later launch removes it.\n", top, p.rel, reason)
 		return nil
 	})
