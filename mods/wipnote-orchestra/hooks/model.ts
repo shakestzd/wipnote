@@ -79,8 +79,7 @@ export function elapsed(ms: number): string {
   return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
-export const isLive = (status: string) =>
-  status === 'running' || status === 'pending' || status === 'waiting' || status === 'idle'
+export const isLive = (status: string) => status === 'running' || status === 'pending' || status === 'waiting' || status === 'idle'
 
 /** `claude-opus-5-5[1m]` → `Opus 5.5 1M`; anything unrecognized passes through. */
 export function modelLabel(id: string): string {
@@ -177,7 +176,10 @@ export function needsAttention(rows: readonly AgentRow[], now: number): Attentio
 
 /** One work item's row: its title and step progress, then its agents by state. */
 export function groupSpans(group: ItemGroup, title: string, steps: string): Span[] {
-  const spans: Span[] = [{ text: '   ▸ ', dim: true }, { text: title, color: '#af87ff', bold: true }]
+  const spans: Span[] = [
+    { text: '   ▸ ', dim: true },
+    { text: title, color: '#af87ff', bold: true },
+  ]
   if (steps !== '') spans.push({ text: ` ${steps}`, dim: true })
   const counts: [number, string, string][] = [
     [group.running, '● {n} running', '#5fd7ff'],
@@ -320,9 +322,7 @@ export function showArgv(id: string): string[] | undefined {
 }
 
 /** A work item's title, status, track and step progress from `wipnote <kind> show --format json`. */
-export function parseItemJson(
-  text: string,
-): { title: string; status: string; trackId?: string; stepsDone?: number; stepsTotal?: number } | undefined {
+export function parseItemJson(text: string): { title: string; status: string; trackId?: string; stepsDone?: number; stepsTotal?: number } | undefined {
   try {
     const item = JSON.parse(text) as {
       title?: unknown

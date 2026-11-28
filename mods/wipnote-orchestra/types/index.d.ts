@@ -68,10 +68,7 @@ export type Card = {
  * A card's fetch state: loaded, still loading, or failed with a reason.
  * `at` is when the entry was written (ms), so a stale one is fetched again.
  */
-export type CardEntry =
-  | { state: 'loaded'; card: Card; at: number }
-  | { state: 'loading'; at: number }
-  | { state: 'failed'; reason: FailKind; at: number }
+export type CardEntry = { state: 'loaded'; card: Card; at: number } | { state: 'loading'; at: number } | { state: 'failed'; reason: FailKind; at: number }
 
 export type Mode = 'full' | 'compact' | 'off'
 export type Placement = 'above' | 'below'

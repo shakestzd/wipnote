@@ -1,5 +1,5 @@
 import type { AgentRow, Tally } from '../types'
-import { STALL_MS, isLive } from './model'
+import { isLive, STALL_MS } from './model'
 
 // The band's agent rows: synced with the engine's agent list and counted by
 // the tool calls each agent makes. Pure: register.tsx owns the atoms and every `$` call, and
@@ -60,13 +60,7 @@ export function reconcileRows(
 }
 
 /** A subagent's tool call starts: its row counts the call and shows it as running. */
-export function callStarted(
-  rows: readonly AgentRow[],
-  id: string,
-  doing: string,
-  pending: ReadonlyMap<string, Hint>,
-  at: number,
-): AgentRow[] {
+export function callStarted(rows: readonly AgentRow[], id: string, doing: string, pending: ReadonlyMap<string, Hint>, at: number): AgentRow[] {
   const row = rows.find(one => one.id === id)
   const base: AgentRow = row ?? {
     id,

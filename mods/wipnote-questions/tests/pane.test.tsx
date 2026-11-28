@@ -1,4 +1,4 @@
-import { mock, expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'wipnote-questions',
@@ -18,9 +18,18 @@ declare const setTimeout: (run: () => void, ms: number) => unknown
 const settle = () => new Promise(resolve => setTimeout(() => resolve(undefined), 5))
 
 const row = {
-  item_id: 'spk-1', item_title: 'Pane', question_id: 'q-70cb39622fc549ec', text: 'Recommended first?',
-  options: [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }],
-  recommended: 'yes', blocking: false, status: 'open', age: '1m',
+  item_id: 'spk-1',
+  item_title: 'Pane',
+  question_id: 'q-70cb39622fc549ec',
+  text: 'Recommended first?',
+  options: [
+    { key: 'yes', label: 'Yes' },
+    { key: 'no', label: 'No' },
+  ],
+  recommended: 'yes',
+  blocking: false,
+  status: 'open',
+  age: '1m',
 }
 
 const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })

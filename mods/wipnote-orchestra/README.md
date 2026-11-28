@@ -12,14 +12,14 @@ A Claude Code mod (function hooks) that turns the line under the prompt into an 
 
 ## What it shows
 
-| Row | Content | Source |
-|---|---|---|
-| Hint | Claude Code's hint line exactly as it draws it (the mode pill stays beside it) | `PromptHint` props |
-| Limits | each rate-limit window (`5h`, `7d`, `spend`): % used, green/amber/red at 50/80, local reset time; then the clock: weekday, day of the month, local time (without a limits row, in compact or before limits are known, the clock is the last segment) | `$.session.usage().rateLimits`, `timeZone` |
-| Segments | repo/worktree name · git branch, dirty count, ahead/behind · model · context % · per track: title `[done/total]` · per work item: `→ title n/m` (steps), coloured by status · live agent count and the session's finished tally (`✔ done ✘ failed`) | `git`, `$.session.*`, `wipnote` |
-| Needs a look | a running agent quiet for 5 min: on one call that long (`◷ one call running for …`) or with no tool call at all (`⚠ no tool call for …`), with its last call; and a failed or stopped agent for 10 min (`✘`) | `tool.call`, `$.agent.list()` |
-| Delegate runs | one segment for all `wipnote delegate` runs, one-shot or interactive: how many are live, how many wait on you, and how many ended in the last hour. Amber while a run waits on you. Absent with no run in view. The Runs pane lists the runs | `.wipnote/delegate/runs/` (incl. `state.json`), `.wipnote/delegations-ledger.html` |
-| Work items | one row per work item the agents' briefs name: title, steps, and how many of its agents are running, waiting, done, failed (finished ones counted 90 s) | `agent.spawn`, `$.agent.list()`, `wipnote` |
+| Row           | Content                                                                                                                                                                                                                                              | Source                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Hint          | Claude Code's hint line exactly as it draws it (the mode pill stays beside it)                                                                                                                                                                       | `PromptHint` props                                                                 |
+| Limits        | each rate-limit window (`5h`, `7d`, `spend`): % used, green/amber/red at 50/80, local reset time; then the clock: weekday, day of the month, local time (without a limits row, in compact or before limits are known, the clock is the last segment) | `$.session.usage().rateLimits`, `timeZone`                                         |
+| Segments      | repo/worktree name · git branch, dirty count, ahead/behind · model · context % · per track: title `[done/total]` · per work item: `→ title n/m` (steps), coloured by status · live agent count and the session's finished tally (`✔ done ✘ failed`)  | `git`, `$.session.*`, `wipnote`                                                    |
+| Needs a look  | a running agent quiet for 5 min: on one call that long (`◷ one call running for …`) or with no tool call at all (`⚠ no tool call for …`), with its last call; and a failed or stopped agent for 10 min (`✘`)                                         | `tool.call`, `$.agent.list()`                                                      |
+| Delegate runs | one segment for all `wipnote delegate` runs, one-shot or interactive: how many are live, how many wait on you, and how many ended in the last hour. Amber while a run waits on you. Absent with no run in view. The Runs pane lists the runs         | `.wipnote/delegate/runs/` (incl. `state.json`), `.wipnote/delegations-ledger.html` |
+| Work items    | one row per work item the agents' briefs name: title, steps, and how many of its agents are running, waiting, done, failed (finished ones counted 90 s)                                                                                              | `agent.spawn`, `$.agent.list()`, `wipnote`                                         |
 
 **No row per agent.** Claude Code's own agent panel under the prompt already lists every subagent with its time, tokens and current activity, and opens one with Enter (or from `/tasks`). The band only adds what that panel does not show: agents grouped by work item, a stall warning, failures that stay past the panel's 30 s, and a session tally.
 
@@ -68,7 +68,6 @@ Waiting on you
 ## Commands
 
 `/runs-pane [close]` — open the Runs pane, or close it. Where no surface draws a pane, the command answers with the run count.
-
 
 `/orchestra full | compact | off | above | below` — full band (with the needs-a-look and work-item rows), one segment line, hidden; draw under the prompt (default) or in the band above it.
 
@@ -129,11 +128,11 @@ The mod stays at `mods/wipnote-orchestra`, and it is tracked and shipped as part
 
 ## Settings
 
-| Option | Default | Effect |
-|---|---|---|
-| `timeZone` | `America/New_York` | IANA zone for the clock segment and the usage-limit reset times. An unknown zone falls back to the default. |
-| `workItems` | `active` | `active`: only the active work item (the session's claim, else the first one started) plus one line `N in progress, M open` (project-wide counts from `wipnote status`, items only). `list`: up to `workItemRows` items, then that line. `off`: no work-item block and no count line. Anything else is `active`. |
-| `workItemRows` | `3` | With `workItems` set to `list`, the most work items drawn. A value below 1 or not a whole number is 3. |
+| Option         | Default            | Effect                                                                                                                                                                                                                                                                                                           |
+| -------------- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timeZone`     | `America/New_York` | IANA zone for the clock segment and the usage-limit reset times. An unknown zone falls back to the default.                                                                                                                                                                                                      |
+| `workItems`    | `active`           | `active`: only the active work item (the session's claim, else the first one started) plus one line `N in progress, M open` (project-wide counts from `wipnote status`, items only). `list`: up to `workItemRows` items, then that line. `off`: no work-item block and no count line. Anything else is `active`. |
+| `workItemRows` | `3`                | With `workItems` set to `list`, the most work items drawn. A value below 1 or not a whole number is 3.                                                                                                                                                                                                           |
 
 Set it in `/config`, or in settings under `pluginConfigs["wipnote-orchestra"].options`
 (`wipnote-orchestra@inline` for a `--plugin-dir` load).

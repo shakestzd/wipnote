@@ -37,7 +37,11 @@ export function memFs(on: On, root: string, rel: Record<string, string>, mtimeMs
     log('fs.list', e.path)
     if (!isDir(files, e.path)) throw missing(e.path)
     const entries = [...childrenOf(files, e.path)].map(([name, it]) => ({
-      name, kind: it.kind, size: it.size, mtimeMs: it.kind === 'file' ? mtimeMs : 0, isLink: false,
+      name,
+      kind: it.kind,
+      size: it.size,
+      mtimeMs: it.kind === 'file' ? mtimeMs : 0,
+      isLink: false,
     }))
     return { value: entries }
   })

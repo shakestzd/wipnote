@@ -1,10 +1,10 @@
 import type { On } from 'claude-code'
-import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { GROUP_LABELS, groupOf, runState } from '../hooks/model'
-import { firstLine, parseLedger, rowOf, runsText, visibleRuns, RUN_KEEP_MS } from '../hooks/runs'
 import type { FolderFacts, LedgerRow } from '../hooks/runs'
+import { firstLine, parseLedger, RUN_KEEP_MS, rowOf, runsText, visibleRuns } from '../hooks/runs'
 import type { RunRow } from '../types'
 import { FILES, GROUP_LABELS as GO_LABELS, ROOT, T0 } from './fixtures/runs'
 import { memFs, under } from './memfs'
@@ -27,7 +27,14 @@ const ABOVE = {
 
 test('the ledger gives each run its mode, harness and name; a swept or bad row is kept apart', () => {
   const rows = parseLedger(LEDGER)
-  expect([...rows.keys()].sort()).toEqual(['dlg-0a0000000001', 'dlg-0a0000000002', 'dlg-0a0000000003', 'dlg-0a0000000004', 'dlg-0a0000000005', 'dlg-0a0000000007'])
+  expect([...rows.keys()].sort()).toEqual([
+    'dlg-0a0000000001',
+    'dlg-0a0000000002',
+    'dlg-0a0000000003',
+    'dlg-0a0000000004',
+    'dlg-0a0000000005',
+    'dlg-0a0000000007',
+  ])
   expect(rows.get('dlg-0a0000000003')).toMatchObject({ mode: 'interactive', harness: 'codex', name: 'w1', closed: false })
   expect(rows.get('dlg-0a0000000002')?.label).toBe('band "review" & <check>')
   expect(rows.get('dlg-0a0000000005')).toMatchObject({ closed: true, endReason: 'stop', exit: undefined })
@@ -44,14 +51,31 @@ test("a run's line is the first non-blank line of last.md, without its Markdown 
 })
 
 const row = (over: Partial<RunRow>): RunRow => ({
-  id: 'dlg-000000000001', title: 't', harness: 'codex', mode: 'oneshot', state: 'live', status: 'running', group: 'working', answer: '', ...over,
+  id: 'dlg-000000000001',
+  title: 't',
+  harness: 'codex',
+  mode: 'oneshot',
+  state: 'live',
+  status: 'running',
+  group: 'working',
+  answer: '',
+  ...over,
 })
 
 test('every delegate state maps to the Overview group Go maps it to; an unknown state has none', () => {
   const want: Record<string, string> = {
-    starting: 'working', ready: 'idle', working: 'working', question: 'waiting_on_you', done: 'ready_for_review',
-    idle_no_result: 'waiting_on_you', idle_shell: 'working', blocked: 'waiting_on_you', gone: 'waiting_on_you',
-    running: 'working', ended: 'resolved', failed: 'waiting_on_you',
+    starting: 'working',
+    ready: 'idle',
+    working: 'working',
+    question: 'waiting_on_you',
+    done: 'ready_for_review',
+    idle_no_result: 'waiting_on_you',
+    idle_shell: 'working',
+    blocked: 'waiting_on_you',
+    gone: 'waiting_on_you',
+    running: 'working',
+    ended: 'resolved',
+    failed: 'waiting_on_you',
   }
   for (const [state, group] of Object.entries(want)) expect(groupOf(state)).toBe(group)
   for (const state of ['', 'bogus', 'live']) expect(groupOf(state)).toBeUndefined()
@@ -59,7 +83,15 @@ test('every delegate state maps to the Overview group Go maps it to; an unknown 
 })
 
 test("a row's state is Go's: an open worker's observed state, a one-shot's running, and failed or gone once ended", () => {
-  const ledger = (over: Partial<LedgerRow>): LedgerRow => ({ mode: 'interactive', harness: 'codex', name: 'w1', label: '', closed: false, endReason: '', ...over })
+  const ledger = (over: Partial<LedgerRow>): LedgerRow => ({
+    mode: 'interactive',
+    harness: 'codex',
+    name: 'w1',
+    label: '',
+    closed: false,
+    endReason: '',
+    ...over,
+  })
   const facts = (over: Partial<FolderFacts>): FolderFacts => ({ label: 'l', answer: '', ...over })
   const of = (f: Partial<FolderFacts>, l: Partial<LedgerRow>) => {
     const { status, group } = rowOf('dlg-000000000001', facts(f), ledger(l))

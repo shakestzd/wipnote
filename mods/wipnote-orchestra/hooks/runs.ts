@@ -86,7 +86,10 @@ export function parseLedger(html: string): Map<string, LedgerRow> {
 /** The first non-blank line of last.md, without a heading's `#`s or a quote's `>`. */
 export function firstLine(md: string): string {
   const line = md.split('\n').find(one => one.trim() !== '') ?? ''
-  return line.trim().replace(/^(?:#{1,6}\s+|>\s*)+/, '').trim()
+  return line
+    .trim()
+    .replace(/^(?:#{1,6}\s+|>\s*)+/, '')
+    .trim()
 }
 
 /** What one run folder holds. */
@@ -147,9 +150,7 @@ export function rowOf(id: string, facts: FolderFacts, ledger?: LedgerRow): RunRo
 export function visibleRuns(rows: readonly RunRow[], now: number): RunRow[] {
   const live = rows.filter(one => one.state === 'live').sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
   const endOf = (one: RunRow) => one.endedAt ?? one.startedAt ?? 0
-  const ended = rows
-    .filter(one => one.state === 'ended' && now - endOf(one) < RUN_KEEP_MS)
-    .sort((a, b) => endOf(b) - endOf(a))
+  const ended = rows.filter(one => one.state === 'ended' && now - endOf(one) < RUN_KEEP_MS).sort((a, b) => endOf(b) - endOf(a))
   return [...live, ...ended]
 }
 
@@ -209,8 +210,7 @@ export const ledgerKey = (stat: { kind: string; size: number; mtimeMs: number } 
   stat === undefined || stat.kind !== 'file' ? undefined : `${stat.size}:${stat.mtimeMs}`
 
 /** The ledger as read: its rows, or none when it could not be read. */
-export const ledgerRead = (key: string, html: string | undefined): LedgerCache =>
-  html === undefined ? emptyLedger() : { key, rows: parseLedger(html) }
+export const ledgerRead = (key: string, html: string | undefined): LedgerCache => (html === undefined ? emptyLedger() : { key, rows: parseLedger(html) })
 
 /** What readRuns keeps between calls: the settled runs' facts and the ledger as last read. */
 export type RunCache = { settled: Map<string, FolderFacts>; ledger: LedgerCache }

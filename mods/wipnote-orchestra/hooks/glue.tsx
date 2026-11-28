@@ -1,9 +1,9 @@
 import type { AgentRow, Mode, PromptInfo, WorkCard } from '../types'
 import type { Hint } from './agents'
 import type { BandRoom } from './band'
-import type { Elements } from './register'
-import { baseName, isLive, keepFor, modelLabel, parseGitStatus, shortDir, workItemIn } from './model'
 import type { parseTrackText } from './model'
+import { baseName, isLive, keepFor, modelLabel, parseGitStatus, shortDir, workItemIn } from './model'
+import type { Elements } from './register'
 
 // The plain data work behind register.tsx's hooks. Pure: every `$` call stays in register.tsx.
 
@@ -32,9 +32,7 @@ export function promptInfo(a: {
 }
 
 /** The tracks the found cards belong to. */
-export const trackIds = (found: readonly WorkCard[]): string[] => [
-  ...new Set(found.map(card => card.trackId).filter((id): id is string => id !== undefined)),
-]
+export const trackIds = (found: readonly WorkCard[]): string[] => [...new Set(found.map(card => card.trackId).filter((id): id is string => id !== undefined))]
 
 /** The cards with their track's title and progress, where the track was read. */
 export const withTracks = (found: readonly WorkCard[], tracks: ReadonlyMap<string, ReturnType<typeof parseTrackText>>): WorkCard[] =>
@@ -72,17 +70,15 @@ export function withHint({ Box, Text }: Elements, tree: unknown, hint: string, i
 }
 
 /** The room the band has above the prompt. */
-export const aboveRoom = (
-  props: { bodyColumns: number; maxRows: number; isWorking: boolean },
-  shown: Mode,
-): BandRoom => ({ width: props.bodyColumns, maxRows: props.maxRows, isWorking: props.isWorking, isCompact: shown === 'compact' })
+export const aboveRoom = (props: { bodyColumns: number; maxRows: number; isWorking: boolean }, shown: Mode): BandRoom => ({
+  width: props.bodyColumns,
+  maxRows: props.maxRows,
+  isWorking: props.isWorking,
+  isCompact: shown === 'compact',
+})
 
 /** The room the band has below the prompt's hint line. */
-export const belowRoom = (
-  viewport: { columns?: number; rows?: number } | undefined,
-  isWorking: boolean,
-  shown: Mode,
-): BandRoom => ({
+export const belowRoom = (viewport: { columns?: number; rows?: number } | undefined, isWorking: boolean, shown: Mode): BandRoom => ({
   width: Math.max(20, (viewport?.columns ?? 100) - 2),
   maxRows: Math.max(2, Math.floor((viewport?.rows ?? 30) / 4) - 1),
   isWorking,

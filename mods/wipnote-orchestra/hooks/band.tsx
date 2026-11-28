@@ -1,25 +1,10 @@
-
 import type { AgentRow, PromptInfo, RunRow, Tally, WorkCard, WorkCounts } from '../types'
 import type { Segment, Span } from './model'
+import { attentionSpans, clip, clockText, fit, groupByItem, groupSpans, isLive, limitSpans, lineSpans, needsAttention, tallyText, wrapSegments } from './model'
 import type { Elements } from './register'
 import { runsText, visibleRuns } from './runs'
-import { DEFAULT_VIEW, summaryText, visibleWork } from './workview'
 import type { WorkView } from './workview'
-import {
-  attentionSpans,
-  clip,
-  clockText,
-  fit,
-  groupByItem,
-  groupSpans,
-  isLive,
-  limitSpans,
-  lineSpans,
-  needsAttention,
-  tallyText,
-  wrapSegments,
-} from './model'
-
+import { DEFAULT_VIEW, summaryText, visibleWork } from './workview'
 
 export type BandData = {
   info: PromptInfo | null
@@ -100,11 +85,7 @@ function segmentsOf(
   if (info !== null) {
     out.push({ text: ` ${info.dir} `, bg: '#0087af', fg: '#ffffff' })
     if (info.branch !== undefined) {
-      const marks = [
-        info.dirty > 0 ? `!${info.dirty}` : '',
-        info.ahead > 0 ? `⇡${info.ahead}` : '',
-        info.behind > 0 ? `⇣${info.behind}` : '',
-      ].filter(Boolean)
+      const marks = [info.dirty > 0 ? `!${info.dirty}` : '', info.ahead > 0 ? `⇡${info.ahead}` : '', info.behind > 0 ? `⇣${info.behind}` : ''].filter(Boolean)
       out.push({
         text: ` \uE0A0 ${info.branch}${marks.length > 0 ? ` ${marks.join(' ')}` : ''} `,
         bg: info.dirty > 0 ? '#d7af00' : '#5faf00',
@@ -139,7 +120,18 @@ export function drawBand({ Box, Text }: Elements, data: BandData, room: BandRoom
   // The clock ends the usage-limits row; without that row (compact, or no limits known) it is a segment.
   const limits = room.isCompact ? [] : limitSpans(data.info?.limits ?? [], data.at, data.zone)
   const clock = data.at > 0 ? clockText(data.at, data.zone) : ''
-  const segs = segmentsOf(data.info, data.work, data.cards, data.view ?? DEFAULT_VIEW, data.counts, data.questions, live, tallyText(data.tally), runsText(visibleRuns(data.runs, data.at)), limits.length > 0 ? '' : clock)
+  const segs = segmentsOf(
+    data.info,
+    data.work,
+    data.cards,
+    data.view ?? DEFAULT_VIEW,
+    data.counts,
+    data.questions,
+    live,
+    tallyText(data.tally),
+    runsText(visibleRuns(data.runs, data.at)),
+    limits.length > 0 ? '' : clock,
+  )
   if (segs.length === 0) return null
   if (limits.length > 0 && clock !== '') limits.push({ text: '   ' }, { text: `\uF017 ${clock}`, color: '#d0d0d0' })
 

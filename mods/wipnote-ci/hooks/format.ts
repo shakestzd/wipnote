@@ -33,9 +33,7 @@ export function parseSnapshot(stdout: string): Snapshot | undefined {
 
 /** Failed first, then cancelled, running, passed, skipped; by name within each. */
 export function sortChecks(checks: Check[] | null | undefined): Check[] {
-  return [...(checks ?? [])].sort(
-    (a, b) => (RANK[a.bucket] ?? 9) - (RANK[b.bucket] ?? 9) || a.name.localeCompare(b.name),
-  )
+  return [...(checks ?? [])].sort((a, b) => (RANK[a.bucket] ?? 9) - (RANK[b.bucket] ?? 9) || a.name.localeCompare(b.name))
 }
 
 /** A time GitHub gave, or null for none (a check not finished can read as year 1). */
@@ -136,7 +134,11 @@ export function staleLines(worktrees: Worktree[] | null | undefined): string[] {
     .filter(w => (w.stale ?? []).length > 0)
     .map(w => {
       const reasons = (w.stale ?? []).map(r => (r === 'idle' ? `idle ${w.idle_days}d` : r))
-      const folder = w.path.split('/').filter(p => p !== '').pop() ?? w.path
+      const folder =
+        w.path
+          .split('/')
+          .filter(p => p !== '')
+          .pop() ?? w.path
       return `stale worktree ${folder}${w.branch ? ` (${w.branch})` : ''}: ${reasons.join(', ')}`
     })
 }
@@ -165,6 +167,9 @@ export function releaseLine(r: Release): string {
 
 /** The first line of a failed run, short enough for the pane. */
 export function failReason(stderr: string, exitCode: number): string {
-  const line = stderr.split('\n').map(l => l.trim()).find(l => l !== '')
+  const line = stderr
+    .split('\n')
+    .map(l => l.trim())
+    .find(l => l !== '')
   return (line ?? `wipnote exited ${exitCode}`).replace(/^Error:\s*/, '').slice(0, 160)
 }

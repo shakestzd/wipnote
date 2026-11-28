@@ -1,6 +1,6 @@
 import type { On } from 'claude-code'
-import { mock, test, expect } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { swapSeen, swapStarted } from '../hooks/swap'
 
