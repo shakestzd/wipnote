@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -192,5 +193,74 @@ func TestStoreMove_WorktreeQueuedIntentIsDropped(t *testing.T) {
 		if len(i.RelPaths) > 0 && strings.HasPrefix(i.RelPaths[0], ".wipnote/") {
 			t.Errorf("a store commit is still queued after the move: %+v", i)
 		}
+	}
+}
+
+// A process that started
+// before the move keeps writing records to the old store folder. No record
+// it wrote may be lost once the writer has stopped and one more launch ran.
+func TestAutoMoveStore_LiveWriterLosesNoRecord(t *testing.T) {
+	p := inRepoStoreProject(t)
+	extGit(t, p.code, "stash", "-q")
+	old := filepath.Join(p.code, ".wipnote")
+	log, stop := filepath.Join(p.base, "written.log"), filepath.Join(p.base, "stop")
+	// The writer logs a name only after the write of that file succeeded.
+	script := `i=0; while [ ! -f "$STOP" ]; do i=$((i+1)); mkdir -p "$OLD/features" && echo "<html>$i</html>" > "$OLD/features/late-$i.html" && echo "late-$i.html" >> "$LOG"; sleep 0.005; done`
+	w := exec.Command("sh", "-c", script)
+	w.Env = append(os.Environ(), "OLD="+old, "LOG="+log, "STOP="+stop)
+	if err := w.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Process.Kill() })
+	time.Sleep(100 * time.Millisecond)
+	var out bytes.Buffer
+	autoMoveStore(&out, false) // an ordinary command copies the store
+	time.Sleep(150 * time.Millisecond)
+	autoMoveStore(&out, true) // a launch untracks and deletes the old folder
+	time.Sleep(150 * time.Millisecond)
+	if err := os.WriteFile(stop, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Wait()
+	autoMoveStore(&out, true) // a later launch, with the writer gone
+	root := paths.ShadowRootFor(p.code)
+	names := strings.Fields(mustRead(t, log))
+	var lost []string
+	for _, n := range names {
+		if _, err := os.Stat(filepath.Join(root, ".wipnote", "features", n)); err != nil {
+			lost = append(lost, n)
+		}
+	}
+	if len(names) < 10 {
+		t.Fatalf("setup: the writer wrote only %d records", len(names))
+	}
+	if len(lost) > 0 {
+		t.Errorf("records written by a live process were deleted without a copy: %d of %d, first %s, last %s", len(lost), len(names), lost[0], lost[len(lost)-1])
+	}
+}
+
+// A folder that a stopped run left renamed aside is taken in by a later launch.
+func TestAutoMoveStore_TakesInAFolderLeftRenamedAside(t *testing.T) {
+	p := inRepoStoreProject(t)
+	extGit(t, p.code, "stash", "-q")
+	var out bytes.Buffer
+	autoMoveStore(&out, true)
+	left := filepath.Join(p.code, storeHoldPrefix+"123")
+	if err := os.MkdirAll(filepath.Join(left, "features"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(left, "features", "feat-33333333.html"), []byte(featureRecord("feat-33333333", "")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A later launch finds work only where an old folder or a tracked file is.
+	if err := os.MkdirAll(filepath.Join(p.code, ".wipnote"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	autoMoveStore(&out, true)
+	if _, err := os.Stat(filepath.Join(paths.ShadowRootFor(p.code), ".wipnote", "features", "feat-33333333.html")); err != nil {
+		t.Errorf("the record in the folder left aside is not in the app store: %v\n%s", err, out.String())
+	}
+	if _, err := os.Stat(left); err == nil {
+		t.Error("the folder left aside is still in the project")
 	}
 }

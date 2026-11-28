@@ -168,12 +168,18 @@ func removeOldStore(w io.Writer, p storeMovePlan, busy func(top, reason string) 
 	r := &oldStoreReconciler{w: w, owner: p.owner}
 	if !p.inGit {
 		old := filepath.Join(p.code, p.rel)
+		if err := r.recoverHolds(old); err != nil {
+			return err
+		}
 		if err := r.reconcile("", old); err != nil {
 			return err
 		}
-		return deleteOldStoreFolder(w, old)
+		return r.takeOldStoreFolder(old, holdOldStore(old))
 	}
 	for _, top := range projectCheckouts(w, p) {
+		if err := r.recoverHolds(filepath.Join(top, p.rel)); err != nil {
+			return err
+		}
 		if _, serr := os.Stat(filepath.Join(top, p.rel)); serr != nil && len(trackedStoreFiles(top, p.rel)) == 0 {
 			continue
 		}
@@ -191,7 +197,7 @@ func removeOldStore(w io.Writer, p storeMovePlan, busy func(top, reason string) 
 		if err := r.reconcile(top, filepath.Join(top, p.rel)); err != nil {
 			return err
 		}
-		if err := untrackInRepoStore(w, top, p.rel); err != nil {
+		if err := r.untrackInRepoStore(top, p.rel); err != nil {
 			return err
 		}
 	}
@@ -342,55 +348,6 @@ func checkoutBusy(top string) string {
 		}
 	}
 	return ""
-}
-
-// untrackInRepoStore removes the tracked .wipnote/ files of the checkout at
-// top in one commit limited to that path, then deletes what is left of the
-// folder. `git commit -- <path>` records the working tree's state of the path,
-// so the files must leave the working tree with the index. The caller has
-// reconciled the folder with the app store first. The commit runs no hook: it only deletes
-// store files, and a project's commit checks have nothing to say about it.
-func untrackInRepoStore(w io.Writer, top, rel string) error {
-	src := filepath.Join(top, rel)
-	if n := len(trackedStoreFiles(top, rel)); n > 0 {
-		// --no-verify skips only pre-commit and commit-msg. An empty hooks path
-		// also keeps prepare-commit-msg and post-commit from running.
-		out, err := storeMoveGitBatch(top,
-			[]string{"rm", "-r", "-q", "-f", "--", rel},
-			[]string{"-c", "core.hooksPath=" + os.DevNull, "commit", "-q", "--no-verify", "-m", untrackStoreMessage, "--", rel})
-		if err != nil {
-			return untrackFailed(top, rel, err, out)
-		}
-		fmt.Fprintf(w, "Committed the removal of %d tracked wipnote store file(s) from %s.\n", n, top)
-	}
-	excludeStoreFolder(top, rel)
-	return deleteOldStoreFolder(w, src)
-}
-
-// untrackFailed puts the index and the tracked store files back after a failed
-// untrack commit, so no staged deletion rides on the user's next commit
-// (PR 390 finding 4). It returns the error to report.
-func untrackFailed(top, rel string, cause error, out []byte) error {
-	src, why := filepath.Join(top, rel), strings.TrimSpace(string(out))
-	if _, err := storeMoveGitBatch(top, []string{"reset", "-q", "--", rel}, []string{"checkout", "--", rel}); err != nil {
-		return fmt.Errorf("store move: untrack %s: %v: %s (the app store keeps a copy; `git reset -q -- %s && git checkout -- %s` puts the tracked files back)", src, cause, why, rel, rel)
-	}
-	return fmt.Errorf("store move: untrack %s: %v: %s (wipnote put the index and the tracked files back, and the app store keeps a copy)", src, cause, why)
-}
-
-// deleteOldStoreFolder deletes what is left of a moved store's old folder. The
-// caller has reconciled the folder with the app store first.
-func deleteOldStoreFolder(w io.Writer, src string) error {
-	if _, err := os.Stat(src); err != nil {
-		return nil
-	}
-	if err := os.RemoveAll(src); err != nil {
-		// A wipnote process started before the move can still write files here.
-		fmt.Fprintf(w, "Could not delete all of %s (%v). wipnote no longer reads it. A wipnote session started before the move still writes there. Exit that session, then delete the folder.\n", src, err)
-		return nil
-	}
-	fmt.Fprintf(w, "Deleted %s.\n", src)
-	return nil
 }
 
 // autoMoveStore takes a project's in-tree store out of the project

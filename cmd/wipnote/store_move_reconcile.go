@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -24,6 +25,9 @@ type oldStoreReconciler struct {
 	owner   string // the moved store's shadow root
 	rescue  string // this run's rescue folder, made on first use
 	folders int    // old folders seen so far in this run
+	// settled holds the content hash of each old file that differs from the
+	// app store's copy and is already kept, by git history or the rescue folder.
+	settled map[string][sha256.Size]byte
 }
 
 // reconcile accounts for every file of the old store folder src before the
@@ -60,11 +64,13 @@ func (r *oldStoreReconciler) reconcile(gitTop, src string) error {
 			inHead = unmodifiedTrackedFiles(gitTop, src)
 		}
 		if inHead[filepath.ToSlash(rel)] {
+			r.settle(from)
 			continue
 		}
 		if err := r.rescueFile(from, filepath.Join(label, rel)); err != nil {
 			return fmt.Errorf("store move: keep %s in the rescue folder: %w; %s and the git index were left as they are", rel, err, src)
 		}
+		r.settle(from)
 		rescued++
 	}
 	r.report(src, added, rescued)
