@@ -116,6 +116,11 @@ func buildRoot() *cobra.Command {
 	})
 }
 
+// checkForUpdate looks up the latest release for `version` and `status`. It
+// can run `gh release view`, so it is a variable: the tests swap in a stub
+// and start no gh process.
+var checkForUpdate = versionpkg.CheckForUpdate
+
 func versionCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "version",
@@ -127,7 +132,7 @@ func versionCmd() *cobra.Command {
 			"passwords and home paths before you submit, and show the user the final draft.",
 		Run: func(_ *cobra.Command, _ []string) {
 			fmt.Printf("wipnote %s (go)\n", version)
-			if latest, newer, _ := versionpkg.CheckForUpdate(version); newer {
+			if latest, newer, _ := checkForUpdate(version); newer {
 				fmt.Printf("Update available: v%s → run `wipnote build` or check https://github.com/shakestzd/wipnote/releases\n", latest)
 			}
 		},
