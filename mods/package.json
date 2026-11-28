@@ -1,0 +1,13 @@
+{
+  "name": "wipnote-mods",
+  "private": true,
+  "description": "Dev tooling for the Claude Code mods in this folder. The mods themselves ship no dependencies.",
+  "scripts": {
+    "check": "biome check",
+    "fix": "biome check --write",
+    "ci": "biome ci"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8"
+  }
+}
