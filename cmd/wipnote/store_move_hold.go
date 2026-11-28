@@ -60,17 +60,14 @@ func (r *oldStoreReconciler) accountHold(hold, src string) error {
 	}
 	r.folders++
 	label := fmt.Sprintf("%d-%s-late", r.folders, filepath.Base(filepath.Dir(src)))
-	added, rescued := 0, 0
+	var n storeFileCounts
 	for _, rel := range files {
 		from := filepath.Join(hold, rel)
-		copied, differs, err := copyOrCompare(from, filepath.Join(r.owner, ".wipnote", rel))
+		state, err := copyOrCompare(from, filepath.Join(r.owner, ".wipnote", rel))
 		if err != nil {
 			return fmt.Errorf("store move: copy %s into the app store: %w; the old store's files wait in %s and a later launch takes them in", rel, err, hold)
 		}
-		if copied {
-			added++
-		}
-		if !differs {
+		if n.count(state); state != storeFileDiffers {
 			continue
 		}
 		if data, rerr := os.ReadFile(from); rerr == nil && r.settled[filepath.Join(src, rel)] == sha256.Sum256(data) {
@@ -79,9 +76,9 @@ func (r *oldStoreReconciler) accountHold(hold, src string) error {
 		if err := r.rescueFile(from, filepath.Join(label, rel)); err != nil {
 			return fmt.Errorf("store move: keep %s in the rescue folder: %w; the old store's files wait in %s and a later launch takes them in", rel, err, hold)
 		}
-		rescued++
+		n.rescued++
 	}
-	r.report(src, added, rescued)
+	r.report(src, n)
 	if err := os.RemoveAll(hold); err != nil {
 		fmt.Fprintf(r.w, "Could not delete all of %s (%v). The app store holds its records, so you can delete it.\n", hold, err)
 	}

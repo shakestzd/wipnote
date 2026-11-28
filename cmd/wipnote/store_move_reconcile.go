@@ -28,6 +28,9 @@ type oldStoreReconciler struct {
 	// settled holds the content hash of each old file that differs from the
 	// app store's copy and is already kept, by git history or the rescue folder.
 	settled map[string][sha256.Size]byte
+	// live is set while a process from before the move still writes to the
+	// old folder. Then a differing file is left for a later launch.
+	live bool
 }
 
 // reconcile accounts for every file of the old store folder src before the
@@ -47,17 +50,14 @@ func (r *oldStoreReconciler) reconcile(gitTop, src string) error {
 	r.folders++
 	label := fmt.Sprintf("%d-%s", r.folders, filepath.Base(filepath.Dir(src)))
 	var inHead map[string]bool
-	added, rescued := 0, 0
+	var n storeFileCounts
 	for _, rel := range files {
 		from, to := filepath.Join(src, rel), filepath.Join(r.owner, ".wipnote", rel)
-		copied, differs, err := copyOrCompare(from, to)
+		state, err := copyOrCompare(from, to)
 		if err != nil {
 			return fmt.Errorf("store move: copy %s into the app store: %w; %s and the git index were left as they are", rel, err, src)
 		}
-		if copied {
-			added++
-		}
-		if !differs {
+		if n.count(state); state != storeFileDiffers || r.live {
 			continue
 		}
 		if inHead == nil {
@@ -71,39 +71,84 @@ func (r *oldStoreReconciler) reconcile(gitTop, src string) error {
 			return fmt.Errorf("store move: keep %s in the rescue folder: %w; %s and the git index were left as they are", rel, err, src)
 		}
 		r.settle(from)
-		rescued++
+		n.rescued++
 	}
-	r.report(src, added, rescued)
+	r.report(src, n)
 	return nil
 }
 
-func (r *oldStoreReconciler) report(src string, added, rescued int) {
-	if added > 0 {
-		fmt.Fprintf(r.w, "Added %d file(s) from %s that the app store did not have.\n", added, src)
+// storeFileState is what copyOrCompare found and did for one old file.
+type storeFileState int
+
+const (
+	storeFileSame    storeFileState = iota // the app store holds the same bytes
+	storeFileCopied                        // the app store lacked the file
+	storeFileGrown                         // the app store's copy took the old file's tail
+	storeFileDiffers                       // the two files differ and nothing changed
+)
+
+// storeFileCounts counts the old files of one folder by what happened to them.
+type storeFileCounts struct{ added, grown, rescued int }
+
+func (n *storeFileCounts) count(s storeFileState) {
+	switch s {
+	case storeFileCopied:
+		n.added++
+	case storeFileGrown:
+		n.grown++
+	}
+}
+
+func (r *oldStoreReconciler) report(src string, n storeFileCounts) {
+	if n.added > 0 {
+		fmt.Fprintf(r.w, "Added %d file(s) from %s that the app store did not have.\n", n.added, src)
+	}
+	if n.grown > 0 {
+		fmt.Fprintf(r.w, "Appended to %d file(s) in the app store what %s had gained since the copy.\n", n.grown, src)
+	}
+	if n.added+n.grown > 0 {
 		if err := commitStoreFiles(r.owner, "Add records found in the project's old store folder"); err != nil {
 			fmt.Fprintf(r.w, "warning: the files are copied but the store commit failed: %v\n", err)
 		}
 	}
-	if rescued > 0 {
-		fmt.Fprintf(r.w, "Kept %d file(s) from %s that differ from the app store's copies in %s. The app store's copies were not changed.\n", rescued, src, r.rescue)
+	if n.rescued > 0 {
+		fmt.Fprintf(r.w, "Kept %d file(s) from %s that differ from the app store's copies in %s. The app store's copies were not changed.\n", n.rescued, src, r.rescue)
 	}
 }
 
-// copyOrCompare copies from to to when to does not exist. Otherwise it says
-// whether the two files differ.
-func copyOrCompare(from, to string) (copied, differs bool, err error) {
-	if copied, err = copyNewFile(from, to); err != nil || copied {
-		return copied, false, err
+// copyOrCompare copies from to to when to does not exist. When to holds the
+// first bytes of from and nothing else, it appends the rest: a process from
+// before the move appended to the old file after the copy, as the telemetry
+// collector does with events.ndjson (PR 390 review, suspicion 9). An empty
+// to is left alone, because every file starts with nothing. Otherwise it says
+// whether the two files differ, and changes neither.
+func copyOrCompare(from, to string) (storeFileState, error) {
+	if copied, err := copyNewFile(from, to); err != nil || copied {
+		return storeFileCopied, err
 	}
 	a, err := os.ReadFile(from)
 	if err != nil {
-		return false, false, err
+		return storeFileSame, err
 	}
 	b, err := os.ReadFile(to)
 	if err != nil {
-		return false, false, err
+		return storeFileSame, err
 	}
-	return false, !bytes.Equal(a, b), nil
+	switch {
+	case bytes.Equal(a, b):
+		return storeFileSame, nil
+	case len(b) == 0 || !bytes.HasPrefix(a, b):
+		return storeFileDiffers, nil
+	}
+	out, err := os.OpenFile(to, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return storeFileSame, err
+	}
+	if _, err := out.Write(a[len(b):]); err != nil {
+		out.Close()
+		return storeFileSame, err
+	}
+	return storeFileGrown, out.Close()
 }
 
 // rescueFile copies from into this run's rescue folder at rel.

@@ -171,6 +171,9 @@ func removeOldStore(w io.Writer, p storeMovePlan, busy func(top, reason string) 
 		if err := r.recoverHolds(old); err != nil {
 			return err
 		}
+		if held, err := r.waitForHolder(p.code, old, busy); held || err != nil {
+			return err
+		}
 		if err := r.reconcile("", old); err != nil {
 			return err
 		}
@@ -192,6 +195,11 @@ func removeOldStore(w io.Writer, p storeMovePlan, busy func(top, reason string) 
 			if err := busy(top, reason); err != nil {
 				return err
 			}
+			continue
+		}
+		if held, err := r.waitForHolder(top, filepath.Join(top, p.rel), busy); err != nil {
+			return err
+		} else if held {
 			continue
 		}
 		if err := r.reconcile(top, filepath.Join(top, p.rel)); err != nil {
@@ -240,7 +248,11 @@ func printUntrackPlan(w io.Writer, p storeMovePlan) {
 			continue
 		}
 		changes++
-		if reason := checkoutSkipReason(top, p.rel); reason != "" {
+		reason := checkoutSkipReason(top, p.rel)
+		if reason == "" {
+			reason = oldStoreHolder(old)
+		}
+		if reason != "" {
 			fmt.Fprintf(w, "Dry run: would stop at %s: %s.\n", top, reason)
 			continue
 		}
