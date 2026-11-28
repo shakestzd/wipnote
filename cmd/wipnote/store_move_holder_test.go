@@ -29,15 +29,11 @@ func writeWriterLease(t *testing.T, code string, heartbeat time.Time) {
 	}
 }
 
-func writeCollectorLease(t *testing.T, code string, pid int) {
+// writeSessionCollectorPID records pid as the collector of a session in the
+// old store folder, as a launcher's watchdog does.
+func writeSessionCollectorPID(t *testing.T, code string, pid int) {
 	t.Helper()
-	data, err := json.Marshal(collector.SharedRecord{PID: pid, Port: 1, StartedAt: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(collector.SharedLeasePath(code), data, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	collector.WriteSharedSessionPID(code, "sess-1", pid, 1, collector.SessionExport{})
 }
 
 // A writer daemon whose lease in the old folder has a fresh heartbeat keeps the
@@ -87,12 +83,13 @@ func TestAutoMoveStore_FreshWriterLeaseKeepsTheOldFolder(t *testing.T) {
 	}
 }
 
-// A shared collector lease that names a running process keeps the old folder.
-// A lease that names a process that has exited does not.
+// A session's collector pid file that names a running process keeps the old
+// folder. A file that names a process that has exited does not. The shared
+// lease itself leaves with the store, so it is no sign of an old process.
 func TestAutoMoveStore_LiveCollectorRecordKeepsTheOldFolder(t *testing.T) {
 	p := inRepoStoreProject(t)
 	extGit(t, p.code, "stash", "-q")
-	writeCollectorLease(t, p.code, os.Getpid())
+	writeSessionCollectorPID(t, p.code, os.Getpid())
 	var out bytes.Buffer
 	autoMoveStore(&out, true)
 	if !strings.Contains(out.String(), "a telemetry collector (pid") {
@@ -109,7 +106,7 @@ func TestAutoMoveStore_LiveCollectorRecordKeepsTheOldFolder(t *testing.T) {
 	if err := gone.Run(); err != nil {
 		t.Fatal(err)
 	}
-	writeCollectorLease(t, p.code, gone.Process.Pid)
+	writeSessionCollectorPID(t, p.code, gone.Process.Pid)
 	out.Reset()
 	autoMoveStore(&out, true)
 	if _, err := os.Stat(filepath.Join(p.code, ".wipnote")); err == nil {
@@ -118,7 +115,7 @@ func TestAutoMoveStore_LiveCollectorRecordKeepsTheOldFolder(t *testing.T) {
 }
 
 // A process that holds a file of the old folder open for append across a
-// launch loses no line, as long as a collector lease names it. The app store's
+// launch loses no line, as long as a session's collector pid file names it. The app store's
 // copy takes each tail, and no rescue copy is made.
 func TestAutoMoveStore_OpenAppendFileLosesNoLine(t *testing.T) {
 	p := inRepoStoreProject(t)
@@ -136,7 +133,7 @@ func TestAutoMoveStore_OpenAppendFileLosesNoLine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = w.Process.Kill() })
-	writeCollectorLease(t, p.code, w.Process.Pid)
+	writeSessionCollectorPID(t, p.code, w.Process.Pid)
 	time.Sleep(100 * time.Millisecond)
 	var out bytes.Buffer
 	autoMoveStore(&out, false) // an ordinary command copies the store

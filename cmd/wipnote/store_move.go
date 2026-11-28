@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/observe/otel/collector"
 	"github.com/spf13/cobra"
 )
 
@@ -285,6 +286,9 @@ func moveStore(w io.Writer, p storeMovePlan) (string, error) {
 	}
 	fmt.Fprintf(w, "Copied %d file(s) into %s.\nwipnote now uses that store for %s.\n", len(files), filepath.Join(root, ".wipnote"), code)
 	dropMovedStoreIntents(w, code, p.rel)
+	// A collector that runs keeps its port. With its lease in the app store, a
+	// launch after the move attaches to it and starts no second one.
+	collector.AdoptSharedRecord(filepath.Dir(src), root)
 	return root, nil
 }
 

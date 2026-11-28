@@ -95,6 +95,12 @@ func TestDelegationLedger_RunThatEndsAfterTheMoveIsClosed(t *testing.T) {
 	if _, err := os.Stat(old); err == nil {
 		t.Fatalf("setup: the launch kept the old folder:\n%s", out.String())
 	}
+	if open, ok := ledger.ReadOpen(); !ok || len(open.Interactive())+len(mustAll(t, ledger)) == 0 {
+		t.Error("a read through the old path finds no row after the move")
+	}
+	if _, ok, _ := ledger.Get(row.ID); !ok {
+		t.Error("Get through the old path does not find the row after the move")
+	}
 	if err := ledger.Close(row.ID, delegationledger.CloseInfo{Reason: delegationledger.EndStop}); err != nil {
 		t.Fatalf("close after the move: %v", err)
 	}
@@ -116,5 +122,40 @@ func TestDelegationLedger_RunThatEndsAfterTheMoveIsClosed(t *testing.T) {
 	}
 	if _, err := os.Stat(old); err == nil {
 		t.Error("the open made the old store folder again")
+	}
+}
+
+func mustAll(t *testing.T, s *delegationledger.Store) []delegationledger.Record {
+	t.Helper()
+	recs, err := s.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return recs
+}
+
+// A staged version is kept when the old folder is already gone from disk and
+// only the index holds the store.
+func TestAutoMoveStore_StagedVersionIsKeptWhenTheFolderIsGone(t *testing.T) {
+	p := inRepoStoreProject(t)
+	extGit(t, p.code, "stash", "-q")
+	var out bytes.Buffer
+	autoMoveStore(&out, false)
+	rel := ".wipnote/features/feat-77777777.html"
+	if err := os.WriteFile(filepath.Join(p.code, rel), []byte(featureRecord("feat-77777777", " data-status=\"staged-only\"")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	extGit(t, p.code, "add", rel)
+	if err := os.RemoveAll(filepath.Join(p.code, ".wipnote")); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	autoMoveStore(&out, true)
+	kept, _ := filepath.Glob(filepath.Join(paths.ShadowRootFor(p.code), storeRescueDir, "*", "*-staged", "features", "feat-77777777.html"))
+	if len(kept) != 1 || !strings.Contains(mustRead(t, kept[0]), "staged-only") {
+		t.Errorf("the staged version is not in the rescue folder (%d file(s)):\n%s", len(kept), out.String())
+	}
+	if tracked := extGit(t, p.code, "ls-files", ".wipnote"); tracked != "" {
+		t.Errorf("the project still tracks store files:\n%s", tracked)
 	}
 }

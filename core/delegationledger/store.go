@@ -39,7 +39,7 @@ func NewStore(wipnoteDir string) *Store {
 // the app store while a delegate run is under way (feat-b153fe64). A write to
 // the path the run resolved at its start then found no ledger: the run's end
 // was never recorded, and the lock file made the old folder again. So every
-// write resolves the store again. s itself never changes.
+// write and every read resolves the store again. s itself never changes.
 func (s *Store) current() *Store {
 	if dir := paths.MovedStoreDir(s.wipnoteDir); dir != s.wipnoteDir {
 		return NewStore(dir)
@@ -59,7 +59,10 @@ func (s *Store) RelPath() string {
 }
 
 // ReadAll returns every run ordered by start. A missing ledger is empty.
-func (s *Store) ReadAll() ([]Record, error) {
+func (s *Store) ReadAll() ([]Record, error) { return s.current().readAll() }
+
+// readAll reads the ledger at s.path, with no look for a moved store.
+func (s *Store) readAll() ([]Record, error) {
 	recs, err := ReadFile(s.path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -104,7 +107,7 @@ func (s *Store) Open(r Record) (Record, error) {
 	release := filelock.Guard(s.path)
 	defer release()
 
-	existing, err := s.ReadAll()
+	existing, err := s.readAll()
 	if err != nil {
 		return Record{}, err
 	}
@@ -223,7 +226,7 @@ func (s *Store) update(runID, action string, mutate func(*Record) bool) error {
 	release := filelock.Guard(s.path)
 	defer release()
 
-	records, err := s.ReadAll()
+	records, err := s.readAll()
 	if err != nil {
 		return err
 	}

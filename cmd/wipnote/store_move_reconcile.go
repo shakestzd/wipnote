@@ -40,15 +40,17 @@ type oldStoreReconciler struct {
 // and is copied to the rescue folder otherwise. The app store's copy is never
 // overwritten. On an error the caller must leave src and the index alone.
 func (r *oldStoreReconciler) reconcile(gitTop, src string) error {
+	r.folders++
+	label := fmt.Sprintf("%d-%s", r.folders, filepath.Base(filepath.Dir(src)))
 	if _, err := os.Stat(src); err != nil {
-		return nil // only the index holds the store, and git history keeps that
+		// Only the index holds the store. Git history keeps what HEAD has, and
+		// a staged version is in no commit.
+		return r.keepStagedVersions(gitTop, src, label, storeFileCounts{})
 	}
 	files, err := storeMoveFiles(src)
 	if err != nil {
 		return err
 	}
-	r.folders++
-	label := fmt.Sprintf("%d-%s", r.folders, filepath.Base(filepath.Dir(src)))
 	var inHead map[string]bool
 	var n storeFileCounts
 	for _, rel := range files {
@@ -73,7 +75,15 @@ func (r *oldStoreReconciler) reconcile(gitTop, src string) error {
 		r.settle(from)
 		n.rescued++
 	}
+	return r.keepStagedVersions(gitTop, src, label, n)
+}
+
+// keepStagedVersions ends a reconcile of src: it rescues the staged versions
+// that no file holds, then reports n. A folder that a process still writes to
+// is left for the launch that removes it.
+func (r *oldStoreReconciler) keepStagedVersions(gitTop, src, label string, n storeFileCounts) error {
 	if !r.live {
+		var err error
 		if n.staged, err = r.rescueStagedVersions(gitTop, src, label+"-staged"); err != nil {
 			return fmt.Errorf("store move: keep a staged version in the rescue folder: %w; %s and the git index were left as they are", err, src)
 		}
