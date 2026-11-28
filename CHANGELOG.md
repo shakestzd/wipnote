@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `wipnote web fetch <url>` reads a web page whole, converts it to Markdown and keeps a dated copy in `~/.wipnote/web`. A later fetch reuses a fresh copy and asks the server about an old one. `wipnote web find`, `list`, `show` and `forget` search and manage the copies. The agents' research guidance now tells them to read pages this way (feat-a793b78b).
 - `wipnote delegate run -- agy -p PROMPT` runs the Antigravity CLI as a recorded one-shot delegation, with a ledger row (harness `antigravity-print`), a run folder and the answer in the report (feat-e014b05b).
 
 ### Fixed

@@ -45,6 +45,7 @@ Quick commands for finding work items and checking project state.
 | `wip` | `wipnote wip` | Show all in-progress work items |
 | `status` | `wipnote status` | Quick project status summary |
 | `snapshot` | `wipnote snapshot [--summary]` | Full project overview with counts and details |
+| `web` | `wipnote web fetch <url>` | Read a web page whole and keep a dated copy; `web find`, `list`, `show`, `forget` manage the copies |
 
 ---
 
