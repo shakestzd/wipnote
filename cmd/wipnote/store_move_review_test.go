@@ -10,7 +10,7 @@ import (
 	"github.com/shakestzd/wipnote/core/paths"
 )
 
-// Regression tests for findings 4 to 9, 11 and 12 of the PR 390 review
+// Regression tests for findings 4 to 12 of the PR 390 review
 // (feat-b153fe64). Each test states the behaviour the review asked for.
 
 func writeHook(t *testing.T, repo, name, marker string) {
@@ -162,6 +162,34 @@ func TestAutoMoveStore_HonoursProjectDirOverride(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(p.code, ".wipnote")); err != nil {
 		t.Errorf("the launcher deleted the working directory's store: %v", err)
+	}
+}
+
+// Finding 10: a launch from a linked worktree untracks the store in that
+// worktree only. It makes no commit on the main checkout's branch.
+func TestAutoMoveStore_WorktreeLaunchLeavesMainBranchAlone(t *testing.T) {
+	p := inRepoStoreProject(t)
+	extGit(t, p.code, "stash", "-q")
+	wt := filepath.Join(p.base, "wt")
+	extGit(t, p.code, "worktree", "add", "-q", "-b", "wt", wt)
+	head := extGit(t, p.code, "rev-parse", "main")
+	t.Chdir(wt)
+	var out bytes.Buffer
+	autoMoveStore(&out, true)
+	if now := extGit(t, p.code, "rev-parse", "main"); now != head {
+		t.Errorf("the launch from the worktree committed on main: %s\n%s", extGit(t, p.code, "log", "-1", "--format=%s", "main"), out.String())
+	}
+	if _, err := os.Stat(filepath.Join(p.code, ".wipnote", "config.json")); err != nil {
+		t.Errorf("the main checkout's folder did not stay: %v", err)
+	}
+	if got := extGit(t, wt, "log", "-1", "--format=%s"); got != untrackStoreMessage {
+		t.Errorf("the worktree's branch has no untrack commit, HEAD is %q", got)
+	}
+	// A later launch in the main checkout removes its folder.
+	t.Chdir(p.code)
+	autoMoveStore(&out, true)
+	if _, err := os.Stat(filepath.Join(p.code, ".wipnote")); err == nil {
+		t.Errorf("the launch in the main checkout left its folder:\n%s", out.String())
 	}
 }
 

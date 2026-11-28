@@ -150,8 +150,8 @@ func runStoreMove(w io.Writer, dryRun, untrack bool) error {
 }
 
 // removeOldStore takes the old store folder out of the project: out of the
-// index and the working tree of each checkout of the project's repo, off the
-// disk elsewhere. Every file in a folder is accounted for first (see
+// index and the working tree of the checkout the command runs in, off the
+// disk outside git. Every file in a folder is accounted for first (see
 // oldStoreReconciler), and a failure there leaves the folder and the index as
 // they are. busy is called for a checkout that cannot take a commit now.
 func removeOldStore(w io.Writer, p storeMovePlan, busy func(top, reason string) error) error {
@@ -390,7 +390,7 @@ func excludeStoreFolder(top, rel string) {
 // (feat-b153fe64). Every wipnote command copies the store to the app store the
 // first time it runs in such a project, so no command writes to the project's
 // branches again. A launcher (removeOld) also untracks the old folder in the
-// main checkout and in the checkout it runs in, and deletes it. A branch that
+// checkout it runs in, and deletes it. A branch that
 // still tracks the folder is untracked the first time a launch finds it
 // checked out. Nothing here may stop the command, so every problem is a
 // notice on w.

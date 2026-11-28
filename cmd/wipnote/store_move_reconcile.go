@@ -149,24 +149,24 @@ func unmodifiedTrackedFiles(top, src string) map[string]bool {
 }
 
 // projectCheckouts lists the checkouts of the project's own repository that a
-// run may take the old store out of: the main checkout and, when it is a
-// linked worktree, the checkout the command runs in. A checkout of another
-// repository (a submodule, a nested clone) is never touched. One notice
-// names its store folder.
+// run may take the old store out of. From a linked worktree that is only the
+// worktree: a commit on the main checkout's branch would land where the user
+// is not working (PR 390 finding 10). A launch in the main checkout removes
+// its folder. A checkout of another repository (a submodule, a nested clone)
+// is never touched. One notice names its store folder.
 func projectCheckouts(w io.Writer, p storeMovePlan) []string {
-	tops := []string{p.code}
 	top := checkoutTop(p.cwd)
 	if top == p.code {
-		return tops
+		return []string{p.code}
 	}
 	mine, merr := gitCommonDir(p.code)
 	if theirs, terr := gitCommonDir(top); merr == nil && terr == nil && mine == theirs {
-		return append(tops, top)
+		return []string{top}
 	}
 	if store := nearestStoreFolder(p.cwd, top, p.rel); store != "" {
 		fmt.Fprintf(w, "%s belongs to another git repository than %s. wipnote did not move it: it made no commit there and deleted nothing.\n", store, p.code)
 	}
-	return tops
+	return []string{p.code}
 }
 
 // nearestStoreFolder is the first .wipnote folder from cwd up to top, else the
