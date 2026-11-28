@@ -2,7 +2,15 @@ import { expect, test } from 'claude-code/testing'
 
 import { attentionSpans, fit, groupSpans } from '../hooks/model'
 
-const row = { id: 'a', type: 'wipnote:feature-coder', description: 'a much longer description', status: 'running', startedAt: 0, tools: 3, lastTool: 'Read a.ts' }
+const row = {
+  id: 'a',
+  type: 'wipnote:feature-coder',
+  description: 'a much longer description',
+  status: 'running',
+  startedAt: 0,
+  tools: 3,
+  lastTool: 'Read a.ts',
+}
 
 test('work item and attention rows never pass the band width', async () => {
   const lines = [
@@ -19,7 +27,9 @@ test('work item and attention rows never pass the band width', async () => {
   expect(text(lines[2]!)).not.toContain('↳')
   expect(text(lines[3]!)).toContain('one call running for 6m40s  a much longer description  ↳ Read a.ts')
   for (const spans of lines) {
-    const cut = fit(spans, 40).map(s => s.text).join('')
+    const cut = fit(spans, 40)
+      .map(s => s.text)
+      .join('')
     expect([...cut].length).toBeLessThanOrEqual(40)
     expect(cut.endsWith('…')).toBe(true)
   }

@@ -1,12 +1,12 @@
 import type { On } from 'claude-code'
-import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
-import { GROUP_LABELS, groupOf, runSpans } from '../hooks/model'
-import { firstLine, parseLedger, rowOf, visibleRuns, RUN_KEEP_MS } from '../hooks/runs'
+import { GROUP_LABELS, groupOf, runState } from '../hooks/model'
 import type { FolderFacts, LedgerRow } from '../hooks/runs'
+import { firstLine, parseLedger, RUN_KEEP_MS, rowOf, runsText, visibleRuns } from '../hooks/runs'
 import type { RunRow } from '../types'
-import { FILES, GROUPS, GROUP_LABELS as GO_LABELS, ROOT, T0 } from './fixtures/runs'
+import { FILES, GROUP_LABELS as GO_LABELS, ROOT, T0 } from './fixtures/runs'
 import { memFs, under } from './memfs'
 
 // The fixture is written by the Go run store, ledger and renderers
@@ -25,11 +25,16 @@ const ABOVE = {
   props: { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 160, scroll: { offset: 0, bodyRows: 19 }, view: {} },
 } as const
 
-const text = (spans: { text: string }[]) => spans.map(span => span.text).join('')
-
 test('the ledger gives each run its mode, harness and name; a swept or bad row is kept apart', () => {
   const rows = parseLedger(LEDGER)
-  expect([...rows.keys()].sort()).toEqual(['dlg-0a0000000001', 'dlg-0a0000000002', 'dlg-0a0000000003', 'dlg-0a0000000004', 'dlg-0a0000000005', 'dlg-0a0000000007'])
+  expect([...rows.keys()].sort()).toEqual([
+    'dlg-0a0000000001',
+    'dlg-0a0000000002',
+    'dlg-0a0000000003',
+    'dlg-0a0000000004',
+    'dlg-0a0000000005',
+    'dlg-0a0000000007',
+  ])
   expect(rows.get('dlg-0a0000000003')).toMatchObject({ mode: 'interactive', harness: 'codex', name: 'w1', closed: false })
   expect(rows.get('dlg-0a0000000002')?.label).toBe('band "review" & <check>')
   expect(rows.get('dlg-0a0000000005')).toMatchObject({ closed: true, endReason: 'stop', exit: undefined })
@@ -46,14 +51,31 @@ test("a run's line is the first non-blank line of last.md, without its Markdown 
 })
 
 const row = (over: Partial<RunRow>): RunRow => ({
-  id: 'dlg-000000000001', title: 't', harness: 'codex', mode: 'oneshot', state: 'live', status: 'running', group: 'working', answer: '', ...over,
+  id: 'dlg-000000000001',
+  title: 't',
+  harness: 'codex',
+  mode: 'oneshot',
+  state: 'live',
+  status: 'running',
+  group: 'working',
+  answer: '',
+  ...over,
 })
 
 test('every delegate state maps to the Overview group Go maps it to; an unknown state has none', () => {
   const want: Record<string, string> = {
-    starting: 'working', ready: 'idle', working: 'working', question: 'waiting_on_you', done: 'ready_for_review',
-    idle_no_result: 'waiting_on_you', idle_shell: 'working', blocked: 'waiting_on_you', gone: 'waiting_on_you',
-    running: 'working', ended: 'resolved', failed: 'waiting_on_you',
+    starting: 'working',
+    ready: 'idle',
+    working: 'working',
+    question: 'waiting_on_you',
+    done: 'ready_for_review',
+    idle_no_result: 'waiting_on_you',
+    idle_shell: 'working',
+    blocked: 'waiting_on_you',
+    gone: 'waiting_on_you',
+    running: 'working',
+    ended: 'resolved',
+    failed: 'waiting_on_you',
   }
   for (const [state, group] of Object.entries(want)) expect(groupOf(state)).toBe(group)
   for (const state of ['', 'bogus', 'live']) expect(groupOf(state)).toBeUndefined()
@@ -61,7 +83,15 @@ test('every delegate state maps to the Overview group Go maps it to; an unknown 
 })
 
 test("a row's state is Go's: an open worker's observed state, a one-shot's running, and failed or gone once ended", () => {
-  const ledger = (over: Partial<LedgerRow>): LedgerRow => ({ mode: 'interactive', harness: 'codex', name: 'w1', label: '', closed: false, endReason: '', ...over })
+  const ledger = (over: Partial<LedgerRow>): LedgerRow => ({
+    mode: 'interactive',
+    harness: 'codex',
+    name: 'w1',
+    label: '',
+    closed: false,
+    endReason: '',
+    ...over,
+  })
   const facts = (over: Partial<FolderFacts>): FolderFacts => ({ label: 'l', answer: '', ...over })
   const of = (f: Partial<FolderFacts>, l: Partial<LedgerRow>) => {
     const { status, group } = rowOf('dlg-000000000001', facts(f), ledger(l))
@@ -86,28 +116,19 @@ test('live runs always show; an ended run shows for RUN_KEEP_MS after it ended',
   expect(visibleRuns([old, fresh, live], NOW).map(one => one.id)).toEqual(['a', 'b'])
 })
 
-test('a row says live or ended, and how an ended run ended', () => {
-  expect(text(runSpans(row({ title: 'w1', mode: 'interactive' })))).toMatch(/⇄ w1 +codex · interactive +● live/)
-  expect(text(runSpans(row({ state: 'ended', exit: 0 })))).toMatch(/✔ ended/)
-  expect(text(runSpans(row({ state: 'ended', exit: 2 })))).toMatch(/✘ ended exit 2/)
-  expect(text(runSpans(row({ state: 'ended', reason: 'stop' })))).toMatch(/■ ended \(stop\)/)
-  expect(text(runSpans(row({ state: 'ended', exit: 0 })))).not.toMatch(/live/)
-  expect(text(runSpans(row({})))).not.toMatch(/ended/)
-  expect(text(runSpans(row({ status: 'question', group: 'waiting_on_you' })))).toMatch(/● live +Waiting on you/)
-  expect(text(runSpans(row({ state: 'ended', exit: 0, status: 'ended', group: 'resolved' })))).toMatch(/✔ ended +Resolved/)
-  expect(text(runSpans(row({})))).toMatch(/● live +Working/)
-  expect(text(runSpans(row({})))).not.toMatch(/Waiting on you|Resolved/)
+test('a run says live or ended, and how an ended run ended', () => {
+  expect(runState(row({}))[0]).toBe('● live')
+  expect(runState(row({ state: 'ended', exit: 0 }))[0]).toBe('✔ ended')
+  expect(runState(row({ state: 'ended', exit: 2 }))[0]).toBe('✘ ended exit 2')
+  expect(runState(row({ state: 'ended', reason: 'stop' }))[0]).toBe('■ ended (stop)')
 })
 
-// The fixture's titles, by run id, for the rows list reports.
-const TITLES: Record<string, string> = {
-  'dlg-0a0000000001': 'Find the tsconfig base',
-  'dlg-0a0000000002': 'band "review" & <check>',
-  'dlg-0a0000000003': 'w1',
-  'dlg-0a0000000004': 'Fix the tests',
-  'dlg-0a0000000005': 'w2',
-}
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+test("the band's runs segment counts live, waiting and ended runs, and is empty with none", () => {
+  expect(runsText([])).toBe('')
+  expect(runsText([row({})])).toBe('1 live')
+  expect(runsText([row({}), row({ group: 'waiting_on_you' }), row({ state: 'ended', exit: 0 })])).toBe('2 live · 1 waiting on you · 1 ended')
+  expect(runsText([row({ state: 'ended', exit: 2, group: 'waiting_on_you' })])).toBe('1 waiting on you · 1 ended')
+})
 
 /** Starts a session whose project is the fixture's, outside git and herdr, with the band above the prompt. */
 async function start($: Engine, on: On, rel: Record<string, string>) {
@@ -127,25 +148,14 @@ async function start($: Engine, on: On, rel: Record<string, string>) {
   return { clock, fs, argv }
 }
 
-test('Go-written run folders show one row per run, live and ended, outside git and herdr', { timeoutMs: 20_000 }, async ($, on) => {
+test('Go-written run folders show as one count segment, never one row per run, outside git and herdr', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, argv } = await start($, on, FILES)
   await clock.advance(2000)
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...ABOVE, surface })
-    const has = async (re: RegExp) => expect(await ui.find({ type: 'Text', text: re })).toBeDefined()
-    await has(/⇄ w1 +codex · interactive +● live +Waiting on you +Working on it\./)
-    await has(/⇄ band "review" & <check> +codex · oneshot +● live +Working/)
-    await has(/⇄ Find the tsconfig base +claude-print · oneshot +✔ ended +Resolved +`tsconfig\.json` extends/)
-    await has(/⇄ Fix the tests +ccx · oneshot +✘ ended exit 2 +Waiting on you +ccx: failed in 3s/)
-    await has(/⇄ w2 +claude · interactive +■ ended \(stop\) +Resolved +Summary/)
-    await has(/⇄ orphan run +● live +Working/)
-    // The band shows the group list gives the same run (GROUPS, from Go's list).
-    for (const [id, title] of Object.entries(TITLES)) {
-      const label = GO_LABELS[GROUPS[id] ?? ''] ?? 'no group'
-      await has(new RegExp(`⇄ ${escape(title)}  .*  ${escape(label)}(?:  |$)`))
-    }
-    expect(await ui.findAll({ type: 'Text', text: /⇄ w1 / })).toHaveLength(1) // one row per run, not per pane or writer
-    expect(await ui.find({ type: 'Text', text: /dlg-0a0000000007|not-a-run|noise/ })).toBeUndefined()
+    // …02, …03 and …06 are live; …03 and the failed …04 wait on the person; …01, …04 and …05 ended.
+    expect(await ui.find({ type: 'Text', text: /⇄ 3 live · 2 waiting on you · 3 ended/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /⇄ w1|Working on it|orphan run|dlg-0a0000000007|not-a-run|noise/ })).toBeUndefined()
     await ui.unmount()
   }
   expect(argv.some(args => args.some(arg => /herdr/.test(arg)))).toBe(false)
@@ -155,7 +165,7 @@ test('the view never writes: it only lists and reads, and the files stay as Go w
   const { clock, fs } = await start($, on, FILES)
   await clock.advance(5000)
   const ui = await $.ui.mount({ ...ABOVE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /⇄ w1 / })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /⇄ 3 live/ })).toBeDefined()
   await ui.unmount()
   const kinds = new Set(fs.ops.map(one => one.op))
   expect(kinds.has('fs.list') && kinds.has('fs.read')).toBe(true) // the log sees the reader's ops
@@ -171,13 +181,12 @@ test('a run folder Go writes while the band is up shows within 2 s', { timeoutMs
   const { clock, fs } = await start($, on, first)
   await clock.advance(2000)
   const before = await $.ui.mount({ ...ABOVE, surface: 'terminal' })
-  expect(await before.find({ type: 'Text', text: /⇄ w1 / })).toBeDefined()
-  expect(await before.find({ type: 'Text', text: /orphan run/ })).toBeUndefined()
+  expect(await before.find({ type: 'Text', text: /⇄ 2 live/ })).toBeDefined()
   await before.unmount()
   for (const path of later) fs.files.set(`${ROOT}/${path}`, FILES[path] ?? '')
   await clock.advance(2000)
   const after = await $.ui.mount({ ...ABOVE, surface: 'terminal' })
-  expect(await after.find({ type: 'Text', text: /⇄ orphan run +● live/ })).toBeDefined()
+  expect(await after.find({ type: 'Text', text: /⇄ 3 live/ })).toBeDefined()
   await after.unmount()
 })
 
@@ -188,8 +197,7 @@ test('a live run that ends shows ended at the next refresh', { timeoutMs: 20_000
   fs.files.set(`${ROOT}/${RUNS}/dlg-0a0000000006/exit`, '0\n')
   await clock.advance(2000)
   const ui = await $.ui.mount({ ...ABOVE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /⇄ orphan run +✔ ended/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /⇄ orphan run +● live/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /⇄ 2 live · 2 waiting on you · 4 ended/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -208,11 +216,11 @@ test("from a linked worktree the runs are the main checkout's, as wipnote's CLI 
   await $.command.run({ command: 'orchestra', args: 'above' } as never)
   await clock.advance(2000)
   const ui = await $.ui.mount({ ...ABOVE, surface: 'terminal' })
-  expect(await ui.find({ type: 'Text', text: /⇄ w1 +codex · interactive +● live/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /⇄ 3 live/ })).toBeDefined()
   await ui.unmount()
 })
 
-test('with no .wipnote/ anywhere up from the session, the band shows no run rows', { timeoutMs: 20_000 }, async ($, on) => {
+test('with no .wipnote/ anywhere up from the session, the band shows no runs segment', { timeoutMs: 20_000 }, async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   memFs(on, '/other', FILES, NOW)
   on('session.start', (_$, e) => ({ cwd: e.cwd }))

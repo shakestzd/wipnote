@@ -79,8 +79,7 @@ export function elapsed(ms: number): string {
   return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}m`
 }
 
-export const isLive = (status: string) =>
-  status === 'running' || status === 'pending' || status === 'waiting' || status === 'idle'
+export const isLive = (status: string) => status === 'running' || status === 'pending' || status === 'waiting' || status === 'idle'
 
 /** `claude-opus-5-5[1m]` → `Opus 5.5 1M`; anything unrecognized passes through. */
 export function modelLabel(id: string): string {
@@ -177,7 +176,10 @@ export function needsAttention(rows: readonly AgentRow[], now: number): Attentio
 
 /** One work item's row: its title and step progress, then its agents by state. */
 export function groupSpans(group: ItemGroup, title: string, steps: string): Span[] {
-  const spans: Span[] = [{ text: '   ▸ ', dim: true }, { text: title, color: '#af87ff', bold: true }]
+  const spans: Span[] = [
+    { text: '   ▸ ', dim: true },
+    { text: title, color: '#af87ff', bold: true },
+  ]
   if (steps !== '') spans.push({ text: ` ${steps}`, dim: true })
   const counts: [number, string, string][] = [
     [group.running, '● {n} running', '#5fd7ff'],
@@ -320,9 +322,7 @@ export function showArgv(id: string): string[] | undefined {
 }
 
 /** A work item's title, status, track and step progress from `wipnote <kind> show --format json`. */
-export function parseItemJson(
-  text: string,
-): { title: string; status: string; trackId?: string; stepsDone?: number; stepsTotal?: number } | undefined {
+export function parseItemJson(text: string): { title: string; status: string; trackId?: string; stepsDone?: number; stepsTotal?: number } | undefined {
   try {
     const item = JSON.parse(text) as {
       title?: unknown
@@ -415,36 +415,14 @@ export const GROUP_LABELS: Record<string, string> = {
   resolved: 'Resolved',
 }
 
-const GROUP_COLORS: Record<string, string> = {
-  working: '#5fd7ff',
-  waiting_on_you: '#ffaf00',
-  ready_for_review: '#af87ff',
-  landing: '#5fafff',
-  idle: '#8a8a8a',
-  resolved: '#5faf00',
-}
-
 /** A delegate state's Overview group; undefined for a state Go does not define. */
 export function groupOf(state: string): string | undefined {
   return Object.hasOwn(STATE_GROUPS, state) ? STATE_GROUPS[state] : undefined
 }
 
-/** A delegate run's state as the band says it: live, or ended and how. */
-function runState(row: RunRow): [string, string] {
-  if (row.state === 'live') return ['● live', '#5fd7ff']
-  if (row.exit === undefined) return [`■ ended${row.reason ? ` (${row.reason})` : ''}`, '#d75f00']
-  return row.exit === 0 ? ['✔ ended', '#5faf00'] : [`✘ ended exit ${row.exit}`, '#d70000']
-}
-
-/** One delegate run's row: its name or label, harness and mode, state, Overview group, and the first line of its last.md. */
-export function runSpans(row: RunRow): Span[] {
-  const [state, color] = runState(row)
-  const spans: Span[] = [{ text: '   ⇄ ', color: '#87afd7' }, { text: clip(row.title, 40), color: '#87afd7', bold: true }]
-  const meta = [row.harness, row.mode].filter(Boolean).join(' · ')
-  if (meta !== '') spans.push({ text: `  ${meta}`, dim: true })
-  spans.push({ text: `  ${state}`, color })
-  const group = GROUP_LABELS[row.group]
-  if (group !== undefined) spans.push({ text: `  ${group}`, color: GROUP_COLORS[row.group], bold: true })
-  if (row.answer !== '') spans.push({ text: `  ${row.answer}`, dim: true, italic: true })
-  return spans
+/** A delegate run's state in words (live, or ended and how) and the theme colour the Runs pane draws it in. */
+export function runState(row: RunRow): [string, string] {
+  if (row.state === 'live') return ['● live', 'suggestion']
+  if (row.exit === undefined) return [`■ ended${row.reason ? ` (${row.reason})` : ''}`, 'warning']
+  return row.exit === 0 ? ['✔ ended', 'success'] : [`✘ ended exit ${row.exit}`, 'error']
 }

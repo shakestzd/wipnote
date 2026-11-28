@@ -87,3 +87,22 @@ jobs:
         run: |
           export TMPDIR=/tmp
           go test -short -run 'TestParallelHarnessLineage|TestParallelHarness_MainStaysClean|TestMultiHarnessIngestion' ./cmd/wipnote/
+
+  # The mods' TypeScript is checked by Biome (feat-f3c1d222): lint, format and
+  # import order. The version is pinned in mods/package-lock.json.
+  mods-biome:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mods
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mods/package-lock.json
+      - name: Install Biome
+        run: npm ci
+      - name: Biome
+        run: npm run ci

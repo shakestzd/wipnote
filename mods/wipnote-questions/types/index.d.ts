@@ -18,9 +18,7 @@ export type QuestionRow = {
 export type Answer = { key: string } | { text: string }
 
 /** The list the pane shows, or why it cannot show it. */
-export type Listing =
-  | { state: 'loaded'; rows: QuestionRow[]; at: number }
-  | { state: 'failed'; reason: string; at: number }
+export type Listing = { state: 'loaded'; rows: QuestionRow[]; at: number } | { state: 'failed'; reason: string; at: number }
 
 declare module 'claude-code' {
   interface PluginState {

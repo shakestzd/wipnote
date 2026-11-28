@@ -29,6 +29,10 @@ export type LedgerRow = {
   endedAt?: number
   exit?: number
   endReason: string
+  /** The work item the run was started for, or empty. */
+  workItem: string
+  /** The model the ledger records, or empty. */
+  model: string
 }
 
 const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
@@ -72,6 +76,8 @@ export function parseLedger(html: string): Map<string, LedgerRow> {
       endedAt: Number.isNaN(ended) ? undefined : ended,
       exit: /^-?\d+$/.test(exit ?? '') ? Number(exit) : undefined,
       endReason: endReason ?? '',
+      workItem: get('work-item'),
+      model: get('model'),
     })
   }
   return rows
@@ -80,7 +86,10 @@ export function parseLedger(html: string): Map<string, LedgerRow> {
 /** The first non-blank line of last.md, without a heading's `#`s or a quote's `>`. */
 export function firstLine(md: string): string {
   const line = md.split('\n').find(one => one.trim() !== '') ?? ''
-  return line.trim().replace(/^(?:#{1,6}\s+|>\s*)+/, '').trim()
+  return line
+    .trim()
+    .replace(/^(?:#{1,6}\s+|>\s*)+/, '')
+    .trim()
 }
 
 /** What one run folder holds. */
@@ -112,7 +121,7 @@ export function statusOf(ended: boolean, exit: number | undefined, facts: Folder
   return exit !== undefined && exit !== 0 ? 'failed' : 'ended'
 }
 
-/** The band's row for one run: its folder's files, and its ledger row when there is one. */
+/** The row for one run: its folder's files, and its ledger row when there is one. */
 export function rowOf(id: string, facts: FolderFacts, ledger?: LedgerRow): RunRow {
   const ended = facts.exit !== undefined || ledger?.closed === true
   const exit = facts.exit ?? ledger?.exit
@@ -132,6 +141,8 @@ export function rowOf(id: string, facts: FolderFacts, ledger?: LedgerRow): RunRo
     ...(facts.startedAt !== undefined ? { startedAt: facts.startedAt } : {}),
     ...(ended && endedAt !== undefined ? { endedAt } : {}),
     answer: facts.answer,
+    ...(ledger?.workItem ? { workItem: ledger.workItem } : {}),
+    ...(ledger?.model ? { model: ledger.model } : {}),
   }
 }
 
@@ -139,9 +150,7 @@ export function rowOf(id: string, facts: FolderFacts, ledger?: LedgerRow): RunRo
 export function visibleRuns(rows: readonly RunRow[], now: number): RunRow[] {
   const live = rows.filter(one => one.state === 'live').sort((a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0))
   const endOf = (one: RunRow) => one.endedAt ?? one.startedAt ?? 0
-  const ended = rows
-    .filter(one => one.state === 'ended' && now - endOf(one) < RUN_KEEP_MS)
-    .sort((a, b) => endOf(b) - endOf(a))
+  const ended = rows.filter(one => one.state === 'ended' && now - endOf(one) < RUN_KEEP_MS).sort((a, b) => endOf(b) - endOf(a))
   return [...live, ...ended]
 }
 
@@ -201,8 +210,7 @@ export const ledgerKey = (stat: { kind: string; size: number; mtimeMs: number } 
   stat === undefined || stat.kind !== 'file' ? undefined : `${stat.size}:${stat.mtimeMs}`
 
 /** The ledger as read: its rows, or none when it could not be read. */
-export const ledgerRead = (key: string, html: string | undefined): LedgerCache =>
-  html === undefined ? emptyLedger() : { key, rows: parseLedger(html) }
+export const ledgerRead = (key: string, html: string | undefined): LedgerCache => (html === undefined ? emptyLedger() : { key, rows: parseLedger(html) })
 
 /** What readRuns keeps between calls: the settled runs' facts and the ledger as last read. */
 export type RunCache = { settled: Map<string, FolderFacts>; ledger: LedgerCache }
@@ -224,4 +232,22 @@ export function runRow(id: string, facts: FolderFacts, cache: RunCache): RunRow 
   const row = rowOf(id, facts, cache.ledger.rows.get(id))
   if (row.state === 'ended') cache.settled.set(id, facts)
   return row
+}
+
+/** The most characters of a last.md the pane draws: a longer one is cut, and says so. */
+export const DETAIL_MAX = 20_000
+
+/** A run's whole last.md as the pane draws it: trimmed, and cut at DETAIL_MAX. */
+export function detailText(md: string): string {
+  const text = md.trim()
+  return [...text].length > DETAIL_MAX ? `${[...text].slice(0, DETAIL_MAX).join('')}\n\n… cut: wipnote delegate result prints the rest` : text
+}
+
+/** The band's one runs segment ("2 live · 1 waiting on you"), or empty with no run in view. */
+export function runsText(rows: readonly RunRow[]): string {
+  const live = rows.filter(one => one.state === 'live').length
+  const waiting = rows.filter(one => one.group === 'waiting_on_you').length
+  const ended = rows.length - live
+  const parts = [live > 0 ? `${live} live` : '', waiting > 0 ? `${waiting} waiting on you` : '', ended > 0 ? `${ended} ended` : '']
+  return parts.filter(Boolean).join(' · ')
 }

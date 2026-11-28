@@ -1,6 +1,21 @@
 import { expect, test } from 'claude-code/testing'
 
-import { CARD_TTL_MS, Latest, changedRefs, classifyExit, failureText, needsFetch, parseCard, parseWho, pickRefresh, refsInMessages, showArgv, splitRefs, stepBar, stepCount } from '../hooks/refs'
+import {
+  CARD_TTL_MS,
+  changedRefs,
+  classifyExit,
+  failureText,
+  Latest,
+  needsFetch,
+  parseCard,
+  parseWho,
+  pickRefresh,
+  refsInMessages,
+  showArgv,
+  splitRefs,
+  stepBar,
+  stepCount,
+} from '../hooks/refs'
 
 test('splits a closed wipnote-ref fence out of the text', () => {
   const md = 'Done.\n\n```wipnote-ref\nfeat-65bcc27c\n```\nThanks.'
@@ -34,7 +49,10 @@ test('maps id prefixes to the read-only show command', () => {
 
 // Shape captured from `wipnote feature show feat-03132978 --format json`.
 const SHOW = JSON.stringify({
-  id: 'feat-03132978', title: 'Add recommended answers', type: 'feature', status: 'in-progress',
+  id: 'feat-03132978',
+  title: 'Add recommended answers',
+  type: 'feature',
+  status: 'in-progress',
   steps: [
     { step_id: 'task-1', description: 'a', completed: true },
     { step_id: 'task-2', description: 'b', completed: false },

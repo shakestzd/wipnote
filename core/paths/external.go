@@ -42,6 +42,9 @@ type projectFile struct {
 	// checkout's top (".wipnote", or "sub/.wipnote" for a nested store). A later
 	// launch untracks that path on branches that still hold it.
 	MovedFrom string `json:"moved_from,omitempty"`
+	// MadeOn is machineMark() of the machine that made the store. Absent in a
+	// store made before the mark existed, or where the system gives no id.
+	MadeOn string `json:"made_on,omitempty"`
 }
 
 // Store origins recorded in project.json.

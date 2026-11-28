@@ -75,7 +75,7 @@ func main() {
 	provenance.SetCLIVersion(version)
 
 	selfHealGitdirIfStale()
-	root := buildRoot()
+	root := buildRootFor(os.Args[1:])
 	if err := root.Execute(); err != nil {
 		msg := err.Error()
 		// Cobra's "unknown command" error doesn't tell the agent what to do
@@ -86,6 +86,14 @@ func main() {
 		fmt.Fprintln(os.Stderr, msg)
 		os.Exit(1)
 	}
+}
+
+// buildRootFor is buildRoot with argv set as the command line, after the
+// launcher rewrite that forwards harness flags (forwardHarnessFlags).
+func buildRootFor(argv []string) *cobra.Command {
+	root := buildRoot()
+	root.SetArgs(forwardHarnessFlags(root, argv))
+	return root
 }
 
 // buildRoot constructs and returns a fully-registered root cobra command,
@@ -172,6 +180,12 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 	// into its herdr pane; the caller's run already did the session work.
 	case "run-pane":
 		return nil
+	// `wipnote store trust` edits Claude Code's config only. Its dry run promises to
+	// change nothing, so it writes no session row and no registry entry.
+	case "trust":
+		if p := cmd.Parent(); p != nil && p.Name() == "store" {
+			return nil
+		}
 	}
 	// `wipnote status --all` reads every registered project and must write
 	// nothing: no session row, no registry upsert (feat-715f1d4f).

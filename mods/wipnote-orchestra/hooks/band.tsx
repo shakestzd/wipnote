@@ -1,26 +1,10 @@
-
 import type { AgentRow, PromptInfo, RunRow, Tally, WorkCard, WorkCounts } from '../types'
 import type { Segment, Span } from './model'
+import { attentionSpans, clip, clockText, fit, groupByItem, groupSpans, isLive, limitSpans, lineSpans, needsAttention, tallyText, wrapSegments } from './model'
 import type { Elements } from './register'
-import { visibleRuns } from './runs'
-import { DEFAULT_VIEW, summaryText, visibleWork } from './workview'
+import { runsText, visibleRuns } from './runs'
 import type { WorkView } from './workview'
-import {
-  attentionSpans,
-  clip,
-  clockText,
-  fit,
-  groupByItem,
-  groupSpans,
-  isLive,
-  limitSpans,
-  lineSpans,
-  needsAttention,
-  runSpans,
-  tallyText,
-  wrapSegments,
-} from './model'
-
+import { DEFAULT_VIEW, summaryText, visibleWork } from './workview'
 
 export type BandData = {
   info: PromptInfo | null
@@ -38,7 +22,7 @@ export type BandData = {
   /** How much of the work-item block to draw. */
   view?: WorkView
   doing: string | null
-  /** The project's delegate runs (.wipnote/delegate/runs/), live and ended. */
+  /** The project's delegate runs (.wipnote/delegate/runs/), live and ended: the band counts them. */
   runs: RunRow[]
   at: number
   zone: string
@@ -94,17 +78,14 @@ function segmentsOf(
   asked: string | undefined,
   live: number,
   tally: string,
+  runs: string,
   clock: string,
 ): Segment[] {
   const out: Segment[] = []
   if (info !== null) {
     out.push({ text: ` ${info.dir} `, bg: '#0087af', fg: '#ffffff' })
     if (info.branch !== undefined) {
-      const marks = [
-        info.dirty > 0 ? `!${info.dirty}` : '',
-        info.ahead > 0 ? `⇡${info.ahead}` : '',
-        info.behind > 0 ? `⇣${info.behind}` : '',
-      ].filter(Boolean)
+      const marks = [info.dirty > 0 ? `!${info.dirty}` : '', info.ahead > 0 ? `⇡${info.ahead}` : '', info.behind > 0 ? `⇣${info.behind}` : ''].filter(Boolean)
       out.push({
         text: ` \uE0A0 ${info.branch}${marks.length > 0 ? ` ${marks.join(' ')}` : ''} `,
         bg: info.dirty > 0 ? '#d7af00' : '#5faf00',
@@ -122,6 +103,8 @@ function segmentsOf(
   out.push(...workSegments(work, cards, view, counts, asked))
   const agents = [live > 0 ? `◉ ${live} agent${live === 1 ? '' : 's'}` : '', tally].filter(Boolean).join(' · ')
   if (agents !== '') out.push({ text: ` ${agents} `, bg: '#005f87', fg: '#ffffff' })
+  // One segment for all delegate runs; /runs-pane lists them. Amber while one waits on the person.
+  if (runs !== '') out.push({ text: ` ⇄ ${runs} `, bg: runs.includes('waiting on you') ? '#af5f00' : '#00875f', fg: '#ffffff' })
   if (clock !== '') out.push({ text: ` \uF017 ${clock} `, bg: '#303030', fg: '#d0d0d0' })
   return out
 }
@@ -129,15 +112,26 @@ function segmentsOf(
 /**
  * The band's tree, or null with nothing to show; drawn above or below the prompt alike.
  * Claude Code's own agent panel lists every agent (and opens one with Enter), so the band adds
- * what it does not show: agents grouped by work item, the ones that need a look, and the
- * project's delegate runs (one row per run).
+ * what it does not show: agents grouped by work item, the ones that need a look, and one count
+ * segment for the project's delegate runs (the Runs pane lists them, /runs-pane).
  */
 export function drawBand({ Box, Text }: Elements, data: BandData, room: BandRoom) {
   const live = data.rows.filter(row => isLive(row.status)).length
   // The clock ends the usage-limits row; without that row (compact, or no limits known) it is a segment.
   const limits = room.isCompact ? [] : limitSpans(data.info?.limits ?? [], data.at, data.zone)
   const clock = data.at > 0 ? clockText(data.at, data.zone) : ''
-  const segs = segmentsOf(data.info, data.work, data.cards, data.view ?? DEFAULT_VIEW, data.counts, data.questions, live, tallyText(data.tally), limits.length > 0 ? '' : clock)
+  const segs = segmentsOf(
+    data.info,
+    data.work,
+    data.cards,
+    data.view ?? DEFAULT_VIEW,
+    data.counts,
+    data.questions,
+    live,
+    tallyText(data.tally),
+    runsText(visibleRuns(data.runs, data.at)),
+    limits.length > 0 ? '' : clock,
+  )
   if (segs.length === 0) return null
   if (limits.length > 0 && clock !== '') limits.push({ text: '   ' }, { text: `\uF017 ${clock}`, color: '#d0d0d0' })
 
@@ -166,8 +160,7 @@ export function drawBand({ Box, Text }: Elements, data: BandData, room: BandRoom
     const steps = it?.stepsTotal !== undefined ? `${it.stepsDone ?? 0}/${it.stepsTotal} steps` : ''
     return { key: `g-${group.item}`, spans: groupSpans(group, clip(it?.title ?? group.item, 40), steps) }
   })
-  const runs = visibleRuns(data.runs, data.at).map(run => ({ key: `r-${run.id}`, spans: runSpans(run) }))
-  const rows = [...flags, ...runs, ...groups]
+  const rows = [...flags, ...groups]
   // Rows past the room left: the last one that fits says how many more there are
   const fits = Math.max(0, room.maxRows - 1 - bar.length)
   const shown = rows.length > fits ? rows.slice(0, Math.max(0, fits - 1)) : rows

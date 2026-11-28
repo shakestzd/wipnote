@@ -31,7 +31,11 @@ export function splitRefs(markdown: string): Segment[] {
 }
 
 const KIND_COMMAND: Record<string, string> = {
-  feat: 'feature', bug: 'bug', spk: 'spike', trk: 'track', plan: 'plan',
+  feat: 'feature',
+  bug: 'bug',
+  spk: 'spike',
+  trk: 'track',
+  plan: 'plan',
 }
 
 /** The read-only CLI call that reports one work item as JSON. */
@@ -44,10 +48,12 @@ export function showArgv(id: string): string[] {
 export function parseCard(id: string, stdout: string): Card {
   const raw = JSON.parse(stdout) as Record<string, unknown>
   const steps = Array.isArray(raw.steps)
-    ? (raw.steps as Record<string, unknown>[]).map((s): Step => ({
-        description: String(s.description ?? ''),
-        completed: s.completed === true,
-      }))
+    ? (raw.steps as Record<string, unknown>[]).map(
+        (s): Step => ({
+          description: String(s.description ?? ''),
+          completed: s.completed === true,
+        }),
+      )
     : []
   return {
     id: String(raw.id ?? id),
@@ -84,6 +90,16 @@ export function changedRefs(command: string): string[] {
 
 /** How long a loaded or failed card is shown before it is fetched again. */
 export const CARD_TTL_MS = 60_000
+
+/** Ticks of the band's one-second clock between two refreshes of the band's cards. One refresh starts up to fifteen wipnote processes. */
+export const CARDS_EVERY_TICKS = 30
+
+/**
+ * On while a refresh of the band's cards runs. A tick that finds it on skips:
+ * slow wipnote calls stacked a new refresh on the old one in every open session
+ * and loaded the machine (bug-0672aef0).
+ */
+export const cardsBusy = { on: false }
 
 /**
  * Whether a card needs a (re)fetch: missing, or loaded/failed longer than the

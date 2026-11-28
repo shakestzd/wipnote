@@ -1,6 +1,28 @@
 import { expect, test } from 'claude-code/testing'
 
-import { applyWipnote, baseName, describeCall, limitSpans, lineSpans, localTime, modelLabel, pillIndent, wrapSegments, elapsed, parseGitStatus, shortDir, workItemIn, zoneOf, groupByItem, needsAttention, tallyText, clockText, keepFor, STALL_MS, FAILED_KEEP_MS } from '../hooks/model'
+import {
+  applyWipnote,
+  baseName,
+  clockText,
+  describeCall,
+  elapsed,
+  FAILED_KEEP_MS,
+  groupByItem,
+  keepFor,
+  limitSpans,
+  lineSpans,
+  localTime,
+  modelLabel,
+  needsAttention,
+  parseGitStatus,
+  pillIndent,
+  STALL_MS,
+  shortDir,
+  tallyText,
+  workItemIn,
+  wrapSegments,
+  zoneOf,
+} from '../hooks/model'
 
 test('tracks wipnote work items started and completed in shell commands', async () => {
   const started = applyWipnote([], 'wipnote feature start feat-1234abcd && wipnote bug start bug-99aa00ff')
@@ -32,8 +54,15 @@ test('shortens dirs and describes calls', async () => {
   expect(modelLabel('gpt-x')).toBe('gpt-x')
 })
 
-const agent = (id: string, status: string, extra: Record<string, unknown> = {}) =>
-  ({ id, type: 'Explore', description: `task ${id}`, status, startedAt: 0, tools: 0, ...extra })
+const agent = (id: string, status: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  type: 'Explore',
+  description: `task ${id}`,
+  status,
+  startedAt: 0,
+  tools: 0,
+  ...extra,
+})
 
 test('groups agents by work item, counting each state, and leaves out the ones on no item', async () => {
   const now = 200_000
@@ -108,7 +137,10 @@ test('wraps segments between segments to the width, with rounded caps on every l
   const width = (line: ReturnType<typeof lineSpans>) => line.reduce((n, s) => n + [...s.text].length, 0)
   expect(wrapSegments(segs, 200)).toHaveLength(1)
   const narrow = wrapSegments(segs, 26)
-  expect(narrow.map(line => line.map(s => s.text.trim()))).toEqual([['ionna-rca', 'main !3'], ['Opus 5.5', 'ctx 33%']])
+  expect(narrow.map(line => line.map(s => s.text.trim()))).toEqual([
+    ['ionna-rca', 'main !3'],
+    ['Opus 5.5', 'ctx 33%'],
+  ])
   for (const line of narrow) {
     const spans = lineSpans(line)
     expect(spans[0]?.text).toBe('\uE0B6')

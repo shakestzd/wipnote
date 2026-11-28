@@ -1,24 +1,59 @@
-import { atom, read, update } from 'claude-code'
+// wipnote:size-ok: the hooks loader follows `$` only inside this file (bug-3dfbf293), so every engine call lives here.
+
 import type { EngineInterface, Register } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { CardEntry, RunRow, WorkCard } from '../types'
-import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { Hint } from './agents'
+import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { BandData } from './band'
 import { drawBand } from './band'
-import { CLI_TIMEOUT_MS, cardOf, cardResult, changedIds, cliResult, drawAssistant, entryOf, openIds, questionsOf, replyIds, replyText, staleIds, transcriptIds } from './refcards'
-import { Latest, parseWho, splitRefs } from './refs'
-import type { CliResult } from './refs'
-import { fresh, itemQuestionsArgv, openArgv, parseOpen, questionsText } from './questions'
-import type { OpenQuestion } from './questions'
-import { FOLDER_FILES, GIT_COMMON_ARGV, LEDGER_FILE, RUNS_DIR, commonCheckout, emptyLedger, folderFacts, ledgerKey, ledgerRead, newRunCache, parentDir, plainFiles, runIds, runRow } from './runs'
-import type { LedgerCache, RunCache } from './runs'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
+import { applyWipnote, describeCall, modelLabel, parseItemJson, parseTrackText, pillIndent, showArgv, zoneOf } from './model'
+import type { OpenQuestion } from './questions'
+import { fresh, itemQuestionsArgv, openArgv, parseOpen, questionsText } from './questions'
+import {
+  CLI_TIMEOUT_MS,
+  cardOf,
+  cardResult,
+  changedIds,
+  cliResult,
+  drawAssistant,
+  entryOf,
+  openIds,
+  questionsOf,
+  replyIds,
+  replyText,
+  staleIds,
+  transcriptIds,
+} from './refcards'
+import type { CliResult } from './refs'
+import { CARDS_EVERY_TICKS, cardsBusy, Latest, parseWho, splitRefs } from './refs'
+import type { LedgerCache, RunCache } from './runs'
+import {
+  commonCheckout,
+  detailText,
+  emptyLedger,
+  FOLDER_FILES,
+  folderFacts,
+  GIT_COMMON_ARGV,
+  LEDGER_FILE,
+  ledgerKey,
+  ledgerRead,
+  newRunCache,
+  parentDir,
+  plainFiles,
+  RUNS_DIR,
+  runIds,
+  runRow,
+  runsText,
+  visibleRuns,
+} from './runs'
+import { drawRunsPane, PANE_ID } from './runspane'
 import type { SwapState } from './swap'
 import { swapSeen, swapStarted } from './swap'
-import { applyWipnote, modelLabel, describeCall, parseItemJson, parseTrackText, showArgv, pillIndent, zoneOf } from './model'
-import { parseStatusCounts, viewOf } from './workview'
 import type { WorkView } from './workview'
+import { parseStatusCounts, viewOf } from './workview'
 
 export type Elements = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -35,6 +70,8 @@ const permissionMode = atom({ plugin: 'wipnote-orchestra', key: 'permissionMode'
 const claim = atom({ plugin: 'wipnote-orchestra', key: 'claim' } as const, null)
 const counts = atom({ plugin: 'wipnote-orchestra', key: 'counts' } as const, null)
 const runs = atom({ plugin: 'wipnote-orchestra', key: 'runs' } as const, [])
+const opened = atom({ plugin: 'wipnote-orchestra', key: 'runsOpen' } as const, [])
+const details = atom({ plugin: 'wipnote-orchestra', key: 'runDetails' } as const, {})
 const questions = atom({ plugin: 'wipnote-orchestra', key: 'questions' } as const, null)
 const refs = atom({ plugin: 'wipnote-orchestra', key: 'refs' } as const, {})
 // An item's open questions, as card lines; a failed read keeps the last ones.
@@ -120,7 +157,9 @@ async function hydrate($: EngineInterface): Promise<void> {
 
 /** After a turn: the open cards (stalest first) and any the transcript references but the atom lacks. */
 function refreshAfterTurn($: EngineInterface): void {
-  void read($, refs).then(all => openIds(all).forEach(id => void loadCard($, id))).catch(() => undefined)
+  void read($, refs)
+    .then(all => openIds(all).forEach(id => void loadCard($, id)))
+    .catch(() => undefined)
   void hydrate($).catch(() => undefined)
 }
 
@@ -151,48 +190,6 @@ async function endAgentCall($: EngineInterface, id: string) {
   } catch {
     /* the next call or the list sets it again */
   }
-}
-
-/** The ledger's rows, read again only when its size or mtime changed. */
-async function readLedger($: EngineInterface, path: string, last: LedgerCache): Promise<LedgerCache> {
-  const key = ledgerKey(await $.fs.stat(path).catch(() => undefined))
-  if (key === undefined) return emptyLedger()
-  if (key === last.key) return last
-  return ledgerRead(key, await $.fs.read(path).then(String).catch(() => undefined))
-}
-
-async function readFolder($: EngineInterface, dir: string) {
-  const files = plainFiles(await $.fs.list(dir))
-  const read = (name: string) => (files.has(name) ? $.fs.read(`${dir}/${name}`).then(String).catch(() => '') : Promise.resolve(''))
-  return folderFacts(files, await Promise.all(FOLDER_FILES.map(read)))
-}
-
-/** The project whose .wipnote/ holds the runs, found as wipnote's CLI finds it: env, main checkout, then up from the cwd. */
-async function findProject($: EngineInterface): Promise<string | null> {
-  const has = (dir: string) => $.fs.exists(`${dir}/.wipnote`).catch(() => false)
-  const env = await $.env.get('WIPNOTE_PROJECT_DIR').catch(() => undefined)
-  if (env !== undefined && env !== '' && (await has(env))) return env
-  const git = await $.process.run(GIT_COMMON_ARGV, { timeoutMs: 5000 }).catch(() => undefined)
-  const main = commonCheckout(git?.exitCode, git?.stdout)
-  if (main !== undefined && (await has(main))) return main
-  let dir = (await $.session.cwd()).replace(/\/+$/, '')
-  while (dir !== '') {
-    if (await has(dir)) return dir
-    dir = parentDir(dir)
-  }
-  return (await has('/')) ? '/' : null
-}
-
-async function readRuns($: EngineInterface, project: string, cache: RunCache): Promise<RunRow[]> {
-  cache.ledger = await readLedger($, `${project}/${LEDGER_FILE}`, cache.ledger)
-  const dir = `${project}/${RUNS_DIR}`
-  const ids = runIds(await $.fs.list(dir).catch(() => []), cache)
-  const rows: RunRow[] = []
-  for (const id of ids) {
-    const facts = cache.settled.get(id) ?? (await readFolder($, `${dir}/${id}`).catch(() => undefined))
-    if (facts !== undefined) rows.push(runRow(id, facts, cache))
-  }
-  return rows
 }
 
 /** Titles, status and track progress for the work items in view: the session's own and the agents'. */
@@ -275,31 +272,9 @@ async function noteMode($: EngineInterface, mode: string | undefined, parentAgen
   if (mode !== undefined && parentAgentId === undefined) await update($, permissionMode, () => mode)
 }
 
-/**
- * The project's delegate runs, followed read-only: every call reads the open runs again (a run
- * folder Go writes shows within one tick) and writes the atom only when a row changed. The
- * project is looked up again while none is found and after /resume, /branch or /clear.
- */
-const runCache = newRunCache()
-let runsProject: string | null | undefined
-let isReadingRuns = false
-
-async function refreshRuns($: EngineInterface, tick: number) {
-  if (isReadingRuns) return
-  isReadingRuns = true
-  try {
-    if (runsProject === undefined || (runsProject === null && tick % 10 === 0)) runsProject = await findProject($)
-    const next = runsProject === null ? [] : await readRuns($, runsProject, runCache)
-    const last = await read($, runs)
-    if (JSON.stringify(last) !== JSON.stringify(next)) await update($, runs, () => next)
-  } finally {
-    isReadingRuns = false
-  }
-}
-
 /** A swapped-in conversation: its project's runs, its claim, the cards its transcript references. */
 function rehydrate($: EngineInterface) {
-  runsProject = undefined
+  resetRunsProject()
   void refreshClaim($).catch(() => undefined)
   void hydrate($).catch(() => undefined)
 }
@@ -324,7 +299,21 @@ async function bandData($: EngineInterface, zone: string, view: WorkView): Promi
     read($, counts),
     read($, questions),
   ])
-  return { info, rows, tally: ended, keepMs: KEEP_DONE_MS, work, cards: known, counts: total ?? undefined, questions: asked ?? undefined, view, doing, runs: delegated, at, zone }
+  return {
+    info,
+    rows,
+    tally: ended,
+    keepMs: KEEP_DONE_MS,
+    work,
+    cards: known,
+    counts: total ?? undefined,
+    questions: asked ?? undefined,
+    view,
+    doing,
+    runs: delegated,
+    at,
+    zone,
+  }
 }
 
 type On = Parameters<Register>[0]
@@ -336,7 +325,12 @@ async function tick($: EngineInterface, n: number, pending: ReadonlyMap<string, 
   if (isBusy(rows, at, KEEP_DONE_MS) || n % 30 === 0) await update($, now, () => at)
   if (n % 2 === 0) await reconcileAgents($, at, pending)
   if (n % 5 === 0) await refreshPrompt($)
-  if (n % 5 === 1) await refreshCards($)
+  if (n % CARDS_EVERY_TICKS === 1 && !cardsBusy.on) {
+    cardsBusy.on = true
+    await refreshCards($).finally(() => {
+      cardsBusy.on = false
+    })
+  }
   if (n % 5 === 3) await refreshQuestions($)
 }
 
@@ -348,13 +342,14 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
       description: 'Orchestra band: full (agents by work item, stalled or failed ones), compact (one line), off; above or below the prompt',
       argumentHint: 'full|compact|off|above|below',
     })
+    await registerRunsCommand($)
     await refreshPrompt($).catch(() => undefined)
     swapStarted(swap, await sessionId($))
     void refreshClaim($).catch(() => undefined)
     void hydrate($).catch(() => undefined)
     const started = await $.clock.now()
     await update($, now, () => started)
-    runsProject = undefined
+    resetRunsProject()
     void refreshRuns($, 0).catch(() => undefined)
     let n = 0
     $.clock.every(1000, () => {
@@ -484,6 +479,159 @@ function onRefs(on: On) {
   })
 }
 
+// The delegate runs' reads and the Runs pane's hooks. Read-only: they list, stat and read files and ask git where the checkout is.
+/** The ledger's rows, read again only when its size or mtime changed. */
+async function readLedger($: EngineInterface, path: string, last: LedgerCache): Promise<LedgerCache> {
+  const key = ledgerKey(await $.fs.stat(path).catch(() => undefined))
+  if (key === undefined) return emptyLedger()
+  if (key === last.key) return last
+  return ledgerRead(
+    key,
+    await $.fs
+      .read(path)
+      .then(String)
+      .catch(() => undefined),
+  )
+}
+
+async function readFolder($: EngineInterface, dir: string) {
+  const files = plainFiles(await $.fs.list(dir))
+  const read = (name: string) =>
+    files.has(name)
+      ? $.fs
+          .read(`${dir}/${name}`)
+          .then(String)
+          .catch(() => '')
+      : Promise.resolve('')
+  return folderFacts(files, await Promise.all(FOLDER_FILES.map(read)))
+}
+
+/** The project whose .wipnote/ holds the runs, found as wipnote's CLI finds it: env, main checkout, then up from the cwd. */
+async function findProject($: EngineInterface): Promise<string | null> {
+  const has = (dir: string) => $.fs.exists(`${dir}/.wipnote`).catch(() => false)
+  const env = await $.env.get('WIPNOTE_PROJECT_DIR').catch(() => undefined)
+  if (env !== undefined && env !== '' && (await has(env))) return env
+  const git = await $.process.run(GIT_COMMON_ARGV, { timeoutMs: 5000 }).catch(() => undefined)
+  const main = commonCheckout(git?.exitCode, git?.stdout)
+  if (main !== undefined && (await has(main))) return main
+  let dir = (await $.session.cwd()).replace(/\/+$/, '')
+  while (dir !== '') {
+    if (await has(dir)) return dir
+    dir = parentDir(dir)
+  }
+  return (await has('/')) ? '/' : null
+}
+
+async function readRuns($: EngineInterface, project: string, cache: RunCache): Promise<RunRow[]> {
+  cache.ledger = await readLedger($, `${project}/${LEDGER_FILE}`, cache.ledger)
+  const dir = `${project}/${RUNS_DIR}`
+  const ids = runIds(await $.fs.list(dir).catch(() => []), cache)
+  const rows: RunRow[] = []
+  for (const id of ids) {
+    const facts = cache.settled.get(id) ?? (await readFolder($, `${dir}/${id}`).catch(() => undefined))
+    if (facts !== undefined) rows.push(runRow(id, facts, cache))
+  }
+  return rows
+}
+
+/**
+ * The project's delegate runs, followed read-only: every call reads the open runs again (a run
+ * folder Go writes shows within one tick) and writes the atom only when a row changed. The
+ * project is looked up again while none is found and after /resume, /branch or /clear.
+ */
+const runCache = newRunCache()
+let runsProject: string | null | undefined
+let isReadingRuns = false
+
+/** Forgets the project, so the next refresh looks it up again: a new or swapped-in conversation. */
+function resetRunsProject() {
+  runsProject = undefined
+}
+
+/** An open row's last.md, whole: a plain file only, as the run reader reads the folder. */
+async function readAnswer($: EngineInterface, dir: string): Promise<string> {
+  const files = plainFiles(await $.fs.list(dir).catch(() => []))
+  if (!files.has('last.md')) return ''
+  return detailText(
+    await $.fs
+      .read(`${dir}/last.md`)
+      .then(String)
+      .catch(() => ''),
+  )
+}
+
+/** Open rows whose run had ended when its last.md was read: that text is final and is not read again. */
+const settledDetails = new Set<string>()
+
+/** Reads the whole last.md of each open row; a live run's is read again on every call. A swept run's row closes. */
+async function refreshDetails($: EngineInterface) {
+  const [ids, rows, known] = await Promise.all([read($, opened), read($, runs), read($, details)])
+  if (ids.length === 0 || runsProject === undefined || runsProject === null) return
+  const next: Record<string, string> = {}
+  for (const id of ids) {
+    const row = rows.find(one => one.id === id)
+    if (row === undefined) continue
+    const kept = known[id]
+    if (kept !== undefined && settledDetails.has(id)) next[id] = kept
+    else {
+      next[id] = await readAnswer($, `${runsProject}/${RUNS_DIR}/${id}`)
+      if (row.state === 'ended') settledDetails.add(id)
+    }
+  }
+  if (JSON.stringify(next) !== JSON.stringify(known)) await update($, details, () => next)
+}
+
+async function refreshRuns($: EngineInterface, tick: number) {
+  if (isReadingRuns) return
+  isReadingRuns = true
+  try {
+    if (runsProject === undefined || (runsProject === null && tick % 10 === 0)) runsProject = await findProject($)
+    const next = runsProject === null ? [] : await readRuns($, runsProject, runCache)
+    const last = await read($, runs)
+    if (JSON.stringify(last) !== JSON.stringify(next)) await update($, runs, () => next)
+    await refreshDetails($)
+  } finally {
+    isReadingRuns = false
+  }
+}
+
+/** A press on a run's row: opens or closes it, and reads an opened row's last.md at once. */
+async function toggle($: EngineInterface, id: string) {
+  await update($, opened, ids => (ids.includes(id) ? ids.filter(one => one !== id) : [...ids, id]))
+  settledDetails.delete(id)
+  await refreshDetails($)
+}
+
+/** Adds /runs-pane. A name the engine refuses must not stop session.start, so the error is dropped. */
+async function registerRunsCommand($: EngineInterface) {
+  await $.command
+    .register({ name: 'runs-pane', description: 'Runs pane: every delegate run, each row opens to its details and whole answer', argumentHint: '[close]' })
+    .catch(() => undefined)
+}
+
+/** /runs-pane opens the pane (close closes it); the pane draws the runs under their groups. */
+function onRunsPane(on: On, zone: string) {
+  on('command.run', { command: 'runs-pane' }, async ($, e) => {
+    if (e.args.trim() === 'close') {
+      await $.ui.close({ id: PANE_ID })
+      return { text: 'Runs pane closed.' }
+    }
+    const placed = await $.ui.open({ id: PANE_ID, title: 'Runs', focus: true })
+    if (placed.isPlaced) return {}
+    // Nothing can draw the pane here (a -p run, or no room): the count still answers the command.
+    const at = await $.clock.now()
+    const summary = runsText(visibleRuns(await read($, runs), at))
+    return { text: `Runs pane not shown. Delegate runs: ${summary === '' ? 'none in the last hour' : summary}.` }
+  })
+
+  on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => {
+    // `now` is read so the 30 s clock redraws a live run's "running 12m".
+    const [rows, open, texts, at] = await Promise.all([read($, runs), read($, opened), read($, details), read($, now)])
+    const data = { runs: rows, open, details: texts, at, zone }
+    return drawRunsPane($.ui.resolve(e), data, e.props.bodyColumns, id => void toggle($, id).catch(() => undefined))
+  })
+}
+
 export const register: Register = (on, options) => {
   const zone = zoneOf(options.timeZone)
   const view = viewOf(options)
@@ -497,4 +645,5 @@ export const register: Register = (on, options) => {
   onRefs(on)
   onRenderAbove(on, zone, view)
   onRenderBelow(on, zone, view)
+  onRunsPane(on, zone)
 }

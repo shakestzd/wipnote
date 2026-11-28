@@ -19,17 +19,20 @@
 import type { RenderChildren } from 'claude-code'
 
 import type { Card, CardEntry, FailKind } from '../types'
-import type { Elements } from './register'
-import { changedRefs, classifyExit, failureText, needsFetch, parseCard, pickRefresh, refsInMessages, showArgv, splitRefs, stepBar, stepCount } from './refs'
-import type { CliResult, Segment } from './refs'
 import { parseOpen, questionLines } from './questions'
+import type { CliResult, Segment } from './refs'
+import { changedRefs, classifyExit, failureText, needsFetch, parseCard, pickRefresh, refsInMessages, splitRefs, stepBar, stepCount } from './refs'
+import type { Elements } from './register'
 
 export const CLI_TIMEOUT_MS = 15_000
 export const MAX_REFRESH = 10
 const SCAN_MESSAGES = 200
 
 const STATUS_COLOR: Record<string, string> = {
-  done: 'success', 'in-progress': 'warning', blocked: 'error', todo: 'subtle',
+  done: 'success',
+  'in-progress': 'warning',
+  blocked: 'error',
+  todo: 'subtle',
 }
 
 /** A read-only wipnote command's outcome: a spawn failure or timeout is 'unavailable'. */
@@ -83,8 +86,7 @@ export function changedIds(all: Record<string, CardEntry>, command: string): str
 }
 
 /** The ids the transcript's last messages reference. */
-export const transcriptIds = (messages: unknown): string[] =>
-  Array.isArray(messages) ? refsInMessages(messages.slice(-SCAN_MESSAGES), MAX_REFRESH) : []
+export const transcriptIds = (messages: unknown): string[] => (Array.isArray(messages) ? refsInMessages(messages.slice(-SCAN_MESSAGES), MAX_REFRESH) : [])
 
 /** The ids a stored reply's text references. */
 export const replyIds = (text: string): string[] => splitRefs(text).flatMap(s => (s.kind === 'refs' ? s.ids : []))
@@ -95,24 +97,45 @@ export const replyText = (content: ReadonlyArray<{ type: string; text?: unknown 
 
 /** One ref's card: its title, status, step bar and open questions; a dim line while loading or failed. */
 function drawCard({ Box, Text }: Elements, id: string, entry: CardEntry | undefined, asked: readonly string[]) {
-  if (!entry) return <Text key={id} dimColor>{id}</Text>
-  if (entry.state === 'loading') return <Text key={id} dimColor>⧗ {id}</Text>
+  if (!entry)
+    return (
+      <Text key={id} dimColor>
+        {id}
+      </Text>
+    )
+  if (entry.state === 'loading')
+    return (
+      <Text key={id} dimColor>
+        ⧗ {id}
+      </Text>
+    )
   if (entry.state === 'failed') {
-    return <Text key={id} dimColor>{failureText(id, entry.reason)}</Text>
+    return (
+      <Text key={id} dimColor>
+        {failureText(id, entry.reason)}
+      </Text>
+    )
   }
   const c = entry.card
   return (
     <Box key={id} flexDirection="column" borderStyle="round" paddingX={1}>
       <Text>
         <Text bold>{c.title || c.id}</Text>
-        <Text dimColor>  {c.id}</Text>
+        <Text dimColor> {c.id}</Text>
       </Text>
       <Text>
         <Text color={STATUS_COLOR[c.status] ?? 'subtle'}>● {c.status}</Text>
-        {c.steps.length > 0 ? <Text dimColor>  {stepBar(c.steps)} {stepCount(c.steps)}</Text> : null}
+        {c.steps.length > 0 ? (
+          <Text dimColor>
+            {' '}
+            {stepBar(c.steps)} {stepCount(c.steps)}
+          </Text>
+        ) : null}
       </Text>
       {asked.map((line, n) => (
-        <Text key={`q${n}`} color="warning" wrap="truncate-end">{line}</Text>
+        <Text key={`q${n}`} color="warning" wrap="truncate-end">
+          {line}
+        </Text>
       ))}
     </Box>
   )

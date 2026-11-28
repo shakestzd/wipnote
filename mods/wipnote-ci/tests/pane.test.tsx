@@ -1,9 +1,9 @@
 import type { On } from 'claude-code'
-import { mock, expect, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import type { Snapshot } from '../types'
-import { COMPUTING, FAILED, FULL, GREEN, MERGED, NOW, NO_CHECKS, RUNNING, UNAVAILABLE } from './fixtures/snapshots'
+import { COMPUTING, FAILED, FULL, GREEN, MERGED, NO_CHECKS, NOW, RUNNING, UNAVAILABLE } from './fixtures/snapshots'
 
 const PANE = {
   plugin: 'wipnote-ci',
@@ -24,10 +24,19 @@ type World = { snap: Snapshot | string; runs: string[]; seen: string[]; names: s
 // Everything beneath the plugin is the engine: each hook answers for it.
 function engine(on: On, first: Snapshot | string): World {
   const w: World = { snap: first, runs: [], seen: [], names: [] }
-  on('command.register', (_, e) => { w.names.push(e.name); return { value: { command: e.name } } })
+  on('command.register', (_, e) => {
+    w.names.push(e.name)
+    return { value: { command: e.name } }
+  })
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('ui.status', (_, e) => { w.seen.push(`status:${JSON.stringify(e)}`); return { value: undefined } })
-  on('ui.toast', (_, e) => { w.seen.push(`toast:${e.text}`); return { value: undefined } })
+  on('ui.status', (_, e) => {
+    w.seen.push(`status:${JSON.stringify(e)}`)
+    return { value: undefined }
+  })
+  on('ui.toast', (_, e) => {
+    w.seen.push(`toast:${e.text}`)
+    return { value: undefined }
+  })
   on('ui.close', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('process.run', (_, e) => {
@@ -98,7 +107,8 @@ test('every section renders from a full snapshot, with the work item', async ($,
     '    https://example.test/run/9',
     'release v0.82.1 (2026-10-20), 14 commits since · release: green',
     'note: release: gh release view: HTTP 502',
-  ]) expect(shown).toContain(line)
+  ])
+    expect(shown).toContain(line)
 })
 
 test('a review still computing mergeability says so; empty sections draw nothing', async ($, on) => {
@@ -225,15 +235,17 @@ test('the slash command is /ci-pane and the empty pane names it', async ($, on) 
 // Another plugin that closes a pane by id, as the person's close mark does:
 // every close raises ui.close for the plugins, whoever closed it.
 const CLOSER = {
-  plugins: [{
-    name: 'closer',
-    register(on: On) {
-      on('command.run', { command: 'close' }, async ($, e) => {
-        await $.ui.close({ id: e.args })
-        return { text: 'closed' }
-      })
+  plugins: [
+    {
+      name: 'closer',
+      register(on: On) {
+        on('command.run', { command: 'close' }, async ($, e) => {
+          await $.ui.close({ id: e.args })
+          return { text: 'closed' }
+        })
+      },
     },
-  }],
+  ],
 }
 const close = ($: Engine, id: string) => $.command.run({ command: 'close', args: id } as never)
 

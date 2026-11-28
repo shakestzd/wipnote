@@ -1,8 +1,8 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { Review } from '../types'
-import { MARK, detailLine, failReason, parseSlices, planCallIn, tallyLine } from './model'
+import { detailLine, failReason, MARK, parseSlices, planCallIn, tallyLine } from './model'
 
 const PANE = 'wipnote-plan-review'
 const planId = atom({ plugin: 'wipnote-plan-review', key: 'planId' } as const, null)
@@ -39,9 +39,10 @@ async function refresh($: EngineInterface, id: string) {
     next = { state: 'failed', planId: id, reason: failReason(ran.stderr, ran.exitCode), at }
   } else {
     const parsed = parseSlices(ran.stdout)
-    next = parsed === undefined
-      ? { state: 'failed', planId: id, reason: 'unreadable output from wipnote plan slices', at }
-      : { state: 'loaded', planId: id, ...parsed, at }
+    next =
+      parsed === undefined
+        ? { state: 'failed', planId: id, reason: 'unreadable output from wipnote plan slices', at }
+        : { state: 'loaded', planId: id, ...parsed, at }
   }
   // A plan switched while this one loaded keeps the newer one.
   if ((await read($, planId)) === id) await update($, review, () => next)
@@ -61,7 +62,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'plan-review-pane',
-      description: 'Show a wipnote plan\'s slices and their approval state in a side pane',
+      description: "Show a wipnote plan's slices and their approval state in a side pane",
       argumentHint: '<plan-id>',
     })
     return next(e)
@@ -114,8 +115,12 @@ export const register: Register = on => {
     if (r.state === 'failed') {
       return (
         <Box flexDirection="column">
-          <Text bold color="text">{r.planId}</Text>
-          <Text color="error" wrap="truncate-end">{r.reason}</Text>
+          <Text bold color="text">
+            {r.planId}
+          </Text>
+          <Text color="error" wrap="truncate-end">
+            {r.reason}
+          </Text>
         </Box>
       )
     }
@@ -124,7 +129,9 @@ export const register: Register = on => {
     // foreground, unreadable on the pane when the two themes differ.
     return (
       <Box flexDirection="column">
-        <Text bold color="text" wrap="truncate-end">{r.title !== '' ? r.title : r.planId}</Text>
+        <Text bold color="text" wrap="truncate-end">
+          {r.title !== '' ? r.title : r.planId}
+        </Text>
         <Text color="subtle" wrap="truncate-end">{`${r.planId} · ${r.status} · ${tallyLine(r.slices)}`}</Text>
         {r.slices.map(s => (
           <Box key={`s${s.num}`} flexDirection="column">

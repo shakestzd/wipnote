@@ -1,9 +1,23 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
-  NO_CHECKS_GRACE_MS, baseLines, branchLine, interval, nextWait, noChecksExpired, prLine, releaseLine, reviewLine, settled, sortChecks, span, staleLines, summary, toastText,
+  baseLines,
+  branchLine,
+  interval,
+  NO_CHECKS_GRACE_MS,
+  nextWait,
+  noChecksExpired,
+  prLine,
+  releaseLine,
+  reviewLine,
+  settled,
+  sortChecks,
+  span,
+  staleLines,
+  summary,
+  toastText,
 } from '../hooks/format'
-import { COMPUTING, FAILED, FULL, GREEN, MERGED, NOW, NO_CHECKS, NO_PR, RUNNING, UNAVAILABLE } from './fixtures/snapshots'
+import { COMPUTING, FAILED, FULL, GREEN, MERGED, NO_CHECKS, NO_PR, NOW, RUNNING, UNAVAILABLE } from './fixtures/snapshots'
 
 test('failed checks sort first, then cancelled, running, passed, skipped', async () => {
   expect(sortChecks(FULL.checks).map(c => c.name)).toEqual(['go-test', 'lint', 'build', 'docs'])

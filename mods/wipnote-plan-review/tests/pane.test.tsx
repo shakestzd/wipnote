@@ -1,4 +1,4 @@
-import { mock, expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
   plugin: 'wipnote-plan-review',
@@ -17,13 +17,16 @@ const PANE = {
 declare const setTimeout: (run: () => void, ms: number) => unknown
 const settle = () => new Promise(resolve => setTimeout(() => resolve(undefined), 5))
 
-const slices = (second: string) => JSON.stringify({
-  plan_id: 'plan-abc123', title: 'Review pane', status: 'review',
-  slices: [
-    { num: 1, title: 'Slices command', complexity: 'trivial', approval_status: 'approved' },
-    { num: 2, title: 'The mod', complexity: 'standard', approval_status: second },
-  ],
-})
+const slices = (second: string) =>
+  JSON.stringify({
+    plan_id: 'plan-abc123',
+    title: 'Review pane',
+    status: 'review',
+    slices: [
+      { num: 1, title: 'Slices command', complexity: 'trivial', approval_status: 'approved' },
+      { num: 2, title: 'The mod', complexity: 'standard', approval_status: second },
+    ],
+  })
 
 test('the pane opens on a review command and follows each decision', async ($, on) => {
   mock.clock(on)
@@ -46,7 +49,7 @@ test('the pane opens on a review command and follows each decision', async ($, o
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const empty = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await empty.find({ type: 'Text', text: /No plan in view/ }))).toBeDefined()
+  expect(await empty.find({ type: 'Text', text: /No plan in view/ })).toBeDefined()
   await empty.unmount()
 
   await $.tool.call({ tool: 'Bash', command: 'wipnote plan slices plan-abc123', description: 'slices' } as never)
@@ -72,14 +75,16 @@ test('the command shows why a plan cannot load', async ($, on) => {
   on('command.register', () => ({ value: { command: 'plan-review-pane' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('process.run', async () => ({ value: { exitCode: 1, stdout: '', stderr: 'Error: load plan: not found', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('process.run', async () => ({
+    value: { exitCode: 1, stdout: '', stderr: 'Error: load plan: not found', isStdoutTruncated: false, isStderrTruncated: false },
+  }))
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ran = await $.command.run({ command: 'plan-review-pane', args: 'plan-missing' } as never)
   expect((ran as { text?: string }).text).toBe('Plan review pane: plan-missing.')
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ type: 'Text', text: /load plan: not found/ }))).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /load plan: not found/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -93,7 +98,9 @@ test('a value an earlier version stored is declined', async ($, on) => {
 test('every slice of a long plan is in the tree, for the pane to scroll', async ($, on) => {
   mock.clock(on)
   const many = JSON.stringify({
-    plan_id: 'plan-long', title: 'Long plan', status: 'review',
+    plan_id: 'plan-long',
+    title: 'Long plan',
+    status: 'review',
     slices: Array.from({ length: 16 }, (_, i) => ({ num: i + 1, title: `Slice ${i + 1}`, complexity: 'standard', approval_status: 'pending' })),
   })
   on('command.register', () => ({ value: { command: 'plan-review-pane' } }))

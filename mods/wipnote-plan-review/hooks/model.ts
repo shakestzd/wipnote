@@ -12,9 +12,11 @@ export type PlanCall = { planId: string; opens: boolean }
 /** The last plan a shell command names, and whether it should open the pane. */
 export function planCallIn(command: string): PlanCall | undefined {
   const opened = [...command.matchAll(OPENS)].map(m => m[1])
-  if (opened.length > 0) return { planId: opened[opened.length - 1]!, opens: true }
+  const lastOpened = opened.at(-1)
+  if (lastOpened !== undefined) return { planId: lastOpened, opens: true }
   const touched = [...command.matchAll(TOUCHES)].map(m => m[1])
-  if (touched.length > 0) return { planId: touched[touched.length - 1]!, opens: false }
+  const lastTouched = touched.at(-1)
+  if (lastTouched !== undefined) return { planId: lastTouched, opens: false }
   return undefined
 }
 
@@ -83,6 +85,9 @@ export function detailLine(s: SliceRow): string {
 
 /** The first line of a failed run, short enough for the pane. */
 export function failReason(stderr: string, exitCode: number): string {
-  const line = stderr.split('\n').map(l => l.trim()).find(l => l !== '')
+  const line = stderr
+    .split('\n')
+    .map(l => l.trim())
+    .find(l => l !== '')
   return (line ?? `wipnote exited ${exitCode}`).replace(/^Error:\s*/, '').slice(0, 160)
 }

@@ -1,4 +1,4 @@
-import { mock, test, expect } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const ID = 'feat-1a2b3c4d'
 const SHOW = JSON.stringify({
