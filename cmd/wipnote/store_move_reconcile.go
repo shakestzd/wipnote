@@ -73,6 +73,11 @@ func (r *oldStoreReconciler) reconcile(gitTop, src string) error {
 		r.settle(from)
 		n.rescued++
 	}
+	if !r.live {
+		if n.staged, err = r.rescueStagedVersions(gitTop, src, label+"-staged"); err != nil {
+			return fmt.Errorf("store move: keep a staged version in the rescue folder: %w; %s and the git index were left as they are", err, src)
+		}
+	}
 	r.report(src, n)
 	return nil
 }
@@ -88,7 +93,7 @@ const (
 )
 
 // storeFileCounts counts the old files of one folder by what happened to them.
-type storeFileCounts struct{ added, grown, rescued int }
+type storeFileCounts struct{ added, grown, rescued, staged int }
 
 func (n *storeFileCounts) count(s storeFileState) {
 	switch s {
@@ -113,6 +118,9 @@ func (r *oldStoreReconciler) report(src string, n storeFileCounts) {
 	}
 	if n.rescued > 0 {
 		fmt.Fprintf(r.w, "Kept %d file(s) from %s that differ from the app store's copies in %s. The app store's copies were not changed.\n", n.rescued, src, r.rescue)
+	}
+	if n.staged > 0 {
+		fmt.Fprintf(r.w, "Kept the staged version of %d file(s) from %s in %s. No file on disk held it.\n", n.staged, src, r.rescue)
 	}
 }
 
@@ -151,22 +159,31 @@ func copyOrCompare(from, to string) (storeFileState, error) {
 	return storeFileGrown, out.Close()
 }
 
-// rescueFile copies from into this run's rescue folder at rel.
-func (r *oldStoreReconciler) rescueFile(from, rel string) error {
+// rescueDir is this run's rescue folder, made on first use.
+func (r *oldStoreReconciler) rescueDir() (string, error) {
 	if r.rescue == "" {
 		parent := filepath.Join(r.owner, storeRescueDir)
 		if err := os.MkdirAll(parent, 0o755); err != nil {
-			return err
+			return "", err
 		}
 		dir, err := os.MkdirTemp(parent, time.Now().UTC().Format("20060102T150405Z")+"-")
 		if err != nil {
-			return err
+			return "", err
 		}
 		r.rescue = dir
 	}
-	copied, err := copyNewFile(from, filepath.Join(r.rescue, rel))
+	return r.rescue, nil
+}
+
+// rescueFile copies from into this run's rescue folder at rel.
+func (r *oldStoreReconciler) rescueFile(from, rel string) error {
+	dir, err := r.rescueDir()
+	if err != nil {
+		return err
+	}
+	copied, err := copyNewFile(from, filepath.Join(dir, rel))
 	if err == nil && !copied {
-		err = fmt.Errorf("%s already exists", filepath.Join(r.rescue, rel))
+		err = fmt.Errorf("%s already exists", filepath.Join(dir, rel))
 	}
 	return err
 }

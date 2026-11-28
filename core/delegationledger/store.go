@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // ErrNoRow is returned by Close and Enrich when no row has the run id.
@@ -32,6 +33,18 @@ type Store struct {
 // on first write, so a reader never leaves an empty ledger behind.
 func NewStore(wipnoteDir string) *Store {
 	return &Store{wipnoteDir: wipnoteDir, path: filepath.Join(wipnoteDir, FileName)}
+}
+
+// current is the Store to write through now. A project's store can move to
+// the app store while a delegate run is under way (feat-b153fe64). A write to
+// the path the run resolved at its start then found no ledger: the run's end
+// was never recorded, and the lock file made the old folder again. So every
+// write resolves the store again. s itself never changes.
+func (s *Store) current() *Store {
+	if dir := paths.MovedStoreDir(s.wipnoteDir); dir != s.wipnoteDir {
+		return NewStore(dir)
+	}
+	return s
 }
 
 // Path returns the absolute ledger path.
@@ -74,6 +87,7 @@ func (s *Store) Get(runID string) (Record, bool, error) {
 // import (slice 18) can write an already-closed row. A duplicate run id is
 // refused rather than appended a second time.
 func (s *Store) Open(r Record) (Record, error) {
+	s = s.current()
 	if r.ID == "" {
 		r.ID = NewRunID()
 	}
@@ -202,6 +216,7 @@ func applyEnrichment(r *Record, e Enrichment) bool {
 // changed the row; an unchanged row is not rewritten. The mutated row is
 // validated before anything is written.
 func (s *Store) update(runID, action string, mutate func(*Record) bool) error {
+	s = s.current()
 	if containerwrite.Active() {
 		return ErrContainerWorker
 	}

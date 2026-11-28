@@ -83,3 +83,18 @@ func MoveStoreToExternal(dir, movedFrom string, seed func(storeDir string) error
 	}
 	return root, nil
 }
+
+// MovedStoreDir is the store folder that now serves an in-project store
+// folder wipnoteDir: the moved store's folder in the app store, or wipnoteDir
+// itself when the store did not move. A process that resolved its store before
+// a move calls it before a write, so the write follows the store. In a main
+// checkout and outside git it reads files and starts no process.
+func MovedStoreDir(wipnoteDir string) string {
+	if filepath.Base(wipnoteDir) != ".wipnote" {
+		return wipnoteDir
+	}
+	if moved := movedStoreOver(filepath.Dir(wipnoteDir)); moved != "" {
+		return filepath.Join(moved, ".wipnote")
+	}
+	return wipnoteDir
+}
