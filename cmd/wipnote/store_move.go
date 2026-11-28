@@ -200,12 +200,34 @@ func printStoreMovePlan(w io.Writer, p storeMovePlan, untrack bool) error {
 	}
 	switch {
 	case untrack && p.inGit:
-		fmt.Fprintf(w, "Dry run: would commit the removal of %d tracked file(s) and delete %s.\n", len(trackedStoreFiles(p.code, p.rel)), old)
+		printUntrackPlan(w, p)
 	case untrack:
 		fmt.Fprintf(w, "Dry run: would delete %s.\n", old)
 	}
 	fmt.Fprintln(w, "Nothing was changed.")
 	return nil
+}
+
+// printUntrackPlan names each checkout `--untrack` would change, by the rules
+// removeOldStore follows. The dry run once named only the main checkout,
+// also when the run would change a linked worktree (feat-b153fe64).
+func printUntrackPlan(w io.Writer, p storeMovePlan) {
+	changes := 0
+	for _, top := range projectCheckouts(w, p) {
+		old, tracked := filepath.Join(top, p.rel), len(trackedStoreFiles(top, p.rel))
+		if _, err := os.Stat(old); err != nil && tracked == 0 {
+			continue
+		}
+		changes++
+		if reason := checkoutBusy(top); reason != "" {
+			fmt.Fprintf(w, "Dry run: would stop at %s: %s.\n", top, reason)
+			continue
+		}
+		fmt.Fprintf(w, "Dry run: would commit the removal of %d tracked file(s) in %s and delete %s.\n", tracked, top, old)
+	}
+	if changes == 0 {
+		fmt.Fprintln(w, "Dry run: no checkout holds the old store folder, so --untrack would change nothing.")
+	}
 }
 
 // moveStore copies the in-repo store into a new shadow root and returns it.

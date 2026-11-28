@@ -231,3 +231,26 @@ func TestNoErrorNamesTheRemovedInitFlag(t *testing.T) {
 		t.Errorf("setup: `wipnote init --in-repo` still exists:\n%s", out)
 	}
 }
+
+// The dry run names the checkout the real run would change: the linked
+// worktree it runs in, not the main checkout.
+func TestStoreMove_DryRunNamesTheCheckoutItWouldChange(t *testing.T) {
+	p := inRepoStoreProject(t)
+	extGit(t, p.code, "stash", "-q")
+	wt := filepath.Join(p.base, "wt")
+	extGit(t, p.code, "worktree", "add", "-q", "-b", "wt", wt)
+	t.Chdir(wt)
+	out, err := runCLI(t, "store", "move", "--untrack", "--dry-run")
+	if err != nil {
+		t.Fatalf("dry run: %v\n%s", err, out)
+	}
+	if want := "in " + wt + " and delete " + filepath.Join(wt, ".wipnote"); !strings.Contains(out, want) {
+		t.Errorf("the dry run does not name the worktree:\n%s", out)
+	}
+	if strings.Contains(out, "delete "+filepath.Join(p.code, ".wipnote")) {
+		t.Errorf("the dry run names the main checkout, which the run leaves alone:\n%s", out)
+	}
+	if _, err := os.Stat(filepath.Join(wt, ".wipnote", "config.json")); err != nil {
+		t.Errorf("the dry run changed the worktree: %v", err)
+	}
+}
