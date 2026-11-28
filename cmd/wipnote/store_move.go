@@ -235,15 +235,21 @@ func moveStore(w io.Writer, p storeMovePlan) (string, error) {
 
 // storeMoveFiles lists the files under src to copy, relative to src.
 func storeMoveFiles(src string) ([]string, error) {
+	// WalkDir does not follow a link given as its root, so a store folder that
+	// is a symbolic link moved as an empty store (PR 390 finding 6).
+	root := src
+	if real, rerr := filepath.EvalSymlinks(src); rerr == nil {
+		root = real
+	}
 	var files []string
-	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, werr error) error {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, werr error) error {
 		if werr != nil {
 			return werr
 		}
 		if d.IsDir() || skipRuntimeEntry(d) {
 			return nil
 		}
-		rel, _ := filepath.Rel(src, path)
+		rel, _ := filepath.Rel(root, path)
 		files = append(files, rel)
 		return nil
 	})
@@ -281,12 +287,14 @@ func printUntrackAdvice(w io.Writer, p storeMovePlan) {
 
 // checkoutBusy says why the checkout at top cannot take a commit right now, or
 // "". A commit made on a detached HEAD or in the middle of a merge, rebase,
-// cherry-pick, revert or bisect would land in the wrong place.
+// cherry-pick, revert or bisect would land in the wrong place. The sequencer
+// folder covers a cherry-pick or revert of several commits between two picks,
+// when no *_HEAD file exists (PR 390 finding 8).
 func checkoutBusy(top string) string {
 	if _, err := gitRunner(top, "symbolic-ref", "-q", "HEAD"); err != nil {
 		return "HEAD is detached"
 	}
-	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply"} {
+	for _, name := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer"} {
 		out, err := gitRunner(top, "rev-parse", "--git-path", name)
 		if err != nil {
 			continue
@@ -311,16 +319,29 @@ func checkoutBusy(top string) string {
 func untrackInRepoStore(w io.Writer, top, rel string) error {
 	src := filepath.Join(top, rel)
 	if n := len(trackedStoreFiles(top, rel)); n > 0 {
+		// --no-verify skips only pre-commit and commit-msg. An empty hooks path
+		// also keeps prepare-commit-msg and post-commit from running.
 		out, err := runGitMutationBatch(top,
 			[]string{"rm", "-r", "-q", "-f", "--", rel},
-			[]string{"commit", "-q", "--no-verify", "-m", untrackStoreMessage, "--", rel})
+			[]string{"-c", "core.hooksPath=" + os.DevNull, "commit", "-q", "--no-verify", "-m", untrackStoreMessage, "--", rel})
 		if err != nil {
-			return fmt.Errorf("store move: untrack %s: %v: %s (the app store keeps a copy; `git reset -q -- %s && git checkout -- %s` puts the tracked files back)", src, err, strings.TrimSpace(string(out)), rel, rel)
+			return untrackFailed(top, rel, err, out)
 		}
 		fmt.Fprintf(w, "Committed the removal of %d tracked wipnote store file(s) from %s.\n", n, top)
 	}
 	excludeStoreFolder(top, rel)
 	return deleteOldStoreFolder(w, src)
+}
+
+// untrackFailed puts the index and the tracked store files back after a failed
+// untrack commit, so no staged deletion rides on the user's next commit
+// (PR 390 finding 4). It returns the error to report.
+func untrackFailed(top, rel string, cause error, out []byte) error {
+	src, why := filepath.Join(top, rel), strings.TrimSpace(string(out))
+	if _, err := runGitMutationBatch(top, []string{"reset", "-q", "--", rel}, []string{"checkout", "--", rel}); err != nil {
+		return fmt.Errorf("store move: untrack %s: %v: %s (the app store keeps a copy; `git reset -q -- %s && git checkout -- %s` puts the tracked files back)", src, cause, why, rel, rel)
+	}
+	return fmt.Errorf("store move: untrack %s: %v: %s (wipnote put the index and the tracked files back, and the app store keeps a copy)", src, cause, why)
 }
 
 // deleteOldStoreFolder deletes what is left of a moved store's old folder. The
@@ -374,8 +395,21 @@ func excludeStoreFolder(top, rel string) {
 // checked out. Nothing here may stop the command, so every problem is a
 // notice on w.
 func autoMoveStore(w io.Writer, removeOld bool) {
+	// A command told which project to use may run in another project's folder,
+	// and the move reads only the working directory (PR 390 finding 9).
+	if projectDirFlag != "" || os.Getenv("WIPNOTE_PROJECT_DIR") != "" {
+		return
+	}
 	p, _, ok := planStoreMove()
 	if !ok {
+		return
+	}
+	if root := olderAppStore(p); root != "" {
+		// The move would be refused on every command, so only a launcher says so
+		// (PR 390 finding 7).
+		if removeOld {
+			fmt.Fprintf(w, "wipnote: %s has an in-repo store and an older app store at %s. wipnote keeps using the in-repo store. Run `wipnote store move` to see what blocks the move.\n", p.code, root)
+		}
 		return
 	}
 	if p.owner == "" {
@@ -403,6 +437,18 @@ func autoMoveStore(w io.Writer, removeOld bool) {
 	if err != nil {
 		fmt.Fprintf(w, "wipnote: %v\n", err)
 	}
+}
+
+// olderAppStore is the app store that something other than a move made for the
+// plan's project, or "". moveStore refuses to fill such a store.
+func olderAppStore(p storeMovePlan) string {
+	if p.owner != "" {
+		return ""
+	}
+	if root := paths.ShadowRootFor(p.code); paths.IsExternalStore(root) && !paths.IsMovedStore(root) {
+		return root
+	}
+	return ""
 }
 
 // storeMoveOnAnyCommand: an ordinary command that names no project of its own.

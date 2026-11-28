@@ -454,14 +454,15 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// realDir is p with symlinks resolved, or p cleaned when it does not exist.
+// realDir is p with symlinks resolved and spelled as the file system stores
+// it, or p cleaned when it does not exist.
 func realDir(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return filepath.Clean(p)
 	}
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return real
+		return diskCase(real)
 	}
 	return abs
 }
