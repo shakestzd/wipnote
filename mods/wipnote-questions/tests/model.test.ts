@@ -1,16 +1,34 @@
 import { expect, test } from 'claude-code/testing'
 
-import {
-  answerArgv, countLine, failReason, fullOutput, listArgv, parseAnswerArgs, parseQuestions, rowLine, shortID, toastLine,
-} from '../hooks/model'
+import { answerArgv, countLine, failReason, fullOutput, listArgv, parseAnswerArgs, parseQuestions, rowLine, shortID, toastLine } from '../hooks/model'
 
 const json = JSON.stringify([
   {
-    item_id: 'feat-1', item_title: 'Pane', question_id: 'q-1', text: 'Which store?',
-    options: [{ key: 'a', label: 'File' }, { key: 'b', label: 'DB', tradeoff: 'slower' }],
-    recommended: 'a', blocking: true, status: 'open', age: '2h',
+    item_id: 'feat-1',
+    item_title: 'Pane',
+    question_id: 'q-1',
+    text: 'Which store?',
+    options: [
+      { key: 'a', label: 'File' },
+      { key: 'b', label: 'DB', tradeoff: 'slower' },
+    ],
+    recommended: 'a',
+    blocking: true,
+    status: 'open',
+    age: '2h',
   },
-  { item_id: 'feat-2', item_title: 'Band', question_id: 'q-2', text: 'Color?', options: [], recommended: '', blocking: false, status: 'open', age: '1d', free_text: true },
+  {
+    item_id: 'feat-2',
+    item_title: 'Band',
+    question_id: 'q-2',
+    text: 'Color?',
+    options: [],
+    recommended: '',
+    blocking: false,
+    status: 'open',
+    age: '1d',
+    free_text: true,
+  },
   { nope: 1 },
 ])
 

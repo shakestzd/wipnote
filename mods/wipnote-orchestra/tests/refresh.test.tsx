@@ -1,12 +1,13 @@
-import { mock, test, expect } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const ID = 'feat-1a2b3c4d'
-const show = (done: number) => JSON.stringify({
-  id: ID,
-  title: 'Linked deck',
-  status: 'in-progress',
-  steps: [0, 1, 2].map(i => ({ description: `s${i}`, completed: i < done })),
-})
+const show = (done: number) =>
+  JSON.stringify({
+    id: ID,
+    title: 'Linked deck',
+    status: 'in-progress',
+    steps: [0, 1, 2].map(i => ({ description: `s${i}`, completed: i < done })),
+  })
 const REPLY = `Started.\n\`\`\`wipnote-ref\n${ID}\n\`\`\``
 
 // The kit has timers but the mod's lib has no DOM or Node typings.

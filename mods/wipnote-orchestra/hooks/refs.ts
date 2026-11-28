@@ -31,7 +31,11 @@ export function splitRefs(markdown: string): Segment[] {
 }
 
 const KIND_COMMAND: Record<string, string> = {
-  feat: 'feature', bug: 'bug', spk: 'spike', trk: 'track', plan: 'plan',
+  feat: 'feature',
+  bug: 'bug',
+  spk: 'spike',
+  trk: 'track',
+  plan: 'plan',
 }
 
 /** The read-only CLI call that reports one work item as JSON. */
@@ -44,10 +48,12 @@ export function showArgv(id: string): string[] {
 export function parseCard(id: string, stdout: string): Card {
   const raw = JSON.parse(stdout) as Record<string, unknown>
   const steps = Array.isArray(raw.steps)
-    ? (raw.steps as Record<string, unknown>[]).map((s): Step => ({
-        description: String(s.description ?? ''),
-        completed: s.completed === true,
-      }))
+    ? (raw.steps as Record<string, unknown>[]).map(
+        (s): Step => ({
+          description: String(s.description ?? ''),
+          completed: s.completed === true,
+        }),
+      )
     : []
   return {
     id: String(raw.id ?? id),

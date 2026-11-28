@@ -1,4 +1,4 @@
-import { mock, test, expect } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 // The band refreshes its cards on a slow cadence and never stacks a refresh on
 // one still running (bug-0672aef0). `wipnote status` is the last call of a

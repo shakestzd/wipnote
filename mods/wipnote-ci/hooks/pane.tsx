@@ -1,9 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { CiView, Snapshot } from '../types'
-import {
-  COLOR, ICON, NO_CHECKS_NOTE, baseLines, branchLine, cut, interval, prLine, releaseLine, reviewLine, sortChecks, span, staleLines,
-} from './format'
+import { baseLines, branchLine, COLOR, cut, ICON, interval, NO_CHECKS_NOTE, prLine, releaseLine, reviewLine, sortChecks, span, staleLines } from './format'
 
 type UI = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -22,7 +20,9 @@ function Head({ Box, Text }: UI, s: Snapshot, width: number) {
     return (
       <Box flexDirection="column">
         <Text weight="bold">{s.available ? 'No pull request' : 'CI status not available'}</Text>
-        <Text dimColor wrap="truncate-end">{s.reason ?? ''}</Text>
+        <Text dimColor wrap="truncate-end">
+          {s.reason ?? ''}
+        </Text>
       </Box>
     )
   }
@@ -30,7 +30,9 @@ function Head({ Box, Text }: UI, s: Snapshot, width: number) {
   return (
     <Box flexDirection="column">
       <Text weight="bold" wrap="truncate-end">{`PR #${s.pr.number} ${cut(s.pr.title, width - 10)}`}</Text>
-      <Text dimColor wrap="truncate-end">{prLine(s)}</Text>
+      <Text dimColor wrap="truncate-end">
+        {prLine(s)}
+      </Text>
       <Text>
         <Text color="success">{`${n.pass} passed`}</Text>
         {' · '}
@@ -58,7 +60,11 @@ function Checks({ Box, Text }: UI, v: CiView, s: Snapshot, now: number, width: n
               {`${ICON[c.bucket] ?? '?'} ${cut(c.name, width - 10)}`}
               {took !== '' ? <Text dimColor tabular>{` ${took}`}</Text> : null}
             </Text>
-            {c.bucket === 'fail' && c.link !== '' ? <Text dimColor wrap="truncate-end">{c.link}</Text> : null}
+            {c.bucket === 'fail' && c.link !== '' ? (
+              <Text dimColor wrap="truncate-end">
+                {c.link}
+              </Text>
+            ) : null}
           </Box>
         )
       })}
@@ -79,7 +85,9 @@ function Sections({ Box, Text }: UI, s: Snapshot) {
   return (
     <Box flexDirection="column">
       {lines.map((l, i) => (
-        <Text key={`l${i}`} wrap="truncate-end" color={l.bad ? 'error' : undefined} dimColor={!l.bad}>{l.text}</Text>
+        <Text key={`l${i}`} wrap="truncate-end" color={l.bad ? 'error' : undefined} dimColor={!l.bad}>
+          {l.text}
+        </Text>
       ))}
     </Box>
   )

@@ -1,5 +1,5 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { CiView, Snapshot } from '../types'
 import { failReason, nextWait, noChecksExpired, parseSnapshot, settled, summary, toastText } from './format'
@@ -78,7 +78,14 @@ async function follow($: EngineInterface, arg: string): Promise<string> {
   await cycle($, arg, mine)
   const v = await read($, view)
   if (mine === run && !v.done) {
-    tick = $.clock.every(1000, () => void $.clock.now().then(now => update($, clock, () => now)).catch(() => undefined))
+    tick = $.clock.every(
+      1000,
+      () =>
+        void $.clock
+          .now()
+          .then(now => update($, clock, () => now))
+          .catch(() => undefined),
+    )
   }
   const s = v.snap
   if (s === null) return `CI pane: ${v.error}. It tries again in a minute.`
@@ -98,7 +105,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'ci-pane',
-      description: 'Follow a pull request\'s CI live in a pane: /ci-pane, /ci-pane 85, /ci-pane <branch>, /ci-pane stop',
+      description: "Follow a pull request's CI live in a pane: /ci-pane, /ci-pane 85, /ci-pane <branch>, /ci-pane stop",
       argumentHint: '[pr|branch|stop]',
     })
     return next(e)

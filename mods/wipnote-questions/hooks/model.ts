@@ -80,13 +80,19 @@ export function countLine(rows: readonly QuestionRow[]): string {
 
 /** The CLI's first error line, or its exit code. */
 export function failReason(stderr: string, exitCode: number): string {
-  const line = stderr.split('\n').map(l => l.trim()).find(l => l !== '')
+  const line = stderr
+    .split('\n')
+    .map(l => l.trim())
+    .find(l => l !== '')
   return line ?? `wipnote exited ${exitCode}`
 }
 
 /** The non-empty lines of a command's output, for the pane. */
 export function fullOutput(out: string): string[] {
-  return out.split('\n').map(l => l.trim()).filter(l => l !== '')
+  return out
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l !== '')
 }
 
 /** The line to toast: an overturn or reopen warning when the answer made one, else the first line. */

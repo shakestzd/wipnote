@@ -1,26 +1,59 @@
 // wipnote:size-ok: the hooks loader follows `$` only inside this file (bug-3dfbf293), so every engine call lives here.
-import { atom, read, update } from 'claude-code'
+
 import type { EngineInterface, Register } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { CardEntry, RunRow, WorkCard } from '../types'
-import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { Hint } from './agents'
+import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { BandData } from './band'
 import { drawBand } from './band'
-import { CLI_TIMEOUT_MS, cardOf, cardResult, changedIds, cliResult, drawAssistant, entryOf, openIds, questionsOf, replyIds, replyText, staleIds, transcriptIds } from './refcards'
-import { CARDS_EVERY_TICKS, Latest, cardsBusy, parseWho, splitRefs } from './refs'
-import type { CliResult } from './refs'
-import { fresh, itemQuestionsArgv, openArgv, parseOpen, questionsText } from './questions'
-import type { OpenQuestion } from './questions'
-import { FOLDER_FILES, GIT_COMMON_ARGV, LEDGER_FILE, RUNS_DIR, commonCheckout, detailText, emptyLedger, folderFacts, ledgerKey, ledgerRead, newRunCache, parentDir, plainFiles, runIds, runRow, runsText, visibleRuns } from './runs'
-import type { LedgerCache, RunCache } from './runs'
-import { PANE_ID, drawRunsPane } from './runspane'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
+import { applyWipnote, describeCall, modelLabel, parseItemJson, parseTrackText, pillIndent, showArgv, zoneOf } from './model'
+import type { OpenQuestion } from './questions'
+import { fresh, itemQuestionsArgv, openArgv, parseOpen, questionsText } from './questions'
+import {
+  CLI_TIMEOUT_MS,
+  cardOf,
+  cardResult,
+  changedIds,
+  cliResult,
+  drawAssistant,
+  entryOf,
+  openIds,
+  questionsOf,
+  replyIds,
+  replyText,
+  staleIds,
+  transcriptIds,
+} from './refcards'
+import type { CliResult } from './refs'
+import { CARDS_EVERY_TICKS, cardsBusy, Latest, parseWho, splitRefs } from './refs'
+import type { LedgerCache, RunCache } from './runs'
+import {
+  commonCheckout,
+  detailText,
+  emptyLedger,
+  FOLDER_FILES,
+  folderFacts,
+  GIT_COMMON_ARGV,
+  LEDGER_FILE,
+  ledgerKey,
+  ledgerRead,
+  newRunCache,
+  parentDir,
+  plainFiles,
+  RUNS_DIR,
+  runIds,
+  runRow,
+  runsText,
+  visibleRuns,
+} from './runs'
+import { drawRunsPane, PANE_ID } from './runspane'
 import type { SwapState } from './swap'
 import { swapSeen, swapStarted } from './swap'
-import { applyWipnote, modelLabel, describeCall, parseItemJson, parseTrackText, showArgv, pillIndent, zoneOf } from './model'
-import { parseStatusCounts, viewOf } from './workview'
 import type { WorkView } from './workview'
+import { parseStatusCounts, viewOf } from './workview'
 
 export type Elements = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -124,7 +157,9 @@ async function hydrate($: EngineInterface): Promise<void> {
 
 /** After a turn: the open cards (stalest first) and any the transcript references but the atom lacks. */
 function refreshAfterTurn($: EngineInterface): void {
-  void read($, refs).then(all => openIds(all).forEach(id => void loadCard($, id))).catch(() => undefined)
+  void read($, refs)
+    .then(all => openIds(all).forEach(id => void loadCard($, id)))
+    .catch(() => undefined)
   void hydrate($).catch(() => undefined)
 }
 
@@ -264,7 +299,21 @@ async function bandData($: EngineInterface, zone: string, view: WorkView): Promi
     read($, counts),
     read($, questions),
   ])
-  return { info, rows, tally: ended, keepMs: KEEP_DONE_MS, work, cards: known, counts: total ?? undefined, questions: asked ?? undefined, view, doing, runs: delegated, at, zone }
+  return {
+    info,
+    rows,
+    tally: ended,
+    keepMs: KEEP_DONE_MS,
+    work,
+    cards: known,
+    counts: total ?? undefined,
+    questions: asked ?? undefined,
+    view,
+    doing,
+    runs: delegated,
+    at,
+    zone,
+  }
 }
 
 type On = Parameters<Register>[0]
@@ -276,7 +325,12 @@ async function tick($: EngineInterface, n: number, pending: ReadonlyMap<string, 
   if (isBusy(rows, at, KEEP_DONE_MS) || n % 30 === 0) await update($, now, () => at)
   if (n % 2 === 0) await reconcileAgents($, at, pending)
   if (n % 5 === 0) await refreshPrompt($)
-  if (n % CARDS_EVERY_TICKS === 1 && !cardsBusy.on && (cardsBusy.on = true)) await refreshCards($).finally(() => (cardsBusy.on = false))
+  if (n % CARDS_EVERY_TICKS === 1 && !cardsBusy.on) {
+    cardsBusy.on = true
+    await refreshCards($).finally(() => {
+      cardsBusy.on = false
+    })
+  }
   if (n % 5 === 3) await refreshQuestions($)
 }
 

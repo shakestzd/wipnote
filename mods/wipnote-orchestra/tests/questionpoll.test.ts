@@ -1,4 +1,4 @@
-import { mock, test, expect } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 // The band polls `question list --open` only while it is shown, and never
 // stacks a call on one still running.

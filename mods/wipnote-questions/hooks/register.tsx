@@ -1,8 +1,21 @@
-import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
+import { atom, read, update } from 'claude-code'
 
 import type { Answer, Listing } from '../types'
-import { answerArgv, countLine, failReason, fullOutput, listArgv, parseAnswerArgs, parseQuestions, optionKey, optionLabel, rowLine, shortID, toastLine } from './model'
+import {
+  answerArgv,
+  countLine,
+  failReason,
+  fullOutput,
+  listArgv,
+  optionKey,
+  optionLabel,
+  parseAnswerArgs,
+  parseQuestions,
+  rowLine,
+  shortID,
+  toastLine,
+} from './model'
 
 const PANE = 'wipnote-questions'
 // Change the tag when a stored shape changes: it declines what an earlier version stored.
@@ -29,9 +42,7 @@ async function refresh($: EngineInterface) {
   else if (ran.exitCode !== 0) next = { state: 'failed', reason: failReason(ran.stderr, ran.exitCode), at }
   else {
     const rows = parseQuestions(ran.stdout)
-    next = rows === undefined
-      ? { state: 'failed', reason: 'unreadable output from wipnote question list', at }
-      : { state: 'loaded', rows, at }
+    next = rows === undefined ? { state: 'failed', reason: 'unreadable output from wipnote question list', at } : { state: 'loaded', rows, at }
   }
   await update($, listing, () => next)
 }
@@ -122,7 +133,12 @@ function onRender(on: On) {
     const { Box, Button, Text } = $.ui.resolve(e)
     const [l, last] = await Promise.all([read($, listing), read($, answered)])
     if (l === null) return <Text color="subtle">Loading questions…</Text>
-    if (l.state === 'failed') return <Text color="error" wrap="truncate-end">{l.reason}</Text>
+    if (l.state === 'failed')
+      return (
+        <Text color="error" wrap="truncate-end">
+          {l.reason}
+        </Text>
+      )
     // Every line names a theme key: the pane is painted in Claude Code's
     // theme, and a Text with no colour takes the terminal's own foreground,
     // which is unreadable when the two differ (light theme, dark terminal).
@@ -130,13 +146,19 @@ function onRender(on: On) {
     // question once the pane has focus) records that answer.
     return (
       <Box flexDirection="column">
-        <Text bold color="text">{countLine(l.rows)}</Text>
+        <Text bold color="text">
+          {countLine(l.rows)}
+        </Text>
         {last?.map((line, i) => (
-          <Text key={i} color="subtle" wrap="wrap">{line}</Text>
+          <Text key={i} color="subtle" wrap="wrap">
+            {line}
+          </Text>
         ))}
         {l.rows.map((r, row) => (
           <Box key={r.id} flexDirection="column" marginTop={1}>
-            <Text bold color={r.blocking ? 'warning' : 'text'} wrap="wrap">{r.text}</Text>
+            <Text bold color={r.blocking ? 'warning' : 'text'} wrap="wrap">
+              {r.text}
+            </Text>
             <Text color="subtle" wrap="truncate-end">{`${r.id} · ${r.itemTitle !== '' ? `${r.itemTitle} · ` : ''}${rowLine(r)}`}</Text>
             {r.freeText && <Text color="suggestion" wrap="truncate-end">{`answer: /answer-question ${shortID(r.id)} --text <reply>`}</Text>}
             {r.options.map((o, i) => (

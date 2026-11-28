@@ -1,4 +1,4 @@
-import { mock, test, expect } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const ID = 'feat-1a2b3c4d'
 const REPLY = `Asked.\n\`\`\`wipnote-ref\n${ID}\n\`\`\``
@@ -44,7 +44,9 @@ test('the band shows the open and blocking count', async ($, on) => {
   await clock.advance(20_000)
   for (let i = 0; i < 20; i++) await settle()
   const ui = await $.ui.mount({
-    plugin: 'wipnote-orchestra', component: 'PromptHint', surface: 'terminal',
+    plugin: 'wipnote-orchestra',
+    component: 'PromptHint',
+    surface: 'terminal',
     props: { isDraft: false, isWorking: false, hint: '? for shortcuts' },
   } as never)
   expect(await ui.find({ type: 'Text', text: /2 open questions · 1 blocking/ })).toBeDefined()

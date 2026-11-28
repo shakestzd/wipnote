@@ -1,5 +1,5 @@
 import type { On } from 'claude-code'
-import { test, expect } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
 import { register } from '../hooks/register'
 

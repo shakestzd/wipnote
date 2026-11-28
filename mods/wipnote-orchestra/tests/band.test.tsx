@@ -1,5 +1,5 @@
-import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 const BAND = {
   plugin: 'wipnote-orchestra',
@@ -45,7 +45,13 @@ test('a subagent quiet past the stall time is flagged, and one on a long call sa
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('agent.spawn', () => ({ model: 'claude-haiku-4-5-20251001', agentId: 'a1' }) as never)
   let finish: (v: unknown) => void = () => {}
-  on('tool.call', () => new Promise(done => { finish = done }) as never)
+  on(
+    'tool.call',
+    () =>
+      new Promise(done => {
+        finish = done
+      }) as never,
+  )
   await $.session.start({ cwd: '/tmp', surface: null, isInteractive: true })
   await $.agent.spawn({ subagentType: 'Explore', description: 'Survey types', prompt: 'look' } as never)
   const call = $.tool.call({ tool: 'Bash', command: 'npm test', description: 'test', agentId: 'a1' } as never)
@@ -149,7 +155,10 @@ test('the band sits below the prompt, keeps the hint, and /orchestra above moves
   }
 })
 
-for (const [zone, shown] of [['UTC', 'Sun 18 · 10:28 PM'], [undefined, 'Sun 18 · 6:28 PM']] as const) {
+for (const [zone, shown] of [
+  ['UTC', 'Sun 18 · 10:28 PM'],
+  [undefined, 'Sun 18 · 6:28 PM'],
+] as const) {
   test(`the clock segment reads the timeZone option (${zone ?? 'default'})`, zone === undefined ? {} : { options: { timeZone: zone } }, async ($, on) => {
     mock.clock(on, { now: Date.UTC(2026, 9, 18, 22, 28) })
     on('session.start', (_$, e) => ({ cwd: e.cwd }))
