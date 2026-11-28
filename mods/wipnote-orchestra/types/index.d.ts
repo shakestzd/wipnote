@@ -93,12 +93,16 @@ declare module 'claude-code' {
       claim: string | null
       tally: Tally
       runs: RunRow[]
+      /** The run ids whose rows are expanded in the Runs pane. */
+      runsOpen: string[]
+      /** Each expanded run's whole last.md, by run id. */
+      runDetails: Record<string, string>
       questions: string | null
       cardQuestions: Record<string, string[]>
     }
   }
 }
-/** One delegate run (wipnote delegate) as the band shows it: one row per run, never per pane. */
+/** One delegate run (wipnote delegate) as the band counts it and the Runs pane lists it: one row per run, never per pane. */
 export type RunRow = {
   /** The run id, dlg-<hex>: its folder under .wipnote/delegate/runs/. */
   id: string
@@ -125,4 +129,8 @@ export type RunRow = {
   endedAt?: number
   /** The first line of last.md, or empty. */
   answer: string
+  /** The work item the ledger names for the run. */
+  workItem?: string
+  /** The model the ledger names for the run. */
+  model?: string
 }
