@@ -93,11 +93,15 @@ func TestEmitAntigravityResponse_PreInvocationInjects(t *testing.T) {
 		t.Fatalf("emit: %v", err)
 	}
 
-	// Must strict-decode as an agy hook result: injectSteps[].systemMessage,
-	// no unknown fields (mirrors agy's protojson decoder).
+	// Must strict-decode as an agy hook result, with no unknown fields
+	// (mirrors agy's protojson decoder). bug-b9b83bea: agy 1.5.19 wants
+	// systemMessage as an object that holds the systemMessage string, and
+	// dropped the answer when it was a plain string.
 	var parsed struct {
 		InjectSteps []struct {
-			SystemMessage string `json:"systemMessage"`
+			SystemMessage struct {
+				SystemMessage string `json:"systemMessage"`
+			} `json:"systemMessage"`
 		} `json:"injectSteps"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(buf.Bytes()))
@@ -108,7 +112,7 @@ func TestEmitAntigravityResponse_PreInvocationInjects(t *testing.T) {
 	if len(parsed.InjectSteps) != 1 {
 		t.Fatalf("expected 1 inject step, got %d: %s", len(parsed.InjectSteps), buf.String())
 	}
-	sm := parsed.InjectSteps[0].SystemMessage
+	sm := parsed.InjectSteps[0].SystemMessage.SystemMessage
 	if !strings.Contains(sm, prompt) {
 		t.Errorf("systemMessage missing orchestrator prompt: %q", sm)
 	}

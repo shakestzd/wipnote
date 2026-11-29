@@ -284,7 +284,7 @@ func WriteResultForHarnessEvent(harness Harness, hookEventName string, result *H
 // an empty object "{}".
 //
 // On the PreInvocation event, wipnote injects model-visible context via the
-// result's injectSteps[].systemMessage channel: the orchestrator system prompt
+// result's injectSteps[].systemMessage.systemMessage channel: the orchestrator system prompt
 // (from the file named by WIPNOTE_ANTIGRAVITY_SYSTEM_MD, written by the
 // launcher) plus any per-prompt additionalContext the handler produced. agy
 // merges duplicate system messages across turns, so re-injecting every turn is
@@ -312,15 +312,7 @@ func emitAntigravityResponseForEvent(w io.Writer, hookEventName string, result *
 			sb.WriteString(strings.TrimSpace(result.AdditionalContext))
 		}
 		if sb.Len() > 0 {
-			type injectedStep struct {
-				SystemMessage string `json:"systemMessage"`
-			}
-			type preInvocationResult struct {
-				InjectSteps []injectedStep `json:"injectSteps"`
-			}
-			return json.NewEncoder(w).Encode(preInvocationResult{
-				InjectSteps: []injectedStep{{SystemMessage: sb.String()}},
-			})
+			return writeAntigravityInjectedSystemMessage(w, sb.String())
 		}
 		// Nothing to inject — fall through to the empty no-op object.
 
@@ -341,4 +333,23 @@ func emitAntigravityResponseForEvent(w io.Writer, hookEventName string, result *
 	// with nothing to inject. agy's strict protojson decoder accepts "{}".
 	_, err := io.WriteString(w, "{}\n")
 	return err
+}
+
+// writeAntigravityInjectedSystemMessage writes a hook answer that injects one
+// system message. bug-b9b83bea: agy 1.5.19 decodes systemMessage as a message
+// with its own systemMessage string. A plain string failed the decode, and agy
+// dropped the whole answer.
+func writeAntigravityInjectedSystemMessage(w io.Writer, text string) error {
+	type hookSystemMessage struct {
+		SystemMessage string `json:"systemMessage"`
+	}
+	type injectedStep struct {
+		SystemMessage hookSystemMessage `json:"systemMessage"`
+	}
+	type injectStepsResult struct {
+		InjectSteps []injectedStep `json:"injectSteps"`
+	}
+	return json.NewEncoder(w).Encode(injectStepsResult{
+		InjectSteps: []injectedStep{{SystemMessage: hookSystemMessage{SystemMessage: text}}},
+	})
 }
