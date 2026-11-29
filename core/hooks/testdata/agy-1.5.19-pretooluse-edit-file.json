@@ -1,0 +1,22 @@
+{
+  "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555",
+  "conversationId": "11111111-2222-3333-4444-555555555555",
+  "cwd": "/work/project",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Do three things with your native file tools, not the shell: create file tool-probe-a.txt with the text alpha, then change alpha to beta in it with a single edit, then make two separate edits in note.txt in one call.",
+  "modelName": "gemini-4-neon-high",
+  "stepIdx": 13,
+  "toolCall": {
+    "args": {
+      "Path": "/work/project/tool-probe-a.txt",
+      "Replacement": "beta",
+      "Target": "alpha"
+    },
+    "id": "call_788521554389823161",
+    "name": "edit_file"
+  },
+  "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/work/project"
+  ]
+}

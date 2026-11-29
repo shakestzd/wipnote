@@ -94,3 +94,51 @@ func TestParseAntigravityEvent_OlderShapeStillParses(t *testing.T) {
 		t.Errorf("shellCommand = %q, want ls", cmd)
 	}
 }
+
+// bug-dc3fd5d0: the write guards matched "Write" and "Edit" only, so agy's
+// write_file into .wipnote/ passed. The fixture is that recorded call.
+func TestParseAntigravityEvent_RecordedWriteFileIntoStore(t *testing.T) {
+	ev, err := ParseEventForHarness(HarnessAntigravity, readAgyFixture(t, "agy-1.5.19-pretooluse-write-file-store.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.ToolName != "Write" {
+		t.Errorf("ToolName = %q, want Write", ev.ToolName)
+	}
+	const path = "/work/project/.wipnote/features/probe-x.html"
+	if ev.ToolInput["file_path"] != path || ev.ToolInput["Path"] != path {
+		t.Errorf("file_path and Path must both hold the recorded path: %v", ev.ToolInput)
+	}
+	if ev.ToolInput["content"] != "x" {
+		t.Errorf("content = %v, want the recorded Content", ev.ToolInput["content"])
+	}
+	if !iswipnoteWrite(ev) {
+		t.Error("the store guard does not see a write into .wipnote/")
+	}
+	if !isWriteTool(ev.ToolName) {
+		t.Errorf("tool %q is not seen as a write tool", ev.ToolName)
+	}
+}
+
+func TestParseAntigravityEvent_RecordedEditFile(t *testing.T) {
+	ev, err := ParseEventForHarness(HarnessAntigravity, readAgyFixture(t, "agy-1.5.19-pretooluse-edit-file.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev.ToolName != "Edit" {
+		t.Errorf("ToolName = %q, want Edit", ev.ToolName)
+	}
+	want := map[string]string{
+		"file_path":  "/work/project/tool-probe-a.txt",
+		"old_string": "alpha",
+		"new_string": "beta",
+	}
+	for k, w := range want {
+		if ev.ToolInput[k] != w {
+			t.Errorf("%s = %v, want %q", k, ev.ToolInput[k], w)
+		}
+	}
+	if iswipnoteWrite(ev) {
+		t.Error("an edit outside .wipnote/ must not trip the store guard")
+	}
+}
