@@ -26,6 +26,7 @@ var reservedFlags = map[string]map[string]string{
 	HarnessAntigravity: {
 		"-p": "print", "--print": "print", "--prompt": "print", "-i": "first prompt", "--prompt-interactive": "first prompt",
 		"-r": "resume", "--resume": "resume", "--conversation": "resume", "-c": "continue", "--continue": "continue",
+		"--settings": "session settings", // boot passes its own, with the trusted folder
 	},
 }
 

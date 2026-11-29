@@ -79,7 +79,7 @@ work item defaults to the caller's active claim; spawn refuses without one.
 Because each worker has its own checkout, several workers may share one work item
 (without --worktree there is one live worker per item). The cap of 6 still holds.
 Use it when workers edit overlapping files; each branch is merged on its own.
-A taken name or branch refuses the spawn. It is for Claude workers and refuses
+A taken name or branch refuses the spawn. It is for Claude and Antigravity workers and refuses
 --container and --resume. delegate stop removes the worktree and branch when they
 have no changes, no untracked files and no commits; otherwise it keeps them and
 reports {worktree, branch, kept}. A resume of a stopped worktree worker runs in its
@@ -231,6 +231,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		return err
 	}
 	d.PreseedTrust = oneshot.PreseedTrust
+	d.PreseedAgyTrust = oneshot.PreseedAntigravityTrust
 	caller := hooks.EnvSessionID("")
 	if a.workItem == "" && a.resume == "" { // a resume defaults to the old run's item
 		a.workItem = gate.ActiveWorkItemForGate(projectDir, caller, db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
@@ -259,6 +260,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		Config: session.LoadClaudeConfig(paths.UserConfigPath()), Extra: a.extra, Worktree: a.worktree, Base: a.base,
 		CodexOptIn: (a.container || a.resume != "") && hostOptedIn(projectDir),
 		BootLine:   func(run string) string { return session.BootLine(exe, projectDir, run, caller) },
+		BriefWait:  session.BriefWait,
 	}
 	var s session.Spawned
 	if a.resume != "" {

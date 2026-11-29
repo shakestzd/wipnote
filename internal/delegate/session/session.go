@@ -113,6 +113,9 @@ type Deps struct {
 	// PreseedTrust marks a folder's workspace trust accepted in the
 	// harness config before a Claude worker starts there; nil skips it.
 	PreseedTrust func(dir string) error
+	// PreseedAgyTrust adds a folder to agy's trustedWorkspaces before an
+	// Antigravity worker starts there; nil skips it.
+	PreseedAgyTrust func(dir string) error
 }
 
 func (d Deps) now() time.Time {

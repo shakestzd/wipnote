@@ -74,7 +74,8 @@ func (w WaitResult) ExitCode() int {
 }
 
 // Wait blocks until name's worker gives a durable signal or the timeout
-// passes. It writes no run state (orch F-1): its only writes are the
+// passes. It writes no run state (orch F-1), with one exception: it types an
+// agy worker's held brief and marks that task hinted. Its other writes are the
 // ledger's, under the ledger lock and only on a still-open row: a session
 // the worker started after /clear joins worker_sessions, and a lost worker's
 // row closes as gone with that worker's own claim episodes expired. A
@@ -150,6 +151,7 @@ func waitOnce(ctx context.Context, d Deps, runID, name string) (WaitResult, bool
 	// The ack is read before the events: the hook writes its prompt event
 	// before the ack, so a seen ack's turn is in the snapshot, and an ack
 	// written during the look reads as unacked until the next one.
+	deliverBrief(ctx, d, info) // an agy brief held at spawn is typed here (bug-dbcf915b)
 	t, hasTask := newestTask(d.Store, name, runID)
 	o, f := observe(ctx, d, rf, info)
 	addSessions(d, runID, f.sessions)

@@ -7,22 +7,23 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
-// feat-5b7d42f2: agy takes its first prompt only with -i, and the launcher
-// carries the work item so the first prompt hook can claim it.
-func TestBootArgv_AntigravityBriefAndWorkItem(t *testing.T) {
+// bug-dbcf915b: agy boots with no first prompt, because -i runs it behind the
+// folder-trust dialog. The launcher still carries the work item.
+func TestBootArgv_AntigravityHasNoFirstPrompt(t *testing.T) {
 	info := Info{Name: "w1", Harness: HarnessAntigravity, WorkItem: "feat-5b7d42f2", Flags: []string{"--model", "flash"}}
 	got := BootArgv("wipnote", info, "the brief")
-	want := []string{"wipnote", "antigravity", "--in-place", "--work-item", "feat-5b7d42f2", "--", "-i", "the brief", "--model", "flash"}
+	want := []string{"wipnote", "antigravity", "--in-place", "--work-item", "feat-5b7d42f2", "--", "--model", "flash"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("BootArgv = %q\nwant %q", got, want)
 	}
-	if got = BootArgv("wipnote", Info{Name: "w1", Harness: HarnessAntigravity}, ""); !slices.Equal(got, want[:3]) {
-		t.Fatalf("no brief and no item: BootArgv = %q", got)
+	if got = BootArgv("wipnote", Info{Name: "w1", Harness: HarnessAntigravity}, "the brief"); !slices.Equal(got, want[:3]) {
+		t.Fatalf("a brief alone: BootArgv = %q", got)
 	}
 	info.ResumeSession = "11111111-2222-3333-4444-555555555555"
 	if got = BootArgv("wipnote", info, ""); slices.Contains(got, "--work-item") || slices.Contains(got, "-i") {
@@ -242,5 +243,182 @@ func TestReadWorkerInput_LooksAgainWhenTheBoxIsMissing(t *testing.T) {
 	in := ReadWorkerInput(context.Background(), p, HarnessAntigravity, "p1")
 	if !in.Read || in.Draft() || !slices.Equal(p.typed, []string{"0"}) {
 		t.Fatalf("in = %+v, typed %q", in, p.typed)
+	}
+}
+
+const agyDialogScreen = "Antigravity CLI requires permission to read, edit, and execute files here.\n" +
+	"> Yes, I trust this folder\n  No, exit\n"
+
+// agyHeld spawns an agy worker. The fake panics on a Prompt, so the spawn
+// itself proves that nothing was typed.
+func agyHeld(t *testing.T) (*env, Spawned) {
+	t.Helper()
+	e := newEnv(t)
+	o := e.opts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s.Warning, "the brief is held") {
+		t.Fatalf("spawn did not say the brief is held: %+v", s)
+	}
+	return e, s
+}
+
+// bug-dbcf915b: at the trust dialog the brief stays in the inbox and wait
+// reports blocked. Nothing is typed.
+func TestWait_AgyBriefIsHeldAtTheTrustDialog(t *testing.T) {
+	e, s := agyHeld(t)
+	e.herdr.pane(PaneOf(s)).screen = agyDialogScreen
+	if res := e.wait("w1", time.Second); res.Outcome != OutcomeBlocked {
+		t.Fatalf("wait = %+v", res)
+	}
+	if hasCall(e.herdr.Calls(), "prompt") || hasCall(e.herdr.Calls(), "send-text") || hasCall(e.herdr.Calls(), "send-keys") {
+		t.Fatalf("typed at the dialog: %v", e.herdr.Calls())
+	}
+}
+
+// Once agy shows its empty input box, a wait types the brief with its
+// preamble, once, and marks the task hinted.
+func TestWait_AgyBriefIsTypedAtTheInputBox(t *testing.T) {
+	e, s := agyHeld(t)
+	p := e.herdr.pane(PaneOf(s))
+	p.screen, p.styled = "? for shortcuts\n", agyScreen(t, "idle")
+	e.herdr.prompts = true
+	if res := e.wait("w1", 60*time.Millisecond); res.Outcome != OutcomeTimeout {
+		t.Fatalf("wait = %+v", res)
+	}
+	var typed []string
+	for _, c := range e.herdr.Calls() {
+		if strings.HasPrefix(c, "prompt ") {
+			typed = append(typed, c)
+		}
+	}
+	if len(typed) != 1 || !strings.Contains(typed[0], "wipnote delegate reply --task "+e.task("w1")) || !strings.Contains(typed[0], "Do the thing.") {
+		t.Fatalf("typed %q", typed)
+	}
+	if tk, ok := newestTask(e.deps.Store, "w1", s.Run); !ok || !tk.msg.Hinted {
+		t.Fatalf("the brief task is not marked hinted: %+v", tk.msg)
+	}
+}
+
+// A draft on the input line holds the brief: a person's text is never
+// typed over.
+func TestWait_AgyBriefWaitsForAnEmptyInputBox(t *testing.T) {
+	e, s := agyHeld(t)
+	p := e.herdr.pane(PaneOf(s))
+	p.screen, p.styled = "? for shortcuts\n", agyScreen(t, "draft")
+	if res := e.wait("w1", 40*time.Millisecond); res.Outcome != OutcomeTimeout {
+		t.Fatalf("wait = %+v", res)
+	}
+}
+
+// bug-dbcf915b: boot trusts the worker's folder for the session with
+// --settings, and a caller cannot pass a second --settings.
+func TestBootArgv_AntigravityTrustsItsFolderForTheSession(t *testing.T) {
+	info := Info{Name: "w1", Harness: HarnessAntigravity, Cwd: "/work/my \"dir\"", Flags: []string{"--model", "flash"}}
+	got := BootArgv("wipnote", info, "the brief")
+	want := []string{"wipnote", "antigravity", "--in-place", "--", "--settings", `{"trustedWorkspaces":["/work/my \"dir\""]}`, "--model", "flash"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("BootArgv = %q\nwant %q", got, want)
+	}
+	if got = BootArgv("wipnote", Info{Name: "w1", Harness: HarnessClaude, Cwd: "/work"}, ""); slices.Contains(got, "--settings") {
+		t.Fatalf("a Claude worker got --settings: %q", got)
+	}
+	e := newEnv(t)
+	o := e.opts("w1")
+	o.Harness, o.Profile, o.Extra = HarnessAntigravity, "", []string{"--settings", "{}"}
+	if _, err := Spawn(context.Background(), e.deps, o); err == nil || !strings.Contains(err.Error(), "--settings") {
+		t.Fatalf("a caller's --settings: err = %v", err)
+	}
+}
+
+// Spawn seeds agy trust for the caller's folder before the boot line, and a
+// failed seed is a warning, never a refusal.
+func TestSpawn_AntigravitySeedsTrustBeforeBoot(t *testing.T) {
+	e := newEnv(t)
+	var seeded []string
+	e.deps.PreseedAgyTrust = func(dir string) error {
+		if hasCall(e.herdr.Calls(), "run") {
+			t.Error("the seed ran after the boot line")
+		}
+		seeded = append(seeded, dir)
+		return nil
+	}
+	e.deps.PreseedTrust = func(string) error { t.Error("the Claude seed ran for an agy worker"); return nil }
+	o := e.opts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	if _, err := Spawn(context.Background(), e.deps, o); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(seeded, []string{e.dir}) {
+		t.Fatalf("seeded %q, want %q", seeded, e.dir)
+	}
+	e.deps.PreseedAgyTrust = func(string) error { return errors.New("settings.json is not a JSON object") }
+	o = e.opts("w2")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil || !strings.Contains(s.Warning, "workspace trust was not pre-seeded") {
+		t.Fatalf("spawn = %+v, %v", s, err)
+	}
+}
+
+// A resumed agy worker has no first prompt, and agy binds at its first prompt
+// hook, so the run stays unbound. send must still reach it at its empty input
+// box, or a resumed agy worker can never take a task (bug-9fc6f136).
+func TestSend_ResumedAgyWorkerAtTheInputBox(t *testing.T) {
+	e := newEnv(t)
+	e.herdr.exitOnEnter = true
+	e.herdr.prompts = true
+	o := e.opts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.event(s.Run, "conv-1", "session_start")
+	e.herdr.setRunning(PaneOf(s), herdr.Proc{PID: 4242, Name: "agy"})
+	p := e.herdr.pane(PaneOf(s))
+	p.screen, p.styled = "? for shortcuts\n", agyScreen(t, "idle")
+	if res := stop(t, e, "w1"); !res.PaneClosed {
+		t.Fatalf("stop: %+v", res)
+	}
+	ro := e.resumeOpts("w2")
+	ro.Brief = "" // an agy resume takes no brief
+	r, _ := resume(t, e, ro, "w1")
+	p = e.herdr.pane(PaneOf(r))
+	e.herdr.setRunning(PaneOf(r), herdr.Proc{PID: 4243, Name: "agy"})
+
+	// At the trust dialog, with a draft, or with no box read, send refuses.
+	p.screen = agyDialogScreen
+	if _, err := Send(context.Background(), e.deps, "w2", "Next."); err == nil {
+		t.Fatal("send typed at the trust dialog")
+	}
+	p.screen, p.styled = "? for shortcuts\n", agyScreen(t, "draft")
+	if _, err := Send(context.Background(), e.deps, "w2", "Next."); err == nil {
+		t.Fatal("send typed over a draft")
+	}
+	p.styled = agyScreen(t, "idle")
+	sent, err := Send(context.Background(), e.deps, "w2", "Next.")
+	if err != nil || !sent.Hinted || sent.Turn != 1 {
+		t.Fatalf("send = %+v, %v", sent, err)
+	}
+}
+
+// A fresh agy worker that is not bound still refuses a send: its held brief
+// is its first prompt (bug-9fc6f136).
+func TestSend_FreshUnboundAgyWorkerRefuses(t *testing.T) {
+	e := newEnv(t)
+	o := e.opts("w3")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	f, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := e.herdr.pane(PaneOf(f))
+	fp.screen, fp.styled = "? for shortcuts\n", agyScreen(t, "draft")
+	if _, err := Send(context.Background(), e.deps, "w3", "Next."); !errors.Is(err, ErrNotAccepting) && !errors.Is(err, ErrDraft) {
+		t.Fatalf("send to an unbound fresh worker = %v", err)
 	}
 }
