@@ -259,6 +259,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		Config: session.LoadClaudeConfig(paths.UserConfigPath()), Extra: a.extra, Worktree: a.worktree, Base: a.base,
 		CodexOptIn: (a.container || a.resume != "") && hostOptedIn(projectDir),
 		BootLine:   func(run string) string { return session.BootLine(exe, projectDir, run, caller) },
+		BriefWait:  session.BriefWait,
 	}
 	var s session.Spawned
 	if a.resume != "" {

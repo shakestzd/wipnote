@@ -33,7 +33,10 @@ type SpawnOptions struct {
 	CallerLabel             string // ParentLabel of the caller, for the Claude session name
 	CallerPane              herdr.PaneID
 	Brief                   string
-	Cwd                     string
+	// BriefWait bounds spawn's look for the agy input box before it returns
+	// with the brief held. Zero is one look.
+	BriefWait time.Duration
+	Cwd       string
 	// BootLine builds the line typed into the pane for a run id.
 	BootLine func(runID string) string
 	// Container starts the worker in the project's devcontainer (slice 21);
@@ -147,6 +150,12 @@ func spawnPlaced(ctx context.Context, d Deps, o SpawnOptions) (Spawned, error) {
 			return err
 		})
 		return Spawned{}, err
+	}
+	if held, why := awaitBrief(ctx, d, info, o.BriefWait, o.Poll); held {
+		if warn != "" {
+			warn += " "
+		}
+		warn += why
 	}
 	return Spawned{Run: info.Run, Name: info.Name, Pane: info.Pane, Harness: info.Harness, Status: StatusStarting, Model: info.Model, Warning: warn,
 		Profile: info.Setup.Profile, Effort: info.Setup.Effort, Tools: info.Setup.Tools, MCP: info.Setup.MCP, Plugins: info.Setup.Plugins}, nil

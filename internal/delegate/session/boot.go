@@ -41,7 +41,7 @@ func BootEnv(environ []string, runID, caller string) []string {
 
 // BootArgv is the launcher argv: wipnote claude, codex or antigravity, in place
 // (the caller's cwd, no worktree chooser), with the brief as the first
-// prompt. No --settings: the launcher's plugin hooks are the worker's hooks
+// prompt (not for agy, whose brief is typed later: brief_antigravity.go). No --settings: the launcher's plugin hooks are the worker's hooks
 // (q-settings). A Claude flag would go after "--" (Phase B). A resumed worker
 // gets --resume <id> (both launchers take it) and no --name: the resumed
 // session keeps its own name (slice 20). A one-shot run's Args follow the
@@ -62,14 +62,16 @@ func BootArgv(exe string, info Info, brief string) []string {
 		// it under the conversation id: agy has no id before that hook.
 		argv = append(argv, "--work-item", info.WorkItem)
 	}
+	if info.Harness == HarnessAntigravity {
+		// No first prompt for agy: -i runs it behind the folder-trust dialog
+		// (bug-dbcf915b). The brief stays in the inbox and deliverBrief types
+		// it once agy shows its input box.
+		brief = ""
+	}
 	if brief != "" || len(info.Args) > 0 || len(info.Flags) > 0 {
 		argv = append(argv, "--")
 	}
-	if brief != "" && info.Harness == HarnessAntigravity {
-		// agy takes a first prompt only with -i (--prompt-interactive), and
-		// stays interactive after it. A bare argument is not a prompt.
-		argv = append(argv, "-i", brief)
-	} else if brief != "" {
+	if brief != "" {
 		argv = append(argv, brief)
 	}
 	// The prompt goes before the launch args: a variadic flag such as
