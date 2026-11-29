@@ -133,7 +133,7 @@ func DetectEnvHarness() string {
 	if strings.TrimSpace(os.Getenv("GEMINI_SESSION_ID")) != "" {
 		return HarnessGemini
 	}
-	if strings.TrimSpace(os.Getenv("ANTIGRAVITY_SESSION_ID")) != "" {
+	if antigravityEnvSessionID() != "" {
 		return HarnessAntigravity
 	}
 	return ""
@@ -165,7 +165,21 @@ func HarnessNativeEnvSessionID() string {
 	case HarnessGemini:
 		return strings.TrimSpace(os.Getenv("GEMINI_SESSION_ID"))
 	case HarnessAntigravity:
-		return strings.TrimSpace(os.Getenv("ANTIGRAVITY_SESSION_ID"))
+		return antigravityEnvSessionID()
+	}
+	return ""
+}
+
+// antigravityEnvSessionID returns the Antigravity conversation id from the
+// environment. bug-46edc37b: agy 1.5.19 sets ANTIGRAVITY_CONVERSATION_ID in its
+// tool shells and hooks, and wipnote read only ANTIGRAVITY_SESSION_ID. A
+// `wipnote feature start` in an agy shell then claimed under another session,
+// and the work item guard found no claim. The older name stays as a fallback.
+func antigravityEnvSessionID() string {
+	for _, key := range []string{"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_SESSION_ID"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
 	}
 	return ""
 }

@@ -26,6 +26,7 @@ func UserPrompt(event *CloudEvent) (*HookResult, error) {
 	}
 
 	projectDir := ResolveProjectDir(event.CWD, event.SessionID)
+	ClaimLaunchWorkItem(projectDir, sessionID)
 	recordDelegateHook(event, projectDir, sessionID, "prompt")
 	// Background tasks that ended while the agent waited (feat-36658c22).
 	syncTranscriptRunsFor(event, projectDir, sessionID, runPromptPass)
