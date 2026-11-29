@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/filelock"
@@ -50,6 +51,7 @@ func Send(ctx context.Context, d Deps, name, text string) (Sent, error) {
 	if err != nil {
 		return Sent{}, err
 	}
+	awaitTurnEnd(ctx, d, rf, info)
 	release := filelock.Guard(filepath.Join(mb.Dir(), sendLock))
 	msg, turn, err := decideAndPost(ctx, d, rf, info, mb, text)
 	release()
@@ -64,6 +66,32 @@ func Send(ctx context.Context, d Deps, name, text string) (Sent, error) {
 	sent.Hinted = true
 	_, _ = mb.MarkHinted(msg)
 	return sent, nil
+}
+
+// sendSettle is how long send lets a worker end the turn whose result it
+// already wrote. sendSettlePoll is the time between its looks.
+var (
+	sendSettle     = 20 * time.Second
+	sendSettlePoll = 250 * time.Millisecond
+)
+
+// awaitTurnEnd closes the gap between wait and send (feat-5b7d42f2). wait
+// ends on the result file, and the worker writes that file before its turn
+// ends: an agy worker took seconds to reach its Stop hook. A send in that
+// gap read "working" and refused. So while the newest task is answered and
+// the turn still runs, send looks again, up to sendSettle. It decides
+// nothing: decideAndPost reads the state again under the lock.
+func awaitTurnEnd(ctx context.Context, d Deps, rf *runstore.RunFolder, info Info) {
+	deadline := time.Now().Add(sendSettle)
+	for {
+		o, _ := observe(ctx, d, rf, info)
+		if !o.TaskAnswered || Ready(o).State != StateWorking || !time.Now().Before(deadline) {
+			return
+		}
+		if sleepCtx(ctx, sendSettlePoll) != nil {
+			return
+		}
+	}
 }
 
 // sendLock, in the worker's mailbox, makes send's decision and post one step.

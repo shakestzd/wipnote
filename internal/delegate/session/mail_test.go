@@ -273,3 +273,40 @@ func TestSend_ConcurrentSendsOnlyOneLands(t *testing.T) {
 		t.Fatalf("%d sends landed, inbox %d", ok, len(msgs))
 	}
 }
+
+// feat-5b7d42f2: wait ends on the result file, which a worker writes before
+// its turn ends. A send in that gap waits for the Stop, then posts.
+func TestSend_WaitsOutTheEndOfAnAnsweredTurn(t *testing.T) {
+	setSendSettle(t, 5*time.Second, 5*time.Millisecond)
+	e := newEnv(t)
+	s := e.worker("w1", "brief")
+	e.startTurn(s, "sid-1")
+	e.writeResult("w1", e.task("w1"), "answer")
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		e.event(s.Run, "sid-1", runstore.KindStop)
+	}()
+	e.herdr.prompts = true
+	if _, err := Send(context.Background(), e.deps, "w1", "next task"); err != nil {
+		t.Fatalf("a send after the result must wait for the turn to end: %v", err)
+	}
+}
+
+// A turn that never ends still refuses, once the settle time has passed.
+func TestSend_AnsweredTurnThatNeverEndsStillRefuses(t *testing.T) {
+	setSendSettle(t, 30*time.Millisecond, 5*time.Millisecond)
+	e := newEnv(t)
+	s := e.worker("w1", "brief")
+	e.startTurn(s, "sid-1")
+	e.writeResult("w1", e.task("w1"), "answer")
+	if _, err := Send(context.Background(), e.deps, "w1", "next task"); !errors.Is(err, ErrNotAccepting) {
+		t.Fatalf("err %v", err)
+	}
+}
+
+func setSendSettle(t *testing.T, settle, poll time.Duration) {
+	t.Helper()
+	oldSettle, oldPoll := sendSettle, sendSettlePoll
+	sendSettle, sendSettlePoll = settle, poll
+	t.Cleanup(func() { sendSettle, sendSettlePoll = oldSettle, oldPoll })
+}
