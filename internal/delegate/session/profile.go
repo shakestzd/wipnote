@@ -185,8 +185,15 @@ func unionNames(lists ...[]string) []string {
 	return out
 }
 
-// checkSetup refuses what a Codex worker cannot take.
+// checkSetup refuses what a Codex or Antigravity worker cannot take.
 func checkSetup(o SpawnOptions) error {
+	if o.Harness == HarnessAntigravity {
+		// No agy profile is verified, the read-only review profile included.
+		if (o.Profile != "" && o.Profile != DefaultProfile) || o.choseSetup() {
+			return fmt.Errorf("%w: --profile, --tool, --mcp, --plugin, --user-rules, --project-rules and --cache-ttl are for Claude workers; --model and --effort work on Antigravity", ErrBadSetup)
+		}
+		return nil
+	}
 	if o.Harness != HarnessCodex {
 		return nil
 	}

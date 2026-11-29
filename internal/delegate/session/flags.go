@@ -23,6 +23,10 @@ var reservedFlags = map[string]map[string]string{
 		"--session-id": "session id", "-n": "name", "--name": "name", "--fork-session": "resume",
 	},
 	HarnessCodex: {"exec": "print", "e": "print", "review": "print", "resume": "resume", "--last": "resume"},
+	HarnessAntigravity: {
+		"-p": "print", "--print": "print", "--prompt": "print", "-i": "first prompt", "--prompt-interactive": "first prompt",
+		"-r": "resume", "--resume": "resume", "--conversation": "resume", "-c": "continue", "--continue": "continue",
+	},
 }
 
 // harnessFlags turns a spawn's choices into the flags boot passes. A resume
@@ -87,7 +91,7 @@ func modelEffortFlags(o *SpawnOptions) []string {
 	}
 	if o.Effort != "" {
 		switch o.Harness {
-		case HarnessClaude:
+		case HarnessClaude, HarnessAntigravity:
 			flags = append(flags, "--effort", o.Effort)
 		case HarnessCodex:
 			flags = append(flags, "-c", fmt.Sprintf("model_reasoning_effort=%q", o.Effort))

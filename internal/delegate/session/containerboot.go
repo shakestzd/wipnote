@@ -38,6 +38,9 @@ func checkContainerSpawn(o SpawnOptions) error {
 	if _, err := (container.Mapper{Root: o.Root, Remote: "/"}).Path(o.Cwd); err != nil {
 		return fmt.Errorf("delegate: spawn --container: the working folder must be inside the project: %w", err)
 	}
+	if o.Harness == HarnessAntigravity {
+		return errors.New("delegate: spawn --container is for Claude and Codex workers; an Antigravity worker in the devcontainer is unverified")
+	}
 	if o.Harness == HarnessCodex && !o.CodexOptIn {
 		return fmt.Errorf("delegate: %w: Codex's bwrap sandbox does not work inside the devcontainer, so a Codex worker there runs with danger-full-access, and this host is not in delegate.codex.%s in ~/.wipnote/config.json. Add it when the container is the isolation boundary, or spawn on the host. Run \"wipnote delegate doctor\" to check",
 			codex.ErrRefused, codex.OptInKey)

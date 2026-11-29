@@ -54,7 +54,7 @@ func checkWorktree(o SpawnOptions) error {
 	case o.ResumedFrom != "":
 		return refuseWorktree("it cannot be combined with --resume; a resume runs in the folder the old worker ran in")
 	case o.Harness != HarnessClaude:
-		return refuseWorktree("it is for Claude workers; the Codex launcher cannot run in a folder apart from the project root")
+		return refuseWorktree("it is for Claude workers; the Codex and Antigravity launchers are not set up to run a worker in a folder apart from the project root")
 	case o.Root == "":
 		return refuseWorktree("the project root is unknown")
 	}

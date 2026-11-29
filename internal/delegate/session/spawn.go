@@ -239,7 +239,7 @@ func checkSpawn(d Deps, o SpawnOptions) error {
 		return fmt.Errorf("%w: pass --work-item or claim one first", ErrNoWorkItem)
 	case !ValidName(o.Name):
 		return fmt.Errorf("%w %q: use [a-z0-9-], 1 to 32 characters, starting with a letter", ErrBadName, o.Name)
-	case o.Harness != HarnessClaude && o.Harness != HarnessCodex:
+	case !ValidHarness(o.Harness):
 		return fmt.Errorf("%w, not %q", ErrBadHarness, o.Harness)
 	case d.Herdr == nil:
 		return ErrNotInHerdr

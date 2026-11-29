@@ -1,0 +1,14 @@
+{
+ "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555",
+ "conversationId": "11111111-2222-3333-4444-555555555555",
+ "cwd": "/work/project",
+ "hookEventName": "PreInvocation",
+ "initialNumSteps": 1,
+ "invocationNum": 0,
+ "lastUserInput": "Brief for the probe worker: reply with one word.",
+ "modelName": "gemini-4-neon-high",
+ "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555/.system_generated/logs/transcript_full.jsonl",
+ "workspacePaths": [
+  "/work/project"
+ ]
+}

@@ -73,7 +73,7 @@ type recorded struct {
 }
 
 // exitCommand is what each harness takes to quit at an empty input line.
-var exitCommand = map[string]string{HarnessClaude: "/exit", HarnessCodex: "/quit"}
+var exitCommand = map[string]string{HarnessClaude: "/exit", HarnessCodex: "/quit", HarnessAntigravity: "/exit"}
 
 // Stop is the verified stop (orch shutdown.stop, finding 2). It records the
 // worker's pids with their start times first (process-info is gone once the

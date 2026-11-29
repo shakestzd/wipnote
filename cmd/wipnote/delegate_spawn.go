@@ -21,7 +21,7 @@ import (
 	"github.com/shakestzd/wipnote/internal/gate"
 )
 
-// delegateSpawnCmd is `wipnote delegate spawn NAME --harness claude|codex`
+// delegateSpawnCmd is `wipnote delegate spawn NAME --harness claude|codex|antigravity`
 // (plan-28b4a7f6 slice 10): an interactive worker in the caller's workers
 // tab. It returns within seconds with status starting.
 func delegateSpawnCmd() *cobra.Command {
@@ -31,7 +31,7 @@ func delegateSpawnCmd() *cobra.Command {
 	var profile, cacheTTL string
 	var tools, mcp, plugins []string
 	cmd := &cobra.Command{
-		Use:   "spawn [NAME] (--harness claude|codex | --resume OLD) [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [-- HARNESS_FLAGS]",
+		Use:   "spawn [NAME] (--harness claude|codex|antigravity | --resume OLD) [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [-- HARNESS_FLAGS]",
 		Short: "Start an interactive Claude or Codex worker in the caller's herdr workers tab",
 		Long:  delegateSpawnLong,
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -157,7 +157,7 @@ type spawnFlagVars struct {
 // registerSpawnFlags registers the delegate spawn flags on cmd.
 func registerSpawnFlags(cmd *cobra.Command, v *spawnFlagVars) {
 	f := cmd.Flags()
-	f.StringVar(v.harness, "harness", "", "claude or codex")
+	f.StringVar(v.harness, "harness", "", "claude, codex or antigravity")
 	f.StringVar(v.workItem, "work-item", "", "work item id (default: the caller's active claim)")
 	f.StringVar(v.brief, "brief", "", "the worker's first task")
 	f.StringVar(v.briefFile, "brief-file", "", "read the first task from a file (- for stdin)")

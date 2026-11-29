@@ -27,7 +27,7 @@ func UserPrompt(event *CloudEvent) (*HookResult, error) {
 
 	projectDir := ResolveProjectDir(event.CWD, event.SessionID)
 	ClaimLaunchWorkItem(projectDir, sessionID)
-	recordDelegateHook(event, projectDir, sessionID, "prompt")
+	recordDelegatePrompt(event, projectDir, sessionID)
 	// Background tasks that ended while the agent waited (feat-36658c22).
 	syncTranscriptRunsFor(event, projectDir, sessionID, runPromptPass)
 	// The open claim in the canonical claim ledger is the active work item. A
