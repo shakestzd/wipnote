@@ -90,3 +90,20 @@ func awaitBrief(ctx context.Context, d Deps, info Info, wait, poll time.Duration
 		}
 	}
 }
+
+// agyResumedAtInputBox lets send reach a resumed agy worker (bug-9fc6f136).
+// A resume boots with no first prompt, and agy binds at its first prompt
+// hook, so the run stays unbound and would refuse every send. The empty
+// input box, read with no dialog over it, is the sign that agy is up: send
+// then treats the worker as bound, and the task it types brings the bind.
+// A fresh worker is left alone: its held brief is its first prompt.
+func agyResumedAtInputBox(info Info, o Observation, in Input) Observation {
+	if info.Harness != HarnessAntigravity || info.ResumeSession == "" || o.Bound {
+		return o
+	}
+	if workerLost(o) || o.Dialog != "" || !in.Read || in.Draft() {
+		return o
+	}
+	o.Bound = true
+	return o
+}

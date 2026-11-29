@@ -363,3 +363,62 @@ func TestSpawn_AntigravitySeedsTrustBeforeBoot(t *testing.T) {
 		t.Fatalf("spawn = %+v, %v", s, err)
 	}
 }
+
+// A resumed agy worker has no first prompt, and agy binds at its first prompt
+// hook, so the run stays unbound. send must still reach it at its empty input
+// box, or a resumed agy worker can never take a task (bug-9fc6f136).
+func TestSend_ResumedAgyWorkerAtTheInputBox(t *testing.T) {
+	e := newEnv(t)
+	e.herdr.exitOnEnter = true
+	e.herdr.prompts = true
+	o := e.opts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.event(s.Run, "conv-1", "session_start")
+	e.herdr.setRunning(PaneOf(s), herdr.Proc{PID: 4242, Name: "agy"})
+	p := e.herdr.pane(PaneOf(s))
+	p.screen, p.styled = "? for shortcuts\n", agyScreen(t, "idle")
+	if res := stop(t, e, "w1"); !res.PaneClosed {
+		t.Fatalf("stop: %+v", res)
+	}
+	ro := e.resumeOpts("w2")
+	ro.Brief = "" // an agy resume takes no brief
+	r, _ := resume(t, e, ro, "w1")
+	p = e.herdr.pane(PaneOf(r))
+	e.herdr.setRunning(PaneOf(r), herdr.Proc{PID: 4243, Name: "agy"})
+
+	// At the trust dialog, with a draft, or with no box read, send refuses.
+	p.screen = agyDialogScreen
+	if _, err := Send(context.Background(), e.deps, "w2", "Next."); err == nil {
+		t.Fatal("send typed at the trust dialog")
+	}
+	p.screen, p.styled = "? for shortcuts\n", agyScreen(t, "draft")
+	if _, err := Send(context.Background(), e.deps, "w2", "Next."); err == nil {
+		t.Fatal("send typed over a draft")
+	}
+	p.styled = agyScreen(t, "idle")
+	sent, err := Send(context.Background(), e.deps, "w2", "Next.")
+	if err != nil || !sent.Hinted || sent.Turn != 1 {
+		t.Fatalf("send = %+v, %v", sent, err)
+	}
+}
+
+// A fresh agy worker that is not bound still refuses a send: its held brief
+// is its first prompt (bug-9fc6f136).
+func TestSend_FreshUnboundAgyWorkerRefuses(t *testing.T) {
+	e := newEnv(t)
+	o := e.opts("w3")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	f, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := e.herdr.pane(PaneOf(f))
+	fp.screen, fp.styled = "? for shortcuts\n", agyScreen(t, "draft")
+	if _, err := Send(context.Background(), e.deps, "w3", "Next."); !errors.Is(err, ErrNotAccepting) && !errors.Is(err, ErrDraft) {
+		t.Fatalf("send to an unbound fresh worker = %v", err)
+	}
+}

@@ -105,7 +105,9 @@ func decideAndPost(ctx context.Context, d Deps, rf *runstore.RunFolder, info Inf
 		return runstore.Message{}, 0, fmt.Errorf("%w: %q (run %s ended)", ErrNoWorker, info.Name, info.Run)
 	}
 	o, _ := observe(ctx, d, rf, info)
-	if err := SendCheck(o, ReadWorkerInput(ctx, d.Herdr, info.Harness, herdr.PaneID(info.Pane))); err != nil {
+	in := ReadWorkerInput(ctx, d.Herdr, info.Harness, herdr.PaneID(info.Pane))
+	o = agyResumedAtInputBox(info, o, in)
+	if err := SendCheck(o, in); err != nil {
 		return runstore.Message{}, 0, err
 	}
 	if ok, why := ownPane(ctx, d.Herdr, info); !ok { // the hint types into the pane
