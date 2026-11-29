@@ -98,6 +98,12 @@ func Stop(ctx context.Context, d Deps, name string, o StopOptions) (StopResult, 
 		res.Why = why + "; nothing was typed or closed"
 		return res, nil
 	}
+	if ob.Dialog != "" {
+		// A dialog covers the input line, so the exit command cannot be typed
+		// and the input-line read would only report a draft (feat-5b7d42f2).
+		res.Why = Ready(ob).Detail + ", then stop again; nothing was typed or closed, and the run stays open"
+		return res, nil
+	}
 	inside := recordInside(ctx, d, info, &res)
 	procs, why, typed := endAgent(ctx, d, info, o)
 	if why != "" {

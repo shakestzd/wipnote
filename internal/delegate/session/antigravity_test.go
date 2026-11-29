@@ -191,3 +191,56 @@ func TestList_BoundAgyWorkerAtTheTrustDialogIsBlocked(t *testing.T) {
 		t.Fatalf("an answered dialog in scrollback: row %+v, want working", rows[0])
 	}
 }
+
+// stop at the trust dialog names the dialog, types nothing, leaves the pane
+// and keeps the run open, so a later stop can still close it.
+func TestStop_AgyWorkerAtTheTrustDialogStaysOpen(t *testing.T) {
+	e := newEnv(t)
+	o := e.opts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.event(s.Run, "sid-1", runstore.KindSessionStart)
+	e.herdr.pane(PaneOf(s)).screen = "Antigravity CLI requires permission to read, edit, and execute files here.\n" +
+		"> Yes, I trust this folder\n  No, exit\n"
+	res, err := Stop(context.Background(), e.deps, "w1", StopOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.PaneClosed || !strings.Contains(res.Why, "antigravity folder-trust dialog") || res.Ended != "" {
+		t.Fatalf("%+v", res)
+	}
+	if hasCall(e.herdr.Calls(), "send-text") || hasCall(e.herdr.Calls(), "send-keys") {
+		t.Fatalf("stop typed at the dialog: %v", e.herdr.Calls())
+	}
+	if r := e.row(s.Run); !r.IsOpen() {
+		t.Fatalf("the run was closed: %+v", r)
+	}
+}
+
+// latePane shows a bare screen first, then the survey: agy draws the survey
+// a moment after the turn ends.
+type latePane struct {
+	*surveyPane
+	reads int
+}
+
+func (p *latePane) PaneReadStyled(ctx context.Context, pane herdr.PaneID, n int) (string, error) {
+	if p.reads++; p.reads == 1 {
+		return "  Replied.\n\n? for shortcuts", nil
+	}
+	return p.surveyPane.PaneReadStyled(ctx, pane, n)
+}
+
+func TestReadWorkerInput_LooksAgainWhenTheBoxIsMissing(t *testing.T) {
+	old := agySurveySettle
+	agySurveySettle = 0
+	t.Cleanup(func() { agySurveySettle = old })
+	p := &latePane{surveyPane: &surveyPane{fakeHerdr: newEnv(t).herdr, t: t}}
+	in := ReadWorkerInput(context.Background(), p, HarnessAntigravity, "p1")
+	if !in.Read || in.Draft() || !slices.Equal(p.typed, []string{"0"}) {
+		t.Fatalf("in = %+v, typed %q", in, p.typed)
+	}
+}

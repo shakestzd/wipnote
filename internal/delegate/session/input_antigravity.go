@@ -20,6 +20,9 @@ const (
 // survey is answered.
 var agySurveySettle = 400 * time.Millisecond
 
+// agyReadTries is how many times a read looks for the input box.
+const agyReadTries = 4
+
 // ReadWorkerInput reads a worker's input line the way its harness draws it
 // (feat-5b7d42f2). An agy screen keeps the echo of each sent prompt, which
 // also starts with ">", so only the framed box above the status line counts.
@@ -33,24 +36,31 @@ func ReadWorkerInput(ctx context.Context, c herdr.Client, harness string, pane h
 	if !ok {
 		return Input{}
 	}
-	screen, err := sr.PaneReadStyled(ctx, pane, 12)
-	if err != nil {
-		return Input{}
-	}
-	if agySurvey(screen) {
-		if err := c.SendText(ctx, pane, agySurveySkip); err != nil {
+	// Between a turn's end and the survey agy draws neither the box nor the
+	// survey for a moment, so a read with no box looks again.
+	skipped := false
+	for try := 0; ; try++ {
+		screen, err := sr.PaneReadStyled(ctx, pane, 12)
+		if err != nil {
 			return Input{}
+		}
+		in := ParseAntigravityInput(screen)
+		survey := agySurvey(screen)
+		if in.Read || try == agyReadTries-1 || (survey && skipped) {
+			return in
+		}
+		if survey {
+			if err := c.SendText(ctx, pane, agySurveySkip); err != nil {
+				return Input{}
+			}
+			skipped = true
 		}
 		select {
 		case <-ctx.Done():
 			return Input{}
 		case <-time.After(agySurveySettle):
 		}
-		if screen, err = sr.PaneReadStyled(ctx, pane, 12); err != nil {
-			return Input{}
-		}
 	}
-	return ParseAntigravityInput(screen)
 }
 
 // agySurvey reports agy's feedback survey in the last lines of screen.
