@@ -144,6 +144,9 @@ func observe(ctx context.Context, d Deps, rf *runstore.RunFolder, info Info) (Ob
 		o.GoneWhy = fmt.Sprintf("pane %s now holds terminal %s, not %s", pane, p.TerminalID, info.TerminalID)
 	case err == nil && o.Bound:
 		o.Exited, o.GoneWhy = exited(ctx, d, pane)
+		if !o.Exited && info.Harness == HarnessAntigravity {
+			o.Dialog = agyDialogOverBoundWorker(ctx, d, pane)
+		}
 	case err == nil && !o.Bound:
 		if screen, rerr := d.Herdr.PaneRead(ctx, pane, screenLines); rerr == nil {
 			o.Dialog = TrustDialog(screen)

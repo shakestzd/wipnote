@@ -107,3 +107,28 @@ func isRule(text []rune) bool {
 	s := strings.TrimSpace(string(text))
 	return len([]rune(s)) >= 10 && strings.Trim(s, "─━") == ""
 }
+
+// agyDialogTail is how many of the screen's last lines may hold a trust
+// dialog that is still open. Lines above them are scrollback.
+const agyDialogTail = 12
+
+// agyDialogOverBoundWorker names the folder-trust dialog on a bound agy
+// worker's screen, or returns "". agy 1.5.20 runs its -i prompt behind that
+// dialog: the hooks fire and the worker binds while the dialog still covers
+// the input box, so the bind does not show that the dialog was answered
+// (feat-5b7d42f2). Only the end of the screen counts, so a dialog that was
+// answered and scrolled up is not reported.
+func agyDialogOverBoundWorker(ctx context.Context, d Deps, pane herdr.PaneID) string {
+	screen, err := d.Herdr.PaneRead(ctx, pane, screenLines)
+	if err != nil {
+		return ""
+	}
+	var tail []string
+	lines := strings.Split(screen, "\n")
+	for i := len(lines) - 1; i >= 0 && len(tail) < agyDialogTail; i-- {
+		if strings.TrimSpace(lines[i]) != "" {
+			tail = append(tail, lines[i])
+		}
+	}
+	return TrustDialog(strings.Join(tail, "\n"))
+}

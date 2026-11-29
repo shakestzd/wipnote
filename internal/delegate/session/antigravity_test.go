@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
+	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
 // feat-5b7d42f2: agy takes its first prompt only with -i, and the launcher
@@ -161,5 +162,32 @@ func TestReadWorkerInput_SkipsTheAgySurvey(t *testing.T) {
 	ReadWorkerInput(context.Background(), p, HarnessClaude, "p1")
 	if len(p.typed) != 0 {
 		t.Fatalf("a Claude read typed %q", p.typed)
+	}
+}
+
+// agy runs its first prompt behind the trust dialog, so a bound worker can
+// still sit at the dialog. The state is blocked until the dialog leaves the
+// end of the screen.
+func TestList_BoundAgyWorkerAtTheTrustDialogIsBlocked(t *testing.T) {
+	e := newEnv(t)
+	o := e.opts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.event(s.Run, "sid-1", runstore.KindSessionStart)
+	e.event(s.Run, "sid-1", runstore.KindPrompt)
+	dialog := "Do you trust the contents of this project?\n\n" +
+		"Antigravity CLI requires permission to read, edit, and execute files here.\n\n" +
+		"> Yes, I trust this folder\n  No, exit\n\n  enter Confirm\n"
+	e.herdr.pane(PaneOf(s)).screen = dialog
+	rows, _ := List(context.Background(), e.deps, false)
+	if rows[0].State != StateBlocked || !strings.Contains(rows[0].Detail, "antigravity folder-trust dialog") {
+		t.Fatalf("row %+v, want blocked at the agy dialog", rows[0])
+	}
+	e.herdr.pane(PaneOf(s)).screen = dialog + strings.Repeat("● Ran (x)\n", 15)
+	if rows, _ = List(context.Background(), e.deps, false); rows[0].State != StateWorking {
+		t.Fatalf("an answered dialog in scrollback: row %+v, want working", rows[0])
 	}
 }
