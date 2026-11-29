@@ -1,7 +1,8 @@
 name: CI
 on:
+  # Every pull request, whatever its base: a stacked pull request that targets
+  # another branch got no quality-gates run (bug-248d0545).
   pull_request:
-    branches: [main]
   push:
     branches: [main]
 
