@@ -192,7 +192,7 @@ func exitAgent(ctx context.Context, d Deps, info Info, o StopOptions) (procs []r
 	if answerExitMenu(ctx, d.Herdr, pane) {
 		return procs, waitBareShell(ctx, d, pane, o), true // an earlier stop's /exit is waiting on the menu
 	}
-	if in := ReadInput(ctx, d.Herdr, pane); in.Draft() {
+	if in := ReadWorkerInput(ctx, d.Herdr, info.Harness, pane); in.Draft() {
 		return procs, "a draft may be on the worker's input line (" + in.why() + "); nothing was typed, so a person's text is not lost", false
 	}
 	if err := d.Herdr.SendText(ctx, pane, exitCommand[info.Harness]); err != nil {

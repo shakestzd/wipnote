@@ -136,29 +136,38 @@ func boundSummary(s string) string {
 // delegateAckNewestTask touches ack/<id> for the newest inbox task of the
 // worker named in the run's session.json, unless it is acked already.
 func delegateAckNewestTask(projectDir string) {
-	run := strings.TrimSpace(os.Getenv(DelegateRunEnv))
-	if projectDir == "" || !delegateRunRe.MatchString(run) {
+	path := delegateNewestTaskAck(projectDir)
+	if path == "" {
 		return
 	}
-	root := filepath.Join(projectDir, ".wipnote", "delegate")
-	name := delegateWorkerName(filepath.Join(root, "runs", run, "session.json"))
-	if name == "" {
-		return
-	}
-	mail := filepath.Join(root, "mail", name)
-	ackDir := filepath.Join(mail, "ack")
-	if !plainDir(filepath.Join(root, "mail")) || !plainDir(mail) || !plainDir(ackDir) {
-		return
-	}
-	id := newestInboxTask(filepath.Join(mail, "inbox"), run)
-	if id == "" {
-		return
-	}
-	path := filepath.Join(ackDir, id)
 	if _, err := os.Lstat(path); err == nil {
 		return
 	}
 	_ = filelock.WriteFileAtomic(path, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o600)
+}
+
+// delegateNewestTaskAck is the ack path of the worker's newest inbox task,
+// or "" when the worker has no task or its mail folders are not plain.
+func delegateNewestTaskAck(projectDir string) string {
+	run := strings.TrimSpace(os.Getenv(DelegateRunEnv))
+	if projectDir == "" || !delegateRunRe.MatchString(run) {
+		return ""
+	}
+	root := filepath.Join(projectDir, ".wipnote", "delegate")
+	name := delegateWorkerName(filepath.Join(root, "runs", run, "session.json"))
+	if name == "" {
+		return ""
+	}
+	mail := filepath.Join(root, "mail", name)
+	ackDir := filepath.Join(mail, "ack")
+	if !plainDir(filepath.Join(root, "mail")) || !plainDir(mail) || !plainDir(ackDir) {
+		return ""
+	}
+	id := newestInboxTask(filepath.Join(mail, "inbox"), run)
+	if id == "" {
+		return ""
+	}
+	return filepath.Join(ackDir, id)
 }
 
 // delegateWorkerName reads the worker name from a plain, small session.json.

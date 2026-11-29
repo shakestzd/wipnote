@@ -3,9 +3,12 @@ package session
 import (
 	"context"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 )
 
 // feat-5b7d42f2: agy takes its first prompt only with -i, and the launcher
@@ -85,5 +88,78 @@ func TestHarnessFlags_AntigravityRefusesAProfile(t *testing.T) {
 	o := SpawnOptions{Harness: HarnessAntigravity, Profile: ProfileReview}
 	if err := harnessFlags(context.Background(), &o); !errors.Is(err, ErrBadSetup) {
 		t.Fatalf("review profile: err = %v", err)
+	}
+}
+
+func agyScreen(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/agy-1.5.20-screen-" + name + ".ansi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The three screens are hc attach --observe paints of an agy 1.5.20 worker.
+func TestParseAntigravityInput_RecordedScreens(t *testing.T) {
+	if in := ParseAntigravityInput(agyScreen(t, "idle")); !in.Read || in.Draft() {
+		t.Fatalf("the grey placeholder read as a draft: %+v", in)
+	}
+	if in := ParseAntigravityInput(agyScreen(t, "draft")); !in.Read || !in.Draft() || in.Text != "hi x" {
+		t.Fatalf("typed text did not read as a draft: %+v", in)
+	}
+	survey := agyScreen(t, "survey")
+	if !agySurvey(survey) || agySurvey(agyScreen(t, "idle")) {
+		t.Fatal("the survey is on the survey screen only")
+	}
+	if in := ParseAntigravityInput(survey); in.Read {
+		t.Fatalf("a screen with no input box read as one: %+v", in)
+	}
+}
+
+// The echo of a sent prompt starts with ">" too. It sits in the scrollback,
+// with output below it, and must not read as the input line.
+func TestParseAntigravityInput_IgnoresTheEchoedPrompt(t *testing.T) {
+	rule := strings.Repeat("─", 40)
+	echo := rule + "\n> First claim your work item\n  ## Worker rules\n\n● Ran (x)\n\n  Replied.\n\n"
+	if in := ParseAntigravityInput(echo + " How's the CLI experience so far?\n [1] Good  [0] Skip\n\n? for shortcuts"); in.Read {
+		t.Fatalf("the echo read as the input line: %+v", in)
+	}
+	if in := ParseAntigravityInput(echo + rule + "\n> \n" + rule + "\n? for shortcuts"); !in.Read || in.Draft() {
+		t.Fatalf("an empty box below the echo: %+v", in)
+	}
+}
+
+// surveyPane shows the survey until something types the skip key.
+type surveyPane struct {
+	*fakeHerdr
+	t     *testing.T
+	typed []string
+}
+
+func (p *surveyPane) PaneReadStyled(context.Context, herdr.PaneID, int) (string, error) {
+	if len(p.typed) == 0 {
+		return agyScreen(p.t, "survey"), nil
+	}
+	return agyScreen(p.t, "idle"), nil
+}
+
+func (p *surveyPane) SendText(_ context.Context, _ herdr.PaneID, text string) error {
+	p.typed = append(p.typed, text)
+	return nil
+}
+
+func TestReadWorkerInput_SkipsTheAgySurvey(t *testing.T) {
+	agySurveySettle = 0
+	p := &surveyPane{fakeHerdr: newEnv(t).herdr, t: t}
+	in := ReadWorkerInput(context.Background(), p, HarnessAntigravity, "p1")
+	if !in.Read || in.Draft() || !slices.Equal(p.typed, []string{"0"}) {
+		t.Fatalf("in = %+v, typed %q", in, p.typed)
+	}
+	// A Claude worker's read types nothing, whatever the screen holds.
+	p.typed = nil
+	ReadWorkerInput(context.Background(), p, HarnessClaude, "p1")
+	if len(p.typed) != 0 {
+		t.Fatalf("a Claude read typed %q", p.typed)
 	}
 }

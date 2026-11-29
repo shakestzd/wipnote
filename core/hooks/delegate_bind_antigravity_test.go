@@ -81,3 +81,54 @@ func TestBindAntigravityWorker_OnlyAnAgyWorkerBinds(t *testing.T) {
 		t.Fatalf("a Claude prompt must not bind here, got err %v", err)
 	}
 }
+
+// agy fires PreInvocation before every model call. Four hooks of one task
+// are one turn start, and the next task after a Stop starts a second turn.
+func TestRecordDelegatePrompt_OnePromptPerAgyTurn(t *testing.T) {
+	project, runDir, mail := delegateWorker(t)
+	ev := agyWorkerPrompt(t, project)
+	kinds := func() (out []string) {
+		for _, l := range readDelegateLines(t, filepath.Join(runDir, "events-"+agyWorkerSID+".ndjson")) {
+			if k := l["kind"]; k == "prompt" || k == "stop" {
+				out = append(out, k.(string))
+			}
+		}
+		return out
+	}
+	postInbox(t, mail, 1, "msg-0000000000000001", "task")
+	for range 4 {
+		recordDelegatePrompt(ev, project, ev.SessionID)
+	}
+	if got := kinds(); len(got) != 1 {
+		t.Fatalf("four model calls of one task: turn events %v, want one prompt", got)
+	}
+	if _, err := os.Stat(filepath.Join(mail, "ack", "msg-0000000000000001")); err != nil {
+		t.Fatalf("the first prompt acks the task: %v", err)
+	}
+	RecordDelegateEvent(project, DelegateEvent{Kind: "stop", SID: ev.SessionID})
+	postInbox(t, mail, 2, "msg-0000000000000002", "task")
+	recordDelegatePrompt(ev, project, ev.SessionID)
+	recordDelegatePrompt(ev, project, ev.SessionID)
+	if got := kinds(); len(got) != 3 || got[2] != "prompt" {
+		t.Fatalf("turn events %v, want prompt, stop, prompt", got)
+	}
+}
+
+// A turn that ended with no Stop hook must not hide the next task's start.
+func TestRecordDelegatePrompt_NewTaskStartsATurnWithoutAStop(t *testing.T) {
+	project, runDir, mail := delegateWorker(t)
+	ev := agyWorkerPrompt(t, project)
+	postInbox(t, mail, 1, "msg-0000000000000001", "task")
+	recordDelegatePrompt(ev, project, ev.SessionID)
+	postInbox(t, mail, 2, "msg-0000000000000002", "task")
+	recordDelegatePrompt(ev, project, ev.SessionID)
+	prompts := 0
+	for _, l := range readDelegateLines(t, filepath.Join(runDir, "events-"+agyWorkerSID+".ndjson")) {
+		if l["kind"] == "prompt" {
+			prompts++
+		}
+	}
+	if prompts != 2 {
+		t.Fatalf("want a prompt per task, got %d", prompts)
+	}
+}
