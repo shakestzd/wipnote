@@ -73,7 +73,7 @@ type recorded struct {
 }
 
 // exitCommand is what each harness takes to quit at an empty input line.
-var exitCommand = map[string]string{HarnessClaude: "/exit", HarnessCodex: "/quit"}
+var exitCommand = map[string]string{HarnessClaude: "/exit", HarnessCodex: "/quit", HarnessAntigravity: "/exit"}
 
 // Stop is the verified stop (orch shutdown.stop, finding 2). It records the
 // worker's pids with their start times first (process-info is gone once the
@@ -96,6 +96,12 @@ func Stop(ctx context.Context, d Deps, name string, o StopOptions) (StopResult, 
 	}
 	if ok, why := ownPane(ctx, d.Herdr, info); !ok {
 		res.Why = why + "; nothing was typed or closed"
+		return res, nil
+	}
+	if ob.Dialog != "" {
+		// A dialog covers the input line, so the exit command cannot be typed
+		// and the input-line read would only report a draft (feat-5b7d42f2).
+		res.Why = Ready(ob).Detail + ", then stop again; nothing was typed or closed, and the run stays open"
 		return res, nil
 	}
 	inside := recordInside(ctx, d, info, &res)
@@ -192,7 +198,7 @@ func exitAgent(ctx context.Context, d Deps, info Info, o StopOptions) (procs []r
 	if answerExitMenu(ctx, d.Herdr, pane) {
 		return procs, waitBareShell(ctx, d, pane, o), true // an earlier stop's /exit is waiting on the menu
 	}
-	if in := ReadInput(ctx, d.Herdr, pane); in.Draft() {
+	if in := ReadWorkerInput(ctx, d.Herdr, info.Harness, pane); in.Draft() {
 		return procs, "a draft may be on the worker's input line (" + in.why() + "); nothing was typed, so a person's text is not lost", false
 	}
 	if err := d.Herdr.SendText(ctx, pane, exitCommand[info.Harness]); err != nil {

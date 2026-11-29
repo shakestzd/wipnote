@@ -355,3 +355,42 @@ func TestSpawnWorktree_RefusesCodex(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// An agy worker gets a worktree too (bug-dbcf915b): spawn seeds agy trust for
+// the worktree, and the launcher is told the folder, because it would open
+// the project root otherwise.
+func TestSpawnWorktree_AntigravityRunsInItsOwnCheckout(t *testing.T) {
+	e, claudeSeeded := gitEnv(t)
+	var seeded []string
+	e.deps.PreseedAgyTrust = func(dir string) error { seeded = append(seeded, dir); return nil }
+	o := e.wtOpts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Worktree != e.wtPath("w1") || s.Branch != "delegate/w1" {
+		t.Fatalf("spawned %+v", s)
+	}
+	if len(seeded) != 1 || seeded[0] != s.Worktree || len(*claudeSeeded) != 0 {
+		t.Fatalf("agy trust seeded for %v, Claude trust for %v", seeded, *claudeSeeded)
+	}
+	info, _ := ReadInfo(e.runFolder(s.Run))
+	if info.Cwd != s.Worktree || info.ProjectDir != e.dir {
+		t.Fatalf("info %+v", info)
+	}
+	argv := BootArgv("wipnote", info, "brief")
+	args := strings.Join(argv, " ")
+	if !strings.Contains(args, "antigravity --in-place --worktree "+s.Worktree+" ") {
+		t.Fatalf("argv %s", args)
+	}
+	if !strings.Contains(args, `--settings {"trustedWorkspaces":["`+s.Worktree+`"]}`) {
+		t.Fatalf("session trust names another folder: %s", args)
+	}
+	// Codex still has no launcher support for a folder apart from the root.
+	o = e.wtOpts("w2")
+	o.Harness, o.Profile = HarnessCodex, ""
+	if _, err := Spawn(context.Background(), e.deps, o); !errors.Is(err, ErrBadWorktree) || !strings.Contains(err.Error(), "Codex launcher") {
+		t.Fatalf("codex: %v", err)
+	}
+}

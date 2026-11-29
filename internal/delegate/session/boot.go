@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -39,9 +40,9 @@ func BootEnv(environ []string, runID, caller string) []string {
 	return out
 }
 
-// BootArgv is the launcher argv: wipnote claude or wipnote codex, in place
+// BootArgv is the launcher argv: wipnote claude, codex or antigravity, in place
 // (the caller's cwd, no worktree chooser), with the brief as the first
-// prompt. No --settings: the launcher's plugin hooks are the worker's hooks
+// prompt (not for agy, whose brief is typed later: brief_antigravity.go). No --settings: the launcher's plugin hooks are the worker's hooks
 // (q-settings). A Claude flag would go after "--" (Phase B). A resumed worker
 // gets --resume <id> (both launchers take it) and no --name: the resumed
 // session keeps its own name (slice 20). A one-shot run's Args follow the
@@ -57,15 +58,48 @@ func BootArgv(exe string, info Info, brief string) []string {
 	if info.ResumeSession == "" && info.Harness == HarnessClaude {
 		argv = append(argv, "--name", ClaudeSessionName(info.CallerLabel, info.Name))
 	}
-	if brief != "" || len(info.Args) > 0 || len(info.Flags) > 0 {
+	if info.Harness == HarnessAntigravity && info.WorkDir != "" {
+		// The launcher finds the project root from the folder that holds the
+		// store, so a worktree worker would open the project root. --worktree
+		// names the folder agy runs in; hooks stay on the root (bug-dbcf915b).
+		argv = append(argv, "--worktree", info.WorkDir)
+	}
+	if info.Harness == HarnessAntigravity && info.WorkItem != "" && info.ResumeSession == "" {
+		// The launcher hands the item to the first prompt hook, which claims
+		// it under the conversation id: agy has no id before that hook.
+		argv = append(argv, "--work-item", info.WorkItem)
+	}
+	if info.Harness == HarnessAntigravity {
+		// No first prompt for agy: -i runs it behind the folder-trust dialog
+		// (bug-dbcf915b). The brief stays in the inbox and deliverBrief types
+		// it once agy shows its input box.
+		brief = ""
+	}
+	trust := agyTrustArgs(info)
+	if brief != "" || len(trust) > 0 || len(info.Args) > 0 || len(info.Flags) > 0 {
 		argv = append(argv, "--")
 	}
 	if brief != "" {
 		argv = append(argv, brief)
 	}
+	argv = append(argv, trust...)
 	// The prompt goes before the launch args: a variadic flag such as
 	// --mcp-config would read a later prompt as one of its values.
 	return append(append(argv, info.Args...), info.Flags...)
+}
+
+// agyTrustArgs trusts the worker's folder for this agy session only: agy
+// never saves --settings (verified on agy 1.5.20, bug-dbcf915b). It covers a
+// spawn whose settings-file seed failed. No folder means no flag.
+func agyTrustArgs(info Info) []string {
+	if info.Harness != HarnessAntigravity || info.Cwd == "" {
+		return nil
+	}
+	js, err := json.Marshal(map[string][]string{"trustedWorkspaces": {info.Cwd}})
+	if err != nil {
+		return nil
+	}
+	return []string{"--settings", string(js)}
 }
 
 // NoOrchestratorFlag is the launcher flag that leaves the orchestrator and

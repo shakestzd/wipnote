@@ -134,7 +134,10 @@ func delegateNextSeq(dir, own string) (seq int64, torn bool) {
 	return top + 1, torn
 }
 
-func readDelegateTail(path string) []byte {
+func readDelegateTail(path string) []byte { return readDelegateTailN(path, delegateTail) }
+
+// readDelegateTailN reads the last limit bytes of path, or all of it.
+func readDelegateTailN(path string, limit int64) []byte {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -144,7 +147,7 @@ func readDelegateTail(path string) []byte {
 	if err != nil {
 		return nil
 	}
-	off := max(fi.Size()-delegateTail, 0)
+	off := max(fi.Size()-limit, 0)
 	buf := make([]byte, fi.Size()-off)
 	n, _ := f.ReadAt(buf, off)
 	return buf[:n]

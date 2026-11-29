@@ -8,7 +8,7 @@ import "github.com/spf13/cobra"
 const delegateLong = `Hands work to another harness; each run is a row in the delegations ledger.
 One call: wipnote delegate run [--label L] -- <codex exec|claude -p|agy -p|ccx task ...>
 A worker, in herdr or an hc terminal, on a work item you hold:
-  1. wipnote delegate spawn NAME --harness claude|codex --brief-file F [--profile P]
+  1. wipnote delegate spawn NAME --harness claude|codex|antigravity --brief-file F [--profile P]
   2. wipnote delegate send NAME TASK, then wipnote delegate wait NAME --timeout 20m
   3. wipnote delegate result NAME, then wipnote delegate stop NAME before you complete the item
 Profiles: wipnote delegate profiles. Put rules the worker must follow in its brief.

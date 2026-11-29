@@ -21,7 +21,7 @@ import (
 	"github.com/shakestzd/wipnote/internal/gate"
 )
 
-// delegateSpawnCmd is `wipnote delegate spawn NAME --harness claude|codex`
+// delegateSpawnCmd is `wipnote delegate spawn NAME --harness claude|codex|antigravity`
 // (plan-28b4a7f6 slice 10): an interactive worker in the caller's workers
 // tab. It returns within seconds with status starting.
 func delegateSpawnCmd() *cobra.Command {
@@ -31,7 +31,7 @@ func delegateSpawnCmd() *cobra.Command {
 	var profile, cacheTTL string
 	var tools, mcp, plugins []string
 	cmd := &cobra.Command{
-		Use:   "spawn [NAME] (--harness claude|codex | --resume OLD) [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [-- HARNESS_FLAGS]",
+		Use:   "spawn [NAME] (--harness claude|codex|antigravity | --resume OLD) [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [-- HARNESS_FLAGS]",
 		Short: "Start an interactive Claude or Codex worker in the caller's herdr workers tab",
 		Long:  delegateSpawnLong,
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -79,7 +79,7 @@ work item defaults to the caller's active claim; spawn refuses without one.
 Because each worker has its own checkout, several workers may share one work item
 (without --worktree there is one live worker per item). The cap of 6 still holds.
 Use it when workers edit overlapping files; each branch is merged on its own.
-A taken name or branch refuses the spawn. It is for Claude workers and refuses
+A taken name or branch refuses the spawn. It is for Claude and Antigravity workers and refuses
 --container and --resume. delegate stop removes the worktree and branch when they
 have no changes, no untracked files and no commits; otherwise it keeps them and
 reports {worktree, branch, kept}. A resume of a stopped worktree worker runs in its
@@ -157,7 +157,7 @@ type spawnFlagVars struct {
 // registerSpawnFlags registers the delegate spawn flags on cmd.
 func registerSpawnFlags(cmd *cobra.Command, v *spawnFlagVars) {
 	f := cmd.Flags()
-	f.StringVar(v.harness, "harness", "", "claude or codex")
+	f.StringVar(v.harness, "harness", "", "claude, codex or antigravity")
 	f.StringVar(v.workItem, "work-item", "", "work item id (default: the caller's active claim)")
 	f.StringVar(v.brief, "brief", "", "the worker's first task")
 	f.StringVar(v.briefFile, "brief-file", "", "read the first task from a file (- for stdin)")
@@ -231,6 +231,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		return err
 	}
 	d.PreseedTrust = oneshot.PreseedTrust
+	d.PreseedAgyTrust = oneshot.PreseedAntigravityTrust
 	caller := hooks.EnvSessionID("")
 	if a.workItem == "" && a.resume == "" { // a resume defaults to the old run's item
 		a.workItem = gate.ActiveWorkItemForGate(projectDir, caller, db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
@@ -259,6 +260,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		Config: session.LoadClaudeConfig(paths.UserConfigPath()), Extra: a.extra, Worktree: a.worktree, Base: a.base,
 		CodexOptIn: (a.container || a.resume != "") && hostOptedIn(projectDir),
 		BootLine:   func(run string) string { return session.BootLine(exe, projectDir, run, caller) },
+		BriefWait:  session.BriefWait,
 	}
 	var s session.Spawned
 	if a.resume != "" {

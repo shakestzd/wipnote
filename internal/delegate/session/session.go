@@ -46,7 +46,15 @@ import (
 const (
 	HarnessClaude = "claude"
 	HarnessCodex  = "codex"
+	// HarnessAntigravity is the Antigravity CLI (agy), started through
+	// wipnote antigravity (feat-5b7d42f2).
+	HarnessAntigravity = "antigravity"
 )
+
+// ValidHarness reports whether spawn can start a worker under harness.
+func ValidHarness(harness string) bool {
+	return harness == HarnessClaude || harness == HarnessCodex || harness == HarnessAntigravity
+}
 
 // Environment a worker carries. RunEnv names its run, CallerEnv the caller's
 // session (the ledger's caller_session). Hooks read RunEnv to write events.
@@ -62,7 +70,7 @@ const StatusStarting = "starting"
 // Refusals. Test them with errors.Is.
 var (
 	ErrBadName       = errors.New("delegate: invalid worker name")
-	ErrBadHarness    = errors.New("delegate: harness must be claude or codex")
+	ErrBadHarness    = errors.New("delegate: harness must be claude, codex or antigravity")
 	ErrNoWorkItem    = errors.New("delegate: no work item")
 	ErrLiveName      = errors.New("delegate: a live worker already has this name")
 	ErrAtCap         = errors.New("delegate: at cap")
@@ -105,6 +113,9 @@ type Deps struct {
 	// PreseedTrust marks a folder's workspace trust accepted in the
 	// harness config before a Claude worker starts there; nil skips it.
 	PreseedTrust func(dir string) error
+	// PreseedAgyTrust adds a folder to agy's trustedWorkspaces before an
+	// Antigravity worker starts there; nil skips it.
+	PreseedAgyTrust func(dir string) error
 }
 
 func (d Deps) now() time.Time {

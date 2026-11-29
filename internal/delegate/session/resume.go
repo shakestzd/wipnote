@@ -135,6 +135,9 @@ func matchResume(o SpawnOptions, old delegationledger.Record, info Info) error {
 		return fmt.Errorf("%w: run %s ran on the host; drop --container (a resume runs where the session ran)", ErrCannotResume, old.ID)
 	case info.Place == PlaceContainer && o.Root != "" && o.Root != info.Root:
 		return fmt.Errorf("%w: run %s ran in another project's devcontainer", ErrCannotResume, old.ID)
+	case old.Harness == HarnessAntigravity && o.Brief != "":
+		return fmt.Errorf("%w: an Antigravity resume takes no brief (a first prompt on a resumed agy conversation is unverified); resume without one, then give the task with \"wipnote delegate send\"",
+			ErrCannotResume)
 	case old.Harness == HarnessCodex && o.Brief != "":
 		return fmt.Errorf("%w: a Codex resume takes no brief (codex resume's first prompt is unverified); resume without one, then give the task with \"wipnote delegate send\"",
 			ErrCannotResume)

@@ -10,6 +10,9 @@ var trustDialogs = []struct {
 	harness string
 	labels  [2]string
 }{
+	// agy 1.5.20 shows Claude's two labels too, with the cursor on "Yes". Its
+	// own line comes first here, so the dialog is named for the right harness.
+	{HarnessAntigravity, [2]string{"Antigravity CLI requires permission", "Yes, I trust this folder"}},
 	{HarnessClaude, [2]string{"No, exit", "Yes, I trust this folder"}},
 	{HarnessCodex, [2]string{"1. Trust and continue", "2. Quit"}},
 }
