@@ -313,3 +313,53 @@ func TestWait_AgyBriefWaitsForAnEmptyInputBox(t *testing.T) {
 		t.Fatalf("wait = %+v", res)
 	}
 }
+
+// bug-dbcf915b: boot trusts the worker's folder for the session with
+// --settings, and a caller cannot pass a second --settings.
+func TestBootArgv_AntigravityTrustsItsFolderForTheSession(t *testing.T) {
+	info := Info{Name: "w1", Harness: HarnessAntigravity, Cwd: "/work/my \"dir\"", Flags: []string{"--model", "flash"}}
+	got := BootArgv("wipnote", info, "the brief")
+	want := []string{"wipnote", "antigravity", "--in-place", "--", "--settings", `{"trustedWorkspaces":["/work/my \"dir\""]}`, "--model", "flash"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("BootArgv = %q\nwant %q", got, want)
+	}
+	if got = BootArgv("wipnote", Info{Name: "w1", Harness: HarnessClaude, Cwd: "/work"}, ""); slices.Contains(got, "--settings") {
+		t.Fatalf("a Claude worker got --settings: %q", got)
+	}
+	e := newEnv(t)
+	o := e.opts("w1")
+	o.Harness, o.Profile, o.Extra = HarnessAntigravity, "", []string{"--settings", "{}"}
+	if _, err := Spawn(context.Background(), e.deps, o); err == nil || !strings.Contains(err.Error(), "--settings") {
+		t.Fatalf("a caller's --settings: err = %v", err)
+	}
+}
+
+// Spawn seeds agy trust for the caller's folder before the boot line, and a
+// failed seed is a warning, never a refusal.
+func TestSpawn_AntigravitySeedsTrustBeforeBoot(t *testing.T) {
+	e := newEnv(t)
+	var seeded []string
+	e.deps.PreseedAgyTrust = func(dir string) error {
+		if hasCall(e.herdr.Calls(), "run") {
+			t.Error("the seed ran after the boot line")
+		}
+		seeded = append(seeded, dir)
+		return nil
+	}
+	e.deps.PreseedTrust = func(string) error { t.Error("the Claude seed ran for an agy worker"); return nil }
+	o := e.opts("w1")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	if _, err := Spawn(context.Background(), e.deps, o); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(seeded, []string{e.dir}) {
+		t.Fatalf("seeded %q, want %q", seeded, e.dir)
+	}
+	e.deps.PreseedAgyTrust = func(string) error { return errors.New("settings.json is not a JSON object") }
+	o = e.opts("w2")
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil || !strings.Contains(s.Warning, "workspace trust was not pre-seeded") {
+		t.Fatalf("spawn = %+v, %v", s, err)
+	}
+}

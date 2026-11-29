@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -68,15 +69,31 @@ func BootArgv(exe string, info Info, brief string) []string {
 		// it once agy shows its input box.
 		brief = ""
 	}
-	if brief != "" || len(info.Args) > 0 || len(info.Flags) > 0 {
+	trust := agyTrustArgs(info)
+	if brief != "" || len(trust) > 0 || len(info.Args) > 0 || len(info.Flags) > 0 {
 		argv = append(argv, "--")
 	}
 	if brief != "" {
 		argv = append(argv, brief)
 	}
+	argv = append(argv, trust...)
 	// The prompt goes before the launch args: a variadic flag such as
 	// --mcp-config would read a later prompt as one of its values.
 	return append(append(argv, info.Args...), info.Flags...)
+}
+
+// agyTrustArgs trusts the worker's folder for this agy session only: agy
+// never saves --settings (verified on agy 1.5.20, bug-dbcf915b). It covers a
+// spawn whose settings-file seed failed. No folder means no flag.
+func agyTrustArgs(info Info) []string {
+	if info.Harness != HarnessAntigravity || info.Cwd == "" {
+		return nil
+	}
+	js, err := json.Marshal(map[string][]string{"trustedWorkspaces": {info.Cwd}})
+	if err != nil {
+		return nil
+	}
+	return []string{"--settings", string(js)}
 }
 
 // NoOrchestratorFlag is the launcher flag that leaves the orchestrator and

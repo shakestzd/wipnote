@@ -115,10 +115,20 @@ func realPath(p string) string {
 // seedTrust pre-seeds workspace trust for the worker's folder (Deps.PreseedTrust),
 // so no dialog blocks its first prompt. A failure is returned as a warning.
 func seedTrust(d Deps, o SpawnOptions) string {
-	if d.PreseedTrust == nil || o.WorkDir == "" || o.Harness != HarnessClaude {
+	seed, dir := d.PreseedTrust, o.WorkDir
+	switch o.Harness {
+	case HarnessClaude:
+	case HarnessAntigravity:
+		// agy runs in the caller's folder. The spawn is the person's choice
+		// to run an agent there, so it is trusted before boot (bug-dbcf915b).
+		seed, dir = d.PreseedAgyTrust, o.Cwd
+	default:
 		return ""
 	}
-	if err := d.PreseedTrust(o.WorkDir); err != nil {
+	if seed == nil || dir == "" {
+		return ""
+	}
+	if err := seed(dir); err != nil {
 		return "workspace trust was not pre-seeded: " + err.Error()
 	}
 	return ""

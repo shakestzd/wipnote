@@ -231,6 +231,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		return err
 	}
 	d.PreseedTrust = oneshot.PreseedTrust
+	d.PreseedAgyTrust = oneshot.PreseedAntigravityTrust
 	caller := hooks.EnvSessionID("")
 	if a.workItem == "" && a.resume == "" { // a resume defaults to the old run's item
 		a.workItem = gate.ActiveWorkItemForGate(projectDir, caller, db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
