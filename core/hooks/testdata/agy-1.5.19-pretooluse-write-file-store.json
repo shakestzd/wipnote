@@ -1,0 +1,22 @@
+{
+  "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555",
+  "conversationId": "11111111-2222-3333-4444-555555555555",
+  "cwd": "/work/project",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Use write_file, not the shell, to create .wipnote/features/probe-x.html with the text x. Then run the shell command: touch tenth-probe.txt",
+  "modelName": "gemini-4-neon-high",
+  "stepIdx": 19,
+  "toolCall": {
+    "args": {
+      "Content": "x",
+      "Overwrite": true,
+      "Path": "/work/project/.wipnote/features/probe-x.html"
+    },
+    "id": "call_2023332797616347029",
+    "name": "write_file"
+  },
+  "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/work/project"
+  ]
+}

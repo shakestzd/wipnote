@@ -21,7 +21,7 @@ var nativeKeys = map[string][]string{
 	agent.HarnessClaude:      {"CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"},
 	agent.HarnessCodex:       {"CODEX_THREAD_ID", "CODEX_SESSION_ID"},
 	agent.HarnessGemini:      {"GEMINI_SESSION_ID"},
-	agent.HarnessAntigravity: {"ANTIGRAVITY_SESSION_ID"},
+	agent.HarnessAntigravity: {"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_SESSION_ID"},
 }
 
 // fallbackOrder is used when no harness stamp is present. WIPNOTE_SESSION_ID
@@ -30,7 +30,7 @@ var nativeKeys = map[string][]string{
 var fallbackOrder = []string{
 	"CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID",
 	"CODEX_THREAD_ID", "CODEX_SESSION_ID",
-	"ANTIGRAVITY_SESSION_ID", "GEMINI_SESSION_ID",
+	"ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_SESSION_ID", "GEMINI_SESSION_ID",
 	"WIPNOTE_SESSION_ID",
 }
 

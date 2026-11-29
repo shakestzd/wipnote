@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/paths"
 	"os"
 	"os/exec"
@@ -239,7 +240,7 @@ func launchAntigravityDefault(trackID, featureID, worktreePath, workItem string,
 		WorktreeRoot: workDir,
 		WipnoteRoot:  wipnoteRoot,
 		DryRun:       dryRun,
-		ExtraEnv:     continueCtx.ExtraEnv(),
+		ExtraEnv:     antigravityLaunchEnv(continueCtx.ExtraEnv(), workItem),
 	})
 }
 
@@ -369,4 +370,15 @@ Modes:
 	cmd.Flags().StringVar(&baseBranch, "base", "", "Base branch for managed worktree")
 
 	return cmd
+}
+
+// antigravityLaunchEnv adds the launch work item to the child environment.
+// bug-46edc37b: the launcher starts the item before agy runs, so it cannot
+// claim under the conversation id. The first hook event of the conversation
+// reads this variable and opens the claim (hooks.ClaimLaunchWorkItem).
+func antigravityLaunchEnv(env []string, workItem string) []string {
+	if workItem == "" {
+		return env
+	}
+	return append(env, hooks.LaunchWorkItemEnv+"="+workItem)
 }

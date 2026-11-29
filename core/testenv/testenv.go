@@ -37,6 +37,7 @@ var ClearedNames = []string{
 	"CODEX_THREAD_ID",
 	"CODEX_SESSION_ID",
 	"GEMINI_SESSION_ID",
+	"ANTIGRAVITY_CONVERSATION_ID",
 	"ANTIGRAVITY_SESSION_ID",
 	// Harness detection markers (agent.DetectEnvHarness).
 	"CLAUDECODE",

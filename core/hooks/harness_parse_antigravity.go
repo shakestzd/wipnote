@@ -57,7 +57,47 @@ func parseAntigravityEvent(raw []byte) (*CloudEvent, error) {
 	if p.ToolCall.Args != nil {
 		ev.ToolInput = antigravityToolInput(p.ToolCall.Args)
 	}
+	if name, ok := antigravityFileTools[ev.ToolName]; ok {
+		ev.ToolName = name
+		ev.ToolInput = antigravityFileToolInput(ev.ToolInput)
+	}
 	return ev, nil
+}
+
+// antigravityFileTools maps agy's file tools to the tool names the write
+// guards know. bug-dc3fd5d0: the guards matched "Write" and "Edit" only, so an
+// agy write_file into .wipnote/ passed every one of them. Names recorded from
+// agy 1.5.19.
+var antigravityFileTools = map[string]string{
+	"write_file": "Write",
+	"edit_file":  "Edit",
+}
+
+// antigravityFileToolArgs maps agy's argument names for a file tool to the
+// names the guards read.
+var antigravityFileToolArgs = map[string]string{
+	"Path":        "file_path",
+	"Content":     "content",
+	"Target":      "old_string",
+	"Replacement": "new_string",
+}
+
+// antigravityFileToolInput returns a file tool's arguments with each one also
+// under the name the guards read. It keeps agy's own names.
+func antigravityFileToolInput(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in)+len(antigravityFileToolArgs))
+	for k, v := range in {
+		out[k] = v
+	}
+	for from, to := range antigravityFileToolArgs {
+		if _, has := out[to]; has {
+			continue
+		}
+		if v, ok := out[from]; ok {
+			out[to] = v
+		}
+	}
+	return out
 }
 
 // antigravityToolInput returns agy's tool arguments with the shell command
