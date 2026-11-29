@@ -1,0 +1,22 @@
+{
+  "artifactDirectoryPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555",
+  "conversationId": "11111111-2222-3333-4444-555555555555",
+  "cwd": "/work/project",
+  "hookEventName": "PreToolUse",
+  "lastUserInput": "Run the shell command: touch third-probe.txt",
+  "modelName": "gemini-4-neon-high",
+  "stepIdx": 21,
+  "toolCall": {
+    "args": {
+      "CommandLine": "touch third-probe.txt",
+      "WaitMsBeforeAsync": 5000,
+      "toolSummary": "Create third-probe.txt file"
+    },
+    "id": "call_15556953467760600678",
+    "name": "run_command"
+  },
+  "transcriptPath": "/home/user/.gemini/antigravity-cli/brain/11111111-2222-3333-4444-555555555555/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/work/project"
+  ]
+}

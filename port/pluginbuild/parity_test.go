@@ -184,7 +184,9 @@ func TestAntigravityEmitsMCPConfig(t *testing.T) {
 }
 
 // agyHookSpec mirrors the Antigravity (agy) JSONHookSpec shape that agy's
-// parser accepts (verified live vs agy v1.0.8, feat-c08b20a6). It is used with
+// parser accepts. A tool event holds matcher groups. Every other event holds
+// plain command handlers: agy 1.5.19 refused the whole file when PreInvocation
+// and Stop held matcher groups (bug-ecd1d8db). It is used with
 // DisallowUnknownFields so the test fails if the generator emits any key agy
 // would reject — in particular the old Claude/Gemini event names
 // (BeforeTool/AfterTool/BeforeAgent/AfterAgent/SessionStart/SessionEnd), which
@@ -193,9 +195,9 @@ type agyHookSpec struct {
 	Enabled        bool                 `json:"enabled"`
 	PreToolUse     []claudeMatcherGroup `json:"PreToolUse,omitempty"`
 	PostToolUse    []claudeMatcherGroup `json:"PostToolUse,omitempty"`
-	PreInvocation  []claudeMatcherGroup `json:"PreInvocation,omitempty"`
-	PostInvocation []claudeMatcherGroup `json:"PostInvocation,omitempty"`
-	Stop           []claudeMatcherGroup `json:"Stop,omitempty"`
+	PreInvocation  []claudeHookEntry    `json:"PreInvocation,omitempty"`
+	PostInvocation []claudeHookEntry    `json:"PostInvocation,omitempty"`
+	Stop           []claudeHookEntry    `json:"Stop,omitempty"`
 }
 
 // TestAntigravityHooksSchema asserts the generated Antigravity hooks.json uses
@@ -243,11 +245,21 @@ func TestAntigravityHooksSchema(t *testing.T) {
 	// The four agy events that register handlers must all be present and wired
 	// to a wipnote hook command. PostInvocation carried only after-agent, a
 	// no-op removed in feat-174dc958.
-	for name, groups := range map[string][]claudeMatcherGroup{
-		"PreToolUse":    spec.PreToolUse,
-		"PostToolUse":   spec.PostToolUse,
+	for name, handlers := range map[string][]claudeHookEntry{
 		"PreInvocation": spec.PreInvocation,
 		"Stop":          spec.Stop,
+	} {
+		if len(handlers) == 0 {
+			t.Errorf("agy event %q missing from generated hooks.json", name)
+			continue
+		}
+		if !strings.Contains(handlers[0].Command, "wipnote hook ") {
+			t.Errorf("agy event %q is not wired to a wipnote hook command: %+v", name, handlers[0])
+		}
+	}
+	for name, groups := range map[string][]claudeMatcherGroup{
+		"PreToolUse":  spec.PreToolUse,
+		"PostToolUse": spec.PostToolUse,
 	} {
 		if len(groups) == 0 {
 			t.Errorf("agy event %q missing from generated hooks.json", name)

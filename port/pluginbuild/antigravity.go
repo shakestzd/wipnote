@@ -337,13 +337,13 @@ func translateAntigravityAgentFrontmatter(filename string, raw []byte) ([]byte, 
 }
 
 // antigravityEventNames maps wipnote's canonical hook event names to the event
-// names the Antigravity CLI (agy) understands. Verified live against agy v1.0.8
-// (feat-c08b20a6): only these five register command handlers; AfterModel has no
-// agy equivalent and is dropped. agy does NOT understand the Gemini-CLI names
-// (BeforeTool/AfterTool/BeforeAgent/AfterAgent/SessionStart) — emitting those
-// produces zero handlers.
+// names the Antigravity CLI (agy) understands. Verified live against agy 1.5.19
+// (bug-358991f1 probe, 2026-11-28): these six fire. AfterModel has no agy
+// equivalent and is dropped. agy does NOT understand the Gemini-CLI names
+// (BeforeTool/AfterTool/BeforeAgent/AfterAgent) — emitting those produces zero
+// handlers.
 //
-//	SessionStart  -> (no working command-hook in agy v1.0.8; dropped)
+//	SessionStart  -> SessionStart    (first prompt of a new conversation only)
 //	UserPromptSubmit -> PreInvocation   (start of each agent invocation)
 //	AfterAgent    -> PostInvocation
 //	PreToolUse    -> PreToolUse
@@ -356,18 +356,24 @@ func translateAntigravityAgentFrontmatter(filename string, raw []byte) ([]byte, 
 var antigravityEventNames = harnessHookEventNames["antigravity"]
 
 // writeAntigravityHooks emits hooks.json in the schema agy's jsonhook parser
-// requires (verified live against agy v1.0.8): a top-level map of named hooks,
-// each an object with an "enabled" flag and per-event arrays of matcher groups:
+// requires: a top-level map of named hooks, each an object with an "enabled"
+// flag and per-event arrays. A tool event holds matcher groups. Every other
+// event holds plain handlers:
 //
 //	{ "wipnote": { "enabled": true,
 //	    "PreToolUse": [ { "matcher": "*", "hooks": [ {"type":"command","command":"..."} ] } ],
+//	    "Stop": [ {"type":"command","command":"..."} ],
 //	    ... } }
+//
+// bug-ecd1d8db: agy 1.5.19 refused the whole file when PreInvocation and Stop
+// held matcher groups ("command hook must specify 'command'"), so no wipnote
+// hook ran.
 //
 // This differs from the Claude-Code schema ({ "hooks": { "<Event>": [...] } }),
 // which agy rejects with "cannot unmarshal array into JSONHookSpec". agy also
 // strict-decodes the spec, so only "enabled" + known event keys may appear.
 func writeAntigravityHooks(m *Manifest, path string) error {
-	events := map[string][]claudeMatcherGroup{}
+	events := map[string][]any{}
 	order := []string{}
 
 	for _, e := range m.Hooks.Events {
@@ -392,14 +398,18 @@ func writeAntigravityHooks(m *Manifest, path string) error {
 			matcher = "*"
 		}
 
-		group := claudeMatcherGroup{
-			Matcher: matcher,
-			Hooks:   []claudeHookEntry{hookEntryForTarget("antigravity", e, cmd)},
-		}
+		entry := hookEntryForTarget("antigravity", e, cmd)
 		if _, seen := events[agyEvent]; !seen {
 			order = append(order, agyEvent)
 		}
-		events[agyEvent] = append(events[agyEvent], group)
+		if antigravityToolEvents[agyEvent] {
+			events[agyEvent] = append(events[agyEvent], claudeMatcherGroup{
+				Matcher: matcher,
+				Hooks:   []claudeHookEntry{entry},
+			})
+			continue
+		}
+		events[agyEvent] = append(events[agyEvent], entry)
 	}
 
 	if len(order) == 0 {
@@ -417,8 +427,12 @@ type antigravityHooksJSON struct {
 	name    string
 	enabled bool
 	keys    []string
-	values  map[string][]claudeMatcherGroup
+	values  map[string][]any
 }
+
+// antigravityToolEvents are the agy events whose handlers sit in matcher
+// groups. A matcher selects a tool, so only the tool events take one.
+var antigravityToolEvents = map[string]bool{"PreToolUse": true, "PostToolUse": true}
 
 func (a antigravityHooksJSON) MarshalJSON() ([]byte, error) {
 	var buf []byte

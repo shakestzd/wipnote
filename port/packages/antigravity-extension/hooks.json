@@ -3,13 +3,8 @@
     "enabled": true,
     "PreInvocation": [
       {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "WIPNOTE_AGENT_ID=antigravity WIPNOTE_AGENT_TYPE=antigravity wipnote hook user-prompt --harness antigravity"
-          }
-        ]
+        "type": "command",
+        "command": "WIPNOTE_AGENT_ID=antigravity WIPNOTE_AGENT_TYPE=antigravity wipnote hook user-prompt --harness antigravity"
       }
     ],
     "PreToolUse": [
@@ -36,14 +31,9 @@
     ],
     "Stop": [
       {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "WIPNOTE_AGENT_ID=antigravity WIPNOTE_AGENT_TYPE=antigravity wipnote hook stop --harness antigravity",
-            "timeout": 90
-          }
-        ]
+        "type": "command",
+        "command": "WIPNOTE_AGENT_ID=antigravity WIPNOTE_AGENT_TYPE=antigravity wipnote hook stop --harness antigravity",
+        "timeout": 90
       }
     ]
   }

@@ -177,6 +177,7 @@ func TestCodexHookEventVocabulary(t *testing.T) {
 // bug (arch card gemini-cli-sunset-antigravity-hook-bugs) went unnoticed.
 func TestAntigravityEventNamesDerivedFromSpecs(t *testing.T) {
 	want := map[string]string{
+		"SessionStart":     "SessionStart",
 		"UserPromptSubmit": "PreInvocation",
 		"AfterAgent":       "PostInvocation",
 		"PreToolUse":       "PreToolUse",
