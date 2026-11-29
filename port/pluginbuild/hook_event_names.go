@@ -86,8 +86,11 @@ type hookEventNameSpec struct {
 //	              0.150.0 added a 12th, Interrupt (codex-rs/hooks/src/lib.rs
 //	              HOOK_EVENT_NAMES, checked against the rust-v0.150.0 and
 //	              rust-v0.163.0 tags, 2026-10-17).
-//	antigravity — Antigravity CLI (agy) v1.0.8, verified live (feat-c08b20a6):
-//	              only five names register a command handler.
+//	antigravity — Antigravity CLI (agy) 1.5.19, verified live on 2026-11-28
+//	              (bug-358991f1): a probe hook recorded six events,
+//	              SessionStart, PreInvocation, PreToolUse, PostToolUse,
+//	              PostInvocation and Stop. The entries that say "agy v1.0.8"
+//	              record absence, and no later version was checked for them.
 //
 // EXTENSION POINT: adding a harness means adding its target to knownHookHarnesses
 // and adding that harness to the Harnesses map of every event it dispatches.
@@ -98,8 +101,8 @@ var hookEventNameSpecs = []hookEventNameSpec{
 	{
 		Name:       "SessionStart",
 		DocURL:     "https://code.claude.com/docs/en/hooks",
-		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire. agy v1.0.8 has no working command-hook for session start.",
-		Harnesses:  map[string]string{"claude": "SessionStart", "codex": "SessionStart"},
+		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire. agy 1.5.19 dispatches it at the first prompt of a new conversation, and never on --continue or --conversation (live probe, 2026-11-28).",
+		Harnesses:  map[string]string{"claude": "SessionStart", "codex": "SessionStart", "antigravity": "SessionStart"},
 	},
 	{
 		Name:       "SessionEnd",
@@ -110,25 +113,25 @@ var hookEventNameSpecs = []hookEventNameSpec{
 	{
 		Name:       "UserPromptSubmit",
 		DocURL:     "https://code.claude.com/docs/en/hooks",
-		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy v1.0.8 dispatches this as PreInvocation (start of each agent invocation).",
+		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy 1.5.19 dispatches this as PreInvocation, at the start of each agent invocation (live probe, 2026-11-28).",
 		Harnesses:  map[string]string{"claude": "UserPromptSubmit", "codex": "UserPromptSubmit", "antigravity": "PreInvocation"},
 	},
 	{
 		Name:       "PreToolUse",
 		DocURL:     "https://code.claude.com/docs/en/hooks",
-		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy v1.0.8 uses the same name.",
+		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy 1.5.19 uses the same name (live probe, 2026-11-28).",
 		Harnesses:  map[string]string{"claude": "PreToolUse", "codex": "PreToolUse", "antigravity": "PreToolUse"},
 	},
 	{
 		Name:       "PostToolUse",
 		DocURL:     "https://code.claude.com/docs/en/hooks",
-		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy v1.0.8 uses the same name.",
+		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy 1.5.19 uses the same name (live probe, 2026-11-28).",
 		Harnesses:  map[string]string{"claude": "PostToolUse", "codex": "PostToolUse", "antigravity": "PostToolUse"},
 	},
 	{
 		Name:       "Stop",
 		DocURL:     "https://code.claude.com/docs/en/hooks",
-		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy v1.0.8 uses the same name.",
+		Provenance: "Claude Code hooks doc; Codex 0.147.0 HookEventNameWire; agy 1.5.19 uses the same name (live probe, 2026-11-28).",
 		Harnesses:  map[string]string{"claude": "Stop", "codex": "Stop", "antigravity": "Stop"},
 	},
 	{
@@ -230,7 +233,7 @@ var hookEventNameSpecs = []hookEventNameSpec{
 	{
 		Name:       "AfterAgent",
 		DocURL:     "https://github.com/google-gemini/gemini-cli",
-		Provenance: "Gemini-CLI-era name retained as agy's canonical spelling for end-of-invocation; agy v1.0.8 dispatches it as PostInvocation. Not a Claude or Codex event.",
+		Provenance: "Gemini-CLI-era name retained as agy's canonical spelling for end-of-invocation; agy 1.5.19 dispatches it as PostInvocation (live probe, 2026-11-28). Not a Claude or Codex event.",
 		Harnesses:  map[string]string{"antigravity": "PostInvocation"},
 	},
 	{

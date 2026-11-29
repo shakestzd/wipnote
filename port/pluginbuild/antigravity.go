@@ -337,13 +337,13 @@ func translateAntigravityAgentFrontmatter(filename string, raw []byte) ([]byte, 
 }
 
 // antigravityEventNames maps wipnote's canonical hook event names to the event
-// names the Antigravity CLI (agy) understands. Verified live against agy v1.0.8
-// (feat-c08b20a6): only these five register command handlers; AfterModel has no
-// agy equivalent and is dropped. agy does NOT understand the Gemini-CLI names
-// (BeforeTool/AfterTool/BeforeAgent/AfterAgent/SessionStart) — emitting those
-// produces zero handlers.
+// names the Antigravity CLI (agy) understands. Verified live against agy 1.5.19
+// (bug-358991f1 probe, 2026-11-28): these six fire. AfterModel has no agy
+// equivalent and is dropped. agy does NOT understand the Gemini-CLI names
+// (BeforeTool/AfterTool/BeforeAgent/AfterAgent) — emitting those produces zero
+// handlers.
 //
-//	SessionStart  -> (no working command-hook in agy v1.0.8; dropped)
+//	SessionStart  -> SessionStart    (first prompt of a new conversation only)
 //	UserPromptSubmit -> PreInvocation   (start of each agent invocation)
 //	AfterAgent    -> PostInvocation
 //	PreToolUse    -> PreToolUse
