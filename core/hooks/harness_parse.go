@@ -244,37 +244,6 @@ func parseGeminiEvent(raw []byte) (*CloudEvent, error) {
 	return ev, nil
 }
 
-// parseAntigravityEvent converts an Antigravity CLI hook payload into our internal
-// CloudEvent representation. Antigravity uses the same base input schema as Gemini.
-func parseAntigravityEvent(raw []byte) (*CloudEvent, error) {
-	var p geminiPayload
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return nil, fmt.Errorf("parseAntigravityEvent: %w", err)
-	}
-
-	ev := &CloudEvent{
-		AgentID:        harness.GetByHooksHarness(harness.HooksAntigravity).AgentID,
-		SessionID:      p.SessionID,
-		CWD:            p.CWD,
-		HookEventName:  p.HookEventName,
-		Model:          p.Model,
-		TranscriptPath: p.TranscriptPath,
-		Timestamp:      p.Timestamp,
-		Prompt:         p.Prompt,
-		PromptResponse: p.PromptResponse,
-		// BeforeTool / AfterTool: tool name is nested under "tool".
-		ToolName:  p.Tool.Name,
-		ToolInput: p.Tool.Input,
-		// AfterModel: LLM request/response payloads.
-		LLMRequest:  p.LLMRequest,
-		LLMResponse: p.LLMResponse,
-	}
-	if ev.SessionID == "" && p.InvocationID != "" {
-		ev.SessionID = p.InvocationID
-	}
-	return ev, nil
-}
-
 // ParseEventForHarness reads the raw payload bytes and returns a CloudEvent
 // parsed according to the given harness's input schema. For Claude, the
 // existing JSON unmarshal path is used (CloudEvent struct tags handle it
