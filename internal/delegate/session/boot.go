@@ -58,6 +58,12 @@ func BootArgv(exe string, info Info, brief string) []string {
 	if info.ResumeSession == "" && info.Harness == HarnessClaude {
 		argv = append(argv, "--name", ClaudeSessionName(info.CallerLabel, info.Name))
 	}
+	if info.Harness == HarnessAntigravity && info.WorkDir != "" {
+		// The launcher finds the project root from the folder that holds the
+		// store, so a worktree worker would open the project root. --worktree
+		// names the folder agy runs in; hooks stay on the root (bug-dbcf915b).
+		argv = append(argv, "--worktree", info.WorkDir)
+	}
 	if info.Harness == HarnessAntigravity && info.WorkItem != "" && info.ResumeSession == "" {
 		// The launcher hands the item to the first prompt hook, which claims
 		// it under the conversation id: agy has no id before that hook.
