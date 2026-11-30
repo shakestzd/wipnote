@@ -4,6 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"syscall"
 
 	"github.com/shakestzd/wipnote/core/models"
 )
@@ -17,10 +21,13 @@ import (
 // waits for a start that holds the lock and follows what that start left: it
 // never re-enters an entry that a rollback then removes (feat-7e33d2ab fourth
 // review), and it never misses an entry a start is writing under the lock,
-// which an unlocked first read did (sixth review). Only when the lock itself
-// cannot be taken, as in a git directory it cannot write to, does it read
-// the store with no lock: with no entry the item has no lane and the launch
-// goes on (fifth review); with an entry it returns the lock error.
+// which an unlocked first read did (sixth review). When the lock cannot be
+// taken, it returns the lock error, since a start may hold the lock and not
+// yet have written its entry (seventh review). Only when this process cannot
+// write the lock's folder, as in a read-only git directory where no start can
+// take the lock either, does it read the store with no lock: with no entry
+// the item has no lane and the launch goes on (fifth review); with an entry
+// it returns the lock error.
 //
 // An entry marked as rolling back is finished here with the same rule a
 // start uses: when git keeps the branch, the entry goes live again and this
@@ -78,11 +85,15 @@ func (r *OpenResult) liveEntry(itemID string) (_ models.LaneItem, laneID string,
 	return entry, l.TrackID, nil
 }
 
-// unlockedDecision decides a launch whose item lock failed with lockErr, from
-// a read with no lock: ErrNotBound when the item has no entry, else the lock
-// error.
+// unlockedDecision decides a launch whose item lock failed with lockErr. It
+// returns the lock error unless this process cannot write the lock's folder.
+// Then no start can hold the lock either, and a read with no lock decides:
+// ErrNotBound when the item has no entry, else the lock error.
 func (r *OpenResult) unlockedDecision(itemID string, lockErr error) error {
 	lockErr = fmt.Errorf("lane re-enter %s: %w", itemID, lockErr)
+	if !r.lockDirUnwritable() {
+		return lockErr
+	}
 	_, err := r.store.FindByItem(itemID)
 	switch {
 	case errors.Is(err, ErrNoLane):
@@ -91,4 +102,26 @@ func (r *OpenResult) unlockedDecision(itemID string, lockErr error) error {
 		return errors.Join(lockErr, err)
 	}
 	return lockErr
+}
+
+// lockDirUnwritable reports whether this process is refused writes in the
+// folder that holds the item locks, or in the git directory when that folder
+// does not exist yet. A plain file where the folder goes, or any other
+// failure, does not count: it does not show that a start cannot lock.
+func (r *OpenResult) lockDirUnwritable() bool {
+	dir := filepath.Join(r.gitCommon, "wipnote-lanes")
+	fi, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		dir = r.gitCommon
+	case err != nil || !fi.IsDir():
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".wipnote-lock-probe-*")
+	if err == nil {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+		return false
+	}
+	return errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)
 }

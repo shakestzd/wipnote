@@ -5,8 +5,11 @@ package main
 // The strict lock writes a sidecar in the git common directory, so a git
 // directory it cannot write to used to fail the launch instead of giving the
 // legacy worktree. The launch still takes the lock first, so it waits for a
-// start that holds it (sixth review); only a failed lock falls back to an
-// unlocked read, which finds no entry here.
+// start that holds it (sixth review). Only a lock that fails because this
+// process cannot write the lock's folder falls back to an unlocked read,
+// which finds no entry here (seventh review). The fault is a read-only git
+// directory: no start can take the lock there either. A plain file where the
+// lock folder goes, the fault this test used before, now stops the launch.
 
 import (
 	"io"
@@ -19,11 +22,19 @@ func TestLaneLaunch_NoEntryLaunchesWhenItemLockFails(t *testing.T) {
 	tmpDir, hgDir := prepProject(t)
 	trackID := testSetupTrack(t, hgDir)
 	feat := createItem(t, hgDir, "feature", "Launch No Lock", trackID)
-	// A plain file where the item locks' folder would go makes every item
-	// lock in this repo fail, as an unwritable git directory would.
-	if err := os.WriteFile(filepath.Join(tmpDir, ".git", "wipnote-lanes"), []byte("x"), 0o644); err != nil {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes to a read-only folder")
+	}
+	// A read-only git directory makes every item lock in this repo fail, for
+	// a launch and for any start alike.
+	gitDir := filepath.Join(tmpDir, ".git")
+	if err := os.RemoveAll(filepath.Join(gitDir, "wipnote-lanes")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(gitDir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(gitDir, 0o755) })
 
 	path, ok, err := laneWorktreeForLaunch(io.Discard, feat)
 	if err != nil {
