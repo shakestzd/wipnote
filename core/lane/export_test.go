@@ -53,3 +53,18 @@ func SetRestoreBranchFaultForTest(err error) (restore func()) {
 	restoreBranch = func(string, string, string) error { return err }
 	return func() { restoreBranch = old }
 }
+
+// SetWorktreeQueryFaultForTest makes rollback's nth worktree query from now
+// on fail with err, as a failed `git worktree list` would.
+func SetWorktreeQueryFaultForTest(n int, err error) (restore func()) {
+	old := queryWorktree
+	calls := 0
+	queryWorktree = func(repoRoot, branch string) (string, error) {
+		calls++
+		if calls == n {
+			return "", err
+		}
+		return old(repoRoot, branch)
+	}
+	return func() { queryWorktree = old }
+}

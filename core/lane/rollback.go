@@ -28,9 +28,13 @@ var beforeBranchDelete = func() {}
 // test replaces it to make the ref write fail. Production code never sets it.
 var restoreBranch = worktree.RestoreBranchAt
 
+// queryWorktree asks git which worktree has a branch checked out. A test
+// replaces it to make one query fail. Production code never sets it.
+var queryWorktree = worktree.WorktreeOnBranchErr
+
 // errRollbackUnfinished marks an undo that left git in a state rollback
 // cannot vouch for: a worktree has the item branch checked out and the ref
-// could not be put back. The entry then stays marked as rolling back, not
+// could not be put back, or git could not say whether a worktree has it. The entry then stays marked as rolling back, not
 // live, and the error goes to the caller (feat-7e33d2ab sixth review).
 var errRollbackUnfinished = errors.New("rollback unfinished")
 
@@ -154,10 +158,9 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 	// branch goes only once no worktree is on it.
 	branchLeft := func() bool { return r.createdBranch != "" && branchExists(r.repoRoot, r.createdBranch) }
 	checkedOut := false
-	if branchLeft() && worktree.WorktreeOnBranch(r.repoRoot, r.createdBranch) == "" {
-		beforeBranchDelete()
+	if branchLeft() {
 		var err error
-		checkedOut, err = r.deleteBranch(entry)
+		checkedOut, err = r.deleteIfFree(entry)
 		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); errors.Is(err, errRollbackUnfinished) {
@@ -171,6 +174,22 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 	return false, errors.Join(errs...)
 }
 
+// deleteIfFree deletes the created branch when no worktree has it checked
+// out. A failed query is not "no checkout": the branch stays and the undo is
+// unfinished (feat-7e33d2ab sixth review).
+func (r *OpenResult) deleteIfFree(entry models.LaneItem) (checkedOut bool, err error) {
+	on, qerr := queryWorktree(r.repoRoot, r.createdBranch)
+	if qerr != nil {
+		return false, fmt.Errorf("%w: could not tell whether a worktree has branch %s checked out, so it was not deleted: %w",
+			errRollbackUnfinished, r.createdBranch, qerr)
+	}
+	if on != "" {
+		return false, nil
+	}
+	beforeBranchDelete()
+	return r.deleteBranch(entry)
+}
+
 // deleteBranch deletes the created branch by compare-and-swap against the
 // entry's base. Another git process can check the branch out after undoGit
 // found no worktree on it, and update-ref deletes a checked-out branch. So
@@ -178,22 +197,28 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 // puts the ref back at the base, create-only so it never overwrites a ref
 // someone re-created, and reports checkedOut: the entry that binds the
 // branch must stay (feat-7e33d2ab fifth review). When that restore fails,
-// the checkout has no ref, so the error is errRollbackUnfinished and names
-// both causes (sixth review).
+// or the second look fails and so cannot rule a checkout out, the undo is
+// unfinished and the error names every cause (sixth review).
 func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err error) {
 	if err := worktree.DeleteBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA); err != nil {
 		return false, err
 	}
-	on := worktree.WorktreeOnBranch(r.repoRoot, r.createdBranch)
-	if on == "" {
+	on, qerr := queryWorktree(r.repoRoot, r.createdBranch)
+	if qerr == nil && on == "" {
 		return false, nil
 	}
-	err = fmt.Errorf("worktree %s checked out branch %s during rollback", on, r.createdBranch)
-	if rerr := restoreBranch(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
-		return true, fmt.Errorf("%w: %w, and putting the ref back at %s failed: %w",
-			errRollbackUnfinished, err, shortSHA(entry.BaseSHA), rerr)
+	cause := fmt.Errorf("worktree %s checked out branch %s during rollback", on, r.createdBranch)
+	if qerr != nil {
+		cause = fmt.Errorf("could not tell whether a worktree checked out branch %s during rollback: %w", r.createdBranch, qerr)
 	}
-	return true, err
+	base := shortSHA(entry.BaseSHA)
+	if rerr := restoreBranch(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
+		return true, fmt.Errorf("%w: %w, and putting the ref back at %s failed: %w", errRollbackUnfinished, cause, base, rerr)
+	}
+	if qerr != nil {
+		return true, fmt.Errorf("%w: %w; the ref is back at %s", errRollbackUnfinished, cause, base)
+	}
+	return true, cause
 }
 
 // unfinishedErr reports a rollback that could not finish: the entry stays

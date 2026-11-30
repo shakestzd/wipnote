@@ -85,6 +85,31 @@ func WorktreeOnBranch(repoRoot, branchName string) string {
 	return worktreeOnBranch(repoRoot, branchName)
 }
 
+// WorktreeOnBranchErr is WorktreeOnBranch for a caller that must tell a
+// failed `git worktree list` from "no worktree on the branch": lane rollback
+// deletes a branch only when no worktree has it (feat-7e33d2ab sixth review).
+func WorktreeOnBranchErr(repoRoot, branchName string) (string, error) {
+	out, err := exec.Command("git", "-C", repoRoot, "worktree", "list", "--porcelain").Output()
+	if err != nil {
+		return "", fmt.Errorf("list worktrees: %w", err)
+	}
+	var path string
+	fullRef := "refs/heads/" + branchName
+	for line := range strings.SplitSeq(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(line, "worktree "):
+			path = strings.TrimPrefix(line, "worktree ")
+		case strings.HasPrefix(line, "branch "):
+			if strings.TrimPrefix(line, "branch ") == fullRef {
+				return path, nil
+			}
+		case line == "":
+			path = ""
+		}
+	}
+	return "", nil
+}
+
 // ErrNoTrackingRef reports a repo whose chosen remote has no
 // remote-tracking ref for the default branch, as after `git remote add` with
 // no fetch. The error StartRef returns wraps it and names the fetch to run.

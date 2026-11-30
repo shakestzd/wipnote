@@ -330,31 +330,15 @@ func isUnderDir(path, dir string) bool {
 
 // worktreeOnBranch returns the path of the worktree currently checked out on
 // branchName per `git worktree list --porcelain`, or "" when no worktree is on
-// that branch. The porcelain format is more authoritative than scanning a
-// directory because it reflects worktrees registered anywhere in the repo and
-// stays accurate after `git worktree prune`. Callers must filter the result
+// that branch or when the query fails. The porcelain format is more
+// authoritative than scanning a directory because it reflects worktrees
+// registered anywhere in the repo and stays accurate after `git worktree
+// prune`. Callers must filter the result
 // against an expected parent directory before reusing — the helper itself
 // does not constrain location.
 func worktreeOnBranch(repoRoot, branchName string) string {
-	out, err := exec.Command("git", "-C", repoRoot, "worktree", "list", "--porcelain").Output()
-	if err != nil {
-		return ""
-	}
-	var path string
-	fullRef := "refs/heads/" + branchName
-	for line := range strings.SplitSeq(string(out), "\n") {
-		switch {
-		case strings.HasPrefix(line, "worktree "):
-			path = strings.TrimPrefix(line, "worktree ")
-		case strings.HasPrefix(line, "branch "):
-			if strings.TrimPrefix(line, "branch ") == fullRef {
-				return path
-			}
-		case line == "":
-			path = ""
-		}
-	}
-	return ""
+	path, _ := WorktreeOnBranchErr(repoRoot, branchName)
+	return path
 }
 
 // findExistingWorktreeForBranch scans the worktrees directory under repoRoot for any
