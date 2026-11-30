@@ -117,8 +117,10 @@ func TestLaneBegin_RollbackKeepsBranchThatMoved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := res.Rollback(); err != nil {
-		t.Fatalf("rollback: %v", err)
+	// A rollback that keeps a moved branch says so (feat-7e33d2ab third
+	// review): the caller must learn the lane was not undone.
+	if err := res.Rollback(); err == nil {
+		t.Error("rollback kept a moved branch and returned no error")
 	}
 	if tip := git(t, repo, "branch", "--list", "feature/"+item); tip == "" {
 		t.Fatalf("rollback deleted feature/%s, which holds commit %s", item, sha)

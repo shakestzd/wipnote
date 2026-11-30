@@ -308,7 +308,7 @@ func (t *statusTransition) startInLane() (*models.Node, error) {
 		return node, nil
 	}
 	if rbErr := opened.Rollback(); rbErr != nil {
-		fmt.Fprintf(os.Stderr, "warning: could not undo the lane entry for %s: %v\n", t.id, rbErr)
+		fmt.Fprintf(os.Stderr, "warning: the lane for %s was not fully undone: %v\n", t.id, rbErr)
 	}
 	return node, err
 }

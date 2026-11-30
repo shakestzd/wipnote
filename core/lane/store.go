@@ -152,8 +152,7 @@ func (s *Store) RemoveEntry(laneID string, want models.LaneItem, dropEmpty, rest
 	if err != nil {
 		return false, err
 	}
-	it := cur.Item(want.ItemID)
-	if it == nil || it.Branch != want.Branch || it.BaseSHA != want.BaseSHA || !it.StartedAt.Equal(want.StartedAt) {
+	if !sameEntry(cur, want) {
 		return false, nil
 	}
 	kept := cur.Items[:0]
@@ -175,6 +174,24 @@ func (s *Store) RemoveEntry(laneID string, want models.LaneItem, dropEmpty, rest
 	}
 	cur.UpdatedAt = time.Now().UTC()
 	return true, s.writeLocked(path, cur)
+}
+
+// HoldsEntry reports whether the lane still holds the entry want describes:
+// same item, branch, base and start time. A missing record holds nothing.
+func (s *Store) HoldsEntry(laneID string, want models.LaneItem) (bool, error) {
+	cur, err := readFile(s.Path(laneID))
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return sameEntry(cur, want), nil
+}
+
+func sameEntry(l *models.Lane, want models.LaneItem) bool {
+	it := l.Item(want.ItemID)
+	return it != nil && it.Branch == want.Branch && it.BaseSHA == want.BaseSHA && it.StartedAt.Equal(want.StartedAt)
 }
 
 // Ensure opens a lane record for laneID on purpose, as `lane open <track>`

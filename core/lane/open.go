@@ -134,11 +134,11 @@ func (r *OpenResult) open(req OpenRequest) error {
 		r.Created = true
 	}
 	if err := r.ensureWorktree(&entry); err != nil {
-		_ = r.undoGit(entry.BaseSHA)
+		_, _ = r.undoGit(entry)
 		return err
 	}
 	if err := r.record(req, entry); err != nil {
-		_ = r.undoGit(entry.BaseSHA)
+		_, _ = r.undoGit(entry)
 		return err
 	}
 	return nil
@@ -307,10 +307,13 @@ func (r *OpenResult) report(w io.Writer, laneID string) {
 
 // Rollback undoes what Begin did and releases the item lock: the entry it
 // added, the record it created, and the worktree and branch it made. A
-// re-entry has nothing to undo. The entry goes in one locked update, and only
-// while it is still the entry this call wrote. The worktree and branch go
-// only while the branch tip still equals the recorded base, so a commit made
-// since is never lost. After Commit, Rollback takes the item lock again.
+// re-entry has nothing to undo, and neither has a call whose entry a newer
+// start has replaced. Git is undone first. The entry goes, in one locked
+// update, only once the branch and the worktree are both gone: a branch that
+// has moved off base or a worktree git refuses to remove stays, and so does
+// the entry that binds them, so the next start re-enters that branch instead
+// of refusing it as unbound (feat-7e33d2ab third review). The error then names
+// what was kept. After Commit, Rollback takes the item lock again.
 func (r *OpenResult) Rollback() error {
 	defer r.Commit()
 	if !r.Created {
@@ -323,19 +326,30 @@ func (r *OpenResult) Rollback() error {
 		}
 		r.release = release
 	}
-	removed, err := r.store.RemoveEntry(r.Lane.TrackID, r.Item, r.newLaneRecord, r.clearedPending)
-	if err != nil || !removed {
+	ours, err := r.store.HoldsEntry(r.Lane.TrackID, r.Item)
+	if err != nil || !ours {
 		return err
 	}
-	return r.undoGit(r.Item.BaseSHA)
+	if kept, err := r.undoGit(r.Item); kept {
+		return err
+	}
+	_, err = r.store.RemoveEntry(r.Lane.TrackID, r.Item, r.newLaneRecord, r.clearedPending)
+	return err
 }
 
 // undoGit removes the worktree and branch this call created, and nothing
-// that existed before it. It keeps both when the branch has moved off base.
-func (r *OpenResult) undoGit(base string) error {
+// that existed before it. It keeps both when the branch has moved off the
+// entry's base. kept reports that the branch or the worktree is still there;
+// err then names them.
+func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 	if r.createdBranch != "" && branchExists(r.repoRoot, r.createdBranch) {
-		if tip, err := worktree.ResolveCommit(r.repoRoot, "refs/heads/"+r.createdBranch); err != nil || tip != base {
-			return err
+		tip, err := worktree.ResolveCommit(r.repoRoot, "refs/heads/"+r.createdBranch)
+		if err != nil {
+			return true, r.keptErr(entry, err)
+		}
+		if tip != entry.BaseSHA {
+			return true, r.keptErr(entry, fmt.Errorf("branch %s moved from %s to %s",
+				r.createdBranch, shortSHA(entry.BaseSHA), shortSHA(tip)))
 		}
 	}
 	var errs []error
@@ -345,7 +359,17 @@ func (r *OpenResult) undoGit(base string) error {
 	if r.createdBranch != "" && branchExists(r.repoRoot, r.createdBranch) {
 		errs = append(errs, worktree.DeleteBranch(r.repoRoot, r.createdBranch))
 	}
-	return errors.Join(errs...)
+	_, statErr := os.Lstat(r.absWorktree)
+	worktreeLeft := r.newWorktree && statErr == nil
+	if worktreeLeft || (r.createdBranch != "" && branchExists(r.repoRoot, r.createdBranch)) {
+		return true, r.keptErr(entry, errors.Join(errs...))
+	}
+	return false, errors.Join(errs...)
+}
+
+func (r *OpenResult) keptErr(entry models.LaneItem, cause error) error {
+	return fmt.Errorf("lane rollback %s: kept branch %s and worktree %s, and the lane entry that binds them: %w",
+		entry.ItemID, entry.Branch, entry.Worktree, cause)
 }
 
 // mainCheckout resolves the main working tree of the repository holding dir,
