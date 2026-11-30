@@ -66,11 +66,14 @@ type LaneItem struct {
 // Lane is the record for one track: which branch and worktree each of its
 // active items lives on. A trackless item gets a lane keyed by its own id.
 type Lane struct {
-	TrackID   string     `json:"track_id"`
-	State     LaneState  `json:"state"`
-	Items     []LaneItem `json:"items"`
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
+	TrackID string     `json:"track_id"`
+	State   LaneState  `json:"state"`
+	Items   []LaneItem `json:"items"`
+	// Explicit is true when `wipnote lane open <track>` made or opened the
+	// record on purpose. A failed start never deletes such a record.
+	Explicit  bool      `json:"explicit,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Item returns the entry for itemID, or nil when the lane has none.

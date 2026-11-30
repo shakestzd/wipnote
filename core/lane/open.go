@@ -59,6 +59,7 @@ type OpenResult struct {
 	// deletes it (feat-7e33d2ab review). It stays "" for a branch that was
 	// already there.
 	createdBranch string
+	// newLaneRecord is true when this call's record write made the record.
 	newLaneRecord bool
 }
 
@@ -97,7 +98,6 @@ func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
 	if err != nil && !errors.Is(err, ErrNoLane) {
 		return nil, err
 	}
-	res.newLaneRecord = cur == nil
 	var entry models.LaneItem
 	if cur != nil && cur.Item(req.ItemID) != nil {
 		entry = *cur.Item(req.ItemID)
@@ -224,6 +224,10 @@ func samePath(a, b string) bool {
 // that had landed or been abandoned.
 func (r *OpenResult) record(req OpenRequest, entry models.LaneItem) error {
 	err := r.store.Update(req.LaneID, func(l *models.Lane) error {
+		// Decide here, under the record lock, whether this call makes the
+		// record: a read before the lock can miss a record `lane open` makes
+		// in between, and a rollback would then delete it (feat-7e33d2ab).
+		r.newLaneRecord = l.CreatedAt.IsZero()
 		l.State = models.LaneOpen
 		l.UpdatedAt = time.Now().UTC()
 		if it := l.Item(entry.ItemID); it != nil {

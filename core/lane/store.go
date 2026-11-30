@@ -132,7 +132,8 @@ func (s *Store) writeLocked(path string, cur *models.Lane) error {
 
 // RemoveItem drops itemID's entry from the lane in one locked step. When
 // dropEmpty is set and no entry is left, it deletes the record in that same
-// step, so it can never drop an entry another item added in between.
+// step, so it can never drop an entry another item added in between. It never
+// deletes a record `lane open <track>` made on purpose.
 func (s *Store) RemoveItem(laneID, itemID string, dropEmpty bool) error {
 	path := s.Path(laneID)
 	release := filelock.Guard(path)
@@ -152,7 +153,7 @@ func (s *Store) RemoveItem(laneID, itemID string, dropEmpty bool) error {
 		}
 	}
 	cur.Items = kept
-	if len(kept) == 0 && dropEmpty {
+	if len(kept) == 0 && dropEmpty && !cur.Explicit {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -163,19 +164,21 @@ func (s *Store) RemoveItem(laneID, itemID string, dropEmpty bool) error {
 	return s.writeLocked(path, cur)
 }
 
-// Ensure opens a lane record for laneID with no items when none exists.
-// created reports whether this call wrote a new record.
+// Ensure opens a lane record for laneID on purpose, as `lane open <track>`
+// does, and marks it explicit so no failed start deletes it. created reports
+// whether this call wrote a new record; it is decided under the record lock.
 func (s *Store) Ensure(laneID string) (*models.Lane, bool, error) {
-	if l, err := s.Read(laneID); err == nil {
-		return l, false, nil
-	} else if !errors.Is(err, ErrNoLane) {
-		return nil, false, err
-	}
-	if err := s.Update(laneID, func(*models.Lane) error { return nil }); err != nil {
+	created := false
+	err := s.Update(laneID, func(l *models.Lane) error {
+		created = l.CreatedAt.IsZero()
+		l.Explicit = true
+		return nil
+	})
+	if err != nil {
 		return nil, false, err
 	}
 	l, err := s.Read(laneID)
-	return l, err == nil, err
+	return l, created, err
 }
 
 // SetState moves an existing lane to state.
@@ -284,6 +287,9 @@ func marshalHead(l *models.Lane) []byte {
 	htmlledger.WriteAttr(&buf, "data-state", string(l.State))
 	htmlledger.WriteAttr(&buf, "data-created", formatTime(l.CreatedAt))
 	htmlledger.WriteAttr(&buf, "data-updated", formatTime(l.UpdatedAt))
+	if l.Explicit {
+		htmlledger.WriteAttr(&buf, "data-explicit", "true")
+	}
 	buf.WriteString(">")
 	htmlledger.WriteCell(&buf, "lane", l.TrackID)
 	htmlledger.WriteCell(&buf, "state", string(l.State))
@@ -340,6 +346,7 @@ func readFile(path string) (*models.Lane, error) {
 			l.State = models.LaneState(htmlledger.Attr(row, "data-state"))
 			l.CreatedAt = parseTime(htmlledger.Attr(row, "data-created"))
 			l.UpdatedAt = parseTime(htmlledger.Attr(row, "data-updated"))
+			l.Explicit = htmlledger.Attr(row, "data-explicit") == "true"
 			return
 		}
 		if htmlledger.Attr(row, "data-item-id") == "" {
