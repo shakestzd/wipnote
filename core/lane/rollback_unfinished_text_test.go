@@ -30,7 +30,7 @@ func TestLaneBegin_UnfinishedRollbackErrorNamesRepairCommand(t *testing.T) {
 	defer restoreCheckout()
 	defer lane.SetRestoreBranchFaultForTest(errors.New("ref write refused"))()
 
-	wantCmd := "git update-ref refs/heads/" + branch + " " + base
+	wantCmd := "git update-ref refs/heads/" + branch + " " + base + ` ""`
 	check := func(what string, err error) {
 		t.Helper()
 		if err == nil {

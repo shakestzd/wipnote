@@ -68,3 +68,23 @@ func SetWorktreeQueryFaultForTest(n int, err error) (restore func()) {
 	}
 	return func() { queryWorktree = old }
 }
+
+// SetBeforeRestoreForTest runs f just before each create-only ref restore,
+// which then runs for real, so a test can play another process that
+// re-creates the ref in that window.
+func SetBeforeRestoreForTest(f func()) (restore func()) {
+	old := restoreBranch
+	restoreBranch = func(repoRoot, branch, sha string) error {
+		f()
+		return old(repoRoot, branch, sha)
+	}
+	return func() { restoreBranch = old }
+}
+
+// SetBranchStateFaultForTest makes rollback's check whether a branch ref
+// exists fail with err, as a failed git query would.
+func SetBranchStateFaultForTest(err error) (restore func()) {
+	old := branchState
+	branchState = func(string, string) (string, error) { return "", err }
+	return func() { branchState = old }
+}

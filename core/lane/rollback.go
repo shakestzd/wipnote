@@ -205,7 +205,9 @@ func (r *OpenResult) deleteIfFree(entry models.LaneItem) (checkedOut bool, err e
 // someone re-created, and reports checkedOut: the entry that binds the
 // branch must stay (feat-7e33d2ab fifth review). When that restore fails,
 // or the second look fails and so cannot rule a checkout out, the undo is
-// unfinished and the error names every cause (sixth review).
+// unfinished and the error names every cause (sixth review). A restore that
+// failed because another process re-created the ref leaves that ref alone;
+// the usual rule then keeps the checked-out branch (eighth review).
 func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err error) {
 	if err := worktree.DeleteBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA); err != nil {
 		return false, err
@@ -220,8 +222,19 @@ func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err e
 	}
 	base := shortSHA(entry.BaseSHA)
 	if rerr := restoreBranch(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
-		return true, fmt.Errorf("%w: %w: %w, and putting it back at %s failed: %w",
-			errRollbackUnfinished, errRefMissing, cause, base, rerr)
+		tip, err := refAfterFailedRestore(r.repoRoot, r.createdBranch,
+			fmt.Errorf("%w, and putting it back at %s failed: %w", cause, base, rerr))
+		if err != nil {
+			return true, err
+		}
+		// Another process re-created the ref first. It is not missing, and
+		// it stays where that process put it (feat-7e33d2ab eighth review).
+		cause = fmt.Errorf("%w; another process re-created the branch at %s first, so rollback left it there "+
+			"and did not put it back at %s", cause, shortSHA(tip), base)
+		if qerr != nil {
+			return true, fmt.Errorf("%w: %w", errRollbackUnfinished, cause)
+		}
+		return true, cause
 	}
 	if qerr != nil {
 		return true, fmt.Errorf("%w: %w; the ref is back at %s", errRollbackUnfinished, cause, base)

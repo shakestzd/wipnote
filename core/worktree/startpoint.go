@@ -69,6 +69,25 @@ func RestoreBranchAt(repoRoot, branchName, sha string) error {
 	return nil
 }
 
+// BranchTip returns the commit the local branch branchName points at, or ""
+// when no such branch exists. A failed git query is an error, never "",
+// so a caller can tell an absent ref from one git could not check.
+func BranchTip(repoRoot, branchName string) (string, error) {
+	fullRef := "refs/heads/" + branchName
+	out, err := exec.Command("git", "-C", repoRoot, "for-each-ref",
+		"--format=%(refname) %(objectname)", fullRef).Output()
+	if err != nil {
+		return "", fmt.Errorf("look up branch %s: %w", branchName, err)
+	}
+	// The pattern also lists refs below the name, so match it exactly.
+	for line := range strings.SplitSeq(string(out), "\n") {
+		if name, sha, ok := strings.Cut(line, " "); ok && name == fullRef {
+			return sha, nil
+		}
+	}
+	return "", nil
+}
+
 // CreateBranch makes the new local branch branchName at startPoint with no
 // upstream. Git refuses a name that already exists, so a nil error proves
 // this call created the branch: a rollback may then delete it, and only then.
