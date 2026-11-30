@@ -147,31 +147,6 @@ func (s *Store) Ensure(laneID string) (*models.Lane, bool, error) {
 	return l, created, err
 }
 
-// MarkPending records that itemID's start skipped the lane because the repo
-// had no commit to cut from, so its next start opens the lane.
-func (s *Store) MarkPending(laneID, itemID string) error {
-	return s.Update(laneID, func(l *models.Lane) error {
-		if !l.IsPending(itemID) {
-			l.Pending = append(l.Pending, itemID)
-			l.UpdatedAt = time.Now().UTC()
-		}
-		return nil
-	})
-}
-
-// HasPending reports whether itemID carries a lane pending marker in laneID.
-// A missing record holds no marker.
-func (s *Store) HasPending(laneID, itemID string) (bool, error) {
-	l, err := s.Read(laneID)
-	if errors.Is(err, ErrNoLane) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return l.IsPending(itemID), nil
-}
-
 // SetState moves an existing lane to state.
 func (s *Store) SetState(laneID string, state models.LaneState) error {
 	if _, err := s.Read(laneID); err != nil {

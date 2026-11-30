@@ -91,25 +91,29 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 // noRepoLane handles a start with no commit to cut from. A start that is not
 // explicit writes the lane pending marker, so the next start opens the lane.
 // A restart of an in-progress item marks it only when it was already marked:
-// an item from before lanes keeps its branch.
+// an item from before lanes keeps its branch. The marker is read and written
+// in one locked record update, which sets it only while the item has no lane
+// entry. A restart that races a start which opened the lane then leaves the
+// record alone (feat-7e33d2ab fourth review).
 func noRepoLane(store *lane.Store, typeName, laneID, id string, explicit, boundOnly bool) (*lane.OpenResult, string, error) {
 	if explicit {
 		return nil, "", nil
 	}
-	if boundOnly {
-		pending, err := store.HasPending(laneID, id)
-		if err != nil {
-			return nil, "", fmt.Errorf("cannot start %s %s: %w", typeName, id, err)
-		}
-		if !pending {
-			return nil, "", nil
-		}
-	}
-	if err := store.MarkPending(laneID, id); err != nil {
+	laneNoRepoWindow()
+	marked, err := store.MarkPendingIfUnbound(laneID, id, boundOnly)
+	if err != nil {
 		return nil, "", fmt.Errorf("cannot start %s %s: record lane pending: %w", typeName, id, err)
+	}
+	if !marked {
+		return nil, "", nil
 	}
 	return nil, "  Lane: none yet, the repo has no commit to cut a branch from; the next start opens one", nil
 }
+
+// laneNoRepoWindow runs in a start with no commit to cut from, before it
+// writes the lane pending marker, so a test can play another start in that
+// window. Production code never sets it.
+var laneNoRepoWindow = func() {}
 
 // laneStartWindow runs after a start has read the item and before it takes
 // the item's lane lock, so a test can play a second start in that window.
