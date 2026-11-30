@@ -147,6 +147,11 @@ func ensureYoloWorktree(trackID, featureID, trackTitle, canonicalRoot string) (w
 		}
 		return worktreePath, created, true, nil
 	} else if featureID != "" {
+		if wt, onLane, err := laneWorktreeForLaunch(os.Stdout, featureID); err != nil {
+			return "", false, false, err
+		} else if onLane {
+			return wt, false, true, nil
+		}
 		// Resolve the parent track so features use the titled track worktree.
 		parentTrackID := resolveTrackForFeature(featureID, canonicalRoot)
 		if parentTrackID != "" {

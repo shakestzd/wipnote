@@ -203,6 +203,14 @@ func (l *codexDefaultLaunch) resolveTargetWorktree() (workDir, wipnoteRoot strin
 	case l.worktreePath != "":
 		// Explicit path — use as-is; set WIPNOTE_PROJECT_DIR to canonical root.
 		return l.worktreePath, canonicalRoot, false, true, nil
+	case !l.noWorktree && (l.trackID != "" || l.featureID != ""):
+		if wt, ok, err := laneWorktreeForLaunch(os.Stdout, l.workItem, l.featureID); err != nil {
+			return "", "", false, false, err
+		} else if ok {
+			return wt, canonicalRoot, false, true, nil
+		}
+	}
+	switch {
 	case !l.noWorktree && l.trackID != "":
 		wt, created, err := ensureForTrackStatusFn(l.trackID, canonicalRoot, os.Stdout)
 		if err != nil {

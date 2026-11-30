@@ -62,6 +62,9 @@ type OpenResult struct {
 	newLaneRecord bool
 }
 
+// AbsWorktree is the item's worktree on this host.
+func (r *OpenResult) AbsWorktree() string { return r.absWorktree }
+
 // WorktreeRel is the repo-relative worktree path for an item in a lane.
 func WorktreeRel(laneID, itemID string) string {
 	return path.Join(WorktreesDir, slugify(laneID), slugify(itemID))

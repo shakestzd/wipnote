@@ -188,31 +188,12 @@ func launchAntigravityDefault(trackID, featureID, worktreePath, workItem string,
 	// AND used as the base for worktree creation.
 	workDir := projectRoot
 	wipnoteRoot := canonicalRoot
-	resolved := false
-	worktreeCreated := false
-	switch {
-	case worktreePath != "":
-		workDir = worktreePath
-		wipnoteRoot = canonicalRoot
-		resolved = true
-	case !noWorktree && trackID != "":
-		wt, created, err := EnsureForTrackStatus(trackID, canonicalRoot, os.Stdout)
-		if err != nil {
-			return err
-		}
+	wt, worktreeCreated, resolved, err := resolveAntigravityTarget(worktreePath, trackID, featureID, workItem, canonicalRoot, noWorktree)
+	if err != nil {
+		return err
+	}
+	if resolved {
 		workDir = wt
-		wipnoteRoot = canonicalRoot
-		worktreeCreated = created
-		resolved = true
-	case !noWorktree && featureID != "":
-		wt, created, err := EnsureForFeatureStatus(featureID, canonicalRoot, os.Stdout)
-		if err != nil {
-			return err
-		}
-		workDir = wt
-		wipnoteRoot = canonicalRoot
-		worktreeCreated = created
-		resolved = true
 	}
 
 	if wt, created, werr := resolveManagedWorktreeStatus(launchPlan, canonicalRoot, trackID, featureID, workItem, workDir, resolved, os.Stdout); werr != nil {
@@ -381,4 +362,27 @@ func antigravityLaunchEnv(env []string, workItem string) []string {
 		return env
 	}
 	return append(env, hooks.LaunchWorkItemEnv+"="+workItem)
+}
+
+// resolveAntigravityTarget picks the worktree an explicit path, a track or a
+// feature names. resolved is false when none applies and the launch stays in
+// the project root.
+func resolveAntigravityTarget(worktreePath, trackID, featureID, workItem, canonicalRoot string, noWorktree bool) (workDir string, created, resolved bool, err error) {
+	if worktreePath != "" {
+		return worktreePath, false, true, nil
+	}
+	if !noWorktree && (trackID != "" || featureID != "") {
+		if wt, ok, err := laneWorktreeForLaunch(os.Stdout, workItem, featureID); err != nil || ok {
+			return wt, false, ok, err
+		}
+	}
+	switch {
+	case !noWorktree && trackID != "":
+		wt, created, err := EnsureForTrackStatus(trackID, canonicalRoot, os.Stdout)
+		return wt, created, err == nil, err
+	case !noWorktree && featureID != "":
+		wt, created, err := EnsureForFeatureStatus(featureID, canonicalRoot, os.Stdout)
+		return wt, created, err == nil, err
+	}
+	return "", false, false, nil
 }

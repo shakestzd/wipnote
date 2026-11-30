@@ -140,6 +140,9 @@ func resolveManagedWorktreeStatus(p plan.LaunchPlan, projectRoot, trackID, featu
 	if p.IsolationMode != plan.IsolationManagedWorktree || alreadyResolved {
 		return fallbackDir, false, nil
 	}
+	if wt, ok, err := laneWorktreeForLaunch(w, workItemID, featureID); err != nil || ok {
+		return wt, false, err
+	}
 	switch {
 	case trackID != "":
 		path, created, err := worktree.EnsureForTrackStatus(trackID, projectRoot, w)
