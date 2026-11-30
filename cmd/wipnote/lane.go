@@ -44,9 +44,11 @@ func laneKindOnStart(typeName string) bool {
 
 // openItemLane opens or re-enters the lane for an item and returns the open
 // result plus what it printed. It returns a nil result, and no error, when the
-// item gets no lane: a project with no git commit to cut from, or (unless
-// explicit) an item already in progress before lanes existed, which keeps its
-// current branch until the owner adopts it.
+// item gets no lane: a project with no git commit to cut from (the note says
+// the next start opens one), or (unless explicit) an item already in progress
+// with work from before lanes existed, which keeps its current branch until
+// the owner adopts it. An in-progress item with no entry and no such work,
+// like one started before the first commit, gets its lane now.
 func openItemLane(dir string, col *workitem.Collection, typeName, id string, explicit bool) (*lane.OpenResult, string, error) {
 	node, err := col.Get(id)
 	if err != nil {
@@ -56,15 +58,14 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 	if laneID == "" {
 		laneID = id
 	}
-	store := lane.NewStore(dir)
-	if !explicit && node.Status == models.StatusInProgress {
-		if l, readErr := store.Read(laneID); readErr != nil || l.Item(id) == nil {
-			return nil, "", nil
-		}
+	repoRoot := paths.CodeRoot(filepath.Dir(dir))
+	if !explicit && node.Status == models.StatusInProgress && !hasLaneEntry(dir, laneID, id) &&
+		lane.HasPreLaneWork(repoRoot, id, node.TrackID) {
+		return nil, "", nil
 	}
 	var out bytes.Buffer
 	res, err := lane.Open(lane.OpenRequest{
-		RepoRoot:   paths.CodeRoot(filepath.Dir(dir)),
+		RepoRoot:   repoRoot,
 		WipnoteDir: dir,
 		LaneID:     laneID,
 		ItemID:     id,
@@ -72,12 +73,17 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 		AuthorRun:  models.AuthorRun{Harness: currentHarness()},
 	}, &out)
 	if errors.Is(err, lane.ErrNoRepo) {
-		return nil, "", nil
+		return nil, "  Lane: none yet, the repo has no commit to cut a branch from; the next start opens one", nil
 	}
 	if err != nil {
 		return nil, "", fmt.Errorf("cannot start %s %s: %w", typeName, id, err)
 	}
 	return res, strings.TrimRight(out.String(), "\n"), nil
+}
+
+func hasLaneEntry(dir, laneID, id string) bool {
+	l, err := lane.NewStore(dir).Read(laneID)
+	return err == nil && l.Item(id) != nil
 }
 
 func laneCmd() *cobra.Command {
@@ -121,9 +127,18 @@ func laneSub(use, short string, run func(io.Writer, string, string) error) *cobr
 }
 
 // runLaneOpen opens a track's lane record, or gives an item its entry,
-// branch and worktree without changing the item's status.
+// branch and worktree without changing the item's status. The track or item
+// must exist in the store, so a typo never leaves an orphan lane record.
 func runLaneOpen(w io.Writer, dir, ref string) error {
+	p, err := workitem.Open(dir, "claude-code")
+	if err != nil {
+		return fmt.Errorf("open project: %w", err)
+	}
+	defer p.Close()
 	if strings.HasPrefix(ref, "trk-") {
+		if _, err := p.Tracks.Get(ref); err != nil {
+			return fmt.Errorf("lane open: no track %s in this project: %w", ref, err)
+		}
 		_, created, err := lane.NewStore(dir).Ensure(ref)
 		if err != nil {
 			return err
@@ -135,11 +150,6 @@ func runLaneOpen(w io.Writer, dir, ref string) error {
 		fmt.Fprintf(w, "Lane: %s (%s)\n", ref, verb)
 		return nil
 	}
-	p, err := workitem.Open(dir, "claude-code")
-	if err != nil {
-		return fmt.Errorf("open project: %w", err)
-	}
-	defer p.Close()
 	typeName := inferNodeTypeFromID(ref)
 	if typeName != "feature" && typeName != "bug" && typeName != "spike" {
 		return fmt.Errorf("lane open: %s is not a track, feature, bug or spike id", ref)
