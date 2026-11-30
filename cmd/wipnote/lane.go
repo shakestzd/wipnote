@@ -52,8 +52,10 @@ func laneKindOnStart(typeName string) bool {
 //     and no pending marker: it was started before lanes existed and keeps
 //     its current branch until the owner adopts it.
 //
-// The marker replaces a guess from commit messages and folders, which missed
-// uncommitted work and blocked lanes on unrelated history (feat-7e33d2ab).
+// The entry and the marker are read under the item lock (lane.BoundOnly).
+// Read before it, a concurrent start could open the lane and clear the marker
+// in between, and this start would then skip the lock (feat-7e33d2ab third
+// review).
 func openItemLane(dir string, col *workitem.Collection, typeName, id string, explicit bool) (*lane.OpenResult, string, error) {
 	node, err := col.Get(id)
 	if err != nil {
@@ -63,16 +65,8 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 	if laneID == "" {
 		laneID = id
 	}
-	store := lane.NewStore(dir)
-	if !explicit && node.Status == models.StatusInProgress && !hasLaneEntry(dir, laneID, id) {
-		pending, err := store.HasPending(laneID, id)
-		if err != nil {
-			return nil, "", fmt.Errorf("cannot start %s %s: %w", typeName, id, err)
-		}
-		if !pending {
-			return nil, "", nil
-		}
-	}
+	boundOnly := !explicit && node.Status == models.StatusInProgress
+	laneStartWindow()
 	var out bytes.Buffer
 	res, err := lane.Begin(lane.OpenRequest{
 		RepoRoot:   paths.CodeRoot(filepath.Dir(dir)),
@@ -81,26 +75,46 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 		ItemID:     id,
 		Kind:       typeName,
 		AuthorRun:  models.AuthorRun{Harness: currentHarness()},
+		BoundOnly:  boundOnly,
 	}, &out)
-	if errors.Is(err, lane.ErrNoRepo) {
-		if explicit {
-			return nil, "", nil
-		}
-		if err := store.MarkPending(laneID, id); err != nil {
-			return nil, "", fmt.Errorf("cannot start %s %s: record lane pending: %w", typeName, id, err)
-		}
-		return nil, "  Lane: none yet, the repo has no commit to cut a branch from; the next start opens one", nil
-	}
-	if err != nil {
+	switch {
+	case errors.Is(err, lane.ErrNotBound):
+		return nil, "", nil
+	case errors.Is(err, lane.ErrNoRepo):
+		return noRepoLane(lane.NewStore(dir), typeName, laneID, id, explicit, boundOnly)
+	case err != nil:
 		return nil, "", fmt.Errorf("cannot start %s %s: %w", typeName, id, err)
 	}
 	return res, strings.TrimRight(out.String(), "\n"), nil
 }
 
-func hasLaneEntry(dir, laneID, id string) bool {
-	l, err := lane.NewStore(dir).Read(laneID)
-	return err == nil && l.Item(id) != nil
+// noRepoLane handles a start with no commit to cut from. A start that is not
+// explicit writes the lane pending marker, so the next start opens the lane.
+// A restart of an in-progress item marks it only when it was already marked:
+// an item from before lanes keeps its branch.
+func noRepoLane(store *lane.Store, typeName, laneID, id string, explicit, boundOnly bool) (*lane.OpenResult, string, error) {
+	if explicit {
+		return nil, "", nil
+	}
+	if boundOnly {
+		pending, err := store.HasPending(laneID, id)
+		if err != nil {
+			return nil, "", fmt.Errorf("cannot start %s %s: %w", typeName, id, err)
+		}
+		if !pending {
+			return nil, "", nil
+		}
+	}
+	if err := store.MarkPending(laneID, id); err != nil {
+		return nil, "", fmt.Errorf("cannot start %s %s: record lane pending: %w", typeName, id, err)
+	}
+	return nil, "  Lane: none yet, the repo has no commit to cut a branch from; the next start opens one", nil
 }
+
+// laneStartWindow runs after a start has read the item and before it takes
+// the item's lane lock, so a test can play a second start in that window.
+// Production code never sets it.
+var laneStartWindow = func() {}
 
 func laneCmd() *cobra.Command {
 	cmd := &cobra.Command{

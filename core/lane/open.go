@@ -40,7 +40,18 @@ type OpenRequest struct {
 	ItemID    string
 	Kind      string
 	AuthorRun models.AuthorRun
+	// BoundOnly opens the lane only when the record already holds the item's
+	// entry or its lane pending marker; otherwise Begin returns ErrNotBound.
+	// Both are read under the item lock, so a concurrent start that opens
+	// the lane and clears the marker cannot make this start skip the lock
+	// (feat-7e33d2ab third review).
+	BoundOnly bool
 }
+
+// ErrNotBound reports that a BoundOnly open found neither an entry nor a
+// pending marker for the item: it was started before lanes and keeps its
+// current branch.
+var ErrNotBound = errors.New("lane: item has no lane entry and no pending marker")
 
 // OpenResult is the entry Open produced and how to undo it.
 type OpenResult struct {
@@ -123,6 +134,9 @@ func (r *OpenResult) open(req OpenRequest) error {
 	cur, err := r.store.Read(req.LaneID)
 	if err != nil && !errors.Is(err, ErrNoLane) {
 		return err
+	}
+	if req.BoundOnly && (cur == nil || (cur.Item(req.ItemID) == nil && !cur.IsPending(req.ItemID))) {
+		return ErrNotBound
 	}
 	var entry models.LaneItem
 	if cur != nil && cur.Item(req.ItemID) != nil {
