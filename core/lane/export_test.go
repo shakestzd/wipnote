@@ -37,3 +37,11 @@ func SetBeforeBranchDeleteForTest(f func()) (restore func()) {
 	beforeBranchDelete = f
 	return func() { beforeBranchDelete = old }
 }
+
+// SetAfterItemLockForTest runs f in Begin once it holds the item lock and
+// before it writes the entry, so a test can start a launch in that window.
+func SetAfterItemLockForTest(f func()) (restore func()) {
+	old := afterItemLock
+	afterItemLock = f
+	return func() { afterItemLock = old }
+}

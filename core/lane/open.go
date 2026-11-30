@@ -25,6 +25,12 @@ const WorktreesDir = ".claude/worktrees/lanes"
 // second process in that window. Production code never sets it.
 var beforeCut = func() {}
 
+// afterItemLock runs in Begin once it holds the item lock and before it
+// reads or writes the record, so a test can play a launch that arrives while
+// a start holds the lock and has not yet written its entry. Production code
+// never sets it.
+var afterItemLock = func() {}
+
 // ErrNoRepo reports that the project root is not a git work tree with a
 // commit, so there is nothing to cut a branch from. Callers start the item
 // with no lane.
@@ -121,6 +127,7 @@ func Begin(req OpenRequest, w io.Writer) (*OpenResult, error) {
 	if res.release, err = res.lockItem(req.ItemID); err != nil {
 		return nil, fmt.Errorf("lane open %s: %w", req.ItemID, err)
 	}
+	afterItemLock()
 	if err := res.open(req); err != nil {
 		res.Commit()
 		return nil, err

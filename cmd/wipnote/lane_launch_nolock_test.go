@@ -1,10 +1,12 @@
 package main
 
 // Test for fifth-review finding 3 on feat-7e33d2ab (bug-9a0f46b5): a launch
-// of an item with no lane entry reads the store first and takes no item
-// lock. Before, it took the strict lock first, which writes a sidecar in the
-// git common directory, so a git directory it cannot write to failed the
-// launch instead of giving the legacy worktree.
+// of an item with no lane entry goes on when the item lock cannot be taken.
+// The strict lock writes a sidecar in the git common directory, so a git
+// directory it cannot write to used to fail the launch instead of giving the
+// legacy worktree. The launch still takes the lock first, so it waits for a
+// start that holds it (sixth review); only a failed lock falls back to an
+// unlocked read, which finds no entry here.
 
 import (
 	"io"
@@ -13,7 +15,7 @@ import (
 	"testing"
 )
 
-func TestLaneLaunch_NoEntryNeedsNoItemLock(t *testing.T) {
+func TestLaneLaunch_NoEntryLaunchesWhenItemLockFails(t *testing.T) {
 	tmpDir, hgDir := prepProject(t)
 	trackID := testSetupTrack(t, hgDir)
 	feat := createItem(t, hgDir, "feature", "Launch No Lock", trackID)

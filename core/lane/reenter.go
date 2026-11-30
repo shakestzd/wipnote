@@ -13,15 +13,14 @@ import (
 // with no live entry it returns ErrNotBound, and the launcher keeps its
 // legacy worktree.
 //
-// It reads the store first with no lock. With no entry for the item it
-// returns ErrNotBound and takes no lock, so an item with no lane launches
-// even when the git directory, where the item lock lives, cannot be written
-// (feat-7e33d2ab fifth review). A start that has not yet written its entry
-// is then missed, and the launch uses the legacy worktree, as it did before
-// lanes existed. With an entry, it takes the item lock and reads again, and
-// decides from that read only. So it waits for a start that holds the lock
-// and follows what that start left: it never re-enters an entry that a
-// rollback then removes (fourth review).
+// It takes the item lock first and decides from the read under it, so it
+// waits for a start that holds the lock and follows what that start left: it
+// never re-enters an entry that a rollback then removes (feat-7e33d2ab fourth
+// review), and it never misses an entry a start is writing under the lock,
+// which an unlocked first read did (sixth review). Only when the lock itself
+// cannot be taken, as in a git directory it cannot write to, does it read
+// the store with no lock: with no entry the item has no lane and the launch
+// goes on (fifth review); with an entry it returns the lock error.
 //
 // An entry marked as rolling back is finished here with the same rule a
 // start uses: when git keeps the branch, the entry goes live again and this
@@ -29,20 +28,13 @@ import (
 // ErrNotBound. Before, a launcher only skipped such an entry, so it stayed on
 // the legacy worktree and no launch ever finished the cleanup (fifth review).
 func Reenter(repoRoot, wipnoteDir, itemID string, w io.Writer) (*OpenResult, error) {
-	store := NewStore(wipnoteDir)
-	if _, err := store.FindByItem(itemID); err != nil {
-		if errors.Is(err, ErrNoLane) {
-			return nil, ErrNotBound
-		}
-		return nil, err
-	}
 	root, common, err := mainCheckout(repoRoot)
 	if err != nil {
 		return nil, err
 	}
-	r := &OpenResult{store: store, repoRoot: root, gitCommon: common}
+	r := &OpenResult{store: NewStore(wipnoteDir), repoRoot: root, gitCommon: common}
 	if r.release, err = r.lockItem(itemID); err != nil {
-		return nil, fmt.Errorf("lane re-enter %s: %w", itemID, err)
+		return nil, r.unlockedDecision(itemID, err)
 	}
 	defer r.Commit()
 	entry, laneID, err := r.liveEntry(itemID)
@@ -84,4 +76,19 @@ func (r *OpenResult) liveEntry(itemID string) (_ models.LaneItem, laneID string,
 		entry = *cur.Item(itemID)
 	}
 	return entry, l.TrackID, nil
+}
+
+// unlockedDecision decides a launch whose item lock failed with lockErr, from
+// a read with no lock: ErrNotBound when the item has no entry, else the lock
+// error.
+func (r *OpenResult) unlockedDecision(itemID string, lockErr error) error {
+	lockErr = fmt.Errorf("lane re-enter %s: %w", itemID, lockErr)
+	_, err := r.store.FindByItem(itemID)
+	switch {
+	case errors.Is(err, ErrNoLane):
+		return ErrNotBound
+	case err != nil:
+		return errors.Join(lockErr, err)
+	}
+	return lockErr
 }
