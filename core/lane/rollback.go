@@ -90,8 +90,10 @@ func (r *OpenResult) Rollback() error {
 // Rollback: the worktree goes only if git removes it cleanly, and the branch
 // only by compare-and-swap against its base. When both are gone, the entry
 // goes and this start goes on as a first start. When either stays, the entry
-// goes live again and this start re-enters it. It returns the record as it
-// now stands, or nil when there is none.
+// goes live again and this start re-enters it. When the undo is unfinished,
+// as after a failed ref restore, the entry stays marked and it returns that
+// error, so Begin, Open and Reenter stop. It returns the record as it now
+// stands, or nil when there is none.
 func (r *OpenResult) finishRollback(laneID string, entry models.LaneItem) (*models.Lane, error) {
 	r.absWorktree = filepath.Join(r.repoRoot, filepath.FromSlash(entry.Worktree))
 	if branchExists(r.repoRoot, entry.Branch) {
@@ -102,11 +104,17 @@ func (r *OpenResult) finishRollback(laneID string, entry models.LaneItem) (*mode
 	kept, undoErr := r.undoGit(entry)
 	r.createdBranch, r.newWorktree = "", false
 	var err error
-	if kept {
+	switch {
+	case errors.Is(undoErr, errRollbackUnfinished):
+		// The entry stays marked and the caller stops: a start or launch
+		// that went on would build on a checkout with no branch ref
+		// (feat-7e33d2ab sixth review).
+		return nil, unfinishedErr(entry, undoErr)
+	case kept:
 		err = r.store.UnmarkRollingBack(laneID, entry)
-	} else if undoErr == nil {
+	case undoErr == nil:
 		_, err = r.store.RemoveEntry(laneID, entry, false)
-	} else {
+	default:
 		err = undoErr
 	}
 	if err != nil {
