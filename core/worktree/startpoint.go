@@ -71,9 +71,10 @@ func WorktreeOnBranch(repoRoot, branchName string) string {
 	return worktreeOnBranch(repoRoot, branchName)
 }
 
-// ErrNoTrackingRef reports a repo with a remote but no remote-tracking ref
-// for its default branch, as after `git remote add` with no fetch.
-var ErrNoTrackingRef = errors.New("no remote-tracking ref for the default branch (origin/HEAD, origin/main or origin/master): run `git fetch origin` and try again")
+// ErrNoTrackingRef reports a repo whose chosen remote has no
+// remote-tracking ref for the default branch, as after `git remote add` with
+// no fetch. The error StartRef returns wraps it and names the fetch to run.
+var ErrNoTrackingRef = errors.New("no remote-tracking ref for the default branch")
 
 // StartRef names the ref a new item branch is cut from: the default branch's
 // remote-tracking ref when the repo has a remote, else the local default
@@ -81,24 +82,63 @@ var ErrNoTrackingRef = errors.New("no remote-tracking ref for the default branch
 // to a local branch while a remote exists, since the local branch may be
 // behind or hold unpushed work.
 func StartRef(repoRoot string) (string, error) {
-	remotes, err := git(repoRoot, "remote")
+	out, err := git(repoRoot, "remote")
 	if err != nil {
 		return "", fmt.Errorf("list remotes: %w", err)
 	}
-	candidates := []string{"main", "master"}
-	if remotes != "" {
-		if out, err := git(repoRoot, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil && out != "" {
-			return out, nil
-		}
-		candidates = []string{"origin/main", "origin/master"}
-	}
-	for _, ref := range candidates {
-		if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+	remotes := strings.Fields(out)
+	if len(remotes) == 0 {
+		if ref := firstCommit(repoRoot, "main", "master"); ref != "" {
 			return ref, nil
 		}
+		return "", errors.New("no default branch found (main or master)")
 	}
-	if remotes != "" {
-		return "", ErrNoTrackingRef
+	remote, err := chooseRemote(repoRoot, remotes)
+	if err != nil {
+		return "", err
 	}
-	return "", errors.New("no default branch found (main or master)")
+	if out, err := git(repoRoot, "symbolic-ref", "--short", "refs/remotes/"+remote+"/HEAD"); err == nil && out != "" {
+		return out, nil
+	}
+	if ref := firstCommit(repoRoot, remote+"/main", remote+"/master"); ref != "" {
+		return ref, nil
+	}
+	return "", fmt.Errorf("%w (%s/HEAD, %s/main or %s/master): run `git fetch %s` and try again",
+		ErrNoTrackingRef, remote, remote, remote, remote)
+}
+
+// chooseRemote picks the remote an item branch is cut from: origin when it
+// exists, else the only remote, else the remote the local default branch
+// tracks. A repo whose only remote is not called origin can still start an
+// item (feat-7e33d2ab re-review).
+func chooseRemote(repoRoot string, remotes []string) (string, error) {
+	for _, r := range remotes {
+		if r == "origin" {
+			return r, nil
+		}
+	}
+	if len(remotes) == 1 {
+		return remotes[0], nil
+	}
+	for _, b := range []string{"main", "master"} {
+		if out, err := git(repoRoot, "config", "--get", "branch."+b+".remote"); err == nil {
+			for _, r := range remotes {
+				if r == out {
+					return r, nil
+				}
+			}
+		}
+	}
+	return "", fmt.Errorf("cannot choose a remote to cut from among %s: add origin, or set branch.main.remote",
+		strings.Join(remotes, ", "))
+}
+
+// firstCommit returns the first of refs that names a commit, or "".
+func firstCommit(repoRoot string, refs ...string) string {
+	for _, ref := range refs {
+		if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+			return ref
+		}
+	}
+	return ""
 }
