@@ -11,6 +11,7 @@ import (
 
 	"github.com/shakestzd/wipnote/cmd/wipnote/launchtui"
 	"github.com/shakestzd/wipnote/internal/launcher"
+	"github.com/shakestzd/wipnote/internal/launcher/plan"
 	"github.com/spf13/cobra"
 )
 
@@ -128,6 +129,51 @@ func launchAntigravityDefault(trackID, featureID, worktreePath, workItem string,
 	if canonicalRoot == "" {
 		canonicalRoot = projectRoot
 	}
+	settled, continueCtx, err := resolveAntigravityIntent(projectRoot, canonicalRoot, trackID, featureID, antigravityIntentResult{
+		continue_: continue_, resumeID: resumeID, worktreePath: worktreePath, workItem: workItem,
+	}, noWorktree, extraArgs)
+	if err != nil {
+		return err
+	}
+	worktreePath, workItem, resumeID, continue_ = settled.worktreePath, settled.workItem, settled.resumeID, settled.continue_
+
+	willCreateWorktree := !noWorktree && (trackID != "" || featureID != "" || workItem != "")
+	launchPlan := applyLaunchPlanOpts(canonicalRoot, projectRoot, effectiveWorkItemID(workItem, trackID, featureID), noWorktree, willCreateWorktree, os.Stderr)
+	if err := enforceLaunchPlan(launchPlan, os.Stderr); err != nil {
+		return err
+	}
+	prepareAntigravityLaunch(workItem, dryRun)
+
+	// canonicalRoot is injected as WIPNOTE_PROJECT_DIR and is the base for
+	// worktree creation.
+	wipnoteRoot := canonicalRoot
+	workDir, err := antigravityWorkDir(launchPlan, projectRoot, canonicalRoot, worktreePath, trackID, featureID, workItem, noWorktree)
+	if err != nil {
+		return err
+	}
+
+	fmt.Println(launchtui.RenderLaunchBanner(nil, launchtui.BannerInput{
+		Headline:        "Launching Antigravity CLI with wipnote context...",
+		Warning:         bannerDirtyWarning(launchPlan, willCreateWorktree),
+		WarningSeverity: "amber",
+	}))
+	return execAntigravity(antigravityLaunchOpts{
+		Continue:     continue_,
+		ResumeID:     resumeID,
+		ExtraArgs:    extraArgs,
+		ProjectRoot:  workDir,
+		WorktreeRoot: workDir,
+		WipnoteRoot:  wipnoteRoot,
+		DryRun:       dryRun,
+		ExtraEnv:     antigravityLaunchEnv(continueCtx.ExtraEnv(), workItem),
+	})
+}
+
+// resolveAntigravityIntent runs the launch chooser and the continue lookup
+// for a default Antigravity launch, and returns the worktree path, work item,
+// resume id and continue flag they settle on, plus the continue context.
+func resolveAntigravityIntent(projectRoot, canonicalRoot, trackID, featureID string, in antigravityIntentResult, noWorktree bool, extraArgs []string) (antigravityIntentResult, continueLaunchContext, error) {
+	worktreePath, workItem, resumeID, continue_ := in.worktreePath, in.workItem, in.resumeID, in.continue_
 	intent, err := resolveLaunchIntentForDefaultLaunch(projectRoot, canonicalRoot, "antigravity", chooserEligibility{
 		TTY:              isInteractiveTerminalFile(os.Stdin) && isInteractiveTerminalFile(os.Stdout),
 		CI:               os.Getenv("CI") == "true" || os.Getenv("GITHUB_ACTIONS") != "",
@@ -139,7 +185,7 @@ func launchAntigravityDefault(trackID, featureID, worktreePath, workItem string,
 		ExtraArgs:        extraArgs,
 	}, os.Stdin, os.Stdout)
 	if err != nil {
-		return err
+		return antigravityIntentResult{}, continueLaunchContext{}, err
 	}
 	intentResult := applyAntigravityLaunchIntent(worktreePath, workItem, resumeID, continue_, intent)
 	worktreePath = intentResult.worktreePath
@@ -148,7 +194,7 @@ func launchAntigravityDefault(trackID, featureID, worktreePath, workItem string,
 	continue_ = intentResult.continue_
 	continueCtx, err := resolveContinueLaunchContext(projectRoot, canonicalRoot, "antigravity", intent)
 	if err != nil {
-		return err
+		return antigravityIntentResult{}, continueLaunchContext{}, err
 	}
 	for _, warning := range continueCtx.Warnings {
 		fmt.Fprintln(os.Stderr, warning)
@@ -167,62 +213,47 @@ func launchAntigravityDefault(trackID, featureID, worktreePath, workItem string,
 		worktreePath = continueCtx.WorktreePath
 	}
 
-	willCreateWorktree := !noWorktree && (trackID != "" || featureID != "" || workItem != "")
-	launchPlan := applyLaunchPlanOpts(canonicalRoot, projectRoot, effectiveWorkItemID(workItem, trackID, featureID), noWorktree, willCreateWorktree, os.Stderr)
-	if err := enforceLaunchPlan(launchPlan, os.Stderr); err != nil {
-		return err
-	}
+	return antigravityIntentResult{continue_: continue_, resumeID: resumeID, worktreePath: worktreePath, workItem: workItem}, continueCtx, nil
+}
+
+// prepareAntigravityLaunch links the extension, sets the status line and
+// starts the work item, which opens its lane, before the work folder is
+// chosen. A dry run changes nothing.
+func prepareAntigravityLaunch(workItem string, dryRun bool) {
 	if !dryRun {
 		ensureAntigravityExtensionLinked()
 	}
 	ensureAntigravityStatusLine(dryRun)
-
 	if workItem != "" && !dryRun {
 		if err := runFeatureStart(workItem); err != nil {
 			fmt.Fprintf(os.Stderr, "warning: could not start work item %s: %v\n", workItem, err)
 		}
 	}
+}
 
-	// Note: canonicalRoot was already computed above at line 97 and used for
-	// the isolation plan. It is also the value injected as WIPNOTE_PROJECT_DIR
-	// AND used as the base for worktree creation.
+// antigravityWorkDir picks the folder a default Antigravity launch runs in:
+// an explicit path, the item's lane or the track or feature worktree, or the
+// managed worktree the launch plan names, else projectRoot. A worktree other
+// than projectRoot gets the carry-over message.
+func antigravityWorkDir(launchPlan plan.LaunchPlan, projectRoot, canonicalRoot, worktreePath, trackID, featureID, workItem string, noWorktree bool) (string, error) {
 	workDir := projectRoot
-	wipnoteRoot := canonicalRoot
 	wt, worktreeCreated, resolved, err := resolveAntigravityTarget(worktreePath, trackID, featureID, workItem, canonicalRoot, noWorktree)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if resolved {
 		workDir = wt
 	}
-
 	if wt, created, werr := resolveManagedWorktreeStatus(launchPlan, canonicalRoot, trackID, featureID, workItem, workDir, resolved, os.Stdout); werr != nil {
-		return werr
+		return "", werr
 	} else if wt != "" && wt != workDir {
 		workDir = wt
-		wipnoteRoot = canonicalRoot
 		worktreeCreated = created
 	}
-
 	if workDir != projectRoot {
 		emitWorktreeCarryoverMessage(launchPlan, canonicalRoot, workDir, worktreeCreated, os.Stdout)
 	}
-
-	fmt.Println(launchtui.RenderLaunchBanner(nil, launchtui.BannerInput{
-		Headline:        "Launching Antigravity CLI with wipnote context...",
-		Warning:         bannerDirtyWarning(launchPlan, willCreateWorktree),
-		WarningSeverity: "amber",
-	}))
-	return execAntigravity(antigravityLaunchOpts{
-		Continue:     continue_,
-		ResumeID:     resumeID,
-		ExtraArgs:    extraArgs,
-		ProjectRoot:  workDir,
-		WorktreeRoot: workDir,
-		WipnoteRoot:  wipnoteRoot,
-		DryRun:       dryRun,
-		ExtraEnv:     antigravityLaunchEnv(continueCtx.ExtraEnv(), workItem),
-	})
+	return workDir, nil
 }
 
 type antigravityIntentResult struct {
