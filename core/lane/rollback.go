@@ -229,14 +229,6 @@ func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err e
 	return true, cause
 }
 
-// unfinishedErr reports a rollback that could not finish: the entry stays
-// marked as rolling back, and every later start or launch of the item
-// retries the cleanup and stops until it can finish.
-func unfinishedErr(entry models.LaneItem, cause error) error {
-	return fmt.Errorf("lane rollback %s: could not finish with branch %s; the lane entry stays marked as rolling back, "+
-		"and each start or launch of %s retries the cleanup: %w", entry.ItemID, entry.Branch, entry.ItemID, cause)
-}
-
 // keptErr names what rollback kept. When it removed the worktree but had to
 // keep the branch, it says so: the entry still binds the branch, and the next
 // start re-creates the worktree on it.
