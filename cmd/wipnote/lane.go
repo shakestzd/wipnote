@@ -1,0 +1,222 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/spf13/cobra"
+
+	"github.com/shakestzd/wipnote/core/lane"
+	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/core/workitem"
+)
+
+// wiStartLane is set by --lane on the start sub-command. Features and bugs
+// always get a lane; a spike gets one only when asked, since most spikes
+// carry no code.
+var wiStartLane bool
+
+// initLaneCommitSeam routes lane record writes to the commit queue, like the
+// claim ledger: core/lane may not import internal/commitqueue.
+func initLaneCommitSeam() {
+	lane.OnCommit = func(wipnoteDir, relPath, action string) {
+		persistLedgerWrite(wipnoteDir, relPath, "wipnote: record lane "+action, "lane", "lane record commit")
+	}
+}
+
+// laneKindOnStart reports whether starting an item of typeName opens a lane.
+func laneKindOnStart(typeName string) bool {
+	switch typeName {
+	case "feature", "bug":
+		return true
+	case "spike":
+		return wiStartLane
+	}
+	return false
+}
+
+// openItemLane opens or re-enters the lane for an item and returns the open
+// result plus what it printed. It returns a nil result, and no error, when the
+// item gets no lane: a project with no git commit to cut from, or (unless
+// explicit) an item already in progress before lanes existed, which keeps its
+// current branch until the owner adopts it.
+func openItemLane(dir string, col *workitem.Collection, typeName, id string, explicit bool) (*lane.OpenResult, string, error) {
+	node, err := col.Get(id)
+	if err != nil {
+		return nil, "", err
+	}
+	laneID := node.TrackID
+	if laneID == "" {
+		laneID = id
+	}
+	store := lane.NewStore(dir)
+	if !explicit && node.Status == models.StatusInProgress {
+		if l, readErr := store.Read(laneID); readErr != nil || l.Item(id) == nil {
+			return nil, "", nil
+		}
+	}
+	var out bytes.Buffer
+	res, err := lane.Open(lane.OpenRequest{
+		RepoRoot:   paths.CodeRoot(filepath.Dir(dir)),
+		WipnoteDir: dir,
+		LaneID:     laneID,
+		ItemID:     id,
+		Kind:       typeName,
+		AuthorRun:  models.AuthorRun{Harness: currentHarness()},
+	}, &out)
+	if errors.Is(err, lane.ErrNoRepo) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("cannot start %s %s: %w", typeName, id, err)
+	}
+	return res, strings.TrimRight(out.String(), "\n"), nil
+}
+
+func laneCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "lane",
+		Short: "Show and manage the lane (branch and worktree) each track's items live on",
+	}
+	cmd.AddCommand(
+		laneSub("open <track-id|item-id>", "Open a track's lane, or an item's entry in its lane", runLaneOpen),
+		laneSub("show <track-id|item-id>", "Show a lane: state, and each item's branch, worktree, base, pull request and stage", runLaneShow),
+		laneSub("abandon <track-id|item-id>", "Mark a lane abandoned; its branches and worktrees stay in place", runLaneAbandon),
+		&cobra.Command{
+			Use:   "list",
+			Short: "List every lane with its state and item count",
+			Args:  cobra.NoArgs,
+			RunE: func(*cobra.Command, []string) error {
+				dir, err := findWipnoteDir()
+				if err != nil {
+					return err
+				}
+				return runLaneList(os.Stdout, dir)
+			},
+		},
+	)
+	return cmd
+}
+
+func laneSub(use, short string, run func(io.Writer, string, string) error) *cobra.Command {
+	return &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			dir, err := findWipnoteDir()
+			if err != nil {
+				return err
+			}
+			return run(os.Stdout, dir, args[0])
+		},
+	}
+}
+
+// runLaneOpen opens a track's lane record, or gives an item its entry,
+// branch and worktree without changing the item's status.
+func runLaneOpen(w io.Writer, dir, ref string) error {
+	if strings.HasPrefix(ref, "trk-") {
+		_, created, err := lane.NewStore(dir).Ensure(ref)
+		if err != nil {
+			return err
+		}
+		verb := "re-entered"
+		if created {
+			verb = "opened"
+		}
+		fmt.Fprintf(w, "Lane: %s (%s)\n", ref, verb)
+		return nil
+	}
+	p, err := workitem.Open(dir, "claude-code")
+	if err != nil {
+		return fmt.Errorf("open project: %w", err)
+	}
+	defer p.Close()
+	typeName := inferNodeTypeFromID(ref)
+	if typeName != "feature" && typeName != "bug" && typeName != "spike" {
+		return fmt.Errorf("lane open: %s is not a track, feature, bug or spike id", ref)
+	}
+	res, out, err := openItemLane(dir, collectionFor(p, typeName), typeName, ref, true)
+	if err != nil {
+		return err
+	}
+	if res == nil {
+		return fmt.Errorf("lane open %s: no git commit to cut a branch from", ref)
+	}
+	fmt.Fprintln(w, out)
+	return nil
+}
+
+// resolveLane finds the lane for a track id, or the lane holding an item id.
+func resolveLane(dir, ref string) (*models.Lane, error) {
+	store := lane.NewStore(dir)
+	if l, err := store.Read(ref); err == nil {
+		return l, nil
+	} else if !errors.Is(err, lane.ErrNoLane) {
+		return nil, err
+	}
+	return store.FindByItem(ref)
+}
+
+// runLaneShow prints the lane's state and one block per active item.
+func runLaneShow(w io.Writer, dir, ref string) error {
+	l, err := resolveLane(dir, ref)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "Lane %s  state: %s  items: %d\n", l.TrackID, l.State, len(l.Items))
+	for _, it := range l.Items {
+		pr := "none"
+		if it.PullRequest > 0 {
+			pr = "#" + strconv.Itoa(it.PullRequest)
+		}
+		stage := string(it.LandStage)
+		if stage == "" {
+			stage = "none"
+		}
+		fmt.Fprintf(w, "\n  %s\n", it.ItemID)
+		fmt.Fprintf(w, "    branch: %s\n", it.Branch)
+		fmt.Fprintf(w, "    worktree: %s\n", it.Worktree)
+		fmt.Fprintf(w, "    base: %s @ %s\n", it.BaseRef, it.BaseSHA)
+		fmt.Fprintf(w, "    pr: %s  stage: %s\n", pr, stage)
+	}
+	return nil
+}
+
+// runLaneList prints one line per lane.
+func runLaneList(w io.Writer, dir string) error {
+	lanes, err := lane.NewStore(dir).List()
+	if err != nil {
+		return err
+	}
+	if len(lanes) == 0 {
+		fmt.Fprintln(w, "No lanes.")
+		return nil
+	}
+	for _, l := range lanes {
+		fmt.Fprintf(w, "%-20s  %-9s  %d item(s)\n", l.TrackID, l.State, len(l.Items))
+	}
+	return nil
+}
+
+// runLaneAbandon marks a lane abandoned. It removes no branch or worktree:
+// sweeping those is a separate, owner-confirmed step.
+func runLaneAbandon(w io.Writer, dir, ref string) error {
+	l, err := resolveLane(dir, ref)
+	if err != nil {
+		return err
+	}
+	if err := lane.NewStore(dir).SetState(l.TrackID, models.LaneAbandoned); err != nil {
+		return err
+	}
+	fmt.Fprintf(w, "Lane %s abandoned. Its branches and worktrees are left in place.\n", l.TrackID)
+	return nil
+}

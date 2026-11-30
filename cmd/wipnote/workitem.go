@@ -107,6 +107,10 @@ func wiStartCmd(typeName string) *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&wiForceStart, "force", false,
 		"claim anyway even when a live collision is detected (emits a warning and proceeds)")
+	if typeName == "spike" {
+		cmd.Flags().BoolVar(&wiStartLane, "lane", false,
+			"open a lane for the spike: its own branch and worktree cut from the default branch")
+	}
 	return cmd
 }
 
