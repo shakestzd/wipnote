@@ -36,6 +36,17 @@ func (s *Store) UnmarkRollingBack(laneID string, want models.LaneItem) error {
 	return err
 }
 
+// SetRestorePending records on want's entry, in one locked write, whether a
+// ref restore is still owed: rollback deleted the branch while a worktree
+// checked it out, and putting the ref back failed. It writes nothing when a
+// newer start has replaced the entry or the record is gone.
+func (s *Store) SetRestorePending(laneID string, want models.LaneItem, pending bool) error {
+	_, err := s.updateEntry(laneID, want, func(_ *models.Lane, it *models.LaneItem) {
+		it.RestorePending = pending
+	})
+	return err
+}
+
 // updateEntry applies fn to want's entry under the record lock and writes the
 // record, only while the record holds that entry.
 func (s *Store) updateEntry(laneID string, want models.LaneItem, fn func(*models.Lane, *models.LaneItem)) (bool, error) {

@@ -66,6 +66,13 @@ type LaneItem struct {
 	// opens a lane, so a half-done rollback never leaves a live entry for a
 	// deleted branch (feat-7e33d2ab fourth review).
 	RollingBack bool `json:"rolling_back,omitempty"`
+	// RestorePending is set on an entry marked RollingBack when rollback
+	// deleted its branch, found that a worktree had checked it out, and could
+	// not put the ref back. A later start sees no ref and would take the entry
+	// for one with nothing left to undo, so every retry first puts the ref
+	// back at BaseSHA, and only a ref that is back clears this flag
+	// (feat-7e33d2ab seventh review).
+	RestorePending bool `json:"restore_pending,omitempty"`
 }
 
 // Lane is the record for one track: which branch and worktree each of its

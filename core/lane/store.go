@@ -287,6 +287,9 @@ func marshalItem(it models.LaneItem) []byte {
 	if it.RollingBack {
 		htmlledger.WriteAttr(&buf, "data-rolling-back", "true")
 	}
+	if it.RestorePending {
+		htmlledger.WriteAttr(&buf, "data-restore-pending", "true")
+	}
 	buf.WriteString(">")
 	htmlledger.WriteCell(&buf, "item", it.ItemID)
 	htmlledger.WriteCell(&buf, "branch", it.Branch)
@@ -353,7 +356,8 @@ func parseItem(row *goquery.Selection) (models.LaneItem, error) {
 		LandStage: models.LandStage(htmlledger.Attr(row, "data-land-stage")),
 		StartedAt: parseTime(htmlledger.Attr(row, "data-started")),
 
-		RollingBack: htmlledger.Attr(row, "data-rolling-back") == "true",
+		RollingBack:    htmlledger.Attr(row, "data-rolling-back") == "true",
+		RestorePending: htmlledger.Attr(row, "data-restore-pending") == "true",
 	}
 	if pr := htmlledger.Attr(row, "data-pull-request"); pr != "" {
 		n, err := strconv.Atoi(pr)

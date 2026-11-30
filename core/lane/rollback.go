@@ -69,7 +69,7 @@ func (r *OpenResult) Rollback() error {
 	}
 	kept, err := r.undoGit(r.Item)
 	if errors.Is(err, errRollbackUnfinished) {
-		return unfinishedErr(r.Item, err)
+		return r.unfinished(r.Lane.TrackID, r.Item, err)
 	}
 	if kept {
 		if uerr := r.store.UnmarkRollingBack(r.Lane.TrackID, r.Item); uerr != nil {
@@ -96,9 +96,16 @@ func (r *OpenResult) Rollback() error {
 // goes and this start goes on as a first start. When either stays, the entry
 // goes live again and this start re-enters it. When the undo is unfinished,
 // as after a failed ref restore, the entry stays marked and it returns that
-// error, so Begin, Open and Reenter stop. It returns the record as it now
+// error, so Begin, Open and Reenter stop. An entry with a pending restore gets
+// its ref back first, since with no ref the undo below would find nothing to
+// do and drop the entry (seventh review). It returns the record as it now
 // stands, or nil when there is none.
 func (r *OpenResult) finishRollback(laneID string, entry models.LaneItem) (*models.Lane, error) {
+	if entry.RestorePending {
+		if err := r.restorePending(laneID, &entry); err != nil {
+			return nil, err
+		}
+	}
 	r.absWorktree = filepath.Join(r.repoRoot, filepath.FromSlash(entry.Worktree))
 	if branchExists(r.repoRoot, entry.Branch) {
 		r.createdBranch = entry.Branch
@@ -113,7 +120,7 @@ func (r *OpenResult) finishRollback(laneID string, entry models.LaneItem) (*mode
 		// The entry stays marked and the caller stops: a start or launch
 		// that went on would build on a checkout with no branch ref
 		// (feat-7e33d2ab sixth review).
-		return nil, unfinishedErr(entry, undoErr)
+		return nil, r.unfinished(laneID, entry, undoErr)
 	case kept:
 		err = r.store.UnmarkRollingBack(laneID, entry)
 	case undoErr == nil:
@@ -213,7 +220,8 @@ func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err e
 	}
 	base := shortSHA(entry.BaseSHA)
 	if rerr := restoreBranch(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
-		return true, fmt.Errorf("%w: %w, and putting the ref back at %s failed: %w", errRollbackUnfinished, cause, base, rerr)
+		return true, fmt.Errorf("%w: %w: %w, and putting it back at %s failed: %w",
+			errRollbackUnfinished, errRefMissing, cause, base, rerr)
 	}
 	if qerr != nil {
 		return true, fmt.Errorf("%w: %w; the ref is back at %s", errRollbackUnfinished, cause, base)
