@@ -21,23 +21,34 @@ const CrossProcess = true
 // still held, so the caller degrades to single-process serialisation rather
 // than to no serialisation at all.
 func lockSidecar(path string, fallbackRelease func()) func() {
-	// The sidecar lives beside the guarded file, so its directory must exist
-	// before the very first write to a brand-new artifact. Without this the
-	// open fails and the guard silently degrades to in-process only.
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fallbackRelease
-	}
-	f, err := os.OpenFile(path+LockSuffix, os.O_CREATE|os.O_RDWR, 0o644)
+	unlock, err := lockSidecarStrict(path)
 	if err != nil {
 		return fallbackRelease
 	}
+	return func() {
+		unlock()
+		fallbackRelease()
+	}
+}
+
+// lockSidecarStrict takes a blocking LOCK_EX flock on "<path>.lock" and
+// returns the unlock, or the error that stopped it. The sidecar lives beside
+// the guarded file, so its directory is made first: without it the open fails
+// before the very first write to a brand-new artifact.
+func lockSidecarStrict(path string) (func(), error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path+LockSuffix, os.O_CREATE|os.O_RDWR, 0o644)
+	if err != nil {
+		return nil, err
+	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		_ = f.Close()
-		return fallbackRelease
+		return nil, err
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
-		fallbackRelease()
-	}
+	}, nil
 }

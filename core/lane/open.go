@@ -87,7 +87,10 @@ func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
 		return nil, err
 	}
 	res := &OpenResult{store: NewStore(req.WipnoteDir), repoRoot: repoRoot, gitCommon: gitCommon}
-	release := res.lockItem(req.ItemID)
+	release, err := res.lockItem(req.ItemID)
+	if err != nil {
+		return nil, fmt.Errorf("lane open %s: %w", req.ItemID, err)
+	}
 	defer release()
 
 	cur, err := res.store.Read(req.LaneID)
@@ -117,9 +120,12 @@ func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
 }
 
 // lockItem takes the item's lock. It lives in the git common dir because the
-// branch it guards belongs to the repository, not to one store.
-func (r *OpenResult) lockItem(itemID string) (release func()) {
-	return filelock.Guard(filepath.Join(r.gitCommon, "wipnote-lanes", slugify(itemID)))
+// branch it guards belongs to the repository, not to one store. It is the
+// strict lock: a start that cannot exclude other processes fails, since an
+// in-process mutex alone would let two processes cut and undo the same
+// branch at once (feat-7e33d2ab re-review).
+func (r *OpenResult) lockItem(itemID string) (release func(), err error) {
+	return filelock.GuardStrict(filepath.Join(r.gitCommon, "wipnote-lanes", slugify(itemID)))
 }
 
 // newEntry builds the entry for an item that has none: its branch name, its
@@ -262,9 +268,12 @@ func (r *OpenResult) Rollback() error {
 	if !r.Created {
 		return nil
 	}
-	release := r.lockItem(r.Item.ItemID)
+	release, err := r.lockItem(r.Item.ItemID)
+	if err != nil {
+		return err
+	}
 	defer release()
-	err := r.store.RemoveItem(r.Lane.TrackID, r.Item.ItemID, r.newLaneRecord)
+	err = r.store.RemoveItem(r.Lane.TrackID, r.Item.ItemID, r.newLaneRecord)
 	return errors.Join(err, r.undoGit())
 }
 

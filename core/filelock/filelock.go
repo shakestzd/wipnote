@@ -23,7 +23,10 @@
 // rather than growing a second copy of the same three lines.
 package filelock
 
-import "sync"
+import (
+	"fmt"
+	"sync"
+)
 
 // LockSuffix is appended to the guarded path to name the sidecar lock file.
 // The managed .wipnote/.gitignore excludes "**/*.lock", so sidecars created
@@ -44,4 +47,24 @@ func Guard(path string) (release func()) {
 	mu := muVal.(*sync.Mutex)
 	mu.Lock()
 	return lockSidecar(path, mu.Unlock)
+}
+
+// GuardStrict is Guard for callers that are only correct when other processes
+// are excluded too, such as the lane item lock that guards a branch cut. It
+// takes the same in-process mutex and then the sidecar lock, and returns the
+// sidecar error instead of falling back to the mutex alone. On Windows it
+// takes a LockFileEx lock, which Guard still does not (feat-7e33d2ab).
+func GuardStrict(path string) (release func(), err error) {
+	muVal, _ := guards.LoadOrStore(path, &sync.Mutex{})
+	mu := muVal.(*sync.Mutex)
+	mu.Lock()
+	unlock, err := lockSidecarStrict(path)
+	if err != nil {
+		mu.Unlock()
+		return nil, fmt.Errorf("lock %s: %w", path+LockSuffix, err)
+	}
+	return func() {
+		unlock()
+		mu.Unlock()
+	}, nil
 }
