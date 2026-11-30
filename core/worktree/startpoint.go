@@ -31,12 +31,15 @@ func AddWorktree(repoRoot, worktreePath, branchName, startPoint string) (string,
 	return resolved, created, nil
 }
 
-// DeleteBranch force-deletes a local branch. It backs the rollback of a
-// worktree this process just created, so it never runs on a branch with work.
-func DeleteBranch(repoRoot, branchName string) error {
-	out, err := exec.Command("git", "-C", repoRoot, "branch", "-D", branchName).CombinedOutput()
+// DeleteBranchAt deletes the local branch branchName only while its tip is
+// still sha. git update-ref checks and deletes in one locked step, so a
+// commit made on the branch after the caller last looked makes the delete
+// fail instead of losing that commit (feat-7e33d2ab fourth review). It does
+// not check whether a worktree has the branch checked out: the caller must.
+func DeleteBranchAt(repoRoot, branchName, sha string) error {
+	out, err := exec.Command("git", "-C", repoRoot, "update-ref", "-d", "refs/heads/"+branchName, sha).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("delete branch %s: %w\n%s", branchName, err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("delete branch %s at %s: %w\n%s", branchName, sha, err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

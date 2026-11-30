@@ -8,3 +8,12 @@ func SetBeforeCutForTest(f func()) (restore func()) {
 	beforeCut = f
 	return func() { beforeCut = old }
 }
+
+// SetAfterTipCheckForTest runs f after rollback has checked the item
+// branch's tip and before it removes the worktree and deletes the branch, so
+// a test can commit on the branch in that window.
+func SetAfterTipCheckForTest(f func()) (restore func()) {
+	old := afterTipCheck
+	afterTipCheck = f
+	return func() { afterTipCheck = old }
+}
