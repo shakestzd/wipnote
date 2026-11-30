@@ -151,25 +151,28 @@ func newEntry(repoRoot string, req OpenRequest) (models.LaneItem, error) {
 }
 
 // ensureWorktree checks the entry's worktree, or makes it when it is missing
-// from disk. Whatever sits at the path must be a registered git worktree on
-// the item's branch. A first start refuses an item branch that already
-// exists, since no record says what it holds; a re-entry attaches to the
-// branch its record binds. The branch is made with `git branch` before the
+// from disk. A first start refuses an item branch or a path that already
+// exists, even a worktree on the item's branch: no lane entry says what that
+// branch holds or where it was cut from, so it must be adopted, not taken
+// over (feat-7e33d2ab re-review). A re-entry accepts only a registered git
+// worktree on the branch its record binds, and attaches to that branch when
+// the worktree is gone. The branch is made with `git branch` before the
 // worktree, so this call knows it made it.
 func (r *OpenResult) ensureWorktree(entry *models.LaneItem) error {
 	r.absWorktree = filepath.Join(r.repoRoot, filepath.FromSlash(entry.Worktree))
-	if _, err := os.Lstat(r.absWorktree); err == nil {
-		return r.checkWorktree(*entry)
-	}
+	_, statErr := os.Lstat(r.absWorktree)
 	exists := branchExists(r.repoRoot, entry.Branch)
-	if exists && r.Created {
-		return errBranchTaken(entry)
+	if r.Created && (statErr == nil || exists) {
+		return errNeedsAdopt(entry)
+	}
+	if statErr == nil {
+		return r.checkWorktree(*entry)
 	}
 	if !exists {
 		beforeCut()
 		if err := worktree.CreateBranch(r.repoRoot, entry.Branch, entry.BaseSHA); err != nil {
 			if branchExists(r.repoRoot, entry.Branch) {
-				return errBranchTaken(entry)
+				return errNeedsAdopt(entry)
 			}
 			return fmt.Errorf("lane open %s: %w", entry.ItemID, err)
 		}
@@ -203,9 +206,12 @@ func (r *OpenResult) checkWorktree(entry models.LaneItem) error {
 		entry.ItemID, entry.Worktree, entry.Branch)
 }
 
-func errBranchTaken(entry *models.LaneItem) error {
-	return fmt.Errorf("lane open %s: branch %s already exists and no lane record binds it to %s; "+
-		"rename or delete that branch, then start again", entry.ItemID, entry.Branch, entry.ItemID)
+// errNeedsAdopt refuses a first start that finds the item's branch or
+// worktree already there. The adopt command comes in a later slice.
+func errNeedsAdopt(entry *models.LaneItem) error {
+	return fmt.Errorf("lane open %s: branch %s or worktree %s already exists and no lane entry binds it to %s; "+
+		"the branch must be adopted into the lane, or renamed or removed, before %s can start",
+		entry.ItemID, entry.Branch, entry.Worktree, entry.ItemID, entry.ItemID)
 }
 
 func samePath(a, b string) bool {
