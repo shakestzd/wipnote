@@ -136,32 +136,38 @@ func yoloWorkDir(launchPlan plan.LaunchPlan, willCreateWorktree bool, trackID, f
 }
 
 // ensureYoloWorktree creates (or reuses) the isolation worktree for the work
-// item under canonicalRoot: the titled track worktree for a track, or for a
+// item under canonicalRoot. A feature with a lane entry uses its lane
+// worktree, even when a track is named too; a feature outside the named track
+// is refused. Otherwise it is the titled track worktree for a track, or for a
 // feature its parent track's worktree, else the feature's own. ok is false
 // when neither a track nor a feature was given.
 func ensureYoloWorktree(trackID, featureID, trackTitle, canonicalRoot string) (workDir string, created, ok bool, err error) {
-	if trackID != "" {
-		worktreePath, created, wtErr := EnsureForTrackWithTitleStatus(trackTitle, trackID, canonicalRoot, os.Stdout)
-		if wtErr != nil {
-			return "", false, false, wtErr
+	if featureID != "" {
+		if trackID != "" {
+			if err := featureInTrack(trackID, featureID, canonicalRoot); err != nil {
+				return "", false, false, err
+			}
 		}
-		return worktreePath, created, true, nil
-	} else if featureID != "" {
 		if wt, onLane, err := laneWorktreeForLaunch(os.Stdout, featureID); err != nil {
 			return "", false, false, err
 		} else if onLane {
 			return wt, false, true, nil
 		}
+	}
+	if trackID == "" && featureID != "" {
 		// Resolve the parent track so features use the titled track worktree.
-		parentTrackID := resolveTrackForFeature(featureID, canonicalRoot)
-		if parentTrackID != "" {
-			parentTitle := resolveTrackTitle(parentTrackID, "", canonicalRoot)
-			worktreePath, created, wtErr := EnsureForTrackWithTitleStatus(parentTitle, parentTrackID, canonicalRoot, os.Stdout)
-			if wtErr != nil {
-				return "", false, false, wtErr
-			}
-			return worktreePath, created, true, nil
+		if trackID = resolveTrackForFeature(featureID, canonicalRoot); trackID != "" {
+			trackTitle = resolveTrackTitle(trackID, "", canonicalRoot)
 		}
+	}
+	switch {
+	case trackID != "":
+		worktreePath, created, wtErr := EnsureForTrackWithTitleStatus(trackTitle, trackID, canonicalRoot, os.Stdout)
+		if wtErr != nil {
+			return "", false, false, wtErr
+		}
+		return worktreePath, created, true, nil
+	case featureID != "":
 		worktreePath, created, wtErr := EnsureForFeatureStatus(featureID, canonicalRoot, os.Stdout)
 		if wtErr != nil {
 			return "", false, false, wtErr
