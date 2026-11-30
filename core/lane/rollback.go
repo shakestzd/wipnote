@@ -19,6 +19,11 @@ var afterTipCheck = func() {}
 // undo, so a test can make that removal fail. Production code never sets it.
 var removeEntryFault = func() error { return nil }
 
+// beforeBranchDelete runs after rollback has found no worktree on the item
+// branch and before it deletes the branch, so a test can check the branch
+// out in that window. Production code never sets it.
+var beforeBranchDelete = func() {}
+
 // Rollback undoes what Begin did and releases the item lock: the entry it
 // added, the record it created, and the worktree and branch it made. A
 // re-entry has nothing to undo, and neither has a call whose entry a newer
@@ -126,15 +131,41 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 	// update-ref deletes a branch that a worktree has checked out, so the
 	// branch goes only once no worktree is on it.
 	branchLeft := func() bool { return r.createdBranch != "" && branchExists(r.repoRoot, r.createdBranch) }
+	checkedOut := false
 	if branchLeft() && worktree.WorktreeOnBranch(r.repoRoot, r.createdBranch) == "" {
-		errs = append(errs, worktree.DeleteBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA))
+		beforeBranchDelete()
+		var err error
+		checkedOut, err = r.deleteBranch(entry)
+		errs = append(errs, err)
 	}
 	_, statErr := os.Lstat(r.absWorktree)
 	worktreeLeft := r.newWorktree && statErr == nil
-	if worktreeLeft || branchLeft() {
+	if worktreeLeft || branchLeft() || checkedOut {
 		return true, r.keptErr(entry, r.newWorktree && !worktreeLeft, errors.Join(errs...))
 	}
 	return false, errors.Join(errs...)
+}
+
+// deleteBranch deletes the created branch by compare-and-swap against the
+// entry's base. Another git process can check the branch out after undoGit
+// found no worktree on it, and update-ref deletes a checked-out branch. So
+// it looks again after the delete. When a worktree is now on the branch, it
+// puts the ref back at the base, create-only so it never overwrites a ref
+// someone re-created, and reports checkedOut: the entry that binds the
+// branch must stay (feat-7e33d2ab fifth review).
+func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err error) {
+	if err := worktree.DeleteBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA); err != nil {
+		return false, err
+	}
+	on := worktree.WorktreeOnBranch(r.repoRoot, r.createdBranch)
+	if on == "" {
+		return false, nil
+	}
+	err = fmt.Errorf("worktree %s checked out branch %s during rollback", on, r.createdBranch)
+	if rerr := worktree.RestoreBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
+		err = errors.Join(err, rerr)
+	}
+	return true, err
 }
 
 // keptErr names what rollback kept. When it removed the worktree but had to

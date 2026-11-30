@@ -28,3 +28,12 @@ func SetRemoveEntryFaultForTest(err error) (restore func()) {
 	}
 	return func() { removeEntryFault = old }
 }
+
+// SetBeforeBranchDeleteForTest runs f after rollback has found no worktree
+// on the item branch and before it deletes the branch, so a test can check
+// the branch out in that window.
+func SetBeforeBranchDeleteForTest(f func()) (restore func()) {
+	old := beforeBranchDelete
+	beforeBranchDelete = f
+	return func() { beforeBranchDelete = old }
+}

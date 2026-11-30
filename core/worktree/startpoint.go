@@ -58,6 +58,17 @@ type discardWriter struct{}
 
 func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
 
+// RestoreBranchAt puts the local branch branchName back at sha, only while
+// no ref of that name exists. update-ref with an empty old value is
+// create-only, so it never overwrites a branch someone else re-created.
+func RestoreBranchAt(repoRoot, branchName, sha string) error {
+	out, err := exec.Command("git", "-C", repoRoot, "update-ref", "refs/heads/"+branchName, sha, "").CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("restore branch %s at %s: %w\n%s", branchName, sha, err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // CreateBranch makes the new local branch branchName at startPoint with no
 // upstream. Git refuses a name that already exists, so a nil error proves
 // this call created the branch: a rollback may then delete it, and only then.
