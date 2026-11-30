@@ -24,6 +24,16 @@ var removeEntryFault = func() error { return nil }
 // out in that window. Production code never sets it.
 var beforeBranchDelete = func() {}
 
+// restoreBranch puts a deleted item branch back at its base, create-only. A
+// test replaces it to make the ref write fail. Production code never sets it.
+var restoreBranch = worktree.RestoreBranchAt
+
+// errRollbackUnfinished marks an undo that left git in a state rollback
+// cannot vouch for: a worktree has the item branch checked out and the ref
+// could not be put back. The entry then stays marked as rolling back, not
+// live, and the error goes to the caller (feat-7e33d2ab sixth review).
+var errRollbackUnfinished = errors.New("rollback unfinished")
+
 // Rollback undoes what Begin did and releases the item lock: the entry it
 // added, the record it created, and the worktree and branch it made. A
 // re-entry has nothing to undo, and neither has a call whose entry a newer
@@ -53,7 +63,11 @@ func (r *OpenResult) Rollback() error {
 	if err != nil || !ours {
 		return err
 	}
-	if kept, err := r.undoGit(r.Item); kept {
+	kept, err := r.undoGit(r.Item)
+	if errors.Is(err, errRollbackUnfinished) {
+		return unfinishedErr(r.Item, err)
+	}
+	if kept {
 		if uerr := r.store.UnmarkRollingBack(r.Lane.TrackID, r.Item); uerr != nil {
 			return errors.Join(err, uerr)
 		}
@@ -138,6 +152,9 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 		checkedOut, err = r.deleteBranch(entry)
 		errs = append(errs, err)
 	}
+	if err := errors.Join(errs...); errors.Is(err, errRollbackUnfinished) {
+		return true, err
+	}
 	_, statErr := os.Lstat(r.absWorktree)
 	worktreeLeft := r.newWorktree && statErr == nil
 	if worktreeLeft || branchLeft() || checkedOut {
@@ -152,7 +169,9 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 // it looks again after the delete. When a worktree is now on the branch, it
 // puts the ref back at the base, create-only so it never overwrites a ref
 // someone re-created, and reports checkedOut: the entry that binds the
-// branch must stay (feat-7e33d2ab fifth review).
+// branch must stay (feat-7e33d2ab fifth review). When that restore fails,
+// the checkout has no ref, so the error is errRollbackUnfinished and names
+// both causes (sixth review).
 func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err error) {
 	if err := worktree.DeleteBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA); err != nil {
 		return false, err
@@ -162,10 +181,19 @@ func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err e
 		return false, nil
 	}
 	err = fmt.Errorf("worktree %s checked out branch %s during rollback", on, r.createdBranch)
-	if rerr := worktree.RestoreBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
-		err = errors.Join(err, rerr)
+	if rerr := restoreBranch(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
+		return true, fmt.Errorf("%w: %w, and putting the ref back at %s failed: %w",
+			errRollbackUnfinished, err, shortSHA(entry.BaseSHA), rerr)
 	}
 	return true, err
+}
+
+// unfinishedErr reports a rollback that could not finish: the entry stays
+// marked as rolling back, and every later start or launch of the item
+// retries the cleanup and stops until it can finish.
+func unfinishedErr(entry models.LaneItem, cause error) error {
+	return fmt.Errorf("lane rollback %s: could not finish with branch %s; the lane entry stays marked as rolling back, "+
+		"and each start or launch of %s retries the cleanup: %w", entry.ItemID, entry.Branch, entry.ItemID, cause)
 }
 
 // keptErr names what rollback kept. When it removed the worktree but had to

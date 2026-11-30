@@ -45,3 +45,11 @@ func SetAfterItemLockForTest(f func()) (restore func()) {
 	afterItemLock = f
 	return func() { afterItemLock = old }
 }
+
+// SetRestoreBranchFaultForTest makes rollback's ref restore fail with err,
+// after a worktree checked the branch out during the delete.
+func SetRestoreBranchFaultForTest(err error) (restore func()) {
+	old := restoreBranch
+	restoreBranch = func(string, string, string) error { return err }
+	return func() { restoreBranch = old }
+}
