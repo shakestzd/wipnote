@@ -61,6 +61,9 @@ type OpenResult struct {
 	createdBranch string
 	// newLaneRecord is true when this call's record write made the record.
 	newLaneRecord bool
+	// clearedPending is true when the record write removed the item's lane
+	// pending marker, so a rollback puts it back.
+	clearedPending bool
 	// release drops the item lock; nil once Commit or Rollback ran.
 	release func()
 }
@@ -259,6 +262,7 @@ func (r *OpenResult) record(req OpenRequest, entry models.LaneItem) error {
 		// record: a read before the lock can miss a record `lane open` makes
 		// in between, and a rollback would then delete it (feat-7e33d2ab).
 		r.newLaneRecord = l.CreatedAt.IsZero()
+		r.clearedPending = l.ClearPending(entry.ItemID)
 		l.State = models.LaneOpen
 		l.UpdatedAt = time.Now().UTC()
 		if it := l.Item(entry.ItemID); it != nil {
@@ -319,7 +323,7 @@ func (r *OpenResult) Rollback() error {
 		}
 		r.release = release
 	}
-	removed, err := r.store.RemoveEntry(r.Lane.TrackID, r.Item, r.newLaneRecord)
+	removed, err := r.store.RemoveEntry(r.Lane.TrackID, r.Item, r.newLaneRecord, r.clearedPending)
 	if err != nil || !removed {
 		return err
 	}

@@ -137,7 +137,10 @@ func (s *Store) writeLocked(path string, cur *models.Lane) error {
 // can never drop an entry another item added in between. It never deletes a
 // record `lane open <track>` made on purpose. removed reports whether the
 // entry was dropped.
-func (s *Store) RemoveEntry(laneID string, want models.LaneItem, dropEmpty bool) (removed bool, err error) {
+//
+// restorePending puts back the item's lane pending marker that the open
+// cleared, so a failed restart leaves the item as it found it.
+func (s *Store) RemoveEntry(laneID string, want models.LaneItem, dropEmpty, restorePending bool) (removed bool, err error) {
 	path := s.Path(laneID)
 	release := filelock.Guard(path)
 	defer release()
@@ -160,7 +163,10 @@ func (s *Store) RemoveEntry(laneID string, want models.LaneItem, dropEmpty bool)
 		}
 	}
 	cur.Items = kept
-	if len(kept) == 0 && dropEmpty && !cur.Explicit {
+	if restorePending && !cur.IsPending(want.ItemID) {
+		cur.Pending = append(cur.Pending, want.ItemID)
+	}
+	if len(kept) == 0 && dropEmpty && !cur.Explicit && len(cur.Pending) == 0 {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return false, err
 		}
@@ -186,6 +192,31 @@ func (s *Store) Ensure(laneID string) (*models.Lane, bool, error) {
 	}
 	l, err := s.Read(laneID)
 	return l, created, err
+}
+
+// MarkPending records that itemID's start skipped the lane because the repo
+// had no commit to cut from, so its next start opens the lane.
+func (s *Store) MarkPending(laneID, itemID string) error {
+	return s.Update(laneID, func(l *models.Lane) error {
+		if !l.IsPending(itemID) {
+			l.Pending = append(l.Pending, itemID)
+			l.UpdatedAt = time.Now().UTC()
+		}
+		return nil
+	})
+}
+
+// HasPending reports whether itemID carries a lane pending marker in laneID.
+// A missing record holds no marker.
+func (s *Store) HasPending(laneID, itemID string) (bool, error) {
+	l, err := s.Read(laneID)
+	if errors.Is(err, ErrNoLane) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return l.IsPending(itemID), nil
 }
 
 // SetState moves an existing lane to state.
@@ -297,6 +328,9 @@ func marshalHead(l *models.Lane) []byte {
 	if l.Explicit {
 		htmlledger.WriteAttr(&buf, "data-explicit", "true")
 	}
+	if len(l.Pending) > 0 {
+		htmlledger.WriteAttr(&buf, "data-pending", strings.Join(l.Pending, " "))
+	}
 	buf.WriteString(">")
 	htmlledger.WriteCell(&buf, "lane", l.TrackID)
 	htmlledger.WriteCell(&buf, "state", string(l.State))
@@ -354,6 +388,9 @@ func readFile(path string) (*models.Lane, error) {
 			l.CreatedAt = parseTime(htmlledger.Attr(row, "data-created"))
 			l.UpdatedAt = parseTime(htmlledger.Attr(row, "data-updated"))
 			l.Explicit = htmlledger.Attr(row, "data-explicit") == "true"
+			if raw := htmlledger.Attr(row, "data-pending"); raw != "" {
+				l.Pending = strings.Fields(raw)
+			}
 			return
 		}
 		if htmlledger.Attr(row, "data-item-id") == "" {

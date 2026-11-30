@@ -25,8 +25,10 @@ func TestFeatureStart_OpensLaneOnceFirstCommitExists(t *testing.T) {
 	provGit(t, tmpDir, "update-ref", "-d", "refs/heads/"+branch)
 
 	startForLaneTest(t, "feature", feat)
-	if _, err := os.Stat(lane.NewStore(hgDir).Path(trackID)); !os.IsNotExist(err) {
-		t.Fatalf("a start with no commit wrote a lane record (stat err %v)", err)
+	// The start writes only a lane pending marker, no entry (re-review
+	// finding 3).
+	if l, err := lane.NewStore(hgDir).Read(trackID); err == nil && l.Item(feat) != nil {
+		t.Fatalf("a start with no commit wrote a lane entry on %s", l.Item(feat).Branch)
 	}
 
 	provGit(t, tmpDir, "commit", "-q", "--allow-empty", "-m", "first commit")

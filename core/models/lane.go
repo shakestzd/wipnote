@@ -71,7 +71,12 @@ type Lane struct {
 	Items   []LaneItem `json:"items"`
 	// Explicit is true when `wipnote lane open <track>` made or opened the
 	// record on purpose. A failed start never deletes such a record.
-	Explicit  bool      `json:"explicit,omitempty"`
+	Explicit bool `json:"explicit,omitempty"`
+	// Pending lists items whose start skipped the lane because the repo had
+	// no commit yet. Only such an item opens a lane when it is started again
+	// while in progress; an in-progress item with no entry and no marker was
+	// started before lanes existed and keeps its branch.
+	Pending   []string  `json:"pending,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -125,4 +130,27 @@ func ValidateRepoRelative(p string) error {
 		return fmt.Errorf("worktree path %q leaves the repo root", p)
 	}
 	return nil
+}
+
+// IsPending reports whether itemID carries a lane pending marker.
+func (l *Lane) IsPending(itemID string) bool {
+	for _, id := range l.Pending {
+		if id == itemID {
+			return true
+		}
+	}
+	return false
+}
+
+// ClearPending removes itemID's pending marker and reports whether it had one.
+func (l *Lane) ClearPending(itemID string) bool {
+	var kept []string
+	for _, id := range l.Pending {
+		if id != itemID {
+			kept = append(kept, id)
+		}
+	}
+	had := len(kept) != len(l.Pending)
+	l.Pending = kept
+	return had
 }

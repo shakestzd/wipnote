@@ -44,12 +44,16 @@ func laneKindOnStart(typeName string) bool {
 
 // openItemLane opens or re-enters the lane for an item and returns the open
 // result plus what it printed. The result holds the item's lane lock: the
-// caller ends it with Commit or Rollback. It returns a nil result, and no error, when the
-// item gets no lane: a project with no git commit to cut from (the note says
-// the next start opens one), or (unless explicit) an item already in progress
-// with work from before lanes existed, which keeps its current branch until
-// the owner adopts it. An in-progress item with no entry and no such work,
-// like one started before the first commit, gets its lane now.
+// caller ends it with Commit or Rollback. It returns a nil result, and no
+// error, when the item gets no lane:
+//   - the project has no git commit to cut from: a start that is not explicit
+//     writes a lane pending marker, and the note says the next start opens one;
+//   - (unless explicit) the item is already in progress with no lane entry
+//     and no pending marker: it was started before lanes existed and keeps
+//     its current branch until the owner adopts it.
+//
+// The marker replaces a guess from commit messages and folders, which missed
+// uncommitted work and blocked lanes on unrelated history (feat-7e33d2ab).
 func openItemLane(dir string, col *workitem.Collection, typeName, id string, explicit bool) (*lane.OpenResult, string, error) {
 	node, err := col.Get(id)
 	if err != nil {
@@ -59,14 +63,19 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 	if laneID == "" {
 		laneID = id
 	}
-	repoRoot := paths.CodeRoot(filepath.Dir(dir))
-	if !explicit && node.Status == models.StatusInProgress && !hasLaneEntry(dir, laneID, id) &&
-		lane.HasPreLaneWork(repoRoot, id, node.TrackID) {
-		return nil, "", nil
+	store := lane.NewStore(dir)
+	if !explicit && node.Status == models.StatusInProgress && !hasLaneEntry(dir, laneID, id) {
+		pending, err := store.HasPending(laneID, id)
+		if err != nil {
+			return nil, "", fmt.Errorf("cannot start %s %s: %w", typeName, id, err)
+		}
+		if !pending {
+			return nil, "", nil
+		}
 	}
 	var out bytes.Buffer
 	res, err := lane.Begin(lane.OpenRequest{
-		RepoRoot:   repoRoot,
+		RepoRoot:   paths.CodeRoot(filepath.Dir(dir)),
 		WipnoteDir: dir,
 		LaneID:     laneID,
 		ItemID:     id,
@@ -74,6 +83,12 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 		AuthorRun:  models.AuthorRun{Harness: currentHarness()},
 	}, &out)
 	if errors.Is(err, lane.ErrNoRepo) {
+		if explicit {
+			return nil, "", nil
+		}
+		if err := store.MarkPending(laneID, id); err != nil {
+			return nil, "", fmt.Errorf("cannot start %s %s: record lane pending: %w", typeName, id, err)
+		}
 		return nil, "  Lane: none yet, the repo has no commit to cut a branch from; the next start opens one", nil
 	}
 	if err != nil {
