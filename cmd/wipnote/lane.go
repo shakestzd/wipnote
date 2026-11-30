@@ -43,7 +43,8 @@ func laneKindOnStart(typeName string) bool {
 }
 
 // openItemLane opens or re-enters the lane for an item and returns the open
-// result plus what it printed. It returns a nil result, and no error, when the
+// result plus what it printed. The result holds the item's lane lock: the
+// caller ends it with Commit or Rollback. It returns a nil result, and no error, when the
 // item gets no lane: a project with no git commit to cut from (the note says
 // the next start opens one), or (unless explicit) an item already in progress
 // with work from before lanes existed, which keeps its current branch until
@@ -64,7 +65,7 @@ func openItemLane(dir string, col *workitem.Collection, typeName, id string, exp
 		return nil, "", nil
 	}
 	var out bytes.Buffer
-	res, err := lane.Open(lane.OpenRequest{
+	res, err := lane.Begin(lane.OpenRequest{
 		RepoRoot:   repoRoot,
 		WipnoteDir: dir,
 		LaneID:     laneID,
@@ -161,6 +162,7 @@ func runLaneOpen(w io.Writer, dir, ref string) error {
 	if res == nil {
 		return fmt.Errorf("lane open %s: no git commit to cut a branch from", ref)
 	}
+	res.Commit()
 	fmt.Fprintln(w, out)
 	return nil
 }

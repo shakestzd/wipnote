@@ -286,7 +286,10 @@ func (t *statusTransition) applyTransition() error {
 
 // startInLane opens or re-enters the item's lane, then starts the item. The
 // worktree is made before the status changes, so a failed worktree fails the
-// start; a failed start undoes the lane entry it just opened.
+// start; a failed start undoes the lane entry it just opened. The item's lane
+// lock is held from the open through the status change and any undo, so a
+// second start or a launcher of the same item cannot re-enter the lane in
+// between (feat-7e33d2ab re-review).
 func (t *statusTransition) startInLane() (*models.Node, error) {
 	var opened *lane.OpenResult
 	if laneKindOnStart(t.typeName) {
@@ -297,10 +300,15 @@ func (t *statusTransition) startInLane() (*models.Node, error) {
 		opened, t.laneNote = res, note
 	}
 	node, err := t.col.Start(t.id, claimEpisodeOnStart(t.dir, t.sessionID, t.agentID, t.id))
-	if err != nil && opened != nil {
-		if rbErr := opened.Rollback(); rbErr != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not undo the lane entry for %s: %v\n", t.id, rbErr)
-		}
+	if opened == nil {
+		return node, err
+	}
+	if err == nil {
+		opened.Commit()
+		return node, nil
+	}
+	if rbErr := opened.Rollback(); rbErr != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not undo the lane entry for %s: %v\n", t.id, rbErr)
 	}
 	return node, err
 }

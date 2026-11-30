@@ -130,38 +130,45 @@ func (s *Store) writeLocked(path string, cur *models.Lane) error {
 	return nil
 }
 
-// RemoveItem drops itemID's entry from the lane in one locked step. When
-// dropEmpty is set and no entry is left, it deletes the record in that same
-// step, so it can never drop an entry another item added in between. It never
-// deletes a record `lane open <track>` made on purpose.
-func (s *Store) RemoveItem(laneID, itemID string, dropEmpty bool) error {
+// RemoveEntry drops want's entry from the lane in one locked step, only
+// while the entry is still the one want describes: same branch, base and
+// start time. A newer start of the same item keeps its entry. When dropEmpty
+// is set and no entry is left, it deletes the record in that same step, so it
+// can never drop an entry another item added in between. It never deletes a
+// record `lane open <track>` made on purpose. removed reports whether the
+// entry was dropped.
+func (s *Store) RemoveEntry(laneID string, want models.LaneItem, dropEmpty bool) (removed bool, err error) {
 	path := s.Path(laneID)
 	release := filelock.Guard(path)
 	defer release()
 
 	cur, err := readFile(path)
 	if os.IsNotExist(err) {
-		return nil
+		return false, nil
 	}
 	if err != nil {
-		return err
+		return false, err
+	}
+	it := cur.Item(want.ItemID)
+	if it == nil || it.Branch != want.Branch || it.BaseSHA != want.BaseSHA || !it.StartedAt.Equal(want.StartedAt) {
+		return false, nil
 	}
 	kept := cur.Items[:0]
 	for _, it := range cur.Items {
-		if it.ItemID != itemID {
+		if it.ItemID != want.ItemID {
 			kept = append(kept, it)
 		}
 	}
 	cur.Items = kept
 	if len(kept) == 0 && dropEmpty && !cur.Explicit {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return err
+			return false, err
 		}
 		s.notify(path, "remove")
-		return nil
+		return true, nil
 	}
 	cur.UpdatedAt = time.Now().UTC()
-	return s.writeLocked(path, cur)
+	return true, s.writeLocked(path, cur)
 }
 
 // Ensure opens a lane record for laneID on purpose, as `lane open <track>`

@@ -61,6 +61,8 @@ type OpenResult struct {
 	createdBranch string
 	// newLaneRecord is true when this call's record write made the record.
 	newLaneRecord bool
+	// release drops the item lock; nil once Commit or Rollback ran.
+	release func()
 }
 
 // AbsWorktree is the item's worktree on this host.
@@ -72,14 +74,28 @@ func WorktreeRel(laneID, itemID string) string {
 }
 
 // Open opens or re-enters the lane for req.LaneID and gives req.ItemID its own
-// branch <kind>/<item-id> and worktree, cut from the default branch. The cut
-// point is the default branch's remote-tracking ref when a remote exists, else
-// the local default branch: never HEAD, the track branch or another item's
-// branch. The worktree is made first; a failure there writes no record.
+// branch <kind>/<item-id> and worktree, cut from the default branch. It is
+// Begin followed by Commit, for a caller with nothing to do under the lock.
+func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
+	res, err := Begin(req, w)
+	if err != nil {
+		return nil, err
+	}
+	res.Commit()
+	return res, nil
+}
+
+// Begin opens or re-enters the lane like Open and keeps the item's lock. The
+// cut point is the default branch's remote-tracking ref when a remote exists,
+// else the local default branch: never HEAD, the track branch or another
+// item's branch. The worktree is made first; a failure there writes no record.
 //
 // One lock per item, in the git dir, covers the branch check, the cut, the
-// record write and the undo, so two starts of one item cannot interleave.
-func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
+// record write, the caller's status change and the undo: the caller must end
+// with Commit or Rollback. A second start or a launcher of the same item
+// waits, so it cannot re-enter a lane that a rollback then removes
+// (feat-7e33d2ab re-review).
+func Begin(req OpenRequest, w io.Writer) (*OpenResult, error) {
 	if req.LaneID == "" || req.ItemID == "" || req.Kind == "" {
 		return nil, fmt.Errorf("lane open: lane id, item id and kind are required")
 	}
@@ -88,35 +104,50 @@ func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
 		return nil, err
 	}
 	res := &OpenResult{store: NewStore(req.WipnoteDir), repoRoot: repoRoot, gitCommon: gitCommon}
-	release, err := res.lockItem(req.ItemID)
-	if err != nil {
+	if res.release, err = res.lockItem(req.ItemID); err != nil {
 		return nil, fmt.Errorf("lane open %s: %w", req.ItemID, err)
 	}
-	defer release()
-
-	cur, err := res.store.Read(req.LaneID)
-	if err != nil && !errors.Is(err, ErrNoLane) {
+	if err := res.open(req); err != nil {
+		res.Commit()
 		return nil, err
+	}
+	res.report(w, req.LaneID)
+	return res, nil
+}
+
+// open does Begin's work under the item lock.
+func (r *OpenResult) open(req OpenRequest) error {
+	cur, err := r.store.Read(req.LaneID)
+	if err != nil && !errors.Is(err, ErrNoLane) {
+		return err
 	}
 	var entry models.LaneItem
 	if cur != nil && cur.Item(req.ItemID) != nil {
 		entry = *cur.Item(req.ItemID)
 	} else {
-		if entry, err = newEntry(repoRoot, req); err != nil {
-			return nil, err
+		if entry, err = newEntry(r.repoRoot, req); err != nil {
+			return err
 		}
-		res.Created = true
+		r.Created = true
 	}
-	if err := res.ensureWorktree(&entry); err != nil {
-		_ = res.undoGit()
-		return nil, err
+	if err := r.ensureWorktree(&entry); err != nil {
+		_ = r.undoGit(entry.BaseSHA)
+		return err
 	}
-	if err := res.record(req, entry); err != nil {
-		_ = res.undoGit()
-		return nil, err
+	if err := r.record(req, entry); err != nil {
+		_ = r.undoGit(entry.BaseSHA)
+		return err
 	}
-	res.report(w, req.LaneID)
-	return res, nil
+	return nil
+}
+
+// Commit keeps what Begin did and releases the item lock. It is safe to call
+// more than once.
+func (r *OpenResult) Commit() {
+	if r.release != nil {
+		r.release()
+		r.release = nil
+	}
 }
 
 // lockItem takes the item's lock. It lives in the git common dir because the
@@ -270,26 +301,39 @@ func (r *OpenResult) report(w io.Writer, laneID string) {
 	fmt.Fprintf(w, "  Base: %s @ %s\n", r.Item.BaseRef, shortSHA(r.Item.BaseSHA))
 }
 
-// Rollback undoes what Open did: the entry it added, the record it created,
-// and the worktree and branch it made. A re-entry has nothing to undo. The
-// entry goes in one locked update, and the record goes only when this call
-// made it and no other item's entry is left in it.
+// Rollback undoes what Begin did and releases the item lock: the entry it
+// added, the record it created, and the worktree and branch it made. A
+// re-entry has nothing to undo. The entry goes in one locked update, and only
+// while it is still the entry this call wrote. The worktree and branch go
+// only while the branch tip still equals the recorded base, so a commit made
+// since is never lost. After Commit, Rollback takes the item lock again.
 func (r *OpenResult) Rollback() error {
+	defer r.Commit()
 	if !r.Created {
 		return nil
 	}
-	release, err := r.lockItem(r.Item.ItemID)
-	if err != nil {
+	if r.release == nil {
+		release, err := r.lockItem(r.Item.ItemID)
+		if err != nil {
+			return err
+		}
+		r.release = release
+	}
+	removed, err := r.store.RemoveEntry(r.Lane.TrackID, r.Item, r.newLaneRecord)
+	if err != nil || !removed {
 		return err
 	}
-	defer release()
-	err = r.store.RemoveItem(r.Lane.TrackID, r.Item.ItemID, r.newLaneRecord)
-	return errors.Join(err, r.undoGit())
+	return r.undoGit(r.Item.BaseSHA)
 }
 
 // undoGit removes the worktree and branch this call created, and nothing
-// that existed before it.
-func (r *OpenResult) undoGit() error {
+// that existed before it. It keeps both when the branch has moved off base.
+func (r *OpenResult) undoGit(base string) error {
+	if r.createdBranch != "" && branchExists(r.repoRoot, r.createdBranch) {
+		if tip, err := worktree.ResolveCommit(r.repoRoot, "refs/heads/"+r.createdBranch); err != nil || tip != base {
+			return err
+		}
+	}
 	var errs []error
 	if r.newWorktree {
 		errs = append(errs, worktree.RemoveManagedWorktree(r.repoRoot, r.absWorktree))
