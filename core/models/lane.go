@@ -61,6 +61,11 @@ type LaneItem struct {
 	LandStage   LandStage   `json:"land_stage,omitempty"`
 	Review      *LaneReview `json:"review,omitempty"`
 	StartedAt   time.Time   `json:"started_at"`
+	// RollingBack is set while a failed start undoes this entry's branch and
+	// worktree. The next start of the item finishes that cleanup before it
+	// opens a lane, so a half-done rollback never leaves a live entry for a
+	// deleted branch (feat-7e33d2ab fourth review).
+	RollingBack bool `json:"rolling_back,omitempty"`
 }
 
 // Lane is the record for one track: which branch and worktree each of its

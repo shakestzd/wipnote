@@ -17,3 +17,14 @@ func SetAfterTipCheckForTest(f func()) (restore func()) {
 	afterTipCheck = f
 	return func() { afterTipCheck = old }
 }
+
+// SetRemoveEntryFaultForTest makes the next rollback fail with err where it
+// would remove the lane entry, after it has undone git.
+func SetRemoveEntryFaultForTest(err error) (restore func()) {
+	old := removeEntryFault
+	removeEntryFault = func() error {
+		removeEntryFault = old
+		return err
+	}
+	return func() { removeEntryFault = old }
+}

@@ -130,70 +130,6 @@ func (s *Store) writeLocked(path string, cur *models.Lane) error {
 	return nil
 }
 
-// RemoveEntry drops want's entry from the lane in one locked step, only
-// while the entry is still the one want describes: same branch, base and
-// start time. A newer start of the same item keeps its entry. When dropEmpty
-// is set and no entry is left, it deletes the record in that same step, so it
-// can never drop an entry another item added in between. It never deletes a
-// record `lane open <track>` made on purpose. removed reports whether the
-// entry was dropped.
-//
-// restorePending puts back the item's lane pending marker that the open
-// cleared, so a failed restart leaves the item as it found it.
-func (s *Store) RemoveEntry(laneID string, want models.LaneItem, dropEmpty, restorePending bool) (removed bool, err error) {
-	path := s.Path(laneID)
-	release := filelock.Guard(path)
-	defer release()
-
-	cur, err := readFile(path)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if !sameEntry(cur, want) {
-		return false, nil
-	}
-	kept := cur.Items[:0]
-	for _, it := range cur.Items {
-		if it.ItemID != want.ItemID {
-			kept = append(kept, it)
-		}
-	}
-	cur.Items = kept
-	if restorePending && !cur.IsPending(want.ItemID) {
-		cur.Pending = append(cur.Pending, want.ItemID)
-	}
-	if len(kept) == 0 && dropEmpty && !cur.Explicit && len(cur.Pending) == 0 {
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return false, err
-		}
-		s.notify(path, "remove")
-		return true, nil
-	}
-	cur.UpdatedAt = time.Now().UTC()
-	return true, s.writeLocked(path, cur)
-}
-
-// HoldsEntry reports whether the lane still holds the entry want describes:
-// same item, branch, base and start time. A missing record holds nothing.
-func (s *Store) HoldsEntry(laneID string, want models.LaneItem) (bool, error) {
-	cur, err := readFile(s.Path(laneID))
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return sameEntry(cur, want), nil
-}
-
-func sameEntry(l *models.Lane, want models.LaneItem) bool {
-	it := l.Item(want.ItemID)
-	return it != nil && it.Branch == want.Branch && it.BaseSHA == want.BaseSHA && it.StartedAt.Equal(want.StartedAt)
-}
-
 // Ensure opens a lane record for laneID on purpose, as `lane open <track>`
 // does, and marks it explicit so no failed start deletes it. created reports
 // whether this call wrote a new record; it is decided under the record lock.
@@ -373,6 +309,9 @@ func marshalItem(it models.LaneItem) []byte {
 	htmlledger.WriteAttr(&buf, "data-author-runs", jsonAttr(it.AuthorRuns, len(it.AuthorRuns) > 0))
 	htmlledger.WriteAttr(&buf, "data-review", jsonAttr(it.Review, it.Review != nil))
 	htmlledger.WriteAttr(&buf, "data-started", formatTime(it.StartedAt))
+	if it.RollingBack {
+		htmlledger.WriteAttr(&buf, "data-rolling-back", "true")
+	}
 	buf.WriteString(">")
 	htmlledger.WriteCell(&buf, "item", it.ItemID)
 	htmlledger.WriteCell(&buf, "branch", it.Branch)
@@ -438,6 +377,8 @@ func parseItem(row *goquery.Selection) (models.LaneItem, error) {
 		BaseSHA:   htmlledger.Attr(row, "data-base-sha"),
 		LandStage: models.LandStage(htmlledger.Attr(row, "data-land-stage")),
 		StartedAt: parseTime(htmlledger.Attr(row, "data-started")),
+
+		RollingBack: htmlledger.Attr(row, "data-rolling-back") == "true",
 	}
 	if pr := htmlledger.Attr(row, "data-pull-request"); pr != "" {
 		n, err := strconv.Atoi(pr)

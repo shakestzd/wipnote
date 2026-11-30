@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/worktree"
@@ -14,15 +15,23 @@ import (
 // commit on the branch in that window. Production code never sets it.
 var afterTipCheck = func() {}
 
+// removeEntryFault runs where rollback removes the lane entry, after the git
+// undo, so a test can make that removal fail. Production code never sets it.
+var removeEntryFault = func() error { return nil }
+
 // Rollback undoes what Begin did and releases the item lock: the entry it
 // added, the record it created, and the worktree and branch it made. A
 // re-entry has nothing to undo, and neither has a call whose entry a newer
-// start has replaced. Git is undone first. The entry goes, in one locked
-// update, only once the branch and the worktree are both gone: a branch that
-// has moved off base or a worktree git refuses to remove stays, and so does
-// the entry that binds them, so the next start re-enters that branch instead
-// of refusing it as unbound (feat-7e33d2ab third review). The error then names
-// what was kept. After Commit, Rollback takes the item lock again.
+// start has replaced.
+//
+// First, one locked write marks the entry as rolling back and puts back the
+// pending marker this call cleared. Then git is undone. Then the entry goes.
+// If removing it fails, the mark tells the next start to finish the cleanup
+// instead of re-creating the deleted branch (feat-7e33d2ab fourth review). A
+// branch that has moved off base or a worktree git refuses to remove stays,
+// and the entry that binds them goes live again, so the next start re-enters
+// that branch (third review). The error then names what was kept. After
+// Commit, Rollback takes the item lock again.
 func (r *OpenResult) Rollback() error {
 	defer r.Commit()
 	if !r.Created {
@@ -35,15 +44,60 @@ func (r *OpenResult) Rollback() error {
 		}
 		r.release = release
 	}
-	ours, err := r.store.HoldsEntry(r.Lane.TrackID, r.Item)
+	ours, err := r.store.MarkRollingBack(r.Lane.TrackID, r.Item, r.clearedPending)
 	if err != nil || !ours {
 		return err
 	}
 	if kept, err := r.undoGit(r.Item); kept {
+		if uerr := r.store.UnmarkRollingBack(r.Lane.TrackID, r.Item); uerr != nil {
+			return errors.Join(err, uerr)
+		}
 		return err
 	}
-	_, err = r.store.RemoveEntry(r.Lane.TrackID, r.Item, r.newLaneRecord, r.clearedPending)
-	return err
+	err = removeEntryFault()
+	if err == nil {
+		_, err = r.store.RemoveEntry(r.Lane.TrackID, r.Item, r.newLaneRecord)
+	}
+	if err != nil {
+		return fmt.Errorf("lane rollback %s: removed branch %s and worktree %s but not the lane entry; "+
+			"it stays marked as rolling back and the next start of %s finishes the cleanup: %w",
+			r.Item.ItemID, r.Item.Branch, r.Item.Worktree, r.Item.ItemID, err)
+	}
+	return nil
+}
+
+// finishRollback completes the cleanup of an entry a failed start left
+// marked as rolling back, under the item lock, with the same rule as
+// Rollback: the worktree goes only if git removes it cleanly, and the branch
+// only by compare-and-swap against its base. When both are gone, the entry
+// goes and this start goes on as a first start. When either stays, the entry
+// goes live again and this start re-enters it. It returns the record as it
+// now stands, or nil when there is none.
+func (r *OpenResult) finishRollback(laneID string, entry models.LaneItem) (*models.Lane, error) {
+	r.absWorktree = filepath.Join(r.repoRoot, filepath.FromSlash(entry.Worktree))
+	if branchExists(r.repoRoot, entry.Branch) {
+		r.createdBranch = entry.Branch
+	}
+	on := worktree.WorktreeOnBranch(r.repoRoot, entry.Branch)
+	r.newWorktree = on != "" && samePath(on, r.absWorktree)
+	kept, undoErr := r.undoGit(entry)
+	r.createdBranch, r.newWorktree = "", false
+	var err error
+	if kept {
+		err = r.store.UnmarkRollingBack(laneID, entry)
+	} else if undoErr == nil {
+		_, err = r.store.RemoveEntry(laneID, entry, false)
+	} else {
+		err = undoErr
+	}
+	if err != nil {
+		return nil, fmt.Errorf("lane open %s: finish an earlier rollback: %w", entry.ItemID, err)
+	}
+	cur, err := r.store.Read(laneID)
+	if errors.Is(err, ErrNoLane) {
+		return nil, nil
+	}
+	return cur, err
 }
 
 // undoGit removes the worktree and branch this call created, and nothing

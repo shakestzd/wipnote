@@ -135,6 +135,11 @@ func (r *OpenResult) open(req OpenRequest) error {
 	if err != nil && !errors.Is(err, ErrNoLane) {
 		return err
 	}
+	if it := laneItem(cur, req.ItemID); it != nil && it.RollingBack {
+		if cur, err = r.finishRollback(req.LaneID, *it); err != nil {
+			return err
+		}
+	}
 	if req.BoundOnly && (cur == nil || (cur.Item(req.ItemID) == nil && !cur.IsPending(req.ItemID))) {
 		return ErrNotBound
 	}
@@ -156,6 +161,14 @@ func (r *OpenResult) open(req OpenRequest) error {
 		return err
 	}
 	return nil
+}
+
+// laneItem returns l's entry for itemID, or nil when l is nil or has none.
+func laneItem(l *models.Lane, itemID string) *models.LaneItem {
+	if l == nil {
+		return nil
+	}
+	return l.Item(itemID)
 }
 
 // Commit keeps what Begin did and releases the item lock. It is safe to call
