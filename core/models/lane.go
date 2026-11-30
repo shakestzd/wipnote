@@ -1,0 +1,125 @@
+package models
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// LaneState is the lifecycle state of a lane: one record per track.
+type LaneState string
+
+const (
+	LaneOpen      LaneState = "open"
+	LaneLanded    LaneState = "landed"
+	LaneAbandoned LaneState = "abandoned"
+)
+
+// LandStage is how far one lane item has got toward the default branch. The
+// empty stage means the item has not started to land.
+type LandStage string
+
+const (
+	LandStageNone      LandStage = ""
+	LandStageGate      LandStage = "gate"
+	LandStagePushed    LandStage = "pushed"
+	LandStagePR        LandStage = "pr"
+	LandStageReview    LandStage = "review"
+	LandStageCI        LandStage = "ci"
+	LandStageApproved  LandStage = "approved"
+	LandStageMerged    LandStage = "merged"
+	LandStageCompleted LandStage = "completed"
+)
+
+// AuthorRun names one harness and model that wrote commits for an item.
+type AuthorRun struct {
+	Harness string `json:"harness"`
+	Model   string `json:"model,omitempty"`
+}
+
+// LaneReview is the review verdict recorded against one reviewed SHA.
+type LaneReview struct {
+	Reviewer string `json:"reviewer"`
+	SHA      string `json:"sha"`
+	Verdict  string `json:"verdict"`
+}
+
+// LaneItem is one active work item in a lane. Each item has its own branch and
+// worktree, cut from the default branch, so no item branch holds another item.
+type LaneItem struct {
+	ItemID string `json:"item_id"`
+	Kind   string `json:"kind,omitempty"`
+	Branch string `json:"branch"`
+	// Worktree is relative to the repo root, so each host resolves it; the
+	// store holds no absolute host path.
+	Worktree    string      `json:"worktree"`
+	BaseRef     string      `json:"base_ref,omitempty"`
+	BaseSHA     string      `json:"base_sha,omitempty"`
+	PullRequest int         `json:"pull_request,omitempty"`
+	AuthorRuns  []AuthorRun `json:"author_runs,omitempty"`
+	LandStage   LandStage   `json:"land_stage,omitempty"`
+	Review      *LaneReview `json:"review,omitempty"`
+	StartedAt   time.Time   `json:"started_at"`
+}
+
+// Lane is the record for one track: which branch and worktree each of its
+// active items lives on. A trackless item gets a lane keyed by its own id.
+type Lane struct {
+	TrackID   string     `json:"track_id"`
+	State     LaneState  `json:"state"`
+	Items     []LaneItem `json:"items"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// Item returns the entry for itemID, or nil when the lane has none.
+func (l *Lane) Item(itemID string) *LaneItem {
+	for i := range l.Items {
+		if l.Items[i].ItemID == itemID {
+			return &l.Items[i]
+		}
+	}
+	return nil
+}
+
+// ItemBranch is the branch name every item gets: <kind>/<item-id>.
+func ItemBranch(kind, itemID string) string { return kind + "/" + itemID }
+
+// Validate rejects a lane that would put a host path in the store or that
+// lacks the fields every reader relies on.
+func (l *Lane) Validate() error {
+	if strings.TrimSpace(l.TrackID) == "" {
+		return fmt.Errorf("lane: empty track id")
+	}
+	switch l.State {
+	case LaneOpen, LaneLanded, LaneAbandoned:
+	default:
+		return fmt.Errorf("lane %s: invalid state %q", l.TrackID, l.State)
+	}
+	for _, it := range l.Items {
+		if it.ItemID == "" || it.Branch == "" {
+			return fmt.Errorf("lane %s: item entry needs an id and a branch", l.TrackID)
+		}
+		if err := ValidateRepoRelative(it.Worktree); err != nil {
+			return fmt.Errorf("lane %s item %s: %w", l.TrackID, it.ItemID, err)
+		}
+	}
+	return nil
+}
+
+// ValidateRepoRelative rejects an absolute path or one that climbs out of the
+// repo root. Lane worktree paths must resolve the same on every host.
+func ValidateRepoRelative(p string) error {
+	if p == "" {
+		return fmt.Errorf("empty worktree path")
+	}
+	if filepath.IsAbs(p) || strings.HasPrefix(p, "/") || filepath.VolumeName(p) != "" {
+		return fmt.Errorf("worktree path %q is absolute; the store holds repo-relative paths only", p)
+	}
+	clean := filepath.ToSlash(filepath.Clean(p))
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		return fmt.Errorf("worktree path %q leaves the repo root", p)
+	}
+	return nil
+}
