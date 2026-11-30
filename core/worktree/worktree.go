@@ -102,7 +102,7 @@ func EnsureForFeatureStatus(featureID, repoRoot string, w io.Writer) (string, bo
 		return worktreePath, false, nil
 	}
 
-	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName)
+	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName, "")
 	if err != nil {
 		return "", false, err
 	}
@@ -143,7 +143,7 @@ func EnsureForAdhocStatus(slug, repoRoot string, w io.Writer) (string, bool, err
 		return worktreePath, false, nil
 	}
 
-	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName)
+	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName, "")
 	if err != nil {
 		return "", false, err
 	}
@@ -172,7 +172,7 @@ func EnsureForTrackStatus(trackID, repoRoot string, w io.Writer) (string, bool, 
 		return worktreePath, false, nil
 	}
 
-	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName)
+	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName, "")
 	if err != nil {
 		return "", false, err
 	}
@@ -235,7 +235,7 @@ func EnsureForTrackTitledStatus(trackTitle, trackID, repoRoot string, w io.Write
 		return worktreePath, false, nil
 	}
 
-	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName)
+	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName, "")
 	if err != nil {
 		return "", false, err
 	}
@@ -261,7 +261,11 @@ func EnsureForTrackTitledStatus(trackTitle, trackID, repoRoot string, w io.Write
 //   - resolvedPath equals worktreePath when a new worktree was created,
 //     otherwise it's the path of the pre-existing worktree on branchName.
 //   - created is true only when this call created a new worktree on disk.
-func addOrAttachWorktree(repoRoot, worktreePath, branchName string) (string, bool, error) {
+//
+// startPoint names the commit a NEW branch is cut from. Empty keeps git's
+// default, the main checkout's HEAD, for the legacy launcher paths; lane item
+// starts always pass one so no item branch is cut from HEAD (feat-7e33d2ab).
+func addOrAttachWorktree(repoRoot, worktreePath, branchName, startPoint string) (string, bool, error) {
 	ExcludeWorktreesDir(repoRoot)
 	// Prune stale worktree registrations (e.g. from manually-deleted directories)
 	// so the porcelain listing reflects current on-disk state. Best-effort.
@@ -292,7 +296,11 @@ func addOrAttachWorktree(repoRoot, worktreePath, branchName string) (string, boo
 		// Attach to existing branch — omit -b so git does not try to create it.
 		cmd = exec.Command("git", "-C", repoRoot, "worktree", "add", worktreePath, branchName)
 	} else {
-		cmd = exec.Command("git", "-C", repoRoot, "worktree", "add", worktreePath, "-b", branchName)
+		args := []string{"-C", repoRoot, "worktree", "add", "-b", branchName, worktreePath}
+		if startPoint != "" {
+			args = append(args, startPoint)
+		}
+		cmd = exec.Command("git", args...)
 	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", false, fmt.Errorf("git worktree add failed: %w\n%s", err, out)
@@ -380,7 +388,7 @@ func findExistingWorktreeForBranch(repoRoot, branchName string, _ io.Writer) str
 // Code's WorktreeCreate replacement hook. The returned path is the path Claude
 // must receive on stdout.
 func CreateForClaudeHook(repoRoot, worktreePath, branchName string, w io.Writer) (string, error) {
-	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName)
+	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName, "")
 	if err != nil {
 		return "", err
 	}
