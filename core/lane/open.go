@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/worktree"
 )
@@ -19,6 +20,10 @@ import (
 // worktrees, one subfolder per lane. It sits beside, not inside, the legacy
 // track worktrees at .claude/worktrees/<track-id>, which stay where they are.
 const WorktreesDir = ".claude/worktrees/lanes"
+
+// beforeCut runs between the branch check and the cut, so a test can play a
+// second process in that window. Production code never sets it.
+var beforeCut = func() {}
 
 // ErrNoRepo reports that the project root is not a git work tree with a
 // commit, so there is nothing to cut a branch from. Callers start the item
@@ -44,11 +49,16 @@ type OpenResult struct {
 	// Created is true when this call added the item's entry to the lane.
 	Created bool
 
-	store         *Store
-	repoRoot      string
-	absWorktree   string
-	newWorktree   bool
-	newBranch     bool
+	store       *Store
+	repoRoot    string
+	gitCommon   string
+	absWorktree string
+	newWorktree bool
+	// createdBranch names the branch this call made, set the moment git
+	// made it, so a rollback that runs before the record is written still
+	// deletes it (feat-7e33d2ab review). It stays "" for a branch that was
+	// already there.
+	createdBranch string
 	newLaneRecord bool
 }
 
@@ -62,21 +72,26 @@ func WorktreeRel(laneID, itemID string) string {
 // point is the default branch's remote-tracking ref when a remote exists, else
 // the local default branch: never HEAD, the track branch or another item's
 // branch. The worktree is made first; a failure there writes no record.
+//
+// One lock per item, in the git dir, covers the branch check, the cut, the
+// record write and the undo, so two starts of one item cannot interleave.
 func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
 	if req.LaneID == "" || req.ItemID == "" || req.Kind == "" {
 		return nil, fmt.Errorf("lane open: lane id, item id and kind are required")
 	}
-	repoRoot, err := mainCheckout(req.RepoRoot)
+	repoRoot, gitCommon, err := mainCheckout(req.RepoRoot)
 	if err != nil {
 		return nil, err
 	}
-	store := NewStore(req.WipnoteDir)
-	cur, err := store.Read(req.LaneID)
+	res := &OpenResult{store: NewStore(req.WipnoteDir), repoRoot: repoRoot, gitCommon: gitCommon}
+	release := res.lockItem(req.ItemID)
+	defer release()
+
+	cur, err := res.store.Read(req.LaneID)
 	if err != nil && !errors.Is(err, ErrNoLane) {
 		return nil, err
 	}
-	res := &OpenResult{store: store, repoRoot: repoRoot, newLaneRecord: cur == nil}
-
+	res.newLaneRecord = cur == nil
 	var entry models.LaneItem
 	if cur != nil && cur.Item(req.ItemID) != nil {
 		entry = *cur.Item(req.ItemID)
@@ -87,6 +102,7 @@ func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
 		res.Created = true
 	}
 	if err := res.ensureWorktree(&entry); err != nil {
+		_ = res.undoGit()
 		return nil, err
 	}
 	if err := res.record(req, entry); err != nil {
@@ -97,13 +113,18 @@ func Open(req OpenRequest, w io.Writer) (*OpenResult, error) {
 	return res, nil
 }
 
+// lockItem takes the item's lock. It lives in the git common dir because the
+// branch it guards belongs to the repository, not to one store.
+func (r *OpenResult) lockItem(itemID string) (release func()) {
+	return filelock.Guard(filepath.Join(r.gitCommon, "wipnote-lanes", slugify(itemID)))
+}
+
 // newEntry builds the entry for an item that has none: its branch name, its
 // worktree path and the default-branch commit it is cut from.
 func newEntry(repoRoot string, req OpenRequest) (models.LaneItem, error) {
-	baseRef := worktree.DefaultRef(repoRoot)
-	if baseRef == "" {
-		return models.LaneItem{}, fmt.Errorf(
-			"lane open %s: no default branch found (origin/HEAD, origin/main, origin/master, main or master)", req.ItemID)
+	baseRef, err := worktree.StartRef(repoRoot)
+	if err != nil {
+		return models.LaneItem{}, fmt.Errorf("lane open %s: %w", req.ItemID, err)
 	}
 	sha, err := worktree.ResolveCommit(repoRoot, baseRef)
 	if err != nil {
@@ -120,20 +141,33 @@ func newEntry(repoRoot string, req OpenRequest) (models.LaneItem, error) {
 	}, nil
 }
 
-// ensureWorktree makes the entry's worktree when it is missing from disk. A
-// new branch is cut from the entry's base SHA; passing the SHA rather than the
-// remote-tracking ref keeps git from setting the item branch to track main.
+// ensureWorktree checks the entry's worktree, or makes it when it is missing
+// from disk. Whatever sits at the path must be a registered git worktree on
+// the item's branch. A first start refuses an item branch that already
+// exists, since no record says what it holds; a re-entry attaches to the
+// branch its record binds. The branch is made with `git branch` before the
+// worktree, so this call knows it made it.
 func (r *OpenResult) ensureWorktree(entry *models.LaneItem) error {
 	r.absWorktree = filepath.Join(r.repoRoot, filepath.FromSlash(entry.Worktree))
-	if _, err := os.Stat(r.absWorktree); err == nil {
-		return nil
+	if _, err := os.Lstat(r.absWorktree); err == nil {
+		return r.checkWorktree(*entry)
 	}
-	r.newBranch = !branchExists(r.repoRoot, entry.Branch)
+	exists := branchExists(r.repoRoot, entry.Branch)
+	if exists && r.Created {
+		return errBranchTaken(entry)
+	}
+	if !exists {
+		beforeCut()
+		if err := worktree.CreateBranch(r.repoRoot, entry.Branch, entry.BaseSHA); err != nil {
+			if branchExists(r.repoRoot, entry.Branch) {
+				return errBranchTaken(entry)
+			}
+			return fmt.Errorf("lane open %s: %w", entry.ItemID, err)
+		}
+		r.createdBranch = entry.Branch
+	}
 	resolved, created, err := worktree.AddWorktree(r.repoRoot, r.absWorktree, entry.Branch, entry.BaseSHA)
 	if err != nil {
-		if r.newBranch && branchExists(r.repoRoot, entry.Branch) {
-			_ = worktree.DeleteBranch(r.repoRoot, entry.Branch)
-		}
 		return fmt.Errorf("lane open %s: %w", entry.ItemID, err)
 	}
 	r.newWorktree = created
@@ -148,6 +182,27 @@ func (r *OpenResult) ensureWorktree(entry *models.LaneItem) error {
 		r.absWorktree = resolved
 	}
 	return nil
+}
+
+// checkWorktree accepts an existing path only when git lists it as the
+// worktree checked out on the entry's branch.
+func (r *OpenResult) checkWorktree(entry models.LaneItem) error {
+	if on := worktree.WorktreeOnBranch(r.repoRoot, entry.Branch); on != "" && samePath(on, r.absWorktree) {
+		return nil
+	}
+	return fmt.Errorf("lane open %s: %s exists but is not a git worktree on branch %s; move it aside and start again",
+		entry.ItemID, entry.Worktree, entry.Branch)
+}
+
+func errBranchTaken(entry *models.LaneItem) error {
+	return fmt.Errorf("lane open %s: branch %s already exists and no lane record binds it to %s; "+
+		"rename or delete that branch, then start again", entry.ItemID, entry.Branch, entry.ItemID)
+}
+
+func samePath(a, b string) bool {
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
 }
 
 // record writes the entry into the lane under its lock and reopens a lane
@@ -197,25 +252,16 @@ func (r *OpenResult) report(w io.Writer, laneID string) {
 }
 
 // Rollback undoes what Open did: the entry it added, the record it created,
-// and the worktree and branch it made. A re-entry has nothing to undo.
+// and the worktree and branch it made. A re-entry has nothing to undo. The
+// entry goes in one locked update, and the record goes only when this call
+// made it and no other item's entry is left in it.
 func (r *OpenResult) Rollback() error {
 	if !r.Created {
 		return nil
 	}
-	laneID := r.Lane.TrackID
-	err := r.store.Update(laneID, func(l *models.Lane) error {
-		kept := l.Items[:0]
-		for _, it := range l.Items {
-			if it.ItemID != r.Item.ItemID {
-				kept = append(kept, it)
-			}
-		}
-		l.Items = kept
-		return nil
-	})
-	if err == nil && r.newLaneRecord {
-		err = r.store.Remove(laneID)
-	}
+	release := r.lockItem(r.Item.ItemID)
+	defer release()
+	err := r.store.RemoveItem(r.Lane.TrackID, r.Item.ItemID, r.newLaneRecord)
 	return errors.Join(err, r.undoGit())
 }
 
@@ -226,28 +272,28 @@ func (r *OpenResult) undoGit() error {
 	if r.newWorktree {
 		errs = append(errs, worktree.RemoveManagedWorktree(r.repoRoot, r.absWorktree))
 	}
-	if r.newBranch && branchExists(r.repoRoot, r.Item.Branch) {
-		errs = append(errs, worktree.DeleteBranch(r.repoRoot, r.Item.Branch))
+	if r.createdBranch != "" && branchExists(r.repoRoot, r.createdBranch) {
+		errs = append(errs, worktree.DeleteBranch(r.repoRoot, r.createdBranch))
 	}
 	return errors.Join(errs...)
 }
 
 // mainCheckout resolves the main working tree of the repository holding dir,
 // so a start run from inside a lane worktree still cuts from, and records
-// paths against, the main checkout.
-func mainCheckout(dir string) (string, error) {
+// paths against, the main checkout. It also returns the git common dir.
+func mainCheckout(dir string) (root, common string, err error) {
 	out, err := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
 	if err != nil {
-		return "", ErrNoRepo
+		return "", "", ErrNoRepo
 	}
 	if exec.Command("git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD^{commit}").Run() != nil {
-		return "", ErrNoRepo
+		return "", "", ErrNoRepo
 	}
-	common := strings.TrimSpace(string(out))
+	common = strings.TrimSpace(string(out))
 	if filepath.Base(common) == ".git" {
-		return filepath.Dir(common), nil
+		return filepath.Dir(common), common, nil
 	}
-	return dir, nil
+	return dir, common, nil
 }
 
 func branchExists(repoRoot, branch string) bool {

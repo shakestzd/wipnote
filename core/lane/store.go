@@ -108,6 +108,11 @@ func (s *Store) Update(laneID string, fn func(*models.Lane) error) error {
 	if err := fn(cur); err != nil {
 		return err
 	}
+	return s.writeLocked(path, cur)
+}
+
+// writeLocked validates and writes cur to path. The caller holds the lock.
+func (s *Store) writeLocked(path string, cur *models.Lane) error {
 	if err := cur.Validate(); err != nil {
 		return err
 	}
@@ -123,6 +128,39 @@ func (s *Store) Update(laneID string, fn func(*models.Lane) error) error {
 	}
 	s.notify(path, "update")
 	return nil
+}
+
+// RemoveItem drops itemID's entry from the lane in one locked step. When
+// dropEmpty is set and no entry is left, it deletes the record in that same
+// step, so it can never drop an entry another item added in between.
+func (s *Store) RemoveItem(laneID, itemID string, dropEmpty bool) error {
+	path := s.Path(laneID)
+	release := filelock.Guard(path)
+	defer release()
+
+	cur, err := readFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	kept := cur.Items[:0]
+	for _, it := range cur.Items {
+		if it.ItemID != itemID {
+			kept = append(kept, it)
+		}
+	}
+	cur.Items = kept
+	if len(kept) == 0 && dropEmpty {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		s.notify(path, "remove")
+		return nil
+	}
+	cur.UpdatedAt = time.Now().UTC()
+	return s.writeLocked(path, cur)
 }
 
 // Ensure opens a lane record for laneID with no items when none exists.

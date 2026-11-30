@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -53,3 +54,51 @@ func ResolveCommit(repoRoot, ref string) (string, error) {
 type discardWriter struct{}
 
 func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+// CreateBranch makes the new local branch branchName at startPoint with no
+// upstream. Git refuses a name that already exists, so a nil error proves
+// this call created the branch: a rollback may then delete it, and only then.
+func CreateBranch(repoRoot, branchName, startPoint string) error {
+	if out, err := git(repoRoot, "branch", "--no-track", branchName, startPoint); err != nil {
+		return fmt.Errorf("create branch %s: %w\n%s", branchName, err, out)
+	}
+	return nil
+}
+
+// WorktreeOnBranch returns the path of the registered worktree checked out
+// on branchName, or "" when none is.
+func WorktreeOnBranch(repoRoot, branchName string) string {
+	return worktreeOnBranch(repoRoot, branchName)
+}
+
+// ErrNoTrackingRef reports a repo with a remote but no remote-tracking ref
+// for its default branch, as after `git remote add` with no fetch.
+var ErrNoTrackingRef = errors.New("no remote-tracking ref for the default branch (origin/HEAD, origin/main or origin/master): run `git fetch origin` and try again")
+
+// StartRef names the ref a new item branch is cut from: the default branch's
+// remote-tracking ref when the repo has a remote, else the local default
+// branch. Unlike DefaultRef, which measures merged work, it never falls back
+// to a local branch while a remote exists, since the local branch may be
+// behind or hold unpushed work.
+func StartRef(repoRoot string) (string, error) {
+	remotes, err := git(repoRoot, "remote")
+	if err != nil {
+		return "", fmt.Errorf("list remotes: %w", err)
+	}
+	candidates := []string{"main", "master"}
+	if remotes != "" {
+		if out, err := git(repoRoot, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil && out != "" {
+			return out, nil
+		}
+		candidates = []string{"origin/main", "origin/master"}
+	}
+	for _, ref := range candidates {
+		if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+			return ref, nil
+		}
+	}
+	if remotes != "" {
+		return "", ErrNoTrackingRef
+	}
+	return "", errors.New("no default branch found (main or master)")
+}
