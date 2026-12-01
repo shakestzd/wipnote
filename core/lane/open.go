@@ -128,7 +128,7 @@ func Begin(req OpenRequest, w io.Writer) (*OpenResult, error) {
 		return nil, fmt.Errorf("lane open %s: %w", req.ItemID, err)
 	}
 	afterItemLock()
-	if err := res.open(req); err != nil {
+	if err := res.open(&req); err != nil {
 		res.Commit()
 		return nil, err
 	}
@@ -136,10 +136,11 @@ func Begin(req OpenRequest, w io.Writer) (*OpenResult, error) {
 	return res, nil
 }
 
-// open does Begin's work under the item lock.
-func (r *OpenResult) open(req OpenRequest) error {
-	cur, err := r.store.Read(req.LaneID)
-	if err != nil && !errors.Is(err, ErrNoLane) {
+// open does Begin's work under the item lock. It sets req.LaneID to the lane
+// that holds the item's entry, so Begin reports that lane.
+func (r *OpenResult) open(req *OpenRequest) error {
+	cur, err := r.laneFor(req)
+	if err != nil {
 		return err
 	}
 	if it := laneItem(cur, req.ItemID); it != nil && it.RollingBack {
@@ -154,7 +155,7 @@ func (r *OpenResult) open(req OpenRequest) error {
 	if cur != nil && cur.Item(req.ItemID) != nil {
 		entry = *cur.Item(req.ItemID)
 	} else {
-		if entry, err = newEntry(r.repoRoot, req); err != nil {
+		if entry, err = newEntry(r.repoRoot, *req); err != nil {
 			return err
 		}
 		r.Created = true
@@ -163,11 +164,38 @@ func (r *OpenResult) open(req OpenRequest) error {
 		_, _ = r.undoGit(entry)
 		return err
 	}
-	if err := r.record(req, entry); err != nil {
+	if err := r.record(*req, entry); err != nil {
 		_, _ = r.undoGit(entry)
 		return err
 	}
 	return nil
+}
+
+// laneFor reads the lane for req under the item lock. That is req.LaneID's
+// lane, unless another lane already holds the item's entry. An item moved to
+// another track keeps its entry, with its branch, worktree, base, pull request
+// and land stage, in the lane where it was opened. Before, a restart read only
+// the new track's lane, saw no entry and refused the item's own branch as one
+// to adopt (feat-7e33d2ab review). The entry is never moved, so one item never
+// has entries in two lanes, even after a crash. A launcher finds it the same
+// way, through FindByItem.
+func (r *OpenResult) laneFor(req *OpenRequest) (*models.Lane, error) {
+	cur, err := r.store.Read(req.LaneID)
+	if err != nil && !errors.Is(err, ErrNoLane) {
+		return nil, err
+	}
+	if laneItem(cur, req.ItemID) != nil {
+		return cur, nil
+	}
+	other, err := r.store.FindByItem(req.ItemID)
+	switch {
+	case errors.Is(err, ErrNoLane):
+		return cur, nil
+	case err != nil:
+		return nil, err
+	}
+	req.LaneID = other.TrackID
+	return other, nil
 }
 
 // laneItem returns l's entry for itemID, or nil when l is nil or has none.
