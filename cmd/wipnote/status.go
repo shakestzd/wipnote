@@ -11,7 +11,6 @@ import (
 	"github.com/shakestzd/wipnote/core/graph"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/slug"
-	versionpkg "github.com/shakestzd/wipnote/internal/version"
 	"github.com/spf13/cobra"
 )
 
@@ -119,7 +118,7 @@ func runStatus(_ *cobra.Command, _ []string) error {
 	// Collector health — scan .wipnote/sessions/ for recent PID files.
 	printCollectorHealth(filepath.Dir(dir))
 
-	if latest, newer, _ := versionpkg.CheckForUpdate(version); newer {
+	if latest, newer, _ := checkForUpdate(version); newer {
 		fmt.Printf("\nUpdate available: v%s (current: v%s)\n", latest, version)
 	}
 

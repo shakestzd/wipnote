@@ -84,6 +84,12 @@ func TestMain(m *testing.M) {
 	// warning, feature show); tests that need one swap in a fake.
 	linkRunner = noGhRunner{}
 
+	// No test reaches a real gh through the update check either. With HOME
+	// redirected the check finds no cache and runs `gh release view` on every
+	// `status`. gh then writes under the test's HOME while the test removes
+	// it, which failed TestStoreMove_OnAnyCommand now and then (feat-b153fe64).
+	checkForUpdate = func(string) (string, bool, error) { return "", false, nil }
+
 	// Redirect HOME so no test can reach the real ~/.wipnote, which holds every
 	// app-owned store. Go's caches derive from HOME, so pin them to the real ones
 	// first, and give git an identity since the real ~/.gitconfig is out of reach.
@@ -268,5 +274,23 @@ func TestMain_ClearsHarnessNativeSessionIDs(t *testing.T) {
 		if v, ok := os.LookupEnv(key); ok {
 			t.Errorf("%s = %q leaked into the test process; TestMain must clear it", key, v)
 		}
+	}
+}
+
+// TestMain_StartsNoGhForTheUpdateCheck guards the stub TestMain installs: a
+// `status` run under the test binary starts no gh process.
+func TestMain_StartsNoGhForTheUpdateCheck(t *testing.T) {
+	bin := t.TempDir()
+	mark := filepath.Join(bin, "called")
+	script := "#!/bin/sh\necho x >> " + mark + "\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if _, err := runCLI(t, "status"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("`wipnote status` started gh under the test binary")
 	}
 }
