@@ -100,7 +100,7 @@ type codexDefaultLaunch struct {
 	projectRoot, canonicalRoot string
 	intentResult               codexIntentResult
 	continueCtx                continueLaunchContext
-	// openedLane is the repo-relative worktree of the lane entry that this
+	// openedLane is the absolute path of the lane worktree that this
 	// launch's item start opened, or "" when it opened none.
 	openedLane string
 }

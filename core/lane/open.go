@@ -92,6 +92,16 @@ func WorktreeRel(laneID, itemID string) string {
 	return path.Join(WorktreesDir, slugify(laneID), slugify(itemID))
 }
 
+// WorktreeAbs is the host path of rel, a repo-relative lane worktree, under
+// the main checkout of the repository that holds dir.
+func WorktreeAbs(dir, rel string) (string, error) {
+	root, _, err := mainCheckout(dir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, filepath.FromSlash(rel)), nil
+}
+
 // Open opens or re-enters the lane for req.LaneID and gives req.ItemID its own
 // branch <kind>/<item-id> and worktree, cut from the default branch. It is
 // Begin followed by Commit, for a caller with nothing to do under the lock.

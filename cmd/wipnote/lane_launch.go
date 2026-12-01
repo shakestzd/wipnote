@@ -66,9 +66,9 @@ func nonEmpty(ids []string) []string {
 }
 
 // startForLaunch runs start for id, as a launcher does before it picks its
-// work folder, and returns the repo-relative worktree of the lane entry this
-// start opened. It returns "" when the item had an entry before, still has
-// none, or the store cannot be read.
+// work folder, and returns the absolute path, in this repository, of the
+// lane worktree this start opened. It returns "" when the item had an entry
+// before, still has none, or the store or the repository cannot be read.
 //
 // A start now creates the item's lane worktree, so the launcher's later
 // lookup re-enters it and reports a reused worktree. Without this value the
@@ -93,14 +93,23 @@ func startForLaunch(id string, start func(string) error) (string, error) {
 	if err != nil {
 		return "", nil
 	}
-	return l.Item(id).Worktree, nil
+	abs, err := lane.WorktreeAbs(paths.CodeRoot(filepath.Dir(dir)), l.Item(id).Worktree)
+	if err != nil {
+		return "", nil
+	}
+	return abs, nil
 }
 
 // isOpenedLane reports whether workDir is the worktree startForLaunch said
-// the start opened.
-func isOpenedLane(workDir, openedRel string) bool {
-	if openedRel == "" || workDir == "" {
+// the start opened. It compares both paths with symlinks resolved. A suffix
+// match took an explicit worktree in another repository whose path ended
+// the same way for the new lane, and the launch applied main's edits there
+// (feat-7e33d2ab tenth review).
+func isOpenedLane(workDir, openedAbs string) bool {
+	if openedAbs == "" || workDir == "" {
 		return false
 	}
-	return strings.HasSuffix(filepath.ToSlash(filepath.Clean(workDir)), "/"+strings.Trim(openedRel, "/"))
+	a, errA := filepath.EvalSymlinks(workDir)
+	b, errB := filepath.EvalSymlinks(openedAbs)
+	return errA == nil && errB == nil && a == b
 }
