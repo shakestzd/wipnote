@@ -187,6 +187,20 @@ func resolveTrackTitle(trackID, featureID, projectRoot string) string {
 func validateWorkItem(trackID, featureID, projectRoot string) (id, kind string, err error) {
 	wipnoteDir := filepath.Join(projectRoot, ".wipnote")
 	switch {
+	case trackID != "" && featureID != "":
+		// Both flags name the feature to work on inside the track, so the
+		// feature is the work item; it must belong to that track
+		// (feat-7e33d2ab re-review).
+		if _, _, err := validateWorkItem(trackID, "", projectRoot); err != nil {
+			return "", "", err
+		}
+		if _, _, err := validateWorkItem("", featureID, projectRoot); err != nil {
+			return "", "", err
+		}
+		if err := featureInTrack(trackID, featureID, projectRoot); err != nil {
+			return "", "", err
+		}
+		return featureID, "feature", nil
 	case trackID != "":
 		htmlFile := filepath.Join(wipnoteDir, "tracks", trackID+".html")
 		if _, statErr := os.Stat(htmlFile); os.IsNotExist(statErr) {
@@ -202,6 +216,14 @@ func validateWorkItem(trackID, featureID, projectRoot string) (id, kind string, 
 	default:
 		return "", "", nil
 	}
+}
+
+// featureInTrack refuses a feature that is not in trackID.
+func featureInTrack(trackID, featureID, projectRoot string) error {
+	if got := resolveTrackForFeature(featureID, projectRoot); got != trackID {
+		return fmt.Errorf("feature %s is not in track %s (its track: %q); pass the right --track or only --feature", featureID, trackID, got)
+	}
+	return nil
 }
 
 // resolveTrackForFeature reads a feature HTML file and returns its data-track-id attribute.

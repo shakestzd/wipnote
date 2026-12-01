@@ -58,16 +58,7 @@ func launchCodexDefaultWithMarketplace(resumeID, trackID, featureID, worktreePat
 		l.printDryRun(launchPlan, setupDetails)
 		return nil
 	}
-	// Work item attribution: emit `wipnote feature start <id>` before launching.
-	if l.workItem != "" {
-		if err := runCodexFeatureStartFn(l.workItem); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not start work item %s: %v\n", l.workItem, err)
-		}
-	} else if id := firstNonEmpty(l.featureID, l.trackID); id != "" {
-		// feature start labels the herdr pane itself; --feature/--track
-		// launches do not run it, so label the pane here, in the background.
-		launchHerdrLabel(l.canonicalRoot, id)
-	}
+	l.startWorkItem()
 
 	workDir, wipnoteRoot, err := l.resolveWorkDir(launchPlan)
 	if err != nil {
@@ -81,6 +72,23 @@ func launchCodexDefaultWithMarketplace(resumeID, trackID, featureID, worktreePat
 	return err
 }
 
+// startWorkItem runs `wipnote feature start <id>` for work item attribution
+// before launching, and keeps the lane worktree that start opened, so
+// resolveWorkDir carries the main checkout's edits into it.
+func (l *codexDefaultLaunch) startWorkItem() {
+	if l.workItem != "" {
+		opened, err := startForLaunch(l.workItem, runCodexFeatureStartFn)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not start work item %s: %v\n", l.workItem, err)
+		}
+		l.openedLane = opened
+	} else if id := firstNonEmpty(l.featureID, l.trackID); id != "" {
+		// feature start labels the herdr pane itself; --feature/--track
+		// launches do not run it, so label the pane here, in the background.
+		launchHerdrLabel(l.canonicalRoot, id)
+	}
+}
+
 // codexDefaultLaunch is the state of one launchCodexDefaultWithMarketplace
 // call: the requested target, refined by the chooser intent and the continue
 // context.
@@ -92,6 +100,9 @@ type codexDefaultLaunch struct {
 	projectRoot, canonicalRoot string
 	intentResult               codexIntentResult
 	continueCtx                continueLaunchContext
+	// openedLane is the absolute path of the lane worktree that this
+	// launch's item start opened, or "" when it opened none.
+	openedLane string
 }
 
 // resolveIntent resolves the project roots, the chooser intent and the
@@ -186,6 +197,11 @@ func (l *codexDefaultLaunch) resolveWorkDir(launchPlan plan.LaunchPlan) (workDir
 	// working state (bug-938e56ae). Only for newly-created worktrees: a reused
 	// worktree may already contain prior work and re-applying would double-apply
 	// or fail. Main is never mutated. Carryover failure is non-fatal.
+	// The item start already made this lane worktree, so the lookup above
+	// re-entered it; it is still new to this launch.
+	if isOpenedLane(workDir, l.openedLane) {
+		worktreeCreated = true
+	}
 	if workDir != l.projectRoot {
 		effectiveRoot := canonicalRoot
 		emitWorktreeCarryoverMessage(launchPlan, effectiveRoot, workDir, worktreeCreated, os.Stdout)
@@ -203,6 +219,14 @@ func (l *codexDefaultLaunch) resolveTargetWorktree() (workDir, wipnoteRoot strin
 	case l.worktreePath != "":
 		// Explicit path — use as-is; set WIPNOTE_PROJECT_DIR to canonical root.
 		return l.worktreePath, canonicalRoot, false, true, nil
+	case !l.noWorktree && (l.trackID != "" || l.featureID != ""):
+		if wt, ok, err := laneWorktreeForLaunch(os.Stdout, l.workItem, l.featureID); err != nil {
+			return "", "", false, false, err
+		} else if ok {
+			return wt, canonicalRoot, false, true, nil
+		}
+	}
+	switch {
 	case !l.noWorktree && l.trackID != "":
 		wt, created, err := ensureForTrackStatusFn(l.trackID, canonicalRoot, os.Stdout)
 		if err != nil {

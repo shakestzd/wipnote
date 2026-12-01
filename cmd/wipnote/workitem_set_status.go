@@ -12,6 +12,7 @@ import (
 	"github.com/shakestzd/wipnote/core/claimledger"
 	dbpkg "github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/core/lane"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/slug"
 	"github.com/shakestzd/wipnote/core/workitem"
@@ -111,6 +112,8 @@ type statusTransition struct {
 
 	transitionStartedAt time.Time
 	node                *models.Node
+	// laneNote is what opening the item's lane printed: its branch and worktree.
+	laneNote string
 }
 
 // codeBearingDone reports whether this transition completes a code-bearing
@@ -262,7 +265,7 @@ func (t *statusTransition) applyTransition() error {
 	var err error
 	switch status {
 	case "in-progress":
-		node, err = col.Start(id, claimEpisodeOnStart(dir, t.sessionID, t.agentID, id))
+		node, err = t.startInLane()
 	case "blocked":
 		err = col.Edit(id).SetStatus("blocked").Save()
 		if err == nil {
@@ -279,6 +282,35 @@ func (t *statusTransition) applyTransition() error {
 	}
 	t.node = node
 	return nil
+}
+
+// startInLane opens or re-enters the item's lane, then starts the item. The
+// worktree is made before the status changes, so a failed worktree fails the
+// start; a failed start undoes the lane entry it just opened. The item's lane
+// lock is held from the open through the status change and any undo, so a
+// second start or a launcher of the same item cannot re-enter the lane in
+// between (feat-7e33d2ab re-review).
+func (t *statusTransition) startInLane() (*models.Node, error) {
+	var opened *lane.OpenResult
+	if laneKindOnStart(t.typeName) {
+		res, note, err := openItemLane(t.dir, t.col, t.typeName, t.id, false)
+		if err != nil {
+			return nil, err
+		}
+		opened, t.laneNote = res, note
+	}
+	node, err := t.col.Start(t.id, claimEpisodeOnStart(t.dir, t.sessionID, t.agentID, t.id))
+	if opened == nil {
+		return node, err
+	}
+	if err == nil {
+		opened.Commit()
+		return node, nil
+	}
+	if rbErr := opened.Rollback(); rbErr != nil {
+		fmt.Fprintf(os.Stderr, "warning: the lane for %s was not fully undone: %v\n", t.id, rbErr)
+	}
+	return node, err
 }
 
 // afterTransition runs the start- and completion-side bookkeeping that
@@ -393,6 +425,9 @@ func (t *statusTransition) report() {
 		verb = "Blocked"
 	}
 	fmt.Printf("%s: %s  %s\n", verb, node.ID, node.Title)
+	if t.laneNote != "" {
+		fmt.Println(t.laneNote)
+	}
 	if t.dirtyNote != "" {
 		fmt.Println(t.dirtyNote)
 	}
