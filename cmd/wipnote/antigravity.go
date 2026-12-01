@@ -142,12 +142,12 @@ func launchAntigravityDefault(trackID, featureID, worktreePath, workItem string,
 	if err := enforceLaunchPlan(launchPlan, os.Stderr); err != nil {
 		return err
 	}
-	prepareAntigravityLaunch(workItem, dryRun)
+	openedLane := prepareAntigravityLaunch(workItem, dryRun)
 
 	// canonicalRoot is injected as WIPNOTE_PROJECT_DIR and is the base for
 	// worktree creation.
 	wipnoteRoot := canonicalRoot
-	workDir, err := antigravityWorkDir(launchPlan, projectRoot, canonicalRoot, worktreePath, trackID, featureID, workItem, noWorktree)
+	workDir, err := antigravityWorkDir(launchPlan, projectRoot, canonicalRoot, worktreePath, trackID, featureID, workItem, openedLane, noWorktree)
 	if err != nil {
 		return err
 	}
@@ -218,24 +218,30 @@ func resolveAntigravityIntent(projectRoot, canonicalRoot, trackID, featureID str
 
 // prepareAntigravityLaunch links the extension, sets the status line and
 // starts the work item, which opens its lane, before the work folder is
-// chosen. A dry run changes nothing.
-func prepareAntigravityLaunch(workItem string, dryRun bool) {
+// chosen. It returns the repo-relative worktree of the lane entry that start
+// opened, or "". A dry run changes nothing.
+func prepareAntigravityLaunch(workItem string, dryRun bool) string {
 	if !dryRun {
 		ensureAntigravityExtensionLinked()
 	}
 	ensureAntigravityStatusLine(dryRun)
 	if workItem != "" && !dryRun {
-		if err := runFeatureStart(workItem); err != nil {
+		opened, err := startForLaunch(workItem, runFeatureStart)
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "warning: could not start work item %s: %v\n", workItem, err)
 		}
+		return opened
 	}
+	return ""
 }
 
 // antigravityWorkDir picks the folder a default Antigravity launch runs in:
 // an explicit path, the item's lane or the track or feature worktree, or the
 // managed worktree the launch plan names, else projectRoot. A worktree other
-// than projectRoot gets the carry-over message.
-func antigravityWorkDir(launchPlan plan.LaunchPlan, projectRoot, canonicalRoot, worktreePath, trackID, featureID, workItem string, noWorktree bool) (string, error) {
+// than projectRoot gets the carry-over message. openedLane is the lane
+// worktree the item start just opened: it counts as new, so the main
+// checkout's edits are carried into it once.
+func antigravityWorkDir(launchPlan plan.LaunchPlan, projectRoot, canonicalRoot, worktreePath, trackID, featureID, workItem, openedLane string, noWorktree bool) (string, error) {
 	workDir := projectRoot
 	wt, worktreeCreated, resolved, err := resolveAntigravityTarget(worktreePath, trackID, featureID, workItem, canonicalRoot, noWorktree)
 	if err != nil {
@@ -249,6 +255,9 @@ func antigravityWorkDir(launchPlan plan.LaunchPlan, projectRoot, canonicalRoot, 
 	} else if wt != "" && wt != workDir {
 		workDir = wt
 		worktreeCreated = created
+	}
+	if isOpenedLane(workDir, openedLane) {
+		worktreeCreated = true
 	}
 	if workDir != projectRoot {
 		emitWorktreeCarryoverMessage(launchPlan, canonicalRoot, workDir, worktreeCreated, os.Stdout)

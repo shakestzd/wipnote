@@ -64,3 +64,43 @@ func nonEmpty(ids []string) []string {
 	}
 	return out
 }
+
+// startForLaunch runs start for id, as a launcher does before it picks its
+// work folder, and returns the repo-relative worktree of the lane entry this
+// start opened. It returns "" when the item had an entry before, still has
+// none, or the store cannot be read.
+//
+// A start now creates the item's lane worktree, so the launcher's later
+// lookup re-enters it and reports a reused worktree. Without this value the
+// launcher skipped copying the main checkout's edits into the new worktree,
+// which a fresh worktree got before lanes existed (feat-7e33d2ab review). An
+// unreadable store counts as "not opened", so a launch never copies edits
+// into a worktree that may already hold work.
+func startForLaunch(id string, start func(string) error) (string, error) {
+	dir, err := findExistingWipnoteDir()
+	if err != nil {
+		return "", start(id)
+	}
+	store := lane.NewStore(dir)
+	_, before := store.FindByItem(id)
+	if err := start(id); err != nil {
+		return "", err
+	}
+	if !errors.Is(before, lane.ErrNoLane) {
+		return "", nil
+	}
+	l, err := store.FindByItem(id)
+	if err != nil {
+		return "", nil
+	}
+	return l.Item(id).Worktree, nil
+}
+
+// isOpenedLane reports whether workDir is the worktree startForLaunch said
+// the start opened.
+func isOpenedLane(workDir, openedRel string) bool {
+	if openedRel == "" || workDir == "" {
+		return false
+	}
+	return strings.HasSuffix(filepath.ToSlash(filepath.Clean(workDir)), "/"+strings.Trim(openedRel, "/"))
+}
