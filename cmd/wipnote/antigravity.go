@@ -218,7 +218,7 @@ func resolveAntigravityIntent(projectRoot, canonicalRoot, trackID, featureID str
 
 // prepareAntigravityLaunch links the extension, sets the status line and
 // starts the work item, which opens its lane, before the work folder is
-// chosen. It returns the repo-relative worktree of the lane entry that start
+// chosen. It returns the absolute path of the lane worktree that start
 // opened, or "". A dry run changes nothing.
 func prepareAntigravityLaunch(workItem string, dryRun bool) string {
 	if !dryRun {
