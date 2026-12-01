@@ -65,11 +65,7 @@ func runWiUpdate(typeName, id string, o *wiUpdateOpts) error {
 		edit = edit.SetPriority(o.priority)
 	}
 	if o.trackID != "" {
-		// Validate target track exists.
-		if _, err := p.Tracks.Get(o.trackID); err != nil {
-			return fmt.Errorf("track %s not found\nRun 'wipnote track list' to see available tracks", o.trackID)
-		}
-		if err := moveItemLane(dir, typeName, id, o.trackID); err != nil {
+		if err := prepareTrackChange(p, dir, typeName, id, o.trackID); err != nil {
 			return err
 		}
 		edit = edit.SetTrack(o.trackID)
@@ -92,6 +88,15 @@ func runWiUpdate(typeName, id string, o *wiUpdateOpts) error {
 
 	fmt.Printf("Updated: %s\n", id)
 	return nil
+}
+
+// prepareTrackChange checks that trackID exists and moves the item's lane
+// entry to that track's lane, before the caller saves the new track.
+func prepareTrackChange(p *workitem.Project, dir, typeName, id, trackID string) error {
+	if _, err := p.Tracks.Get(trackID); err != nil {
+		return fmt.Errorf("track %s not found\nRun 'wipnote track list' to see available tracks", trackID)
+	}
+	return moveItemLane(dir, typeName, id, trackID)
 }
 
 func updatePlanYAMLPriority(wipnoteDir, planID, priority string) error {
