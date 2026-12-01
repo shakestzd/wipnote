@@ -5,6 +5,7 @@ package main
 // branch and worktree, with one lane entry in one lane.
 
 import (
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -129,7 +130,10 @@ func assertEntryKept(t *testing.T, tmpDir, hgDir, feat string, want models.LaneI
 		t.Errorf("restart lost pull request %d / stage %q: got %d / %q",
 			want.PullRequest, want.LandStage, got.PullRequest, got.LandStage)
 	}
-	assertLaneWorktree(t, tmpDir, l.TrackID, feat, filepath.Join(tmpDir, filepath.FromSlash(got.Worktree)))
+	// The worktree stays in the folder of the lane where it was opened, even
+	// after the entry moves to another track's lane.
+	openedIn := path.Base(path.Dir(want.Worktree))
+	assertLaneWorktree(t, tmpDir, openedIn, feat, filepath.Join(tmpDir, filepath.FromSlash(got.Worktree)))
 }
 
 // assertTrack checks that the item now belongs to trackID.

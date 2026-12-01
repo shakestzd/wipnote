@@ -69,6 +69,9 @@ func runWiUpdate(typeName, id string, o *wiUpdateOpts) error {
 		if _, err := p.Tracks.Get(o.trackID); err != nil {
 			return fmt.Errorf("track %s not found\nRun 'wipnote track list' to see available tracks", o.trackID)
 		}
+		if err := moveItemLane(dir, typeName, id, o.trackID); err != nil {
+			return err
+		}
 		edit = edit.SetTrack(o.trackID)
 	}
 	if err := edit.Save(); err != nil {
@@ -156,6 +159,10 @@ func runWiMove(typeName, id, targetTrackID string) error {
 	if node.TrackID == targetTrackID {
 		fmt.Printf("Already in track %s\n", targetTrackID)
 		return nil
+	}
+
+	if err := moveItemLane(dir, typeName, id, targetTrackID); err != nil {
+		return err
 	}
 
 	// Update track ID on the item.

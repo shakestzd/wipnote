@@ -88,3 +88,11 @@ func SetBranchStateFaultForTest(err error) (restore func()) {
 	branchState = func(string, string) (string, error) { return "", err }
 	return func() { branchState = old }
 }
+
+// SetMoveRemoveFaultForTest makes every move fail with err where it removes
+// the item from its old lane, after it has written the new lane.
+func SetMoveRemoveFaultForTest(err error) (restore func()) {
+	old := moveRemoveFault
+	moveRemoveFault = func() error { return err }
+	return func() { moveRemoveFault = old }
+}

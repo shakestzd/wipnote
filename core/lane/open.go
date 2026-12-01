@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/worktree"
 )
@@ -136,8 +135,7 @@ func Begin(req OpenRequest, w io.Writer) (*OpenResult, error) {
 	return res, nil
 }
 
-// open does Begin's work under the item lock. It sets req.LaneID to the lane
-// that holds the item's entry, so Begin reports that lane.
+// open does Begin's work under the item lock.
 func (r *OpenResult) open(req *OpenRequest) error {
 	cur, err := r.laneFor(req)
 	if err != nil {
@@ -171,31 +169,22 @@ func (r *OpenResult) open(req *OpenRequest) error {
 	return nil
 }
 
-// laneFor reads the lane for req under the item lock. That is req.LaneID's
-// lane, unless another lane already holds the item's entry. An item moved to
-// another track keeps its entry, with its branch, worktree, base, pull request
-// and land stage, in the lane where it was opened. Before, a restart read only
-// the new track's lane, saw no entry and refused the item's own branch as one
-// to adopt (feat-7e33d2ab review). The entry is never moved, so one item never
-// has entries in two lanes, even after a crash. A launcher finds it the same
-// way, through FindByItem.
+// laneFor reads req.LaneID's lane under the item lock. It first moves into
+// that lane any entry or pending marker for the item that another lane still
+// holds. A track change moves them itself (MoveItem), but a crash or a failed
+// write in the middle of that move can leave a copy in the old lane. The
+// lane of the item's current track wins, so the start re-enters the entry
+// with its branch, worktree, pull request and stage, and the old copy is
+// removed (feat-7e33d2ab tenth review).
 func (r *OpenResult) laneFor(req *OpenRequest) (*models.Lane, error) {
+	if _, err := r.store.gatherItem(req.ItemID, req.LaneID); err != nil {
+		return nil, err
+	}
 	cur, err := r.store.Read(req.LaneID)
 	if err != nil && !errors.Is(err, ErrNoLane) {
 		return nil, err
 	}
-	if laneItem(cur, req.ItemID) != nil {
-		return cur, nil
-	}
-	other, err := r.store.FindByItem(req.ItemID)
-	switch {
-	case errors.Is(err, ErrNoLane):
-		return cur, nil
-	case err != nil:
-		return nil, err
-	}
-	req.LaneID = other.TrackID
-	return other, nil
+	return cur, nil
 }
 
 // laneItem returns l's entry for itemID, or nil when l is nil or has none.
@@ -221,7 +210,7 @@ func (r *OpenResult) Commit() {
 // in-process mutex alone would let two processes cut and undo the same
 // branch at once (feat-7e33d2ab re-review).
 func (r *OpenResult) lockItem(itemID string) (release func(), err error) {
-	return filelock.GuardStrict(filepath.Join(r.gitCommon, "wipnote-lanes", slugify(itemID)))
+	return lockItemIn(r.gitCommon, itemID)
 }
 
 // newEntry builds the entry for an item that has none: its branch name, its
