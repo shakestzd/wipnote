@@ -49,9 +49,10 @@ func inDelegateWorker(event *CloudEvent) bool {
 }
 
 // recordDelegateToolStart is PreToolUse's event: question for an
-// AskUserQuestion call, tool_start for any other tool.
+// AskUserQuestion call, tool_start for any other tool. A tool the record hook
+// skips gets none, since its tool_end would never come (bug-1cd6a8aa).
 func recordDelegateToolStart(event *CloudEvent, projectDir, sessionID string) {
-	if !inDelegateWorker(event) {
+	if !inDelegateWorker(event) || recordSkipsTool(event.ToolName) {
 		return
 	}
 	ev := DelegateEvent{Kind: "tool_start", SID: sessionID, AgentID: event.AgentID, AgentType: event.AgentType,

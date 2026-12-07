@@ -61,7 +61,12 @@ func PostToolUseForHarness(event *CloudEvent) (*HookResult, error) {
 // postToolUseRecord writes the completion line that pairs the PreToolUse start
 // in the canonical tool log, and the session HTML entry, both keyed on the
 // tool_use_id-derived id PreToolUse also uses (bug-07fd4a51, feat-174dc958).
+// A tool the record hook skips has no start to pair and gets no entry; this
+// covers the combined handler Codex and Antigravity run (bug-1cd6a8aa).
 func postToolUseRecord(event *CloudEvent, ctx *toolUseContext) {
+	if recordSkipsTool(event.ToolName) {
+		return
+	}
 	success := isSuccess(event.ToolResult)
 	status := "completed"
 	if !success {
