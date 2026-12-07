@@ -335,6 +335,8 @@ func launchClaude(opts LaunchOpts) error {
 	if opts.ProjectRoot != "" {
 		c.Dir = opts.ProjectRoot
 	}
+	// Last line before hand-over: a huge transcript is Claude's wait, not ours.
+	warnLargeResume(os.Stderr, claudeProjectsDir(), c.Dir, opts.ResumeID)
 
 	harnessCleanup := func() {
 		if systemPromptFile != "" {
