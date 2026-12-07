@@ -18,10 +18,11 @@ import "time"
 //     approval left unanswered (tool_failures_transcript.go).
 
 // PermissionDenied handles the Claude Code PermissionDenied hook event. It is
-// observe-only: it never asks for a retry.
+// observe-only: it never asks for a retry. A tool the record hook skips has
+// no start, so it records no failed line or session entry (bug-1cd6a8aa).
 func PermissionDenied(event *CloudEvent) (*HookResult, error) {
 	sessionID := EnvSessionID(event.SessionID)
-	if sessionID == "" {
+	if sessionID == "" || recordSkipsEvent(event) {
 		return &HookResult{Continue: true}, nil
 	}
 	projectDir := ResolveProjectDir(event.CWD, event.SessionID)

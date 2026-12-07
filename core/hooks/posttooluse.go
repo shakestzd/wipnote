@@ -12,9 +12,11 @@ import (
 // and the one tests drive directly.
 //
 // On Claude the two jobs are split (bug-07fd4a51 step 6): the async
-// `posttooluse-record` hook records every call (PostToolUseRecord) and the
+// `posttooluse-record` hook records every call except the page data tools
+// RecordHookMatcher leaves out (PostToolUseRecord, bug-1cd6a8aa), and the
 // sync, matcher-narrowed `posttooluse` hook only responds
-// (PostToolUseForHarness routes it to PostToolUseRespond).
+// (PostToolUseForHarness routes it to PostToolUseRespond). Codex and
+// Antigravity record every call, page data tools included.
 func PostToolUse(event *CloudEvent) (*HookResult, error) {
 	ctx := resolveToolUseContext(event)
 	if ctx == nil {
@@ -28,7 +30,7 @@ func PostToolUse(event *CloudEvent) (*HookResult, error) {
 // never blocks and never returns context, which is what makes it safe to run
 // as a Claude `async` hook (port/pluginbuild asyncSafeHandlers).
 func PostToolUseRecord(event *CloudEvent) (*HookResult, error) {
-	if event != nil && recordSkipsTool(event.ToolName) {
+	if recordSkipsEvent(event) {
 		return &HookResult{Continue: true}, nil
 	}
 	if ctx := resolveToolUseContext(event); ctx != nil {
@@ -64,7 +66,7 @@ func PostToolUseForHarness(event *CloudEvent) (*HookResult, error) {
 // A tool the record hook skips has no start to pair and gets no entry; this
 // covers the combined handler Codex and Antigravity run (bug-1cd6a8aa).
 func postToolUseRecord(event *CloudEvent, ctx *toolUseContext) {
-	if recordSkipsTool(event.ToolName) {
+	if recordSkipsEvent(event) {
 		return
 	}
 	success := isSuccess(event.ToolResult)

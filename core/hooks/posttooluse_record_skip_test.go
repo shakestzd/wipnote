@@ -19,10 +19,10 @@ func TestPostToolUseRecord_SkipsPageDataTools(t *testing.T) {
 			ToolInput: map[string]any{}, ToolResult: map[string]any{"output": "ok"}, Harness: HarnessClaude}
 	}
 	skipped := map[string]string{
-		"ArtifactData":           "toolu_skip_data",
-		"Artifact":               "toolu_skip_artifact",
-		"mcp__luladoc__db_query": "toolu_skip_db_query",
-		"mcp__my-mod__db_upsert": "toolu_skip_db_upsert",
+		"ArtifactData":                     "toolu_skip_data",
+		"Artifact":                         "toolu_skip_artifact",
+		"mcp__claude-artifacts__db_query":  "toolu_skip_db_query",
+		"mcp__claude-artifacts__db_upsert": "toolu_skip_db_upsert",
 	}
 	for tool, id := range skipped {
 		res, err := PostToolUseRecord(mk(tool, id))
@@ -49,20 +49,24 @@ func TestPostToolUseRecord_SkipsPageDataTools(t *testing.T) {
 	}
 }
 
-// Names close to the skipped ones are ordinary tools and still record.
+// Only the page data tools are skipped. Names close to them, and db_ tools on
+// any other MCP server, are ordinary tools and still record.
 func TestRecordSkipsTool_ExactNamesOnly(t *testing.T) {
 	cases := map[string]bool{
-		"ArtifactData":              true,
-		"Artifact":                  true,
-		"mcp__luladoc__db_query":    true,
-		"mcp__my-mod__db_upsert":    true,
-		"Read":                      false,
-		"ArtifactDataX":             false,
-		"MyArtifact":                false,
-		"mcp__luladoc__post":        false,
-		"mcp__luladoc__dbquery":     false,
-		"mcp__luladoc__view_db_row": false,
-		"":                          false,
+		"ArtifactData":                     true,
+		"Artifact":                         true,
+		"mcp__claude-artifacts__db_query":  true,
+		"mcp__claude-artifacts__db_upsert": true,
+		"Read":                             false,
+		"ArtifactDataX":                    false,
+		"MyArtifact":                       false,
+		"mcp__luladoc__db_query":           false,
+		"mcp__postgres__db_execute":        false,
+		"mcp__my-mod__db_upsert":           false,
+		"mcp__claude-artifacts__post":      false,
+		"mcp__claude-artifacts__dbquery":   false,
+		"mcp__x__claude-artifacts__db_row": false,
+		"":                                 false,
 	}
 	for tool, want := range cases {
 		if got := recordSkipsTool(tool); got != want {
@@ -71,9 +75,9 @@ func TestRecordSkipsTool_ExactNamesOnly(t *testing.T) {
 	}
 }
 
-// The Claude manifest registers the record hook with the matcher the Go guard
-// derives, so Claude Code does not start the process for a skipped tool and
-// the two lists cannot drift apart.
+// The Claude manifest registers the record hook and the failure hook with the
+// matcher the Go guard derives, so Claude Code starts no process for a
+// skipped tool and the two lists cannot drift apart.
 func TestManifestRecordMatcherExcludesSkippedTools(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "packages", "plugin-core", "manifest.json"))
 	if err != nil {
@@ -90,20 +94,22 @@ func TestManifestRecordMatcherExcludesSkippedTools(t *testing.T) {
 	if err := json.Unmarshal(raw, &m); err != nil {
 		t.Fatal(err)
 	}
-	want := `^(?!(?:ArtifactData|Artifact|mcp__.+__db_\w+)$)`
+	want := `^(?!(?:ArtifactData|Artifact|mcp__claude-artifacts__db_\w+)$)`
 	if RecordHookMatcher() != want {
 		t.Errorf("RecordHookMatcher() = %q, want %q", RecordHookMatcher(), want)
 	}
-	found := false
-	for _, e := range m.Hooks.Events {
-		if e.Handler == "posttooluse-record" {
-			found = true
-			if e.Matcher != want {
-				t.Errorf("manifest posttooluse-record matcher = %q, want %q", e.Matcher, want)
+	for _, handler := range []string{"posttooluse-record", "posttooluse-failure"} {
+		found := false
+		for _, e := range m.Hooks.Events {
+			if e.Handler == handler {
+				found = true
+				if e.Matcher != want {
+					t.Errorf("manifest %s matcher = %q, want %q", handler, e.Matcher, want)
+				}
 			}
 		}
-	}
-	if !found {
-		t.Error("manifest has no posttooluse-record entry")
+		if !found {
+			t.Errorf("manifest has no %s entry", handler)
+		}
 	}
 }

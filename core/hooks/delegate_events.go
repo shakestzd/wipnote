@@ -52,7 +52,7 @@ func inDelegateWorker(event *CloudEvent) bool {
 // AskUserQuestion call, tool_start for any other tool. A tool the record hook
 // skips gets none, since its tool_end would never come (bug-1cd6a8aa).
 func recordDelegateToolStart(event *CloudEvent, projectDir, sessionID string) {
-	if !inDelegateWorker(event) || recordSkipsTool(event.ToolName) {
+	if !inDelegateWorker(event) || recordSkipsEvent(event) {
 		return
 	}
 	ev := DelegateEvent{Kind: "tool_start", SID: sessionID, AgentID: event.AgentID, AgentType: event.AgentType,
@@ -89,9 +89,11 @@ func recordDelegateToolEnd(event *CloudEvent, projectDir, sessionID string, fail
 	RecordDelegateEvent(projectDir, ev)
 }
 
-// recordDelegatePermission records a permission prompt the person sees.
+// recordDelegatePermission records a permission prompt the person sees. A
+// tool the record hook skips gets none, since no tool_end would ever clear
+// the pending prompt (bug-1cd6a8aa).
 func recordDelegatePermission(event *CloudEvent) {
-	if !inDelegateWorker(event) {
+	if !inDelegateWorker(event) || recordSkipsEvent(event) {
 		return
 	}
 	sid := EnvSessionID(event.SessionID)

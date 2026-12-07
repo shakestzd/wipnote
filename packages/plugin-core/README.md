@@ -87,13 +87,13 @@ edit the manifest.
 | `UserPromptSubmit` | `user-prompt` | x | x | x | timeout 15s |
 | `PreToolUse` | `pretooluse` | x | x | x | timeout 15s |
 | `PostToolUse` | `posttooluse` | x |  |  | matcher: `^(Write|Edit|MultiEdit|NotebookEdit|Bash)$`, timeout 15s |
-| `PostToolUse` | `posttooluse-record` | x |  |  | timeout 15s, async |
+| `PostToolUse` | `posttooluse-record` | x |  |  | matcher: `^(?!(?:ArtifactData|Artifact|mcp__claude-artifacts__db_\w+)$)` skips the page data tools, timeout 15s, async |
 | `PostToolUse` | `posttooluse` |  | x | x |  |
 | `PostToolUse` | `exit-plan-mode` | x |  |  | matcher: `ExitPlanMode`, timeout 30s |
 | `SubagentStart` | `subagent-start` | x | x |  | timeout 30s |
 | `SubagentStop` | `subagent-stop` | x | x |  | timeout 30s |
 | `Stop` | `stop` | x | x | x | timeout 90s |
-| `PostToolUseFailure` | `posttooluse-failure` | x |  |  | timeout 15s, async |
+| `PostToolUseFailure` | `posttooluse-failure` | x |  |  | matcher: `^(?!(?:ArtifactData|Artifact|mcp__claude-artifacts__db_\w+)$)` skips the page data tools, timeout 15s, async |
 | `StopFailure` | `stop-failure` | x |  |  | timeout 15s, async |
 | `TaskCompleted` | `task-completed` | x |  |  |  |
 | `WorktreeCreate` | `worktree-create` | x |  |  | timeout 60s |

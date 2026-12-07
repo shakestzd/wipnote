@@ -21,7 +21,7 @@ func recordEventAndAllow(event *CloudEvent, ctx *toolUseContext) (*HookResult, e
 	// all read it. Best-effort and bounded. A tool the record hook skips gets
 	// no start either, since no completion would ever pair it and the orphan
 	// sweep would mark the call aborted (bug-1cd6a8aa).
-	if !recordSkipsTool(event.ToolName) {
+	if !recordSkipsEvent(event) {
 		appendCanonicalToolEvent(ctx.ProjectDir, ctx.SessionID, canonicalToolEvent{
 			Tool:    event.ToolName,
 			Agent:   ctx.AgentID,

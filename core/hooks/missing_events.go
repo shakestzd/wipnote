@@ -146,7 +146,7 @@ func ConfigChange(event *CloudEvent) (*HookResult, error) {
 // start to pair, so it records nothing (bug-1cd6a8aa).
 func PostToolUseFailure(event *CloudEvent) (*HookResult, error) {
 	sessionID := EnvSessionID(event.SessionID)
-	if sessionID == "" || recordSkipsTool(event.ToolName) {
+	if sessionID == "" || recordSkipsEvent(event) {
 		return &HookResult{Continue: true}, nil
 	}
 	projectDir := ResolveProjectDir(event.CWD, event.SessionID)
