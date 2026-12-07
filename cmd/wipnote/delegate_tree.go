@@ -24,7 +24,14 @@ running, ended, failed (a non-zero exit) or gone. GROUP is the state's Projects
 Overview group: Working, Waiting on you, Ready for review, Landing, Idle or
 Resolved. list also renames and pins a worker's herdr agent once it appears,
 records bound sessions in the ledger, and keeps each worker's state in its run
-folder (state.json) for the orchestra band and tree.`,
+folder (state.json) for the orchestra band and tree.
+
+--json prints an array of runs with these fields: run, mode, name, harness,
+model, work_item, pane, state, detail, sessions, open, group, caller_session
+(the session that spawned the run), worktree (a --worktree worker's own
+checkout, listed open or closed while its folder exists), branch (the branch
+that worktree was created on, not its current HEAD) and started (RFC 3339 UTC). A field with no
+value is left out, except run, mode, harness, state, open and group.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			wipnoteDir, err := findWipnoteDir()

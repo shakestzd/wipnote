@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"os"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 )
@@ -20,6 +22,17 @@ type Row struct {
 	Sessions []string `json:"sessions,omitempty"`
 	Open     bool     `json:"open"`
 	Group    Group    `json:"group"`
+	// CallerSession is the session that ran spawn or run. Worktree is a
+	// --worktree worker's own checkout and Branch the branch it was created
+	// on, not its current HEAD. Both come from the run folder, since the
+	// ledger holds no host path, and show, open or closed, while that
+	// checkout folder still exists. Started is RFC 3339 UTC. The luladoc
+	// page reads these to nest a worker under its parent session
+	// (feat-1d119fff).
+	CallerSession string `json:"caller_session,omitempty"`
+	Worktree      string `json:"worktree,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	Started       string `json:"started,omitempty"`
 }
 
 // One-shot and ended runs carry these states (and StateFailed, StateGone:
@@ -51,18 +64,36 @@ func List(ctx context.Context, d Deps, all bool) ([]Row, error) {
 
 func listRow(ctx context.Context, d Deps, r delegationledger.Record) Row {
 	row := Row{Run: r.ID, Mode: r.Mode, Name: r.Name, Harness: r.Harness, Model: r.Model, WorkItem: r.WorkItem,
-		Sessions: r.WorkerSessions, Open: r.IsOpen()}
+		Sessions: r.WorkerSessions, Open: r.IsOpen(), CallerSession: r.CallerSession}
+	if !r.Started.IsZero() {
+		row.Started = r.Started.UTC().Format(time.RFC3339)
+	}
 	if !r.IsOpen() || r.Mode != delegationledger.ModeInteractive {
 		row.State = RunStateOf(r.IsOpen(), r.Exit, r.EndReason)
-		row.Group, _ = GroupOf(row.State)
 		if !r.IsOpen() {
 			row.Detail = r.EndReason
 		}
-		return row
+	} else {
+		workerRow(ctx, d, r, &row)
 	}
-	workerRow(ctx, d, r, &row)
 	row.Group, _ = GroupOf(row.State)
+	row.Worktree, row.Branch = checkout(d, r.ID)
 	return row
+}
+
+// checkout is the worktree and branch the run folder names, or neither
+// once that worktree folder is gone. One rule for open and closed rows, so
+// a stopped worker's kept checkout still lists and a row does not change
+// between the call that finds its worker lost and the next.
+func checkout(d Deps, run string) (worktree, branch string) {
+	_, info, err := loadInfo(d.Store, run)
+	if err != nil || info.Worktree == "" {
+		return "", ""
+	}
+	if fi, err := os.Stat(info.Worktree); err != nil || !fi.IsDir() {
+		return "", ""
+	}
+	return info.Worktree, info.Branch
 }
 
 // workerRow observes an open interactive worker and keeps what it saw in
