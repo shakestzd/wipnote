@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 )
@@ -20,6 +21,15 @@ type Row struct {
 	Sessions []string `json:"sessions,omitempty"`
 	Open     bool     `json:"open"`
 	Group    Group    `json:"group"`
+	// CallerSession is the session that ran spawn or run. Worktree and
+	// Branch are a --worktree worker's own checkout, read from its run
+	// folder while it is open: the ledger holds no host path. Started is
+	// RFC 3339 UTC. The luladoc page reads these to nest a worker under its
+	// parent session (feat-1d119fff).
+	CallerSession string `json:"caller_session,omitempty"`
+	Worktree      string `json:"worktree,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	Started       string `json:"started,omitempty"`
 }
 
 // One-shot and ended runs carry these states (and StateFailed, StateGone:
@@ -51,7 +61,10 @@ func List(ctx context.Context, d Deps, all bool) ([]Row, error) {
 
 func listRow(ctx context.Context, d Deps, r delegationledger.Record) Row {
 	row := Row{Run: r.ID, Mode: r.Mode, Name: r.Name, Harness: r.Harness, Model: r.Model, WorkItem: r.WorkItem,
-		Sessions: r.WorkerSessions, Open: r.IsOpen()}
+		Sessions: r.WorkerSessions, Open: r.IsOpen(), CallerSession: r.CallerSession}
+	if !r.Started.IsZero() {
+		row.Started = r.Started.UTC().Format(time.RFC3339)
+	}
 	if !r.IsOpen() || r.Mode != delegationledger.ModeInteractive {
 		row.State = RunStateOf(r.IsOpen(), r.Exit, r.EndReason)
 		row.Group, _ = GroupOf(row.State)
@@ -73,7 +86,7 @@ func workerRow(ctx context.Context, d Deps, r delegationledger.Record, row *Row)
 		row.State, row.Detail = StateGone, err.Error()
 		return
 	}
-	row.Pane = info.Pane
+	row.Pane, row.Worktree, row.Branch = info.Pane, info.Worktree, info.Branch
 	foldContainer(d, rf, info)
 	onInfoLoaded(info.Run)
 	adoptAndSave(ctx, d, rf, &info)
