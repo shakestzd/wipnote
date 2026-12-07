@@ -94,7 +94,7 @@
         ]
       },
       {
-        "matcher": "",
+        "matcher": "^(?!(?:ArtifactData|Artifact|mcp__.+__db_\\w+)$)",
         "hooks": [
           {
             "type": "command",

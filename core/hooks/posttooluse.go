@@ -28,6 +28,9 @@ func PostToolUse(event *CloudEvent) (*HookResult, error) {
 // never blocks and never returns context, which is what makes it safe to run
 // as a Claude `async` hook (port/pluginbuild asyncSafeHandlers).
 func PostToolUseRecord(event *CloudEvent) (*HookResult, error) {
+	if event != nil && recordSkipsTool(event.ToolName) {
+		return &HookResult{Continue: true}, nil
+	}
 	if ctx := resolveToolUseContext(event); ctx != nil {
 		postToolUseRecord(event, ctx)
 	}
