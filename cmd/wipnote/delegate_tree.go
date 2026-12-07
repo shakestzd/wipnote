@@ -28,8 +28,9 @@ folder (state.json) for the orchestra band and tree.
 
 --json prints an array of runs with these fields: run, mode, name, harness,
 model, work_item, pane, state, detail, sessions, open, group, caller_session
-(the session that spawned the run), worktree and branch (a --worktree worker's
-own checkout, while it is open) and started (RFC 3339 UTC). A field with no
+(the session that spawned the run), worktree (a --worktree worker's own
+checkout, listed open or closed while its folder exists), branch (the branch
+that worktree was created on, not its current HEAD) and started (RFC 3339 UTC). A field with no
 value is left out, except run, mode, harness, state, open and group.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {

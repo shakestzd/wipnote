@@ -55,8 +55,9 @@ func TestListJSON_SpawnedWorkerCarriesCallerWorktreeBranchStart(t *testing.T) {
 	est := time.FixedZone("EST", -5*3600)
 	e.deps.Now = func() time.Time { return time.Date(2026, 12, 6, 10, 0, 0, 0, est) }
 	s := e.spawn("w1")
+	wt := t.TempDir() // the worktree folder must exist for the row to name it
 	if _, err := UpdateInfo(e.runFolder(s.Run), func(i *Info) {
-		i.Worktree, i.Branch = "/repo/.claude/worktrees/w1", "delegate/w1"
+		i.Worktree, i.Branch = wt, "delegate/w1"
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestListJSON_SpawnedWorkerCarriesCallerWorktreeBranchStart(t *testing.T) {
 		t.Fatalf("rows %+v err %v", rows, err)
 	}
 	r := rows[0]
-	if r.CallerSession != "sess-caller" || r.Worktree != "/repo/.claude/worktrees/w1" ||
+	if r.CallerSession != "sess-caller" || r.Worktree != wt ||
 		r.Branch != "delegate/w1" || r.Started != "2026-12-06T15:00:00Z" {
 		t.Fatalf("row %+v", r)
 	}
