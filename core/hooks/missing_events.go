@@ -142,10 +142,11 @@ func ConfigChange(event *CloudEvent) (*HookResult, error) {
 // failed tool fires this instead of PostToolUse, so it writes the "failed"
 // completion line that pairs the PreToolUse start in the canonical tool log;
 // without it the session-start sweep would record the call as aborted
-// (feat-174dc958). It is observe-only.
+// (feat-174dc958). It is observe-only. A tool the record hook skips has no
+// start to pair, so it records nothing (bug-1cd6a8aa).
 func PostToolUseFailure(event *CloudEvent) (*HookResult, error) {
 	sessionID := EnvSessionID(event.SessionID)
-	if sessionID == "" {
+	if sessionID == "" || recordSkipsEvent(event) {
 		return &HookResult{Continue: true}, nil
 	}
 	projectDir := ResolveProjectDir(event.CWD, event.SessionID)

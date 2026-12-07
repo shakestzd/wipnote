@@ -94,7 +94,7 @@
         ]
       },
       {
-        "matcher": "",
+        "matcher": "^(?!(?:ArtifactData|Artifact|mcp__claude-artifacts__db_\\w+)$)",
         "hooks": [
           {
             "type": "command",
@@ -173,7 +173,7 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "",
+        "matcher": "^(?!(?:ArtifactData|Artifact|mcp__claude-artifacts__db_\\w+)$)",
         "hooks": [
           {
             "type": "command",

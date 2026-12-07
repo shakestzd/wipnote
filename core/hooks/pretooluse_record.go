@@ -18,18 +18,21 @@ func recordEventAndAllow(event *CloudEvent, ctx *toolUseContext) (*HookResult, e
 
 	// The canonical record of the tool call (bug-a3b17225): the guards, the
 	// Stop event count, the session-end file pointers and the orphan sweep
-	// all read it. Best-effort and bounded.
-	appendCanonicalToolEvent(ctx.ProjectDir, ctx.SessionID, canonicalToolEvent{
-		Tool:    event.ToolName,
-		Agent:   ctx.AgentID,
-		Summary: inputSummary,
-		Input:   toolInputStr,
-		ID:      toolCallEventID(ctx.SessionID, event.ToolUseID),
-		TS:      toolLogNow().Unix(),
-	})
-
-	// A Codex shell call starts a run record here (feat-36658c22).
-	recordRunFromPreToolUse(event, ctx)
+	// all read it. Best-effort and bounded. A tool the record hook skips gets
+	// no start either, since no completion would ever pair it and the orphan
+	// sweep would mark the call aborted (bug-1cd6a8aa).
+	if !recordSkipsEvent(event) {
+		appendCanonicalToolEvent(ctx.ProjectDir, ctx.SessionID, canonicalToolEvent{
+			Tool:    event.ToolName,
+			Agent:   ctx.AgentID,
+			Summary: inputSummary,
+			Input:   toolInputStr,
+			ID:      toolCallEventID(ctx.SessionID, event.ToolUseID),
+			TS:      toolLogNow().Unix(),
+		})
+		// A Codex shell call starts a run record here (feat-36658c22).
+		recordRunFromPreToolUse(event, ctx)
+	}
 
 	result := &HookResult{}
 	// bug-190950e0: this is the single choke point every "allow" exit of

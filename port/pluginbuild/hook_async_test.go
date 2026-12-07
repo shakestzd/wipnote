@@ -1,6 +1,9 @@
 package pluginbuild
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // asyncSafeHandlers lists the handlers verified (by reading core/hooks) to be
 // record-only: they never return a block decision, never exit 2 and never emit
@@ -113,7 +116,7 @@ func TestHookEntryForTargetClaudeOnlyFields(t *testing.T) {
 
 // TestLiveManifestPostToolUseSplit pins the bug-07fd4a51 step-6 layout: on
 // claude a sync, matcher-narrowed `posttooluse` (respond) plus an async
-// match-all `posttooluse-record` (record); on codex and antigravity exactly one
+// `posttooluse-record` (record) that matches all but the skipped page tools; on codex and antigravity exactly one
 // match-all `posttooluse` that does both, since neither has `async`.
 func TestLiveManifestPostToolUseSplit(t *testing.T) {
 	m := loadLiveManifest(t)
@@ -128,8 +131,10 @@ func TestLiveManifestPostToolUseSplit(t *testing.T) {
 		}
 		switch {
 		case e.Handler == "posttooluse-record":
-			if len(e.Targets) != 1 || e.Targets[0] != "claude" || !e.Async || e.Matcher != "" {
-				t.Errorf("posttooluse-record must be claude-only, async, match-all: %+v", e)
+			// Its matcher skips the page data tools a mod polls (bug-1cd6a8aa);
+			// core/hooks TestManifestRecordMatcherExcludesSkippedTools pins it.
+			if len(e.Targets) != 1 || e.Targets[0] != "claude" || !e.Async || !strings.HasPrefix(e.Matcher, "^(?!") {
+				t.Errorf("posttooluse-record must be claude-only, async, match all but skipped tools: %+v", e)
 			}
 		case e.AppliesTo("claude"):
 			if len(e.Targets) != 1 || e.Matcher != claudeMatcher || e.Async {
