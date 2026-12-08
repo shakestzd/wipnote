@@ -42,8 +42,16 @@ const (
 	limitOncePre   = "limit-line-"
 	limitTimeForm  = "Mon Jan 2 15:04 MST"
 	scopedRouting  = "Delegate coding and research with `wipnote delegate spawn --profile standard` or `--profile simple`, or to `--harness codex`."
-	accountRouting = "Delegate to `--harness codex` or `--harness antigravity`. Claude workers draw on this limit too."
+	offClaude      = "`--harness codex` or `--harness antigravity`"
+	accountRouting = "Delegate to " + offClaude + ". Claude workers draw on this limit too."
+	// For a scoped limit while an account limit is hot: Claude profiles draw on it.
+	scopedOffClaude = "Delegate coding and research to " + offClaude + "."
 )
+
+// accountHot reports a hot limit that every Claude model draws on.
+func accountHot(hot []HotLimit) bool {
+	return slices.ContainsFunc(hot, func(l HotLimit) bool { return l.Kind == "five_hour" || l.Kind == "weekly_all" })
+}
 
 // limitsSuppressed reports a delegate worker or the usage probe.
 func limitsSuppressed() bool {
@@ -83,15 +91,18 @@ func (l HotLimit) level() string {
 	return "warn"
 }
 
-func (l HotLimit) line() string {
+func (l HotLimit) line(account bool) string {
 	s := fmt.Sprintf("Limit %s: %s at %s, resets %s", l.level(), l.name(), l.percent(), l.ResetsAt.Local().Format(limitTimeForm))
 	if l.RunsOut != nil {
 		s += ", runs out about " + l.RunsOut.Local().Format(limitTimeForm)
 	}
-	if l.Kind == "weekly_scoped" {
-		return s + ". " + scopedRouting
+	switch {
+	case l.Kind != "weekly_scoped":
+		return s + ". " + accountRouting
+	case account:
+		return s + ". " + scopedOffClaude
 	}
-	return s + ". " + accountRouting
+	return s + ". " + scopedRouting
 }
 
 // AddLimitWarning puts a line per newly hot limit before result's context. A
@@ -127,7 +138,7 @@ func newLimitLines(hot []HotLimit, wipnoteDir, sessionID string) string {
 	var lines []string
 	size := 0
 	for _, l := range hot {
-		line := l.line()
+		line := l.line(accountHot(hot))
 		if len(lines) > 0 && size+1+len(line) > limitLinesCap {
 			continue
 		}

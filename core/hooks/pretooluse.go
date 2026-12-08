@@ -137,12 +137,13 @@ func (st *preToolState) adviseOrBlockOutcome(warn string) *guardOutcome {
 func (st *preToolState) recordAndAllow() (*HookResult, error) {
 	result, err := recordEventAndAllow(st.event, st.ctx)
 	if err == nil && result != nil {
+		// First, so the context cap never cuts it after its throttle is claimed.
+		appendAdditionalContext(result, st.limitAdvisory)
 		appendAdditionalContext(result, st.orchestrationResearchAdvisory)
 		appendAdditionalContext(result, st.researchDispatchAdvisory)
 		appendAdditionalContext(result, st.orchestratorAdvice)
 		appendAdditionalContext(result, strings.Join(st.researchAdvice, "\n"))
 		appendAdditionalContext(result, st.orchestratorWriteAdvisory)
-		appendAdditionalContext(result, st.limitAdvisory)
 	}
 	return result, err
 }

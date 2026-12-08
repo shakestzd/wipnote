@@ -123,6 +123,16 @@ func repeats(history []Snapshot, s Snapshot) bool {
 // History returns every stored snapshot in the order written.
 func (s *Store) History() ([]Snapshot, error) { return s.read(0) }
 
+// HistoryWithin is History, or nothing when the file holds more than max
+// bytes. A hook uses it to bound what it reads.
+func (s *Store) HistoryWithin(max int64) ([]Snapshot, error) {
+	info, err := os.Stat(filepath.Join(s.Dir, historyFile))
+	if err == nil && info.Size() > max {
+		return nil, nil
+	}
+	return s.History()
+}
+
 // read returns the snapshots in the last tail bytes, or all when tail is 0.
 // A line that does not parse is skipped.
 func (s *Store) read(tail int64) ([]Snapshot, error) {

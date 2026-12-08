@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,13 +19,27 @@ func recordSessionModel(projectDir, sessionID, model string) {
 		return
 	}
 	dir := filepath.Join(projectDir, ".wipnote", "sessions", sessionID)
-	err := os.MkdirAll(dir, 0o755)
-	if err == nil {
-		err = os.WriteFile(filepath.Join(dir, sessionModelFileName), []byte(model+"\n"), 0o644)
-	}
-	if err != nil {
+	if err := replaceFile(dir, sessionModelFileName, model+"\n"); err != nil {
 		LogError("sessionModel", sessionID, err.Error())
 	}
+}
+
+// replaceFile renames a finished temp file into place, so a concurrent hook
+// never reads a half-written one.
+func replaceFile(dir, name, body string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, name+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name()) // a no-op after the rename
+	_, err = tmp.WriteString(body)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), filepath.Join(dir, name))
 }
 
 // SessionModel is the recorded model of the session, or "" when unknown.

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,25 +40,65 @@ func guardLimitAdvisory(st *preToolState) *guardOutcome {
 	if model == "" || Limits.Now == nil {
 		return nil
 	}
-	mark := filepath.Join(st.ctx.ProjectDir, ".wipnote", "sessions", st.ctx.SessionID, limitAdvisoryMark)
+	dir := filepath.Join(st.ctx.ProjectDir, ".wipnote", "sessions", st.ctx.SessionID)
 	now := Limits.Now()
-	if info, err := os.Stat(mark); err == nil && now.Sub(info.ModTime()) < limitAdvisoryEvery {
+	last, fresh := lastAdvisory(dir, now)
+	if fresh {
 		return nil
 	}
-	for _, l := range hotLimits(st.ctx.ProjectDir) {
+	hot := hotLimits(st.ctx.ProjectDir)
+	for _, l := range hot {
 		if l.Kind != "weekly_scoped" || l.Scope == "" || !strings.Contains(strings.ToLower(model), strings.ToLower(l.Scope)) {
 			continue
 		}
-		// An unwritable mark gives no advisory: it would repeat on every edit.
-		if err := os.WriteFile(mark, nil, 0o644); err != nil || os.Chtimes(mark, now, now) != nil {
-			return nil
+		if claimAdvisory(dir, last, now) {
+			st.limitAdvisory = fmt.Sprintf("Limit advisory: %s is at %s and this session runs %s. Delegate this edit %s.",
+				l.name(), l.percent(), model, editRoute(accountHot(hot)))
 		}
-		st.limitAdvisory = fmt.Sprintf("Limit advisory: %s is at %s and this session runs %s. "+
-			"Delegate this edit with `wipnote delegate spawn --profile standard` or `--harness codex`.",
-			l.name(), l.percent(), model)
 		return nil
 	}
 	return nil
+}
+
+func editRoute(account bool) string {
+	if account {
+		return "to " + offClaude
+	}
+	return "with `wipnote delegate spawn --profile standard` or `--harness codex`"
+}
+
+func advisoryMark(dir string, n int) string {
+	return filepath.Join(dir, limitAdvisoryMark+"."+strconv.Itoa(n))
+}
+
+// lastAdvisory is the number of the newest advisory mark, 0 when none, and
+// whether it still throttles at now.
+func lastAdvisory(dir string, now time.Time) (last int, fresh bool) {
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		suffix, ok := strings.CutPrefix(e.Name(), limitAdvisoryMark+".")
+		if n, err := strconv.Atoi(suffix); ok && err == nil && n > last {
+			last = n
+		}
+	}
+	info, err := os.Stat(advisoryMark(dir, last))
+	return last, err == nil && now.Sub(info.ModTime()) < limitAdvisoryEvery
+}
+
+// claimAdvisory creates the mark after last. Concurrent edits saw the same
+// last, so only one creates it. An unwritable mark gives no advisory.
+func claimAdvisory(dir string, last int, now time.Time) bool {
+	mark := advisoryMark(dir, last+1)
+	f, err := os.OpenFile(mark, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	if os.Chtimes(mark, now, now) != nil {
+		return false
+	}
+	_ = os.Remove(advisoryMark(dir, last))
+	return true
 }
 
 func isSourceEdit(input map[string]any) bool {

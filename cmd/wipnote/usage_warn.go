@@ -14,6 +14,9 @@ func init() {
 	hooks.Limits = hooks.LimitSource{Now: func() time.Time { return usageNow() }, Hot: storedHotLimits}
 }
 
+// hookHistoryMax is the largest history a prompt or edit hook reads.
+const hookHistoryMax = 1 << 20
+
 // storedHotLimits reads the history once. A read error says nothing and only
 // reaches the hook error log.
 func storedHotLimits(projectDir string, now time.Time) []hooks.HotLimit {
@@ -21,7 +24,7 @@ func storedHotLimits(projectDir string, now time.Time) []hooks.HotLimit {
 	if thresholds.Warn <= 0 {
 		return nil
 	}
-	history, err := limits.DefaultStore().History()
+	history, err := limits.DefaultStore().HistoryWithin(hookHistoryMax)
 	if err != nil {
 		hooks.LogError("limits", "", err.Error())
 		return nil
