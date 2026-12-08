@@ -10,8 +10,11 @@ import (
 )
 
 const (
-	// stampFile's mtime is the last time a probe was started.
-	stampFile             = "refresh.stamp"
+	// stampFile's mtime is what the hook reads: when it last started a child,
+	// or the time a skipping child moved it back to.
+	stampFile = "refresh.stamp"
+	// attemptFile's mtime is the last probe attempt, set under the probe lock.
+	attemptFile           = "refresh.attempt"
 	defaultRefreshMinutes = 15
 )
 
@@ -31,11 +34,30 @@ func RefreshInterval(projectDir string) time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
-// Fresh reports a usage report younger than age.
-func (s *Store) Fresh(now time.Time, age time.Duration) (bool, error) {
+// ClaimAttempt decides whether an automatic probe is due, and records the
+// attempt when it is. The caller holds the probe lock. None is due while the
+// last attempt or the latest usage report is younger than age.
+func (s *Store) ClaimAttempt(now time.Time, age time.Duration) (bool, error) {
+	last, tried := s.mtime(attemptFile)
+	if !tried || now.Sub(last) >= age {
+		report, err := s.lastReport()
+		if err != nil {
+			return false, err
+		}
+		if report.IsZero() || now.Sub(report) >= age {
+			return true, s.touch(attemptFile, now)
+		}
+		last = report
+	}
+	// Move the hook's stamp back, so it starts a child again once last ages out.
+	return false, s.touch(stampFile, last)
+}
+
+// lastReport is when the latest usage report was taken, zero when none was.
+func (s *Store) lastReport() (time.Time, error) {
 	history, err := s.History()
 	if err != nil {
-		return false, err
+		return time.Time{}, err
 	}
 	var reports []Snapshot
 	for _, snap := range history {
@@ -43,25 +65,27 @@ func (s *Store) Fresh(now time.Time, age time.Duration) (bool, error) {
 			reports = append(reports, snap)
 		}
 	}
-	return len(reports) > 0 && now.Sub(newest(reports)) < age, nil
+	return newest(reports), nil
 }
 
-// MarkAttempt records that a probe starts now, so a failed one backs off.
-func (s *Store) MarkAttempt(now time.Time) error {
+// touch sets the mtime of the named empty file, creating it.
+func (s *Store) touch(name string, at time.Time) error {
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		return err
 	}
-	path := filepath.Join(s.Dir, stampFile)
+	path := filepath.Join(s.Dir, name)
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		return err
 	}
-	return os.Chtimes(path, now, now)
+	return os.Chtimes(path, at, at)
 }
 
-// attemptedWithin reports a probe started less than age ago.
-func (s *Store) attemptedWithin(now time.Time, age time.Duration) bool {
-	info, err := os.Stat(filepath.Join(s.Dir, stampFile))
-	return err == nil && now.Sub(info.ModTime()) < age
+func (s *Store) mtime(name string) (time.Time, bool) {
+	info, err := os.Stat(filepath.Join(s.Dir, name))
+	if err != nil {
+		return time.Time{}, false
+	}
+	return info.ModTime(), true
 }
 
 // Trigger starts a background refresh when one is due.
@@ -72,19 +96,18 @@ type Trigger struct {
 	Start    func() error // starts the refresh without waiting for it
 }
 
-// Run starts at most one refresh per interval, and none while a probe runs or
-// the latest usage report is younger than the interval.
+// Run starts at most one child per interval. It costs one stat when none is
+// due: snapshot age and the probe lock are the child's checks.
 func (t *Trigger) Run() (started bool, err error) {
 	now := t.Now()
-	if t.Interval <= 0 || t.Store.attemptedWithin(now, t.Interval) || t.Store.probeLocked(now) {
+	if t.Interval <= 0 {
 		return false, nil
 	}
-	fresh, err := t.Store.Fresh(now, t.Interval)
-	if err != nil || fresh {
-		return false, err
+	if at, ok := t.Store.mtime(stampFile); ok && now.Sub(at) < t.Interval {
+		return false, nil
 	}
 	// Stamp first: a start that fails must wait an interval too.
-	if err := t.Store.MarkAttempt(now); err != nil {
+	if err := t.Store.touch(stampFile, now); err != nil {
 		return false, err
 	}
 	if err := t.Start(); err != nil {

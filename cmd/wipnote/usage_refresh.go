@@ -35,11 +35,13 @@ stores one snapshot per meter in ~/.wipnote/usage and prints the meters. Run it
 inside a wipnote project: the delegation is recorded in that project's ledger.
 One probe runs at a time; a second call exits 0 at once.
 
-With --if-older, it prints nothing and skips the probe while the latest usage
-report is younger. It also does nothing inside a probe or a delegate worker.
-Claude Code hooks run it this way at session start and on each prompt, at most
-once per usage.refreshMinutes (default 15, 0 turns it off). Their output goes
-to ~/.wipnote/usage/refresh.log.`,
+With --if-older, it prints nothing and records no delegation. It skips the probe
+while the last attempt or the latest usage report is younger. It does nothing
+inside a probe or a delegate worker. The probe stops after 90 seconds. Each
+attempt adds one line to ~/.wipnote/usage/refresh.log.
+
+Claude Code hooks run it this way at session start and on prompts, about once
+per usage.refreshMinutes (default 15, 0 turns it off).`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -57,7 +59,7 @@ func refreshUsage(cmd *cobra.Command, auto bool, ifOlder time.Duration) error {
 		return nil
 	}
 	store := limits.DefaultStore()
-	unlock, ok, err := store.TryProbeLock(usageNow())
+	unlock, ok, err := store.TryProbeLock()
 	if err != nil {
 		return fmt.Errorf("lock usage refresh: %w", err)
 	}
@@ -69,13 +71,7 @@ func refreshUsage(cmd *cobra.Command, auto bool, ifOlder time.Duration) error {
 	}
 	defer unlock()
 	if auto {
-		// Checked under the lock: a probe may have just finished.
-		if fresh, err := store.Fresh(usageNow(), ifOlder); err != nil || fresh {
-			return err
-		}
-		if err := store.MarkAttempt(usageNow()); err != nil {
-			return err
-		}
+		return autoRefreshUsage(cmd.Context(), store, ifOlder)
 	}
 	snaps, err := probeUsage(cmd.Context(), cmd.ErrOrStderr())
 	if err != nil {
@@ -83,9 +79,6 @@ func refreshUsage(cmd *cobra.Command, auto bool, ifOlder time.Duration) error {
 	}
 	if err := store.Append(snaps...); err != nil {
 		return fmt.Errorf("store limit snapshots: %w", err)
-	}
-	if auto {
-		return nil
 	}
 	return printUsage(cmd.OutOrStdout(), "text")
 }

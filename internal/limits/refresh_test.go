@@ -46,9 +46,15 @@ func TestStaleSnapshotStartsExactlyOneRefresh(t *testing.T) {
 	}
 }
 
-func TestEmptyStoreStartsARefresh(t *testing.T) {
+// Point 4: the hook looks at its stamp only. An unreadable history, a fresh
+// report and a held lock are all left to the child.
+func TestHookTriggerReadsOnlyTheStamp(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "limits.jsonl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	starts := 0
-	tr := &Trigger{Store: NewStore(filepath.Join(t.TempDir(), "usage")), Interval: 15 * time.Minute,
+	tr := &Trigger{Store: NewStore(dir), Interval: 15 * time.Minute,
 		Now: func() time.Time { return refreshNow }, Start: func() error { starts++; return nil }}
 	run(t, tr)
 	if starts != 1 {
@@ -56,35 +62,58 @@ func TestEmptyStoreStartsARefresh(t *testing.T) {
 	}
 }
 
-func TestFreshSnapshotStartsNone(t *testing.T) {
-	tr, starts := triggerOn(t, 14*time.Minute)
-	run(t, tr)
-	if *starts != 0 {
-		t.Fatalf("starts %d, want 0", *starts)
+func claim(t *testing.T, s *Store, at time.Time) bool {
+	t.Helper()
+	due, err := s.ClaimAttempt(at, 15*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return due
+}
+
+// Point 3: the interval holds inside the child, under the probe lock.
+func TestClaimAttemptAllowsOneAttemptPerInterval(t *testing.T) {
+	s := NewStore(t.TempDir())
+	if !claim(t, s, refreshNow) {
+		t.Fatal("first attempt refused")
+	}
+	if claim(t, s, refreshNow.Add(14*time.Minute)) {
+		t.Fatal("second attempt inside the interval")
+	}
+	if !claim(t, s, refreshNow.Add(16*time.Minute)) {
+		t.Fatal("attempt after the interval refused")
 	}
 }
 
-func TestOnlyUsageReportsCountAsFresh(t *testing.T) {
-	tr, starts := triggerOn(t, time.Hour)
+func TestClaimAttemptCountsOnlyUsageReports(t *testing.T) {
+	tr, _ := triggerOn(t, time.Hour)
 	if err := tr.Store.Append(reading(SourceStatusLine, refreshNow, refreshNow.Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}
-	run(t, tr)
-	if *starts != 1 {
-		t.Fatalf("starts %d, want 1", *starts)
+	if !claim(t, tr.Store, refreshNow) {
+		t.Fatal("a status line row counted as a usage report")
 	}
 }
 
-func TestHeldLockStartsNone(t *testing.T) {
-	tr, starts := triggerOn(t, time.Hour)
-	unlock, ok, err := tr.Store.TryProbeLock(refreshNow.Add(-4 * time.Minute))
-	if err != nil || !ok {
-		t.Fatalf("lock ok %v err %v", ok, err)
-	}
-	defer unlock()
+// A skipped child moves the hook stamp back, so the next start comes when the
+// report ages out and not a whole interval later.
+func TestSkippedAttemptRetriesWhenTheReportAges(t *testing.T) {
+	tr, starts := triggerOn(t, 14*time.Minute)
+	now := refreshNow
+	tr.Now = func() time.Time { return now }
 	run(t, tr)
-	if *starts != 0 {
-		t.Fatalf("starts %d, want 0", *starts)
+	if claim(t, tr.Store, now) {
+		t.Fatal("probed a fresh report")
+	}
+	now = refreshNow.Add(30 * time.Second)
+	run(t, tr)
+	if *starts != 1 {
+		t.Fatalf("starts %d before the report aged, want 1", *starts)
+	}
+	now = refreshNow.Add(61 * time.Second)
+	run(t, tr)
+	if *starts != 2 {
+		t.Fatalf("starts %d after the report aged, want 2", *starts)
 	}
 }
 
@@ -114,34 +143,6 @@ func TestFailedProbeBacksOffOneInterval(t *testing.T) {
 	_, _ = tr.Run()
 	if starts != 2 {
 		t.Fatalf("starts %d after the interval, want 2", starts)
-	}
-}
-
-func TestProbeLockHeldThenStale(t *testing.T) {
-	s := NewStore(t.TempDir())
-	first, ok, err := s.TryProbeLock(refreshNow)
-	if err != nil || !ok {
-		t.Fatalf("first ok %v err %v", ok, err)
-	}
-	if _, ok, _ := s.TryProbeLock(refreshNow.Add(4 * time.Minute)); ok {
-		t.Fatal("held lock taken")
-	}
-	_, ok, _ = s.TryProbeLock(refreshNow.Add(6 * time.Minute))
-	if !ok {
-		t.Fatal("stale lock not taken")
-	}
-	first() // the dead holder must not free its successor's lock
-	if _, ok, _ := s.TryProbeLock(refreshNow.Add(7 * time.Minute)); ok {
-		t.Fatal("old holder released the new lock")
-	}
-}
-
-func TestProbeLockReleases(t *testing.T) {
-	s := NewStore(t.TempDir())
-	unlock, _, _ := s.TryProbeLock(refreshNow)
-	unlock()
-	if _, ok, _ := s.TryProbeLock(refreshNow); !ok {
-		t.Fatal("released lock still held")
 	}
 }
 
@@ -195,7 +196,7 @@ func TestAppendPrunesWindowsResetOver14DaysAgo(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(s.Dir)
 	for _, e := range entries {
-		if strings.Contains(e.Name(), ".tmp") || strings.HasSuffix(e.Name(), ".lock") {
+		if strings.Contains(e.Name(), ".tmp") || strings.HasSuffix(e.Name(), ".guard") {
 			t.Errorf("left behind %s", e.Name())
 		}
 	}

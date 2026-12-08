@@ -3,6 +3,8 @@
 # prints STUB_STDOUT (a stream-json fixture).
 printf '%s\n' "$@" > "${STUB_ARGV:-/dev/null}"
 [ -n "${STUB_ENV:-}" ] && env > "$STUB_ENV"
+# A hung claude with a child of its own, which writes STUB_HANG if it survives.
+if [ -n "${STUB_HANG:-}" ]; then (sleep 2; : > "$STUB_HANG") & sleep 30; fi
 [ -n "${STUB_STDOUT:-}" ] && cat "$STUB_STDOUT"
 # As a container worker's hooks would: its own session file in its run folder.
 if [ -n "${STUB_OWN_SESSION:-}" ] && [ -n "${WIPNOTE_DELEGATE_RUN:-}" ]; then

@@ -65,7 +65,7 @@ func TestUsageRefreshWithoutTheFlagIgnoresAge(t *testing.T) {
 
 func TestUsageRefreshExitsWhenTheLockIsHeld(t *testing.T) {
 	_, argvFile := usageProject(t)
-	unlock, ok, err := limits.DefaultStore().TryProbeLock(usageNow())
+	unlock, ok, err := limits.DefaultStore().TryProbeLock()
 	if err != nil || !ok {
 		t.Fatalf("lock %v %v", ok, err)
 	}
@@ -163,13 +163,6 @@ func TestHookStartsNone(t *testing.T) {
 			}
 			return "user-prompt"
 		},
-		"fresh": func(t *testing.T, _ string) string { storedUsage(t, time.Minute); return "user-prompt" },
-		"lock": func(t *testing.T, _ string) string {
-			if _, ok, err := limits.DefaultStore().TryProbeLock(usageNow()); !ok || err != nil {
-				t.Fatal(err)
-			}
-			return "user-prompt"
-		},
 	}
 	for name, arrange := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -204,7 +197,7 @@ func TestUsageStartDetachesWithoutWaiting(t *testing.T) {
 	tmp := t.TempDir()
 	done := filepath.Join(tmp, "done")
 	exe := filepath.Join(tmp, "fake-wipnote")
-	script := "#!/bin/sh\nsleep 2\necho \"$@\"\npwd -P\necho oops >&2\n: > " + done + "\n"
+	script := "#!/bin/sh\nsleep 2\necho noise\necho oops >&2\n{ echo \"$@\"; pwd -P; } > " + done + ".tmp\nmv " + done + ".tmp " + done + "\n"
 	if err := os.WriteFile(exe, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -222,10 +215,12 @@ func TestUsageStartDetachesWithoutWaiting(t *testing.T) {
 			t.Fatal("child never finished")
 		}
 	}
-	log, _ := os.ReadFile(filepath.Join(limits.DefaultStore().Dir, "refresh.log"))
+	got, _ := os.ReadFile(done)
 	real, _ := filepath.EvalSymlinks(dir)
-	want := "--project-dir " + dir + " usage refresh --if-older 15m0s\n" + real + "\noops\n"
-	if string(log) != want {
-		t.Fatalf("log %q, want %q", log, want)
+	if want := "--project-dir " + dir + " usage refresh --if-older 15m0s\n" + real + "\n"; string(got) != want {
+		t.Fatalf("child saw %q, want %q", got, want)
+	}
+	if probed(filepath.Join(limits.DefaultStore().Dir, "refresh.log")) {
+		t.Fatal("the child's raw output reached the log")
 	}
 }

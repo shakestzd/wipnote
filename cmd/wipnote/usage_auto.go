@@ -16,12 +16,9 @@ import (
 	"github.com/shakestzd/wipnote/internal/limits"
 )
 
-const (
-	// usageProbeEnv marks the probe's claude process, whose own hooks must
-	// not start a second probe.
-	usageProbeEnv = "WIPNOTE_USAGE_PROBE"
-	usageLogFile  = "refresh.log"
-)
+// usageProbeEnv marks the probe's claude process, whose own hooks must not
+// start a second probe.
+const usageProbeEnv = "WIPNOTE_USAGE_PROBE"
 
 // usageStart and usageExe are the process starter; tests replace them.
 var (
@@ -80,27 +77,16 @@ func refreshUsageFromHook(subcommand string, harness hooks.Harness, event *hooks
 	}
 }
 
-// startUsageRefresh starts the refresh detached and does not wait. Its output
-// goes to a log file, since an inherited pipe would hold the hook open. A test
-// binary is never started: it would rerun the test suite.
+// startUsageRefresh starts the refresh detached and does not wait. Its streams
+// go to the null device, since an inherited pipe would hold the hook open. A
+// test binary is never started: it would rerun the test suite.
 func startUsageRefresh(projectDir string, every time.Duration) error {
 	exe, err := usageExe()
 	if err != nil || strings.HasSuffix(filepath.Base(exe), ".test") {
 		return err
 	}
-	dir := limits.DefaultStore().Dir
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	log, err := os.OpenFile(filepath.Join(dir, usageLogFile),
-		os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer log.Close()
 	cmd := exec.Command(exe, "--project-dir", projectDir, "usage", "refresh", "--if-older", every.String())
 	cmd.Dir = projectDir
-	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = hooks.DetachAttr()
 	if err := cmd.Start(); err != nil {
 		return err
