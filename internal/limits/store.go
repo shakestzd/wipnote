@@ -22,7 +22,8 @@ const (
 	tailBytes = 64 << 10
 )
 
-// Store is the append-only snapshot history: one JSON object per line.
+// Store is the snapshot history: one JSON object per line. Writers append and
+// drop long-reset windows under a lock shared by every process.
 type Store struct{ Dir string }
 
 // NewStore is the store in dir.
@@ -33,7 +34,21 @@ func NewStore(dir string) *Store { return &Store{Dir: dir} }
 func DefaultStore() *Store { return NewStore(filepath.Join(paths.DataDir(), "usage")) }
 
 // Append adds the snapshots in one write, so concurrent writers do not mix lines.
+// It then prunes windows that reset long before the newest of them.
 func (s *Store) Append(snaps ...Snapshot) error {
+	if len(snaps) == 0 {
+		return nil
+	}
+	unlock, err := s.lockWrites()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return s.write(snaps)
+}
+
+// write appends and prunes; the caller holds the write lock.
+func (s *Store) write(snaps []Snapshot) error {
 	if len(snaps) == 0 {
 		return nil
 	}
@@ -45,20 +60,19 @@ func (s *Store) Append(snaps ...Snapshot) error {
 		}
 		buf.Write(append(line, '\n'))
 	}
-	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
-		return err
-	}
 	f, err := os.OpenFile(filepath.Join(s.Dir, historyFile), os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
 	data := buf.Bytes()
 	if torn(f) {
 		data = append([]byte{'\n'}, data...)
 	}
 	_, err = f.Write(data)
-	return err
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return s.prune(newest(snaps))
 }
 
 // torn reports a last line cut short, which the next line must not join.
@@ -75,6 +89,14 @@ func torn(f *os.File) bool {
 // AppendChanged appends the snapshots that differ from the last stored reading
 // of their meter and source, or come repeatAfter later.
 func (s *Store) AppendChanged(snaps ...Snapshot) error {
+	if len(snaps) == 0 {
+		return nil
+	}
+	unlock, err := s.lockWrites()
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	recent, err := s.read(tailBytes)
 	if err != nil {
 		return err
@@ -85,7 +107,7 @@ func (s *Store) AppendChanged(snaps ...Snapshot) error {
 			fresh = append(fresh, snap)
 		}
 	}
-	return s.Append(fresh...)
+	return s.write(fresh)
 }
 
 func repeats(history []Snapshot, s Snapshot) bool {
