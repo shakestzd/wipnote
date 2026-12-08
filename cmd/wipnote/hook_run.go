@@ -56,6 +56,7 @@ func runHookNamed(subcommand string, handler func(*hooks.CloudEvent) (*hooks.Hoo
 	}
 
 	hooks.TraceInvocation(subcommand, rawPayload, event)
+	refreshUsageFromHook(subcommand, harness, event)
 
 	result, err := handler(event)
 	if err != nil {

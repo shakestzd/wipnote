@@ -28,7 +28,10 @@ wipnote's estimates, from the first snapshot of the current window to the latest
 using its highest percent. They need snapshots at least 30 minutes apart.
 
 This command only reads. Snapshots come from 'wipnote usage refresh' and from
-the status line of delegate workers.`,
+the status line of delegate workers. Claude Code hooks refresh them about every
+15 minutes while a session is active. Set usage.refreshMinutes in the wipnote
+config to change that, or to 0 to turn it off. Windows that reset more than 14
+days ago are dropped.`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

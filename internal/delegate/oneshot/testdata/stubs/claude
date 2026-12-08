@@ -2,6 +2,7 @@
 # A stand-in for claude -p in delegate run tests: records its argv and
 # prints STUB_STDOUT (a stream-json fixture).
 printf '%s\n' "$@" > "${STUB_ARGV:-/dev/null}"
+[ -n "${STUB_ENV:-}" ] && env > "$STUB_ENV"
 [ -n "${STUB_STDOUT:-}" ] && cat "$STUB_STDOUT"
 # As a container worker's hooks would: its own session file in its run folder.
 if [ -n "${STUB_OWN_SESSION:-}" ] && [ -n "${WIPNOTE_DELEGATE_RUN:-}" ]; then

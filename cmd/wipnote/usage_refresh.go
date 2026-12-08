@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -25,25 +26,68 @@ import (
 var usageProbe = []string{"claude", "-p", "/usage", "--model", "haiku"}
 
 func usageRefreshCmd() *cobra.Command {
-	return &cobra.Command{
+	var ifOlder time.Duration
+	cmd := &cobra.Command{
 		Use:   "refresh",
 		Short: "Record the current limits with a Haiku one-shot of claude -p /usage",
 		Long: `Runs 'claude -p /usage --model haiku' as a recorded one-shot delegation,
 stores one snapshot per meter in ~/.wipnote/usage and prints the meters. Run it
-inside a wipnote project: the delegation is recorded in that project's ledger.`,
+inside a wipnote project: the delegation is recorded in that project's ledger.
+One probe runs at a time; a second call exits 0 at once.
+
+With --if-older, it prints nothing and skips the probe while the latest usage
+report is younger. It also does nothing inside a probe or a delegate worker.
+Claude Code hooks run it this way at session start and on each prompt, at most
+once per usage.refreshMinutes (default 15, 0 turns it off). Their output goes
+to ~/.wipnote/usage/refresh.log.`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			snaps, err := probeUsage(cmd.Context(), cmd.ErrOrStderr())
-			if err != nil {
-				return err
-			}
-			if err := limits.DefaultStore().Append(snaps...); err != nil {
-				return fmt.Errorf("store limit snapshots: %w", err)
-			}
-			return printUsage(cmd.OutOrStdout(), "text")
+			return refreshUsage(cmd, cmd.Flags().Changed("if-older"), ifOlder)
 		},
 	}
+	cmd.Flags().DurationVar(&ifOlder, "if-older", 0, "probe only when the latest usage report is at least this old")
+	return cmd
+}
+
+// refreshUsage probes and stores under the probe lock. auto is an --if-older
+// run, which stays silent whenever it has nothing to do.
+func refreshUsage(cmd *cobra.Command, auto bool, ifOlder time.Duration) error {
+	if auto && usageRefreshSuppressed() {
+		return nil
+	}
+	store := limits.DefaultStore()
+	unlock, ok, err := store.TryProbeLock(usageNow())
+	if err != nil {
+		return fmt.Errorf("lock usage refresh: %w", err)
+	}
+	if !ok {
+		if !auto {
+			fmt.Fprintln(cmd.ErrOrStderr(), "A usage refresh is already running.")
+		}
+		return nil
+	}
+	defer unlock()
+	if auto {
+		// Checked under the lock: a probe may have just finished.
+		if fresh, err := store.Fresh(usageNow(), ifOlder); err != nil || fresh {
+			return err
+		}
+		if err := store.MarkAttempt(usageNow()); err != nil {
+			return err
+		}
+	}
+	snaps, err := probeUsage(cmd.Context(), cmd.ErrOrStderr())
+	if err != nil {
+		return err
+	}
+	if err := store.Append(snaps...); err != nil {
+		return fmt.Errorf("store limit snapshots: %w", err)
+	}
+	if auto {
+		return nil
+	}
+	return printUsage(cmd.OutOrStdout(), "text")
 }
 
 // probeUsage runs the probe through the ledgered one-shot path, headless, and
@@ -61,6 +105,7 @@ func probeUsage(ctx context.Context, stderr io.Writer) ([]limits.Snapshot, error
 	cwd, _ := os.Getwd()
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	defer markProbeEnv()()
 	res, err := oneshot.Run(ctx, oneshot.Options{
 		Argv: usageProbe, Label: "usage probe", CallerSession: hooks.EnvSessionID(""), NoPane: true, Cwd: cwd, Root: projectDir,
 		Settings: oneshot.LoadSettings(projectDir, stderr), Store: store, Ledger: delegationledger.NewStore(wipnoteDir),
