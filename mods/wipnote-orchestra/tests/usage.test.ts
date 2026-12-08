@@ -30,9 +30,11 @@ const textOf = (spans: { text: string }[]) => spans.map(s => s.text).join('')
 
 test('parseUsage keeps the weekly_scoped meters only', async () => {
   expect(parseUsage(report([WEEKLY_ALL, FABLE]))).toEqual([
-    { scope: 'Fable', percent: 44, resetsAt: '2026-12-12T06:00:00Z', exhaustedAt: '2026-12-10T13:00:00Z' },
+    { scope: 'Fable', percent: 44, resetsAt: '2026-12-12T06:00:00Z', takenAt: '2026-12-07T13:59:00Z', exhaustedAt: '2026-12-10T13:00:00Z' },
   ])
-  expect(parseUsage(report([{ ...FABLE, projected_exhaustion: null }]))).toEqual([{ scope: 'Fable', percent: 44, resetsAt: '2026-12-12T06:00:00Z' }])
+  expect(parseUsage(report([{ ...FABLE, projected_exhaustion: null }]))).toEqual([
+    { scope: 'Fable', percent: 44, resetsAt: '2026-12-12T06:00:00Z', takenAt: '2026-12-07T13:59:00Z' },
+  ])
 })
 
 test('parseUsage finds nothing with no scoped meter, another schema or malformed output', async () => {
@@ -50,6 +52,31 @@ test('parseUsage finds nothing with no scoped meter, another schema or malformed
     'Error: unknown command "usage" for "wipnote"',
   ]
   for (const stdout of none) expect(parseUsage(stdout)).toEqual([])
+})
+
+test('parseUsage keeps a percent from 0 to 100 and drops any other meter', async () => {
+  const percents = (stdout: string) => parseUsage(stdout).map(m => m.percent)
+  expect(percents(report([0, 44.6, 100, -1, -0.1, 100.1, 4400].map(percent => ({ ...FABLE, percent }))))).toEqual([0, 44.6, 100])
+  // JSON.parse reads an overflowing literal as Infinity.
+  expect(percents(report([FABLE]).replace('"percent":44', '"percent":1e999'))).toEqual([])
+  expect(textOf(scopedSpans([{ scope: 'Fable', percent: 44.6 }], NOW))).toBe('   7d Fable 45%')
+})
+
+test('a reading older than 30 minutes says its age in dim text', async () => {
+  const taken = (takenAt: string) => scopedSpans([{ scope: 'Fable', percent: 44, takenAt }], NOW)
+  expect(textOf(taken('2026-12-07T13:30:00Z'))).toBe('   7d Fable 44%')
+  expect(textOf(taken('2026-12-07T13:29:00Z'))).toBe('   7d Fable 44% (31m ago)')
+  expect(textOf(taken('2026-12-07T12:00:00Z'))).toBe('   7d Fable 44% (2h ago)')
+  expect(textOf(taken('2026-12-04T13:00:00Z'))).toBe('   7d Fable 44% (3d ago)')
+  expect(textOf(taken('yesterday'))).toBe('   7d Fable 44%')
+  expect(taken('2026-12-07T12:00:00Z').find(s => s.text === ' (2h ago)')?.dim).toBe(true)
+})
+
+test('a meter whose reset has passed is hidden', async () => {
+  const resetting = (resetsAt: string) => textOf(scopedSpans([{ scope: 'Fable', percent: 44, resetsAt }], NOW))
+  expect(resetting('2026-12-07T13:59:00Z')).toBe('')
+  expect(resetting('2026-12-07T14:00:00Z')).toBe('')
+  expect(resetting('2026-12-07T14:01:00Z')).toBe('   7d Fable 44% resets 9:01 AM')
 })
 
 test('a scoped meter reads as 7d, scope, percent, reset and projected run-out in the local zone', async () => {

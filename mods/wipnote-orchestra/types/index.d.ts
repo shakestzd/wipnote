@@ -25,7 +25,7 @@ export type Tally = { done: number; failed: number }
 export type Limit = { kind: string; percentUsed: number; resetsAt?: string }
 
 /** One per-model weekly meter from `wipnote usage --format json`. */
-export type ScopedMeter = { scope: string; percent: number; resetsAt?: string; exhaustedAt?: string }
+export type ScopedMeter = { scope: string; percent: number; resetsAt?: string; takenAt?: string; exhaustedAt?: string }
 
 export type PromptInfo = {
   dir: string

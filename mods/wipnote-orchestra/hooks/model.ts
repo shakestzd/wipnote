@@ -369,11 +369,14 @@ export function dayTime(ms: number, zone: string = TIME_ZONE): string {
   return `${day} ${localTime(ms, zone)}`
 }
 
-/** When a window resets, in the person's zone: the time today, else the weekday and time. */
+/** The calendar date of `ms` in `zone`, for telling two instants' days apart. */
+const dateIn = (ms: number, zone: string): string => new Intl.DateTimeFormat('en-US', { timeZone: zone, dateStyle: 'short' }).format(ms)
+
+/** When a window resets, in the person's zone: the time on today's date, else the weekday and time. */
 export function resetLabel(iso: string, now: number, zone: string = TIME_ZONE): string {
   const at = Date.parse(iso)
   if (Number.isNaN(at)) return ''
-  return at - now < 20 * 3600_000 ? localTime(at, zone) : dayTime(at, zone)
+  return dateIn(at, zone) === dateIn(now, zone) ? localTime(at, zone) : dayTime(at, zone)
 }
 
 /** The usage-limits row: each window's used share, colored by how close it is, and when it resets. */
