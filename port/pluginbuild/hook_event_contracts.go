@@ -68,6 +68,10 @@ var hookEventContractSpecs = map[string]hookEventContractSpec{
 		Classification: AdditiveControlling,
 		Note:           "CC reads JSON HookResult; hookSpecificOutput.additionalContext is injected into context. Safe to register observe-only.",
 	},
+	"PostModelSwitch": {
+		Classification: AdditiveControlling,
+		Note:           "CC reads JSON additionalContext; the model has already switched, so it cannot block. Safe to register observe-only.",
+	},
 	"UserPromptSubmit": {
 		Classification: AdditiveControlling,
 		Note:           "CC reads JSON HookResult; additionalContext is prepended to the user message. Safe to register observe-only.",

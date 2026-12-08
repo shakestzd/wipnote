@@ -177,6 +177,12 @@ var hookEventNameSpecs = []hookEventNameSpec{
 		Harnesses:  map[string]string{"claude": "PostCompact", "codex": "PostCompact"},
 	},
 	{
+		Name:       "PostModelSwitch",
+		DocURL:     "https://code.claude.com/docs/en/hooks#postmodelswitch",
+		Provenance: "Claude Code hooks doc, read 2026-12-08: requires 2.1.251; input from_model and to_model.",
+		Harnesses:  map[string]string{"claude": "PostModelSwitch"},
+	},
+	{
 		Name:       "PostToolUseFailure",
 		DocURL:     "https://code.claude.com/docs/en/hooks",
 		Provenance: "Claude Code hooks doc. Absent from Codex 0.147.0's 11-event enum and from agy v1.0.8.",

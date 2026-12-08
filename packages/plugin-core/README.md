@@ -104,6 +104,7 @@ edit the manifest.
 | `ConfigChange` | `config-change` | x |  |  | timeout 15s, async |
 | `PreCompact` | `pre-compact` | x | x |  | timeout 15s |
 | `PostCompact` | `post-compact` | x | x |  | timeout 15s |
+| `PostModelSwitch` | `post-model-switch` | x |  |  | timeout 10s |
 
 ## Recipes
 

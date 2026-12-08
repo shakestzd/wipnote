@@ -86,6 +86,9 @@ type CloudEvent struct {
 	ScratchpadDir string `json:"scratchpad_dir"`
 	Model         string `json:"model"`
 
+	// PostModelSwitch
+	ToModel string `json:"to_model"`
+
 	// SessionEnd
 	Reason   string `json:"reason"` // prompt_input_exit, interrupt, etc.
 	ExitCode int    `json:"exit_code"`

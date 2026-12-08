@@ -1,5 +1,7 @@
 package hooks
 
+import "os"
+
 // Work-item, research and YOLO steps of the PreToolUse guard pipeline.
 //
 // The work-item and research guards are required regardless of YOLO mode;
@@ -134,10 +136,17 @@ func guardYoloSession(st *preToolState) *guardOutcome {
 		return block(warn)
 	}
 
-	// Warn (not block) when the orchestrator writes directly instead of
-	// delegating to a subagent (bug-06627817).
-	if warn := checkYoloOrchestratorWriteGuard(event, ctx.IsSubagent); warn != "" {
-		debugLog(ctx.ProjectDir, "[wipnote] YOLO orchestrator write warning: %s", warn)
-	}
+	st.adviseDirectWrite()
 	return nil
+}
+
+// adviseDirectWrite tells the agent, once per session, that the orchestrator
+// writes directly instead of delegating (bug-06627817, feat-033fec2e). A
+// delegate worker is meant to write, so it hears nothing.
+func (st *preToolState) adviseDirectWrite() {
+	warn := checkYoloOrchestratorWriteGuard(st.event, st.ctx.IsSubagent)
+	if warn != "" && os.Getenv(DelegateRunEnv) == "" &&
+		claimSessionOnce(st.ctx.HgDir, st.ctx.SessionID, "yolo-orchestrator-write") {
+		st.orchestratorWriteAdvisory = warn
+	}
 }

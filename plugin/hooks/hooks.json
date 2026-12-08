@@ -350,6 +350,22 @@
           }
         ]
       }
+    ],
+    "PostModelSwitch": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "wipnote",
+            "args": [
+              "hook",
+              "post-model-switch"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

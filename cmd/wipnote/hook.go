@@ -85,6 +85,7 @@ Usage in hooks.json:
 		hookSubcmd("config-change", "Handle ConfigChange event — persist permission_mode to session metadata", continueResult, hooks.ConfigChange),
 		hookPreCompactCmd(),
 		hookSubcmdWithProject("post-compact", "Handle PostCompact event — record the compaction summary on the session", emptyResult, hooks.PostCompact),
+		hookSubcmd("post-model-switch", "Handle PostModelSwitch event — record the session's model", emptyResult, hooks.PostModelSwitch),
 		hookSubcmdWithProject("exit-plan-mode", "Handle ExitPlanMode event — convert markdown plan to CRISPI YAML", continueResult, handleExitPlanMode),
 	)
 	return cmd

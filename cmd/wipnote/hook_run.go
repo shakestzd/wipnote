@@ -90,6 +90,8 @@ func runHookNamed(subcommand string, handler func(*hooks.CloudEvent) (*hooks.Hoo
 		return hooks.WriteResultForHarnessEvent(harness, hookEventNameForResponse(subcommand, event), blocked)
 	}
 
+	hooks.AddLimitWarning(subcommand, harness, event, result)
+
 	projectDir := hooks.ResolveProjectDir(event.CWD, event.SessionID)
 	hookName := subcommand
 	hooks.LogTimed(projectDir, "runHook", map[string]string{

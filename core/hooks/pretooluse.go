@@ -50,6 +50,8 @@ type preToolState struct {
 	orchestrationResearchAdvisory string
 	orchestratorAdvice            string
 	researchDispatchAdvisory      string
+	orchestratorWriteAdvisory     string
+	limitAdvisory                 string
 	researchAdvice                []string
 
 	subagentGrace bool
@@ -94,6 +96,8 @@ func preToolUseGuards() []preToolGuard {
 		{"yolo-bash-research", guardYoloBashResearch},
 		{"yolo-worktree", guardYoloWorktree},
 		{"yolo-session", guardYoloSession},
+		// Last, so a blocked call does not use up the advisory's throttle.
+		{"limit-advisory", guardLimitAdvisory},
 	}
 }
 
@@ -137,6 +141,8 @@ func (st *preToolState) recordAndAllow() (*HookResult, error) {
 		appendAdditionalContext(result, st.researchDispatchAdvisory)
 		appendAdditionalContext(result, st.orchestratorAdvice)
 		appendAdditionalContext(result, strings.Join(st.researchAdvice, "\n"))
+		appendAdditionalContext(result, st.orchestratorWriteAdvisory)
+		appendAdditionalContext(result, st.limitAdvisory)
 	}
 	return result, err
 }

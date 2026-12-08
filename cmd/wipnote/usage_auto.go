@@ -18,7 +18,7 @@ import (
 
 // usageProbeEnv marks the probe's claude process, whose own hooks must not
 // start a second probe.
-const usageProbeEnv = "WIPNOTE_USAGE_PROBE"
+const usageProbeEnv = hooks.UsageProbeEnv
 
 // usageStart and usageExe are the process starter; tests replace them.
 var (

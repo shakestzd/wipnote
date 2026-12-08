@@ -31,7 +31,11 @@ This command only reads. Snapshots come from 'wipnote usage refresh' and from
 the status line of delegate workers. Claude Code hooks refresh them about every
 15 minutes while a session is active. Set usage.refreshMinutes in the wipnote
 config to change that, or to 0 to turn it off. Windows that reset more than 14
-days ago are dropped.`,
+days ago are dropped.
+
+Claude Code sessions are warned when a limit reaches usage.warnPercent (default
+70) or is projected to run out. usage.criticalPercent (default 90) raises the
+level. Set usage.warnPercent to 0 to turn the warnings off.`,
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {

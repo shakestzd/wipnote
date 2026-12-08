@@ -28,6 +28,7 @@ func TestPreToolUse_GuardOrder(t *testing.T) {
 		"yolo-bash-research",
 		"yolo-worktree",
 		"yolo-session",
+		"limit-advisory",
 	}
 	var got []string
 	for _, g := range preToolUseGuards() {
