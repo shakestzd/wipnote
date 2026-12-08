@@ -15,7 +15,7 @@ type Report struct {
 	Meters      []Meter   `json:"meters"`
 }
 
-// Meter is the newest reading of one (provider, kind, scope) and its burn.
+// Meter is the current reading of one (provider, kind, scope) and its burn.
 type Meter struct {
 	Provider            string     `json:"provider"`
 	Kind                string     `json:"kind"`
@@ -33,9 +33,13 @@ type meterID struct{ provider, kind, scope string }
 
 func (s Snapshot) meter() meterID { return meterID{s.Provider, s.Kind, s.Scope} }
 
+// minSpan is the shortest stretch of readings a burn rate is read from: over
+// a few minutes one percent step looks like a very steep burn.
+const minSpan = 30 * time.Minute
+
 var kindOrder = map[string]int{KindFiveHour: 0, KindWeeklyAll: 1, KindWeeklyScoped: 2, KindSpendLimit: 3}
 
-// BuildReport gives one meter per (provider, kind, scope) whose newest window
+// BuildReport gives one meter per (provider, kind, scope) with a window that
 // has not reset at now.
 func BuildReport(history []Snapshot, now time.Time) Report {
 	byMeter := map[meterID][]Snapshot{}
@@ -54,36 +58,45 @@ func BuildReport(history []Snapshot, now time.Time) Report {
 	return r
 }
 
-// meterOf reads one meter's snapshots. The slope runs from the oldest to the
-// newest snapshot of the newest one's window.
+// meterOf reads one meter's snapshots. The current window is the latest reset,
+// not the latest capture. A meter never falls within a window, so a lower
+// reading is stale: the meter is the earliest reading at the highest percent.
 func meterOf(snaps []Snapshot) Meter {
-	byTaken := func(a, b Snapshot) int { return a.TakenAt.Compare(b.TakenAt) }
-	slices.SortStableFunc(snaps, byTaken)
-	last := snaps[len(snaps)-1]
-	first := snaps[slices.IndexFunc(snaps, func(s Snapshot) bool { return s.ResetsAt.Equal(last.ResetsAt) })]
-	m := Meter{Provider: last.Provider, Kind: last.Kind, Scope: last.Scope, Percent: last.Percent,
-		ResetsAt: last.ResetsAt, TakenAt: last.TakenAt, Source: last.Source, Provenance: last.Provenance}
-	m.BurnPerHour, m.ProjectedExhaustion = project(first, last)
+	slices.SortStableFunc(snaps, func(a, b Snapshot) int {
+		return cmp.Or(a.ResetsAt.Compare(b.ResetsAt), a.TakenAt.Compare(b.TakenAt))
+	})
+	newest := snaps[len(snaps)-1]
+	window := snaps[slices.IndexFunc(snaps, func(s Snapshot) bool { return s.ResetsAt.Equal(newest.ResetsAt) }):]
+	first, top := window[0], window[0]
+	for _, s := range window {
+		if s.Percent > top.Percent {
+			top = s
+		}
+	}
+	m := Meter{Provider: top.Provider, Kind: top.Kind, Scope: top.Scope, Percent: top.Percent,
+		ResetsAt: top.ResetsAt, TakenAt: top.TakenAt, Source: top.Source, Provenance: top.Provenance}
+	if newest.TakenAt.Sub(first.TakenAt) >= minSpan {
+		m.BurnPerHour, m.ProjectedExhaustion = project(first, top)
+	}
 	return m
 }
 
-// project returns the percent burned per hour and when the meter reaches 100.
-// The burn is nil without two readings apart in time. The exhaustion time is
-// also nil when nothing is burning or the window resets first.
-func project(first, last Snapshot) (*float64, *time.Time) {
-	hours := last.TakenAt.Sub(first.TakenAt).Hours()
-	if hours <= 0 {
-		return nil, nil
+// project returns the percent burned per hour from first to top and when the
+// meter reaches 100. A meter that has not risen burns nothing. The exhaustion
+// time is nil when nothing is burning or the window resets first.
+func project(first, top Snapshot) (*float64, *time.Time) {
+	var rate float64
+	if hours := top.TakenAt.Sub(first.TakenAt).Hours(); hours > 0 {
+		rate = (top.Percent - first.Percent) / hours
 	}
-	rate := math.Max(0, (last.Percent-first.Percent)/hours)
 	shown := math.Round(rate*100) / 100
-	if rate == 0 {
+	if rate <= 0 {
 		return &shown, nil
 	}
-	left := math.Max(0, 100-last.Percent) / rate
-	if left > last.ResetsAt.Sub(last.TakenAt).Hours() {
+	left := math.Max(0, 100-top.Percent) / rate
+	if left > top.ResetsAt.Sub(top.TakenAt).Hours() {
 		return &shown, nil
 	}
-	end := last.TakenAt.Add(time.Duration(left * float64(time.Hour))).Round(time.Second)
+	end := top.TakenAt.Add(time.Duration(left * float64(time.Hour))).Round(time.Second)
 	return &shown, &end
 }

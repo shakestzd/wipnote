@@ -11,7 +11,7 @@ import (
 type reportLine struct {
 	UsageReport struct {
 		RateLimits struct {
-			Limits []reportLimit `json:"limits"`
+			Limits []json.RawMessage `json:"limits"`
 		} `json:"rate_limits"`
 	} `json:"usage_report"`
 }
@@ -36,7 +36,7 @@ var reportKinds = map[string]string{
 
 // ParseUsageReport reads the stream-json log of `claude -p /usage` and returns
 // one snapshot per meter in its structured usage report. A meter of an unknown
-// kind, or without a percent or reset time, is left out.
+// kind, or without a readable percent and reset time, is left out.
 func ParseUsageReport(log io.Reader, taken time.Time) ([]Snapshot, error) {
 	var out []Snapshot
 	r := bufio.NewReader(log)
@@ -61,9 +61,15 @@ func ParseUsageReport(log io.Reader, taken time.Time) ([]Snapshot, error) {
 	return out, nil
 }
 
-func reportSnapshots(limits []reportLimit, taken time.Time) []Snapshot {
+// reportSnapshots parses each limit on its own, so one bad value does not
+// drop the others.
+func reportSnapshots(limits []json.RawMessage, taken time.Time) []Snapshot {
 	var out []Snapshot
-	for _, l := range limits {
+	for _, raw := range limits {
+		var l reportLimit
+		if json.Unmarshal(raw, &l) != nil {
+			continue
+		}
 		kind, known := reportKinds[l.Kind]
 		if !known || l.Percent == nil || l.ResetsAt == nil {
 			continue

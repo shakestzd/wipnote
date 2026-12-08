@@ -24,7 +24,8 @@ func usageCmd() *cobra.Command {
 		Long: `Shows each limit meter from the snapshots stored in ~/.wipnote/usage: percent
 used, reset time, burn per hour and when the meter would reach 100% before it
 resets. Percent and reset time are Anthropic's figures. Burn and exhaustion are
-wipnote's estimates from the oldest and newest snapshot of the current window.
+wipnote's estimates, from the first snapshot of the current window to the first
+one at its highest percent. They need snapshots at least 30 minutes apart.
 
 This command only reads. Snapshots come from 'wipnote usage refresh' and from
 the status line of delegate workers.`,
@@ -52,11 +53,13 @@ func printUsage(w io.Writer, format string) error {
 		return json.NewEncoder(w).Encode(report)
 	}
 	if len(report.Meters) == 0 {
-		fmt.Fprintln(w, "No current limit snapshots. Run 'wipnote usage refresh'.")
-		return nil
+		_, err = fmt.Fprintln(w, "No current limit snapshots. Run 'wipnote usage refresh'.")
+		return err
 	}
 	for _, m := range report.Meters {
-		fmt.Fprintln(w, meterLine(m))
+		if _, err := fmt.Fprintln(w, meterLine(m)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
