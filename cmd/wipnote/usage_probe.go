@@ -39,8 +39,8 @@ func autoRefreshUsage(ctx context.Context, store *limits.Store, ifOlder time.Dur
 	return errors.Join(err, store.LogAttempt(usageNow(), outcome))
 }
 
-// probeUsageDirect runs the probe argv and parses its output in memory. The
-// whole process group dies at the deadline.
+// probeUsageDirect runs the probe argv and parses its output in memory. Its
+// process group dies at the deadline, and again once claude has exited.
 func probeUsageDirect(ctx context.Context) ([]limits.Snapshot, error) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -49,13 +49,15 @@ func probeUsageDirect(ctx context.Context) ([]limits.Snapshot, error) {
 	args := append([]string{"--output-format", "stream-json", "--verbose"}, usageProbe[1:]...)
 	cmd := exec.CommandContext(ctx, usageProbe[0], args...)
 	cmd.Env = launcher.AppendOrReplaceEnv(os.Environ(), usageProbeEnv+"=1", headlessHookEnv+"=1")
-	killGroupOnCancel(cmd)
+	// A child that outlives claude is past the reach of the context's cancel.
+	defer killGroupOnCancel(cmd)()
 	cmd.WaitDelay = 2 * time.Second
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("usage probe: %w", ctx.Err())
 	}
-	if err != nil {
+	// ErrWaitDelay means claude exited 0 and a child still held its output.
+	if err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return nil, fmt.Errorf("usage probe: claude: %w", err)
 	}
 	return limits.ParseUsageReport(bytes.NewReader(out), usageNow())

@@ -6,6 +6,13 @@ printf '%s\n' "$@" > "${STUB_ARGV:-/dev/null}"
 # A hung claude with a child of its own, which writes STUB_HANG if it survives.
 if [ -n "${STUB_HANG:-}" ]; then (sleep 2; : > "$STUB_HANG") & sleep 30; fi
 [ -n "${STUB_STDOUT:-}" ] && cat "$STUB_STDOUT"
+# A claude that leaves a child behind and writes its pid to STUB_ORPHAN. The
+# child holds stdout unless STUB_ORPHAN_QUIET. STUB_ORPHAN_WAIT keeps claude up.
+if [ -n "${STUB_ORPHAN:-}" ]; then
+  if [ -n "${STUB_ORPHAN_QUIET:-}" ]; then sleep 30 >/dev/null 2>&1 & else sleep 30 & fi
+  echo $! > "$STUB_ORPHAN.tmp" && mv "$STUB_ORPHAN.tmp" "$STUB_ORPHAN"
+  [ -n "${STUB_ORPHAN_WAIT:-}" ] && wait
+fi
 # As a container worker's hooks would: its own session file in its run folder.
 if [ -n "${STUB_OWN_SESSION:-}" ] && [ -n "${WIPNOTE_DELEGATE_RUN:-}" ]; then
   printf '{"v":1,"session_id":"%s","harness":"claude","started_at":"2026-10-27T09:00:00Z","ended_at":"2026-10-27T10:00:00Z"}\n' \
