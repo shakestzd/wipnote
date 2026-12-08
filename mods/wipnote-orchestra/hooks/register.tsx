@@ -52,6 +52,7 @@ import {
 import { drawRunsPane, PANE_ID } from './runspane'
 import type { SwapState } from './swap'
 import { swapSeen, swapStarted } from './swap'
+import { parseUsage, USAGE_ARGV, USAGE_EVERY_TICKS } from './usage'
 import type { WorkView } from './workview'
 import { parseStatusCounts, viewOf } from './workview'
 
@@ -74,6 +75,7 @@ const opened = atom({ plugin: 'wipnote-orchestra', key: 'runsOpen' } as const, [
 const details = atom({ plugin: 'wipnote-orchestra', key: 'runDetails' } as const, {})
 const questions = atom({ plugin: 'wipnote-orchestra', key: 'questions' } as const, null)
 const refs = atom({ plugin: 'wipnote-orchestra', key: 'refs' } as const, {})
+const scoped = atom({ plugin: 'wipnote-orchestra', key: 'scoped' } as const, [])
 // An item's open questions, as card lines; a failed read keeps the last ones.
 const cardQuestions = atom({ plugin: 'wipnote-orchestra', key: 'cardQuestions' } as const, {})
 
@@ -99,6 +101,12 @@ async function wipnoteJSON($: EngineInterface, argv: string[]): Promise<CliResul
   } catch {
     return cliResult(undefined)
   }
+}
+
+/** The per-model weekly meters. A failed read clears them: an old figure would read as current. */
+async function refreshUsage($: EngineInterface) {
+  const report = await wipnoteJSON($, USAGE_ARGV)
+  await update($, scoped, () => (report.ok ? parseUsage(report.stdout) : []))
 }
 
 // Overlapping lookups finish in any order. Each one takes a ticket, and only
@@ -287,7 +295,7 @@ async function checkSwap($: EngineInterface, swap: SwapState) {
 }
 
 async function bandData($: EngineInterface, zone: string, view: WorkView): Promise<BandData> {
-  const [info, rows, ended, work, known, doing, delegated, at, total, asked] = await Promise.all([
+  const [info, rows, ended, work, known, doing, delegated, at, total, asked, meters] = await Promise.all([
     read($, prompt),
     read($, agents),
     read($, tally),
@@ -298,9 +306,11 @@ async function bandData($: EngineInterface, zone: string, view: WorkView): Promi
     read($, now),
     read($, counts),
     read($, questions),
+    read($, scoped),
   ])
   return {
     info,
+    scoped: meters,
     rows,
     tally: ended,
     keepMs: KEEP_DONE_MS,
@@ -347,6 +357,7 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
     swapStarted(swap, await sessionId($))
     void refreshClaim($).catch(() => undefined)
     void hydrate($).catch(() => undefined)
+    void refreshUsage($).catch(() => undefined)
     const started = await $.clock.now()
     await update($, now, () => started)
     resetRunsProject()
@@ -357,6 +368,8 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
       void checkSwap($, swap).catch(() => undefined) // a swap session.end did not see
       void tick($, n, pending).catch(() => undefined)
       void refreshRuns($, n).catch(() => undefined)
+      // Beside tick, not inside it: a step of tick that fails would skip this slow poll for 5 more minutes.
+      if (n % USAGE_EVERY_TICKS === 0) void refreshUsage($).catch(() => undefined)
     })
     return next(e)
   })

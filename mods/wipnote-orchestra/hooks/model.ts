@@ -360,14 +360,20 @@ export function clip(text: string, max: number): string {
 
 const LIMIT_LABELS: Record<string, string> = { five_hour: '5h', seven_day: '7d', spend_limit: 'spend' }
 
+/** The used share's colour: green, amber from 50%, red from 80%. */
+export const usageColor = (pct: number): string => (pct >= 80 ? '#d70000' : pct >= 50 ? '#d7af00' : '#5faf00')
+
+/** `Fri 3:00 PM` in `zone`. */
+export function dayTime(ms: number, zone: string = TIME_ZONE): string {
+  const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short' }).format(ms)
+  return `${day} ${localTime(ms, zone)}`
+}
+
 /** When a window resets, in the person's zone: the time today, else the weekday and time. */
 export function resetLabel(iso: string, now: number, zone: string = TIME_ZONE): string {
   const at = Date.parse(iso)
   if (Number.isNaN(at)) return ''
-  const time = localTime(at, zone)
-  if (at - now < 20 * 3600_000) return time
-  const day = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short' }).format(at)
-  return `${day} ${time}`
+  return at - now < 20 * 3600_000 ? localTime(at, zone) : dayTime(at, zone)
 }
 
 /** The usage-limits row: each window's used share, colored by how close it is, and when it resets. */
@@ -376,11 +382,10 @@ export function limitSpans(limits: readonly Limit[], now: number, zone: string =
   const spans: Span[] = [{ text: ' \uF0E4 ', dim: true }]
   limits.forEach((limit, i) => {
     const pct = Math.round(limit.percentUsed)
-    const color = pct >= 80 ? '#d70000' : pct >= 50 ? '#d7af00' : '#5faf00'
     const reset = limit.resetsAt === undefined ? '' : resetLabel(limit.resetsAt, now, zone)
     if (i > 0) spans.push({ text: '   ' })
     spans.push({ text: `${LIMIT_LABELS[limit.kind] ?? limit.kind} `, dim: true })
-    spans.push({ text: `${pct}%`, color, bold: true })
+    spans.push({ text: `${pct}%`, color: usageColor(pct), bold: true })
     if (reset !== '') spans.push({ text: ` resets ${reset}`, dim: true })
   })
   return spans
