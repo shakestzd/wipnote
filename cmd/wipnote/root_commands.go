@@ -149,6 +149,7 @@ func devCommands() []cliinternal.GroupedCommand {
 		agentInitCmd(),
 		shCmd(),
 		delegateCmd(),
+		usageCmd(),
 		wrapperRunCmd(),
 	)
 }

@@ -1,0 +1,81 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/shakestzd/wipnote/internal/limits"
+)
+
+// usageNow is the clock; tests replace it.
+var usageNow = time.Now
+
+// usageCmd is `wipnote usage`: the account's subscription limits as last
+// recorded. It never starts a probe; `usage refresh` does.
+func usageCmd() *cobra.Command {
+	var format string
+	cmd := &cobra.Command{
+		Use:   "usage",
+		Short: "Show subscription limit use, burn rate and projected exhaustion",
+		Long: `Shows each limit meter from the snapshots stored in ~/.wipnote/usage: percent
+used, reset time, burn per hour and when the meter would reach 100% before it
+resets. Percent and reset time are Anthropic's figures. Burn and exhaustion are
+wipnote's estimates from the oldest and newest snapshot of the current window.
+
+This command only reads. Snapshots come from 'wipnote usage refresh' and from
+the status line of delegate workers.`,
+		Args:         cobra.NoArgs,
+		SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if format != "text" && format != "json" {
+				return fmt.Errorf("unknown --format %q: use text or json", format)
+			}
+			return printUsage(cmd.OutOrStdout(), format)
+		},
+	}
+	cmd.Flags().StringVar(&format, "format", "text", "output format: text or json")
+	cmd.AddCommand(usageRefreshCmd())
+	return cmd
+}
+
+func printUsage(w io.Writer, format string) error {
+	history, err := limits.DefaultStore().History()
+	if err != nil {
+		return fmt.Errorf("read limit history: %w", err)
+	}
+	report := limits.BuildReport(history, usageNow())
+	if format == "json" {
+		return json.NewEncoder(w).Encode(report)
+	}
+	if len(report.Meters) == 0 {
+		fmt.Fprintln(w, "No current limit snapshots. Run 'wipnote usage refresh'.")
+		return nil
+	}
+	for _, m := range report.Meters {
+		fmt.Fprintln(w, meterLine(m))
+	}
+	return nil
+}
+
+// meterLine is one meter's text line, each figure labelled official or estimate.
+func meterLine(m limits.Meter) string {
+	const layout = "2006-01-02 15:04Z"
+	name := m.Provider + " " + m.Kind
+	if m.Scope != "" {
+		name += " " + m.Scope
+	}
+	burn, end := "burn unknown", "exhaustion unknown"
+	if m.BurnPerHour != nil {
+		burn = fmt.Sprintf("burn %.2f%%/h (estimate)", *m.BurnPerHour)
+		end = "no exhaustion before reset (estimate)"
+	}
+	if m.ProjectedExhaustion != nil {
+		end = "exhaustion " + m.ProjectedExhaustion.UTC().Format(layout) + " (estimate)"
+	}
+	return fmt.Sprintf("%s: %g%% (%s), resets %s (%s), %s, %s", name, m.Percent, m.Provenance,
+		m.ResetsAt.UTC().Format(layout), m.Provenance, burn, end)
+}
