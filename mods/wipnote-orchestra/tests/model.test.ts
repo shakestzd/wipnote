@@ -179,5 +179,17 @@ test('the timeZone option sets the zone, and an unknown zone falls back to US Ea
   expect(zoneOf(undefined)).toBe('America/New_York')
   expect(localTime(Date.UTC(2026, 9, 18, 22, 28), 'UTC')).toBe('10:28 PM')
   const spans = limitSpans([{ kind: 'five_hour', percentUsed: 10, resetsAt: '2026-10-19T01:40:00Z' }], Date.UTC(2026, 9, 18, 23, 37), 'UTC')
-  expect(spans.map(s => s.text).join('')).toBe(' \uF0E4 5h 10% resets 1:40 AM')
+  expect(spans.map(s => s.text).join('')).toBe(' \uF0E4 5h 10% resets Mon 1:40 AM')
+})
+
+test('a reset on another calendar date in the zone shows its weekday, however near', async () => {
+  const row = (now: string, resetsAt: string, zone?: string) =>
+    limitSpans([{ kind: 'five_hour', percentUsed: 10, resetsAt }], Date.parse(now), zone)
+      .map(s => s.text)
+      .join('')
+  // 11:00 PM Monday to 1:00 AM Tuesday in US Eastern: two hours, another date.
+  expect(row('2026-12-08T04:00:00Z', '2026-12-08T06:00:00Z')).toBe(' \uF0E4 5h 10% resets Tue 1:00 AM')
+  // The same two instants share a date in US Eastern and not in UTC.
+  expect(row('2026-12-07T23:00:00Z', '2026-12-08T01:00:00Z')).toBe(' \uF0E4 5h 10% resets 8:00 PM')
+  expect(row('2026-12-07T23:00:00Z', '2026-12-08T01:00:00Z', 'UTC')).toBe(' \uF0E4 5h 10% resets Tue 1:00 AM')
 })
