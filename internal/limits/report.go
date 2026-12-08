@@ -50,7 +50,7 @@ func BuildReport(history []Snapshot, now time.Time) Report {
 	}
 	r := Report{Schema: 1, GeneratedAt: now.UTC().Truncate(time.Second), Meters: []Meter{}}
 	for _, snaps := range byMeter {
-		r.Meters = append(r.Meters, meterOf(snaps))
+		r.Meters = append(r.Meters, meterOf(snaps, r.GeneratedAt))
 	}
 	slices.SortFunc(r.Meters, func(a, b Meter) int {
 		return cmp.Or(cmp.Compare(a.Provider, b.Provider), cmp.Compare(kindOrder[a.Kind], kindOrder[b.Kind]), cmp.Compare(a.Scope, b.Scope))
@@ -60,8 +60,9 @@ func BuildReport(history []Snapshot, now time.Time) Report {
 
 // meterOf reads one meter's snapshots. The current window is the latest reset,
 // not the latest capture. A meter never falls within a window, so a lower
-// reading is stale: the meter is the earliest reading at the highest percent.
-func meterOf(snaps []Snapshot) Meter {
+// reading is stale: the meter is the window's highest percent as of its latest
+// reading, so taken_at says when the meter was last checked.
+func meterOf(snaps []Snapshot, now time.Time) Meter {
 	slices.SortStableFunc(snaps, func(a, b Snapshot) int {
 		return cmp.Or(a.ResetsAt.Compare(b.ResetsAt), a.TakenAt.Compare(b.TakenAt))
 	})
@@ -73,22 +74,23 @@ func meterOf(snaps []Snapshot) Meter {
 			top = s
 		}
 	}
+	top.TakenAt = newest.TakenAt
 	m := Meter{Provider: top.Provider, Kind: top.Kind, Scope: top.Scope, Percent: top.Percent,
 		ResetsAt: top.ResetsAt, TakenAt: top.TakenAt, Source: top.Source, Provenance: top.Provenance}
-	if newest.TakenAt.Sub(first.TakenAt) >= minSpan {
+	if top.TakenAt.Sub(first.TakenAt) >= minSpan {
 		m.BurnPerHour, m.ProjectedExhaustion = project(first, top)
+	}
+	if end := m.ProjectedExhaustion; end != nil && end.Before(now) {
+		m.ProjectedExhaustion = nil
 	}
 	return m
 }
 
-// project returns the percent burned per hour from first to top and when the
-// meter reaches 100. A meter that has not risen burns nothing. The exhaustion
-// time is nil when nothing is burning or the window resets first.
+// project returns the percent burned per hour from first to top, which are
+// apart in time, and when the meter reaches 100. The exhaustion time is nil
+// when nothing is burning or the window resets first.
 func project(first, top Snapshot) (*float64, *time.Time) {
-	var rate float64
-	if hours := top.TakenAt.Sub(first.TakenAt).Hours(); hours > 0 {
-		rate = (top.Percent - first.Percent) / hours
-	}
+	rate := (top.Percent - first.Percent) / top.TakenAt.Sub(first.TakenAt).Hours()
 	shown := math.Round(rate*100) / 100
 	if rate <= 0 {
 		return &shown, nil

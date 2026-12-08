@@ -34,3 +34,16 @@ func TestUsageReturnsWriteErrors(t *testing.T) {
 	}
 	check("one meter")
 }
+
+// A missing projection can mean a reset comes first or the estimate has passed,
+// so the line claims neither.
+func TestUsageLineWithoutProjection(t *testing.T) {
+	burn := 2.0
+	reset := time.Date(2026, 12, 12, 6, 0, 0, 0, time.UTC)
+	got := meterLine(limits.Meter{Provider: "claude", Kind: "weekly_all", Percent: 100, ResetsAt: reset,
+		Provenance: "official", BurnPerHour: &burn})
+	want := "claude weekly_all: 100% (official), resets 2026-12-12 06:00Z (official), burn 2.00%/h (estimate), no exhaustion projected (estimate)"
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+}
