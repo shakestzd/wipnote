@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"syscall"
 	"time"
 
@@ -46,6 +47,26 @@ func Restart(ctx context.Context, root string, procs []Proc, opts Options) []Sto
 		}
 	}
 	return results
+}
+
+// StopWriter stops the writer the project's lease names by pid, as Restart
+// does: it checks that pid is this user's wipnote _serve-child for root,
+// sends SIGTERM, then SIGKILL after opts.Grace. A launcher calls it to
+// replace an older writer daemon (bug-a033f695). Anything else is refused
+// with ErrNoLongerOurs and is never signalled.
+func StopWriter(ctx context.Context, root string, pid int, opts Options) error {
+	opts = opts.withDefaults()
+	table, err := userTable(ctx, opts.Lister)
+	if err != nil {
+		return err
+	}
+	raw, ok := table[pid]
+	p := Proc{Kind: KindWriter, PID: pid, Command: raw.Command}
+	if !ok || pid == os.Getpid() || !argvMatches(&p, root, opts.ExeNames) {
+		return ErrNoLongerOurs
+	}
+	_, err = stopVerified(ctx, root, p, opts)
+	return err
 }
 
 // stopVerified sends SIGTERM, waits up to opts.Grace, then SIGKILL.
