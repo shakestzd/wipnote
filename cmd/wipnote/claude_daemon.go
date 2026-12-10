@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/daemon"
 	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/internal/bgproc"
 )
 
 // Launcher-side daemon guarantee (feat-f6759e37).
@@ -41,8 +43,41 @@ const ensureDaemonSlack = 3 * time.Second
 // normally up long before this point, and the wait is zero.
 const daemonJoinBudget = 150 * time.Millisecond
 
-// ensureDaemonFn is daemon.EnsureDaemon; a test can stub it.
-var ensureDaemonFn = daemon.EnsureDaemon
+// replaceJoinBudget is how much longer the launcher waits when its ensure is
+// replacing an older daemon (bug-a033f695). A stop and a fresh start do not
+// fit daemonJoinBudget, and a session that launched without them would have
+// paid for the replacement and still run unguaranteed. It covers the stop's
+// SIGTERM grace plus a writer's normal bind time, and happens once per
+// upgrade.
+const replaceJoinBudget = olderWriterGrace + 3*time.Second
+
+// ensureDaemonFn is daemon.EnsureDaemonWith under launcherEnsureOptions; a
+// test can stub it. onReplace, when not nil, runs just before an older
+// daemon is stopped.
+var ensureDaemonFn = func(ctx context.Context, root, selfExe string, attachPID int, onReplace func()) (daemon.EnsureResult, error) {
+	opts := launcherEnsureOptions()
+	opts.OnReplace = onReplace
+	return daemon.EnsureDaemonWith(ctx, root, selfExe, attachPID, opts)
+}
+
+// keepAttachedFn is daemon.KeepAttached; a test can stub it.
+var keepAttachedFn = daemon.KeepAttached
+
+// olderWriterGrace is the SIGTERM-to-SIGKILL wait for an older writer this
+// launcher replaces. It keeps the replacement inside the ensure budget.
+const olderWriterGrace = 2 * time.Second
+
+// launcherEnsureOptions lets the ensure replace an older writer daemon that
+// no session holds (bug-a033f695). The stopper is the argv-checked stop of
+// doctor --restart-all.
+func launcherEnsureOptions() daemon.EnsureOptions {
+	return daemon.EnsureOptions{
+		SelfVersion: version,
+		StopOlder: func(ctx context.Context, root string, pid int) error {
+			return bgproc.StopWriter(ctx, root, pid, bgproc.Options{Grace: olderWriterGrace})
+		},
+	}
+}
 
 // errNotAProject marks a launch outside a wipnote project: no daemon, no output.
 var errNotAProject = errors.New("not a wipnote project")
@@ -50,11 +85,13 @@ var errNotAProject = errors.New("not a wipnote project")
 // pendingDaemon is a daemon ensure running in the background. socket and err
 // are written before done closes and read only after it has.
 type pendingDaemon struct {
-	done   chan struct{}
+	done chan struct{}
+	// replacing closes when the ensure starts replacing an older daemon.
+	replacing chan struct{}
 	socket string
 	err    error
-	// notice is one line about an older wipnote owning the project's writer
-	// lease, or "" (bug-5ca53f70).
+	// notice is one line about an older wipnote writer for the project: one
+	// this launch replaced, or one left running, or "" (bug-5ca53f70).
 	notice string
 }
 
@@ -63,7 +100,7 @@ type pendingDaemon struct {
 // sessionEnv just before it starts the harness, so the daemon's startup runs
 // alongside the rest of the launch instead of in front of it.
 func startDaemonEnsure(wipnoteRoot string) *pendingDaemon {
-	p := &pendingDaemon{done: make(chan struct{})}
+	p := &pendingDaemon{done: make(chan struct{}), replacing: make(chan struct{})}
 	// A container worker's project mount cannot carry writer.sock (Docker
 	// Desktop), and its hooks write plain files: start and dial no daemon
 	// (bug-6715affb).
@@ -82,8 +119,16 @@ func startDaemonEnsure(wipnoteRoot string) *pendingDaemon {
 		defer close(p.done)
 		ctx, cancel := context.WithTimeout(context.Background(), daemon.ReadyTimeout()+ensureDaemonSlack)
 		defer cancel()
-		p.socket, p.err = ensureDaemonFn(ctx, wipnoteRoot, selfExe, os.Getpid())
-		p.notice = olderOwnerNotice(wipnoteRoot, p.err)
+		var once sync.Once
+		onReplace := func() { once.Do(func() { close(p.replacing) }) }
+		res, err := ensureDaemonFn(ctx, wipnoteRoot, selfExe, os.Getpid(), onReplace)
+		p.socket, p.err = res.Socket, err
+		p.notice = olderOwnerNotice(wipnoteRoot, res, err)
+		if err == nil {
+			// Hold whatever daemon serves the project for the whole session,
+			// including one that replaces this one (bug-a033f695).
+			go keepAttachedFn(context.Background(), wipnoteRoot, os.Getpid(), daemon.KeepAttachedInterval)
+		}
 	}()
 	return p
 }
@@ -98,9 +143,7 @@ func startDaemonEnsure(wipnoteRoot string) *pendingDaemon {
 // launcher when it binds. A real failure gets one quiet line on w, and so
 // does an older wipnote holding the project's writer lease.
 func (p *pendingDaemon) sessionEnv(w io.Writer, budget time.Duration) []string {
-	select {
-	case <-p.done:
-	case <-time.After(budget):
+	if !p.join(budget) {
 		return nil
 	}
 	if p.notice != "" {
@@ -121,6 +164,28 @@ func (p *pendingDaemon) sessionEnv(w io.Writer, budget time.Duration) []string {
 	return nil
 }
 
+// join waits at most budget for the ensure, and replaceJoinBudget more when
+// the ensure is replacing an older daemon. It reports whether the ensure is
+// done.
+func (p *pendingDaemon) join(budget time.Duration) bool {
+	select {
+	case <-p.done:
+		return true
+	case <-time.After(budget):
+	}
+	select {
+	case <-p.replacing:
+	default:
+		return false
+	}
+	select {
+	case <-p.done:
+		return true
+	case <-time.After(replaceJoinBudget):
+		return false
+	}
+}
+
 // announceUnguaranteed reports, in one line, why this session runs without
 // the daemon guarantee. Hooks then read the derived index, as they do in any
 // session no launcher started.
@@ -128,11 +193,11 @@ func announceUnguaranteed(w io.Writer, reason string) {
 	fmt.Fprintf(w, "wipnote: work-item daemon unavailable (%s); hooks use the derived index\n", reason)
 }
 
-// olderOwnerNotice is the one line for an older wipnote that owns the
-// project's writer lease, or "". The ensure's own legacy-owner error is the
+// olderOwnerNotice is the one line for an older wipnote writer for the
+// project, or "". The ensure's own legacy-owner error is the
 // fallback, so a launcher that declined to start a writer always says why.
-func olderOwnerNotice(wipnoteRoot string, ensureErr error) string {
-	if n := daemon.OlderOwnerNotice(wipnoteRoot, version); n != "" {
+func olderOwnerNotice(wipnoteRoot string, res daemon.EnsureResult, ensureErr error) string {
+	if n := daemon.OlderOwnerNotice(wipnoteRoot, version, res); n != "" {
 		return n
 	}
 	if errors.Is(ensureErr, daemon.ErrDaemonLegacyOwner) {
