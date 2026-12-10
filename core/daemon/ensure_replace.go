@@ -27,6 +27,10 @@ type EnsureOptions struct {
 	SelfVersion string
 	// StopOlder stops an older daemon. Without it, no replacement happens.
 	StopOlder OlderWriterStopper
+	// OnReplace, when set, runs once just before StopOlder. A launcher uses
+	// it to wait for the replacement instead of launching unguaranteed: a
+	// stop and a fresh start outlast the launcher's normal join budget.
+	OnReplace func()
 }
 
 // EnsureResult is what EnsureDaemonWith did.
@@ -59,9 +63,14 @@ func olderOwner(state LeaseState, ping PingResult, selfVersion string) *LeaseRec
 // pings once more right before the stop and aborts when a launcher has
 // attached since the first ping, or another daemon now answers.
 //
-// A window remains: a launcher may attach after this ping and before the
-// stopper's SIGTERM, a span of one process-table read. That launcher then
-// reaches the new daemon on the same socket path, held open by this launcher.
+// A launcher may still attach after this ping and before the stopper's
+// SIGTERM. Its attachment dies with the older daemon. KeepAttached, which
+// every launcher runs for its session, registers it with the new daemon
+// within one interval, well inside the idle window.
+//
+// Once the older daemon has exited, its lease is released if it still names
+// it: a force-killed writer never releases its own, and a fresh heartbeat
+// from a dead owner would keep the new writer from starting.
 func tryReplaceOlder(ctx context.Context, client *ReadClient, projectRoot string, old *LeaseRecord, opts EnsureOptions) bool {
 	if opts.StopOlder == nil || os.Getenv("WIPNOTE_NO_AUTO_WRITER") != "" {
 		return false
@@ -70,7 +79,14 @@ func tryReplaceOlder(ctx context.Context, client *ReadClient, projectRoot string
 	if err != nil || ping.AttachedPIDs != 0 || ping.PID != old.PID {
 		return false
 	}
-	return opts.StopOlder(ctx, projectRoot, old.PID) == nil
+	if opts.OnReplace != nil {
+		opts.OnReplace()
+	}
+	if opts.StopOlder(ctx, projectRoot, old.PID) != nil {
+		return false
+	}
+	_ = releaseStoppedOwner(projectRoot, old.Token) // a failure leaves the lease to go stale
+	return true
 }
 
 // replaceAndAttach replaces the older daemon old when no launcher holds it,

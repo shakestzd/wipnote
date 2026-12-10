@@ -164,3 +164,32 @@ func (l *Lease) Release() error {
 	}
 	return nil
 }
+
+// releaseStoppedOwner removes the lease file when it still names token, the
+// owner a launcher has just stopped and seen exit (bug-a033f695). A writer
+// that was force-killed never runs Release, and its heartbeat stays fresh for
+// the stale window, so without this the replacement would wait on a dead
+// owner and never start. A lease that names anyone else is left alone.
+func releaseStoppedOwner(projectRoot, token string) error {
+	dir := filepath.Join(projectRoot, ".wipnote")
+	unlock, err := lockLease(dir, lockWaitBudget)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	path := filepath.Join(dir, leaseFileName)
+	data, err := leaseFS.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if rec, ok := parseLeaseRecord(data); !ok || rec.Token != token {
+		return nil
+	}
+	if err := leaseFS.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}

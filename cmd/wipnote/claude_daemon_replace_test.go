@@ -20,7 +20,7 @@ func stubEnsureResult(t *testing.T, res daemon.EnsureResult) string {
 		t.Fatal(err)
 	}
 	old := ensureDaemonFn
-	ensureDaemonFn = func(context.Context, string, string, int) (daemon.EnsureResult, error) { return res, nil }
+	ensureDaemonFn = func(context.Context, string, string, int, func()) (daemon.EnsureResult, error) { return res, nil }
 	t.Cleanup(func() { ensureDaemonFn = old })
 	return root
 }

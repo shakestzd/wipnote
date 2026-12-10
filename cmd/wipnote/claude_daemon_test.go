@@ -24,7 +24,7 @@ func stubEnsure(t *testing.T, fn func(ctx context.Context) (string, error)) stri
 		t.Fatal(err)
 	}
 	old := ensureDaemonFn
-	ensureDaemonFn = func(ctx context.Context, _, _ string, _ int) (daemon.EnsureResult, error) {
+	ensureDaemonFn = func(ctx context.Context, _, _ string, _ int, _ func()) (daemon.EnsureResult, error) {
 		socket, err := fn(ctx)
 		return daemon.EnsureResult{Socket: socket}, err
 	}
