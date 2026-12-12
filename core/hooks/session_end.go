@@ -107,7 +107,15 @@ func SessionResume(event *CloudEvent, projectDir string) (*HookResult, error) {
 
 	msg := fmt.Sprintf("[wipnote] Session %s resumed.", sessionID[:minLen(sessionID, 8)])
 
-	return &HookResult{Continue: true, AdditionalContext: msg}, nil
+	// Resuming after the cache expired rewrites the whole context: say what
+	// that costs against a fresh session, to the user only (systemMessage),
+	// so the model-visible resume text stays byte-identical.
+	in := coldResumeInput{ctx: event.ContextTokens}
+	if event.ContextTokens > 0 {
+		in.expired = &event.PromptCacheLikelyExpired
+	}
+	note := usageColdResume(event, projectDir, sessionID, in, time.Now())
+	return &HookResult{Continue: true, AdditionalContext: msg, SystemMessage: note}, nil
 }
 
 func minLen(s string, n int) int {

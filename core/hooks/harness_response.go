@@ -38,6 +38,7 @@ type claudeResponse struct {
 	Decision           string              `json:"decision,omitempty"`
 	Reason             string              `json:"reason,omitempty"`
 	Message            string              `json:"message,omitempty"`
+	SystemMessage      string              `json:"systemMessage,omitempty"`
 	LegacyContext      string              `json:"additionalContext,omitempty"` // only for events with no context channel
 	HookSpecificOutput *HookSpecificOutput `json:"hookSpecificOutput,omitempty"`
 }
@@ -56,6 +57,8 @@ func emitClaudeResponseForEvent(w io.Writer, hookEventName string, result *HookR
 		Decision: result.Decision,
 		Reason:   result.Reason,
 		Message:  result.Message,
+		// User-only: Claude Code shows it and does not add it to context.
+		SystemMessage: result.SystemMessage,
 	}
 	var hso *HookSpecificOutput
 	if result.HookSpecificOutput != nil {

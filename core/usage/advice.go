@@ -1,0 +1,47 @@
+package usage
+
+import (
+	"fmt"
+	"strconv"
+)
+
+// HandoffLevel returns the highest handoff threshold ctx has reached, as its
+// index in thresholds, or -1 below the first.
+func HandoffLevel(ctx int64, thresholds []int) int {
+	level := -1
+	for i, t := range thresholds {
+		if t > 0 && ctx >= int64(t) {
+			level = i
+		}
+	}
+	return level
+}
+
+// HandoffKey is the once-per-session key for a handoff threshold.
+func HandoffKey(threshold int) string { return "usage-handoff-" + strconv.Itoa(threshold) }
+
+// HandoffMessage is the user-facing note after a handoff was written. The
+// first threshold says what to do; later ones add the cost of not doing it.
+func HandoffMessage(level int, ctx int64, path string) string {
+	msg := fmt.Sprintf("wipnote: context is %s tokens. Handoff saved to %s. /clear and the next session picks it up.",
+		HumanTokens(float64(ctx)), path)
+	if level > 0 {
+		msg += fmt.Sprintf(" Each call now costs at least ~%s units.", HumanTokens(WarmCallUnits(ctx)))
+	}
+	return msg + " (switch off: usage.handoff=false)"
+}
+
+// ColdResumeMessage compares resuming a cold session with starting fresh
+// from the handoff.
+func ColdResumeMessage(ctx int64, oneHour bool, freshTokens int, handoffPath string) string {
+	msg := fmt.Sprintf("wipnote: the prompt cache has expired. Resuming rewrites %s tokens (~%s units). A fresh session with the handoff costs ~%s.",
+		HumanTokens(float64(ctx)), HumanTokens(RewriteUnits(ctx, oneHour)), HumanTokens(RewriteUnits(int64(freshTokens), false)))
+	if handoffPath != "" {
+		msg += " Handoff: " + handoffPath + "."
+	}
+	return msg + " (switch off: usage.cold_resume=false)"
+}
+
+// DelegateHint is the two lines SessionStart adds once per session.
+const DelegateHint = "Context is re-sent on every call, so keep it small: send exploration, log reading and browser QA to a subagent and bring back only a summary.\n" +
+	"Bound noisy commands yourself (`| tail -50`, `-n`, offset/limit on Read); wipnote may clip the rest to a file you can read."
