@@ -6,9 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Making and marking app-owned stores. Layout and resolution are in external.go.
+
+// storeWriteTimeout bounds the git commands that stage and commit a whole store.
+const storeWriteTimeout = 5 * time.Minute
 
 // CreateExternalStore makes the shadow root for dir and returns it, with created
 // true when this call made it. It is keyed by dir's repo (the main root) or, when
@@ -18,6 +22,12 @@ import (
 // complete and concurrent launchers end up sharing one. Nothing in the app home
 // ~/.wipnote may key a store.
 func CreateExternalStore(dir, origin string, seed func(storeDir string) error) (root string, created bool, err error) {
+	return createExternalStore(dir, projectFile{Origin: origin}, seed)
+}
+
+// createExternalStore is CreateExternalStore with the project file's optional
+// fields given by the caller. It sets Kind and CodeRoot itself.
+func createExternalStore(dir string, pf projectFile, seed func(storeDir string) error) (root string, created bool, err error) {
 	key := realDir(dir)
 	if s, ok := scopeOf(dir); ok {
 		key = s.MainRoot
@@ -35,12 +45,14 @@ func CreateExternalStore(dir, origin string, seed func(storeDir string) error) (
 	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
 		return "", false, err
 	}
+	sweepStaleTempRoots(filepath.Dir(root))
 	tmp, err := os.MkdirTemp(filepath.Dir(root), ".tmp-"+filepath.Base(root)+"-")
 	if err != nil {
 		return "", false, err
 	}
 	defer os.RemoveAll(tmp) //nolint:errcheck // nothing is left after the rename
-	if err := buildShadowRoot(tmp, projectFile{Kind: externalStoreKind, CodeRoot: key, Origin: origin, MadeOn: machineMark()}, seed); err != nil {
+	pf.Kind, pf.CodeRoot, pf.MadeOn = externalStoreKind, key, machineMark()
+	if err := buildShadowRoot(tmp, pf, seed); err != nil {
 		return "", false, err
 	}
 	if err := os.Rename(tmp, root); err != nil {
@@ -53,6 +65,28 @@ func CreateExternalStore(dir, origin string, seed func(storeDir string) error) (
 		return "", false, err
 	}
 	return root, true, nil
+}
+
+// staleTempRootAge is how old a half-built root must be before a later run
+// removes it. A run that is still copying a large store is younger.
+const staleTempRootAge = time.Hour
+
+// sweepStaleTempRoots removes the half-built roots that killed runs left in
+// the projects folder. A killed copy once left a full copy of a store there
+// for good, because only the run that made it removed it.
+func sweepStaleTempRoots(projects string) {
+	entries, err := os.ReadDir(projects)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), ".tmp-") {
+			continue
+		}
+		if fi, ierr := e.Info(); ierr == nil && time.Since(fi.ModTime()) > staleTempRootAge {
+			os.RemoveAll(filepath.Join(projects, e.Name())) //nolint:errcheck // a later run tries again
+		}
+	}
 }
 
 func buildShadowRoot(root string, pf projectFile, seed func(string) error) error {
@@ -81,10 +115,11 @@ func writeProjectFile(root string, pf projectFile) error {
 
 // MarkStoreExplicit records that the shadow root owner was asked for by `wipnote
 // init`, so walk-ups from folders below its code root honour it, and commits the
-// change to the store's repo. It reports whether anything changed.
+// change to the store's repo. It reports whether anything changed. A moved
+// store is already explicit and keeps its origin.
 func MarkStoreExplicit(owner string) (bool, error) {
 	pf, ok := readProjectFile(owner)
-	if !ok || pf.Origin == OriginInit {
+	if !ok || pf.Origin == OriginInit || pf.Origin == OriginMoved {
 		return false, nil
 	}
 	pf.Origin = OriginInit
@@ -116,10 +151,12 @@ func initStoreGit(root string) error {
 			return err
 		}
 	}
-	if _, err := gitOutput(root, "add", "-A"); err != nil {
+	// A store filled by `wipnote store move` holds thousands of files, and the
+	// probe limit killed its first `git add` (feat-e383e3d0).
+	if _, err := gitOutputWithin(storeWriteTimeout, root, "add", "-A"); err != nil {
 		return err
 	}
-	_, err := gitOutput(root, "commit", "--quiet", "--no-verify", "-m", "Create wipnote store")
+	_, err := gitOutputWithin(storeWriteTimeout, root, "commit", "--quiet", "--no-verify", "-m", "Create wipnote store")
 	return err
 }
 
