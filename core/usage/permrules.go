@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // The Bash wrapper must never move a command out from under a deny or ask
@@ -33,10 +35,18 @@ func settingsPaths(projectDir string) []string {
 	} else if home, err := os.UserHomeDir(); err == nil {
 		paths = append(paths, filepath.Join(home, ".claude", "settings.json"))
 	}
-	if projectDir != "" {
+	// Claude Code reads project settings from the checkout it was started
+	// in, which hooks get as CLAUDE_PROJECT_DIR. projectDir may be an
+	// app-owned shadow store's owner, so map it back to its checkout too.
+	seen := map[string]bool{}
+	for _, dir := range []string{os.Getenv("CLAUDE_PROJECT_DIR"), projectDir, codeRoot(projectDir)} {
+		if dir == "" || seen[dir] {
+			continue
+		}
+		seen[dir] = true
 		paths = append(paths,
-			filepath.Join(projectDir, ".claude", "settings.json"),
-			filepath.Join(projectDir, ".claude", "settings.local.json"))
+			filepath.Join(dir, ".claude", "settings.json"),
+			filepath.Join(dir, ".claude", "settings.local.json"))
 	}
 	if ManagedSettingsPath != "" {
 		paths = append(paths, ManagedSettingsPath)
@@ -56,6 +66,13 @@ var ManagedSettingsPath = func() string {
 		return "/etc/claude-code/managed-settings.json"
 	}
 }()
+
+func codeRoot(projectDir string) string {
+	if projectDir == "" {
+		return ""
+	}
+	return paths.CodeRoot(projectDir)
+}
 
 // LoadBashGuardRules reads the Bash deny and ask rules for projectDir. A
 // settings file that exists but does not parse counts as covering every

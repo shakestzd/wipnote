@@ -121,6 +121,7 @@ func TestBashGuardRules_Covers(t *testing.T) {
 
 func TestLoadBashGuardRules_ReadsProjectSettings(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	orig := ManagedSettingsPath
 	ManagedSettingsPath = ""
 	t.Cleanup(func() { ManagedSettingsPath = orig })
@@ -140,5 +141,30 @@ func TestLoadBashGuardRules_ReadsProjectSettings(t *testing.T) {
 	}
 	if !LoadBashGuardRules(dir).All {
 		t.Error("an unreadable settings file must stop all wrapping")
+	}
+}
+
+// With an app-owned store, projectDir is the shadow root; the rules live in
+// the checkout it points at.
+func TestLoadBashGuardRules_FollowsShadowStoreToCheckout(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	orig := ManagedSettingsPath
+	ManagedSettingsPath = ""
+	t.Cleanup(func() { ManagedSettingsPath = orig })
+	checkout, shadow := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(checkout, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(checkout, ".claude", "settings.json"),
+		[]byte(`{"permissions":{"deny":["Bash(git diff:*)"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pf := `{"kind":"wipnote-external-store","code_root":"` + checkout + `"}`
+	if err := os.WriteFile(filepath.Join(shadow, "project.json"), []byte(pf), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !LoadBashGuardRules(shadow).Covers("git diff main") {
+		t.Error("deny rule in the checkout not found through the shadow store")
 	}
 }

@@ -18,6 +18,7 @@ func usageTestProject(t *testing.T) string {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	orig := usage.ManagedSettingsPath
 	usage.ManagedSettingsPath = ""
 	t.Cleanup(func() { usage.ManagedSettingsPath = orig })

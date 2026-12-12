@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/usage"
 	"github.com/spf13/cobra"
 )
@@ -61,7 +62,8 @@ func runUsage(w io.Writer, o usageOpts) error {
 		opts.Root = usage.DefaultProjectsRoot()
 	}
 	if o.thisProject && store != "" {
-		opts.Project = usage.ProjectFolderName(filepath.Dir(store))
+		// Transcripts are filed under the checkout, not an app-owned store's owner.
+		opts.Project = usage.ProjectFolderName(paths.CodeRoot(filepath.Dir(store)))
 	}
 	agg, err := usage.Scan(opts)
 	if err != nil {
