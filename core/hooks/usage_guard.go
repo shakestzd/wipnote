@@ -54,13 +54,15 @@ func applyUsagePreTool(event *CloudEvent, ctx *toolUseContext, result *HookResul
 	}
 	switch event.ToolName {
 	case "Bash":
-		if updated, ok := clipBashInput(input, cfg, event.PermissionMode); ok {
+		if updated, ok := clipBashInput(input, cfg, event.PermissionMode, ctx.ProjectDir); ok {
 			setUpdatedInput(result, updated)
 		}
 	case "Read":
 		if updated, note, ok := usage.ReadLimit(input, cfg); ok {
 			setUpdatedInput(result, updated)
-			appendAdditionalContext(result, note)
+			if usageOnce(ctx.HgDir, ctx.SessionID, "usage-read-limit-note") {
+				appendAdditionalContext(result, note) // the model needs it once; Read output shows line numbers after that
+			}
 			path, _ := input["file_path"].(string)
 			usage.RecordAction(ctx.HgDir, usage.Action{Session: ctx.SessionID, Kind: usage.ActionReadLimit, Subject: path})
 		}
@@ -70,9 +72,12 @@ func applyUsagePreTool(event *CloudEvent, ctx *toolUseContext, result *HookResul
 // clipBashInput returns the Bash input with its command wrapped in
 // `wipnote clip --` when the command is on the noisy list and wrapping cannot
 // change what it does.
-func clipBashInput(input map[string]any, cfg usage.Config, mode string) (map[string]any, bool) {
+func clipBashInput(input map[string]any, cfg usage.Config, mode, projectDir string) (map[string]any, bool) {
 	if !cfg.ClipBash || input == nil || !cfg.ClipsInMode(mode) {
 		return nil, false
+	}
+	if containerwrite.Active() {
+		return nil, false // the clipper writes and prunes the shared clips folder
 	}
 	if bg, _ := input["run_in_background"].(bool); bg {
 		return nil, false
@@ -80,6 +85,9 @@ func clipBashInput(input map[string]any, cfg usage.Config, mode string) (map[str
 	cmd, _ := input["command"].(string)
 	if _, ok := usage.ShouldClip(cmd, cfg.ClipCommands); !ok {
 		return nil, false
+	}
+	if usage.LoadBashGuardRules(projectDir).Covers(cmd) {
+		return nil, false // a deny or ask rule could name it: keep the command visible to it
 	}
 	if _, err := lookPathFn("wipnote"); err != nil {
 		return nil, false
@@ -90,6 +98,15 @@ func clipBashInput(input map[string]any, cfg usage.Config, mode string) (map[str
 	}
 	updated["command"] = usage.WrapCommand(cmd)
 	return updated, true
+}
+
+// usageOnce is claimSessionOnce for the usage levers: with no session or
+// store to hold the marker it says no, so "once" never becomes "always".
+func usageOnce(store, sessionID, key string) bool {
+	if store == "" || sessionID == "" {
+		return false
+	}
+	return claimSessionOnce(store, sessionID, key)
 }
 
 func setUpdatedInput(result *HookResult, updated map[string]any) {
@@ -126,7 +143,7 @@ func PostToolUseClip(event *CloudEvent) (*HookResult, error) {
 	case res.Clipped:
 		usage.RecordAction(store, usage.Action{Session: sessionID, Kind: usage.ActionMCPClip, Subject: event.ToolName, SavedChars: res.SavedChars, Path: res.Path})
 		return &HookResult{Continue: true, HookSpecificOutput: &HookSpecificOutput{HookEventName: "PostToolUse", UpdatedToolOutput: res.Output}}, nil
-	case res.TooBig && claimSessionOnce(store, sessionID, "usage-mcp-advice-"+event.ToolName):
+	case res.TooBig && usageOnce(store, sessionID, "usage-mcp-advice-"+event.ToolName):
 		usage.RecordAction(store, usage.Action{Session: sessionID, Kind: usage.ActionMCPAdvice, Subject: event.ToolName})
 		return &HookResult{Continue: true, AdditionalContext: "wipnote: " + event.ToolName +
 			" returned a very large result. Ask it for less next time (filters, a smaller page or selector), or run it in a subagent."}, nil

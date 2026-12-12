@@ -42,9 +42,19 @@ var (
 
 // ShouldClip reports whether cmd is a known-noisy command the wrapper should
 // run under the clipper, and which allowlisted prefix matched.
+//
+// Every segment of a chain (&&, ||, ;) must be on the allowlist. Claude Code
+// checks deny and ask rules per subcommand against the rewritten command, and
+// the rewrite hides the chain inside one quoted argument, so a segment off
+// the list (`go test ./... && rm -rf build`) would slip past a `Bash(rm:*)`
+// deny rule. Command substitution and subshells are left alone for the same
+// reason.
 func ShouldClip(cmd string, prefixes []string) (string, bool) {
 	c := strings.TrimSpace(cmd)
 	if c == "" || strings.Contains(c, ClipMarker) || strings.ContainsAny(c, "\n`") || strings.Contains(c, "<<") {
+		return "", false
+	}
+	if strings.Contains(c, "$(") || strings.Contains(c, "<(") || strings.Contains(c, ">(") {
 		return "", false
 	}
 	if backgrounded(c) || pipes(c) || redirectsStdout(c) {
@@ -54,9 +64,9 @@ func ShouldClip(cmd string, prefixes []string) (string, bool) {
 	for _, seg := range segmentSep.Split(c, -1) {
 		words := commandWords(seg)
 		if len(words) == 0 {
-			continue
+			return "", false // an empty segment (`a ;; b`, a trailing `;`) is not a plain chain
 		}
-		if stateWords[words[0]] {
+		if stateWords[words[0]] || words[0] == "(" || words[0] == "{" || strings.HasPrefix(words[0], "(") || strings.HasPrefix(words[0], "{") {
 			return "", false
 		}
 		for _, w := range words {
@@ -64,11 +74,27 @@ func ShouldClip(cmd string, prefixes []string) (string, bool) {
 				return "", false
 			}
 		}
+		p := matchPrefix(words, prefixes)
+		if p == "" {
+			return "", false
+		}
 		if matched == "" {
-			matched = matchPrefix(words, prefixes)
+			matched = p
 		}
 	}
 	return matched, matched != ""
+}
+
+// Segments returns the commands of a chain, without leading VAR=value
+// assignments, for checking each against permission rules.
+func Segments(cmd string) []string {
+	var out []string
+	for _, seg := range segmentSep.Split(strings.TrimSpace(cmd), -1) {
+		if words := commandWords(seg); len(words) > 0 {
+			out = append(out, strings.Join(words, " "))
+		}
+	}
+	return out
 }
 
 // WrapCommand returns cmd rewritten to run under the clipper.
@@ -85,7 +111,7 @@ func ShellQuote(s string) string {
 // assignments and a leading `time`.
 func commandWords(seg string) []string {
 	words := strings.Fields(seg)
-	for len(words) > 0 && (envAssign.MatchString(words[0]) || words[0] == "time" || words[0] == "(" || words[0] == "{") {
+	for len(words) > 0 && (envAssign.MatchString(words[0]) || words[0] == "time") {
 		words = words[1:]
 	}
 	return words

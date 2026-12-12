@@ -79,11 +79,23 @@ func (s *SessionUsage) Save(storeDir string) error {
 	if err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
+	// A temp file of its own, so two overlapping statusline runs never
+	// rename each other's half-written copy.
+	f, err := os.CreateTemp(filepath.Dir(p), filepath.Base(p)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	_, werr := f.Write(append(data, '\n'))
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		_ = os.Remove(f.Name())
+		return errors.Join(werr, cerr)
+	}
+	if err := os.Rename(f.Name(), p); err != nil {
+		_ = os.Remove(f.Name())
+		return err
+	}
+	return nil
 }
 
 // Advance counts the main-chain calls written to transcript since the last
@@ -99,6 +111,9 @@ func (s *SessionUsage) Advance(transcript, item string, maxBytes int64, deadline
 		return err
 	}
 	defer f.Close()
+	if info, err := f.Stat(); err == nil && info.Size() < s.Offset {
+		s.Offset = 0 // the file was truncated or replaced at the same path: start over
+	}
 	if _, err := f.Seek(s.Offset, io.SeekStart); err != nil {
 		return err
 	}

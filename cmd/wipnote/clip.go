@@ -7,8 +7,10 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/usage"
 	"github.com/spf13/cobra"
@@ -23,7 +25,9 @@ and print the first and last lines plus a footer with the file's path when the
 output is over the threshold (usage.clip_max_lines / usage.clip_max_bytes).
 Smaller output passes through untouched. The exit code is the command's.
 
-One argument runs through bash -c; several run as the program and its arguments.
+One argument runs through the user's shell ($SHELL when it is bash, zsh, sh,
+dash or ksh, else bash), as Claude Code's Bash tool would; several run as the
+program and its arguments.
 The PreToolUse hook wraps known-noisy Bash commands in it (usage.clip_bash).`,
 		// Plumbing: the PreToolUse hook writes it, agents need not learn it.
 		Hidden: true,
@@ -63,6 +67,7 @@ func runClip(args []string) int {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr // cannot keep a copy: do not clip
 		return exitCodeOf(runForwardingSignals(cmd))
 	}
+	clipper.StreamTo(os.Stdout)               // head lines go out at once, so a kill still leaves them
 	cmd.Stdout, cmd.Stderr = clipper, clipper // one writer keeps stdout and stderr in order
 	code := exitCodeOf(runForwardingSignals(cmd))
 	res := clipper.Finish(os.Stdout)
@@ -74,16 +79,31 @@ func clipCommand(args []string) *exec.Cmd {
 	if len(args) > 1 {
 		return exec.Command(args[0], args[1:]...)
 	}
-	shell := "bash"
-	if _, err := exec.LookPath(shell); err != nil {
-		shell = "sh"
+	return exec.Command(clipShell(), "-c", args[0])
+}
+
+// clipShell is the shell that runs a one-string command: the user's own, so
+// globs and builtins mean what they mean in Claude Code's Bash tool, when it
+// is one that takes -c the POSIX way.
+func clipShell() string {
+	if sh := os.Getenv("SHELL"); sh != "" {
+		switch filepath.Base(sh) {
+		case "bash", "zsh", "sh", "dash", "ksh":
+			if _, err := exec.LookPath(sh); err == nil {
+				return sh
+			}
+		}
 	}
-	return exec.Command(shell, "-c", args[0])
+	if _, err := exec.LookPath("bash"); err == nil {
+		return "bash"
+	}
+	return "sh"
 }
 
 func clipDir(store string) string {
 	if store == "" {
-		return filepath.Join(os.TempDir(), "wipnote-clips")
+		// Per user, so another account cannot read or prune these logs.
+		return filepath.Join(os.TempDir(), "wipnote-clips-"+strconv.Itoa(os.Getuid()))
 	}
 	return filepath.Join(store, "clips")
 }
@@ -91,12 +111,15 @@ func clipDir(store string) string {
 // runForwardingSignals runs cmd and passes an interrupt or termination on to
 // it, so the clipper still writes its summary when the command is stopped.
 func runForwardingSignals(cmd *exec.Cmd) error {
+	// A grandchild that outlives the command can hold the output pipe open;
+	// stop waiting for it soon after the command itself has exited.
+	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintf(cmd.Stderr, "wipnote clip: %v\n", err)
 		return err
 	}
 	sigs := make(chan os.Signal, 2)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer signal.Stop(sigs)
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
@@ -112,8 +135,8 @@ func runForwardingSignals(cmd *exec.Cmd) error {
 
 // exitCodeOf maps a run error to the shell's exit code convention.
 func exitCodeOf(err error) int {
-	if err == nil {
-		return 0
+	if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+		return 0 // ErrWaitDelay: the command succeeded, a leftover child held its output open
 	}
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {

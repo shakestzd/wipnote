@@ -61,8 +61,23 @@ that wrapping cannot change: no pipes, no output redirect, no heredoc or
 backticks, nothing backgrounded (`&` or `run_in_background`), no `cd`,
 `export`, `source` or other shell-state builtins, and no bounding,
 interactive, watch or machine-readable flags (`-n`, `--quiet`, `-i`,
-`--watch`, `-f`, `--json`, `--porcelain`, …). Output under the threshold
-passes through untouched. The exit code is the command's.
+`--watch`, `-f`, `--json`, `--porcelain`, …). In a chain (`&&`, `||`, `;`)
+every command must be on the list, and command substitution or a subshell
+leaves the whole command alone.
+
+Claude Code checks deny and ask rules against the rewritten command, so the
+wrapper never rewrites a command that a Bash deny or ask rule in your settings
+files could match (`~/.claude/settings.json`, `.claude/settings.json`,
+`.claude/settings.local.json`, managed settings). A settings file that does not
+parse stops all wrapping. Rules passed on the command line
+(`--disallowedTools`, `--settings`) are not visible to a hook, which is one
+reason the wrapper runs only in `usage.clip_bash_modes`. It also skips
+container workers.
+
+The command runs in your `$SHELL` (bash, zsh, sh, dash or ksh; otherwise bash).
+The first head lines are printed as they arrive, so a command that times out
+still shows its start. Output under the threshold passes through byte for byte.
+The exit code is the command's.
 
 `wipnote usage --actions` counts how often each prefix actually clipped and how
 often it passed through, so the list can grow from evidence.

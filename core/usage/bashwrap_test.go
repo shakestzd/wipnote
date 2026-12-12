@@ -1,11 +1,14 @@
 package usage
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
+// wipnote:size-ok: one table of cases; splitting it would scatter the wrapper's rules.
 func TestShouldClip(t *testing.T) {
 	cases := []struct {
 		cmd  string
@@ -14,6 +17,12 @@ func TestShouldClip(t *testing.T) {
 	}{
 		{"go test ./...", true, "noisy test runner"},
 		{"go build ./... && go vet ./... && go test ./...", true, "chain of noisy commands"},
+		{"go test ./... && rm -rf build", false, "a segment off the list would hide from deny rules"},
+		{"go build ./... && git push --force origin main", false, "a segment off the list would hide from deny rules"},
+		{"go test ./... ; echo done", false, "every segment must be on the list"},
+		{"go test $(go list ./... | grep -v x)", false, "command substitution"},
+		{"(go test ./...)", false, "subshell"},
+		{"go test ./... ;", false, "empty segment"},
 		{"CGO_ENABLED=0 go test ./core/...", true, "env assignment prefix"},
 		{"git log", true, "unbounded git log"},
 		{"git diff main", true, "unbounded git diff"},
@@ -76,5 +85,60 @@ func TestWrapCommand_QuotesSoTheShellRunsTheOriginal(t *testing.T) {
 	}
 	if string(out) != cmd {
 		t.Errorf("round trip = %q, want %q", out, cmd)
+	}
+}
+
+func TestBashGuardRules_Covers(t *testing.T) {
+	var r BashGuardRules
+	for _, rule := range []string{"Bash(git push:*)", "Bash(rm -rf*)", "Read(./secrets/**)", "Bash(npm run deploy)"} {
+		r.add(rule)
+	}
+	cases := []struct {
+		cmd  string
+		want bool
+	}{
+		{"go test ./...", false},
+		{"git log", false},
+		{"git push origin main", true},
+		{"go build ./... && git push", true},
+		{"rm -rf build", true},
+		{"npm run deploy", true},
+		{"FOO=1 git push", true},
+	}
+	for _, c := range cases {
+		if got := r.Covers(c.cmd); got != c.want {
+			t.Errorf("Covers(%q) = %v, want %v", c.cmd, got, c.want)
+		}
+	}
+	for _, all := range []string{"Bash", "Bash(*)", "Bash(* --force)"} {
+		var a BashGuardRules
+		a.add(all)
+		if !a.Covers("go test ./...") {
+			t.Errorf("%s should cover every command", all)
+		}
+	}
+}
+
+func TestLoadBashGuardRules_ReadsProjectSettings(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	orig := ManagedSettingsPath
+	ManagedSettingsPath = ""
+	t.Cleanup(func() { ManagedSettingsPath = orig })
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".claude", "settings.local.json"),
+		[]byte(`{"permissions":{"ask":["Bash(go test:*)"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !LoadBashGuardRules(dir).Covers("go test ./...") {
+		t.Error("ask rule in settings.local.json not honoured")
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".claude", "settings.json"), []byte(`{not json`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !LoadBashGuardRules(dir).All {
+		t.Error("an unreadable settings file must stop all wrapping")
 	}
 }

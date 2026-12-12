@@ -35,77 +35,146 @@ type ClipResult struct {
 	Path       string
 }
 
-// Clipper streams output to a log file while it keeps everything in memory
-// up to the limits, and only the head and a ring of the tail past them, so
-// memory stays bounded however much a command prints.
+// Clipper streams output to a log file. It keeps every line in memory up to
+// the limits and only the head and a ring of the tail past them, each stored
+// line cut to what could be shown, so memory stays bounded however much a
+// command prints and however long its lines are. With StreamTo, head lines
+// are written out as they arrive, so a command that is killed before it ends
+// still leaves its first lines behind.
 type Clipper struct {
-	lim     ClipLimits
-	log     *os.File
-	path    string
-	partial []byte
-	all     [][]byte // every line while under the limits
-	head    [][]byte
-	ring    [][]byte
-	ringAt  int
-	lines   int
-	bytes   int64
-	over    bool
+	lim      ClipLimits
+	log      *os.File
+	path     string
+	out      io.Writer
+	partial  []byte   // the unterminated line so far, cut at keepCap
+	partLen  int      // its real length
+	all      [][]byte // every line while under the limits
+	head     [][]byte
+	ring     [][]byte
+	ringAt   int
+	streamed int // head lines already written to out
+	lines    int
+	bytes    int64
+	over     bool
+	noEOL    bool // the output did not end with a newline
+	streamOK bool // streaming has not stopped yet
 }
 
 // NewClipper opens a new log file under dir.
 func NewClipper(dir string, lim ClipLimits) (*Clipper, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	pruneClips(dir, 7*24*time.Hour)
 	id := time.Now().UTC().Format("20060102-150405") + "-" + strconv.Itoa(os.Getpid())
 	path := filepath.Join(dir, id+".log")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	return &Clipper{lim: lim, log: f, path: path}, nil
+	return &Clipper{lim: lim, log: f, path: path, streamOK: true}, nil
 }
 
-// Write implements io.Writer.
+// StreamTo writes head lines to w as they arrive. Finish must then get the
+// same w.
+func (c *Clipper) StreamTo(w io.Writer) { c.out = w }
+
+// keepCap is how much of a line is worth holding: while under the limits a
+// line longer than MaxBytes means the output is over anyway; past them only
+// LineBytes of it can be shown.
+func (c *Clipper) keepCap() int {
+	if c.over && c.lim.LineBytes > 0 {
+		return c.lim.LineBytes + 1
+	}
+	return max(c.lim.MaxBytes, c.lim.LineBytes) + 1
+}
+
+// Write implements io.Writer. It scans only the new bytes, so a long line
+// costs linear time.
 func (c *Clipper) Write(p []byte) (int, error) {
+	n := len(p)
 	_, _ = c.log.Write(p) // the file is the recovery copy; keep going if it fails
-	c.bytes += int64(len(p))
-	data := append(c.partial, p...)
-	for {
-		i := bytes.IndexByte(data, '\n')
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, '\n')
+		chunk := p
+		if i >= 0 {
+			chunk = p[:i]
+		}
+		if room := c.keepCap() - len(c.partial); room > 0 {
+			c.partial = append(c.partial, chunk[:min(room, len(chunk))]...)
+		}
+		c.partLen += len(chunk)
+		c.bytes += int64(len(chunk)) // counted as lines are read, so a big write cannot spill early
 		if i < 0 {
 			break
 		}
-		c.addLine(append([]byte(nil), data[:i]...))
-		data = data[i+1:]
+		c.bytes++
+		c.addLine(c.takePartial())
+		p = p[i+1:]
 	}
-	c.partial = append(c.partial[:0], data...)
-	return len(p), nil
+	return n, nil
+}
+
+func (c *Clipper) takePartial() []byte {
+	line := append([]byte(nil), c.partial...)
+	c.partial, c.partLen = c.partial[:0], 0
+	return line
 }
 
 func (c *Clipper) addLine(line []byte) {
 	c.lines++
-	if !c.over {
-		c.all = append(c.all, line)
-		if c.lines > c.lim.MaxLines || c.bytes > int64(c.lim.MaxBytes) {
-			c.spill()
-		}
+	if c.over {
+		c.push(c.cut(line))
 		return
 	}
-	c.push(line)
+	c.all = append(c.all, line)
+	c.stream()
+	if c.lines > c.lim.MaxLines || c.bytes > int64(c.lim.MaxBytes) {
+		c.spill()
+	}
+}
+
+// stream writes the newest line out when it is a head line short enough to
+// look the same clipped or not. The first line that is not stops streaming,
+// so the order is kept.
+func (c *Clipper) stream() {
+	if c.out == nil || !c.streamOK || c.streamed != len(c.all)-1 {
+		return
+	}
+	line := c.all[len(c.all)-1]
+	if c.streamed >= c.lim.Head || (c.lim.LineBytes > 0 && len(line) > c.lim.LineBytes) {
+		c.streamOK = false
+		return
+	}
+	_, _ = c.out.Write(append(append([]byte(nil), line...), '\n'))
+	c.streamed++
+}
+
+// cut keeps at most what writeLine could show of a line, plus one byte so it
+// still knows to mark the cut.
+func (c *Clipper) cut(line []byte) []byte {
+	if c.lim.LineBytes > 0 && len(line) > c.lim.LineBytes+1 {
+		return line[:c.lim.LineBytes+1]
+	}
+	return line
 }
 
 // spill switches from keeping everything to keeping head and tail.
 func (c *Clipper) spill() {
 	c.over = true
-	n := min(c.lim.Head, len(c.all))
-	c.head = c.all[:n]
+	n := max(min(c.lim.Head, len(c.all)), c.streamed)
+	c.head = make([][]byte, n)
+	for i := range n {
+		c.head[i] = c.cut(c.all[i])
+	}
 	rest := c.all[n:]
 	c.all = nil
-	c.ring = make([][]byte, 0, c.lim.Tail)
+	c.ring = make([][]byte, 0, max(c.lim.Tail, 0))
 	for _, l := range rest {
-		c.push(l)
+		c.push(c.cut(l))
+	}
+	if len(c.partial) > c.keepCap() {
+		c.partial = c.partial[:c.keepCap()]
 	}
 }
 
@@ -122,11 +191,13 @@ func (c *Clipper) push(line []byte) {
 }
 
 // Finish flushes a last unterminated line, writes what the model should see
-// to w, and keeps or removes the log file.
+// to w (after any head lines already streamed there), and keeps or removes
+// the log file.
 func (c *Clipper) Finish(w io.Writer) ClipResult {
-	if len(c.partial) > 0 {
-		c.addLine(c.partial)
-		c.partial = nil
+	if c.partLen > 0 {
+		c.noEOL = true
+		c.streamOK = false // Finish writes the last line itself, without a newline it never had
+		c.addLine(c.takePartial())
 	}
 	_ = c.log.Close()
 	if !c.over && c.bytes > int64(c.lim.MaxBytes) {
@@ -137,9 +208,11 @@ func (c *Clipper) Finish(w io.Writer) ClipResult {
 	defer bw.Flush()
 	if !c.over {
 		_ = os.Remove(c.path)
-		for _, l := range c.all {
-			bw.Write(l)
-			bw.WriteByte('\n')
+		for i := c.streamed; i < len(c.all); i++ {
+			bw.Write(c.all[i])
+			if i < len(c.all)-1 || !c.noEOL {
+				bw.WriteByte('\n')
+			}
 		}
 		return res
 	}
@@ -147,7 +220,11 @@ func (c *Clipper) Finish(w io.Writer) ClipResult {
 	res.Clipped, res.Path = true, c.path
 	res.Omitted = c.lines - len(c.head) - len(tail)
 	var kept int64
-	for _, l := range c.head {
+	for i, l := range c.head {
+		if i < c.streamed {
+			kept += int64(len(l))
+			continue
+		}
 		kept += c.writeLine(bw, l)
 	}
 	fmt.Fprintf(bw, "… %d lines omitted …\n", res.Omitted)

@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 var testLimits = ClipLimits{Head: 3, Tail: 2, MaxLines: 10, MaxBytes: 4000, LineBytes: 600}
@@ -51,8 +52,64 @@ func TestClipper_SmallOutputPassesThroughUntouched(t *testing.T) {
 
 func TestClipper_UnterminatedLastLineKept(t *testing.T) {
 	out, _, _ := clipText_(t, testLimits, "a\nb")
-	if out != "a\nb\n" {
-		t.Errorf("got %q", out)
+	if out != "a\nb" {
+		t.Errorf("got %q, want the bytes unchanged", out)
+	}
+}
+
+// Streamed head lines plus Finish give the same bytes as no streaming, for
+// small and clipped output, and the head is out before Finish runs.
+func TestClipper_StreamsHeadBeforeFinish(t *testing.T) {
+	for _, text := range []string{"a\nb", "a\nb\n", numbered(500)} {
+		dir := t.TempDir()
+		c, err := NewClipper(dir, testLimits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		c.StreamTo(&out)
+		_, _ = c.Write([]byte(text))
+		early := out.String()
+		res := c.Finish(&out)
+		want, _, _ := clipText_(t, testLimits, text)
+		if res.Clipped {
+			want = strings.Replace(want, dir, "", 1)
+			got := strings.Replace(out.String(), dir, "", 1)
+			// The log path differs between the two runs; compare the rest.
+			if strings.Split(got, "[wipnote clip")[0] != strings.Split(want, "[wipnote clip")[0] {
+				t.Errorf("streamed clipped output differs:\n%s\nvs\n%s", got, want)
+			}
+		} else if out.String() != want {
+			t.Errorf("streamed %q, want %q", out.String(), want)
+		}
+		if !strings.HasPrefix(early, strings.SplitAfter(text, "\n")[0]) || strings.HasSuffix(early, "b") {
+			t.Errorf("head not streamed early: %q", early)
+		}
+	}
+}
+
+// A newline-free line of many MB is linear to read and held only up to the
+// limits, not whole.
+func TestClipper_LongLineIsLinearAndBounded(t *testing.T) {
+	c, err := NewClipper(t.TempDir(), testLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk := bytes.Repeat([]byte("x"), 32<<10)
+	start := time.Now()
+	for range 1024 { // 32 MB, one line
+		_, _ = c.Write(chunk)
+	}
+	if len(c.partial) > c.keepCap() {
+		t.Errorf("partial line holds %d bytes, cap %d", len(c.partial), c.keepCap())
+	}
+	var out bytes.Buffer
+	res := c.Finish(&out)
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("32 MB line took %v", d)
+	}
+	if !res.Clipped || res.Bytes != 32<<20 || !strings.Contains(out.String(), "[line cut]") {
+		t.Errorf("res %+v, out %.200q", res, out.String())
 	}
 }
 

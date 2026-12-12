@@ -41,7 +41,7 @@ func ReadLimit(input map[string]any, cfg Config) (map[string]any, string, bool) 
 		updated[k] = v // updatedInput replaces the whole input: carry every field
 	}
 	updated["limit"] = cfg.ReadLimitLines
-	note := fmt.Sprintf("wipnote: %s is %s, so this read stops at line %d; pass offset/limit to read further (switch off: usage.read_limit=false).",
+	note := fmt.Sprintf("wipnote: %s is %s, so reads of it return at most %d lines; pass offset/limit to read further (switch off: usage.read_limit=false).",
 		filepath.Base(path), humanBytes(info.Size()), cfg.ReadLimitLines)
 	return updated, note, true
 }

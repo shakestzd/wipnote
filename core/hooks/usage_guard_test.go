@@ -17,6 +17,10 @@ import (
 func usageTestProject(t *testing.T) string {
 	t.Helper()
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	orig := usage.ManagedSettingsPath
+	usage.ManagedSettingsPath = ""
+	t.Cleanup(func() { usage.ManagedSettingsPath = orig })
 	t.Setenv(usage.KillSwitchEnv, "")
 	clearNestedSessionEnv(t)
 	dir := t.TempDir()
@@ -36,6 +40,34 @@ func withWipnoteOnPath(t *testing.T, on bool) {
 		return "", errors.New("not found")
 	}
 	t.Cleanup(func() { lookPathFn = orig })
+}
+
+// A deny or ask rule that could name the command keeps it unwrapped, since
+// Claude Code checks rules against the rewritten command.
+func TestUsagePreTool_LeavesCommandsUnderDenyOrAskRules(t *testing.T) {
+	dir := usageTestProject(t)
+	withWipnoteOnPath(t, true)
+	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".claude", "settings.json"),
+		[]byte(`{"permissions":{"deny":["Bash(git push:*)"],"ask":["Bash(go test -run Slow:*)"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx := &toolUseContext{ProjectDir: dir, HgDir: filepath.Join(dir, ".wipnote"), SessionID: "s1"}
+	for cmd, wrap := range map[string]bool{
+		"go test ./...":                 true,
+		"go test -run Slow ./...":       false,
+		"go build ./... && git push":    false,
+		"go test ./... && rm -rf build": false,
+	} {
+		res := &HookResult{}
+		applyUsagePreTool(usageBashEvent(map[string]any{"command": cmd}), ctx, res)
+		got := res.HookSpecificOutput != nil && res.HookSpecificOutput.UpdatedInput != nil
+		if got != wrap {
+			t.Errorf("%q wrapped = %v, want %v", cmd, got, wrap)
+		}
+	}
 }
 
 func usageBashEvent(input map[string]any) *CloudEvent {
@@ -245,6 +277,22 @@ func TestUsageSessionStart_DelegateHintOnceAndHandoffPickup(t *testing.T) {
 	if path == "" {
 		t.Fatal("handoff not written")
 	}
+	// Still running: its handoff is for its own successor, not anyone else.
+	if got := pickUpHandoff(dir, "other", false, time.Now()); got != "" {
+		t.Errorf("a running session's handoff was handed out: %q", got)
+	}
+	// Ended by exit, not /clear: a new session gets a pointer, /clear nothing.
+	if writeUsageHandoff(dir, "exited", 300_000) == "" {
+		t.Fatal("handoff not written")
+	}
+	RecordSessionEndNote(&CloudEvent{SessionID: "exited", Reason: "prompt_input_exit"}, dir)
+	if got := pickUpHandoff(dir, "other", false, time.Now()); !strings.Contains(got, "A handoff from") {
+		t.Errorf("no pointer to an ended session's handoff: %q", got)
+	}
+	if got := pickUpHandoff(dir, "other", true, time.Now()); got != "" {
+		t.Errorf("/clear took a handoff from a session that did not /clear: %q", got)
+	}
+	RecordSessionEndNote(&CloudEvent{SessionID: "old", Reason: "clear"}, dir)
 	got := usageSessionStart(&CloudEvent{Source: "clear"}, dir, "new")
 	if !strings.Contains(got, "# Handoff from session old") {
 		t.Errorf("handoff not injected after /clear: %q", got)

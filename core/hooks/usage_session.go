@@ -135,7 +135,7 @@ func usageHandoffOnStop(event *CloudEvent, projectDir, sessionID string) string 
 		return ""
 	}
 	level := usage.HandoffLevel(tail.Context(), cfg.HandoffThresholds)
-	if level < 0 || !claimSessionOnce(usageStoreDir(projectDir), sessionID, usage.HandoffKey(cfg.HandoffThresholds[level])) {
+	if level < 0 || !usageOnce(usageStoreDir(projectDir), sessionID, usage.HandoffKey(cfg.HandoffThresholds[level])) {
 		return ""
 	}
 	path := writeUsageHandoff(projectDir, sessionID, tail.Context())
@@ -182,7 +182,7 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 		return ""
 	}
 	key := "usage-cold-" + strconv.FormatInt(tail.Last.Time.Unix(), 10)
-	if !claimSessionOnce(usageStoreDir(projectDir), sessionID, key) {
+	if !usageOnce(usageStoreDir(projectDir), sessionID, key) {
 		return ""
 	}
 	path := ""
@@ -207,67 +207,110 @@ func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
 			parts = append(parts, h)
 		}
 	}
-	if cfg.DelegateHint && claimSessionOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
+	if cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
 		usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionDelegate})
 		parts = append(parts, usage.DelegateHint)
 	}
 	return joinSessionStartContext(parts...)
 }
 
-// pickUpHandoff returns the newest unconsumed handoff another session wrote
-// in the last day, preferring this session's family: in full after /clear,
-// as a one-line pointer in a new session. It marks it consumed.
-func pickUpHandoff(projectDir, sessionID string, full bool, now time.Time) string {
-	rec, ok := latestHandoff(projectDir, sessionID, agent.SessionFamilyFor(projectDir, sessionID), now)
+// pickUpHandoff returns a handoff an ended session wrote, so a session that
+// is still running never hands its brief to an unrelated one.
+//   - After /clear it takes the session that just ended by /clear (within
+//     clearPickupWindow), re-renders its brief so work done after the
+//     threshold is in it, gives it in full and marks it consumed.
+//   - In a new session it gives a one-line pointer to the newest ended
+//     session's handoff, preferring this session's family, and consumes
+//     nothing: a pointer costs one line and the /clear successor still needs
+//     the brief.
+func pickUpHandoff(projectDir, sessionID string, afterClear bool, now time.Time) string {
+	rec, ok := latestHandoff(projectDir, sessionID, agent.SessionFamilyFor(projectDir, sessionID), afterClear, now)
 	if !ok {
 		return ""
 	}
-	data, err := os.ReadFile(rec.Path)
-	if err != nil {
-		return ""
+	if !afterClear {
+		what := "the last session"
+		if rec.Item != "" {
+			what += " on " + rec.Item
+		}
+		return fmt.Sprintf("A handoff from %s is at %s. Read it instead of re-reading files if you continue that work.", what, rec.Path)
+	}
+	body := renderUsageHandoff(projectDir, rec.Session, rec.Item, rec.Context)
+	if writeSessionFile(projectDir, rec.Session, usageHandoffFile, []byte(body)) != nil {
+		data, err := os.ReadFile(rec.Path)
+		if err != nil {
+			return ""
+		}
+		body = string(data)
 	}
 	appendHandoffRecord(projectDir, handoffRecord{Time: now.UTC(), Session: rec.Session, Path: rec.Path, Consumed: sessionID})
-	if full {
-		return clip(string(data), usageHandoffMax)
-	}
-	what := "the last session"
-	if rec.Item != "" {
-		what += " on " + rec.Item
-	}
-	return fmt.Sprintf("A handoff from %s is at %s. Read it instead of re-reading files if you continue that work.", what, rec.Path)
+	return clip(body, usageHandoffMax)
 }
 
-// latestHandoff finds the handoff to pick up.
-func latestHandoff(projectDir, sessionID, family string, now time.Time) (handoffRecord, bool) {
+// readHandoffLog returns each session's newest handoff and when a handoff
+// of that session was last consumed.
+func readHandoffLog(projectDir string) (map[string]handoffRecord, map[string]time.Time) {
+	newest := map[string]handoffRecord{}
+	consumed := map[string]time.Time{}
 	f, err := os.Open(handoffsLog(projectDir))
 	if err != nil {
-		return handoffRecord{}, false
+		return newest, consumed
 	}
 	defer f.Close()
-	written := map[string]handoffRecord{}
-	consumed := map[string]bool{}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		var r handoffRecord
-		if json.Unmarshal(sc.Bytes(), &r) != nil {
+		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Session == "" {
 			continue
 		}
 		if r.Consumed != "" {
-			consumed[r.Path+"@"+r.Session] = true
+			if r.Time.After(consumed[r.Session]) {
+				consumed[r.Session] = r.Time
+			}
 			continue
 		}
-		written[r.Path+"@"+r.Session+"@"+r.Time.String()] = r
-		delete(consumed, r.Path+"@"+r.Session) // a rewrite after a pickup is new
+		if cur, ok := newest[r.Session]; !ok || r.Time.After(cur.Time) {
+			newest[r.Session] = r
+		}
 	}
+	return newest, consumed
+}
+
+// clearPickupWindow is how recently the session before a /clear must have
+// ended for its successor to take its handoff.
+const clearPickupWindow = 2 * time.Minute
+
+// latestHandoff finds the handoff to pick up: one per session (the newest),
+// not yet consumed, written by a session that has ended.
+func latestHandoff(projectDir, sessionID, family string, afterClear bool, now time.Time) (handoffRecord, bool) {
+	newest, consumed := readHandoffLog(projectDir)
 	var best handoffRecord
+	var bestEnd time.Time
 	found := false
-	for _, r := range written {
-		if r.Session == sessionID || consumed[r.Path+"@"+r.Session] || now.Sub(r.Time) > handoffPickupAge {
+	for sid, r := range newest {
+		if sid == sessionID || !consumed[sid].Before(r.Time) || now.Sub(r.Time) > handoffPickupAge {
+			continue // a handoff consumed after it was written is used up
+		}
+		note, ok := ReadSessionEndNote(projectDir, sid)
+		end := note.EndTime()
+		if !ok || end.IsZero() {
+			continue // still running
+		}
+		if afterClear && (note.Reason != "clear" || now.Sub(end) > clearPickupWindow || end.After(now.Add(time.Minute))) {
 			continue
 		}
-		better := !found || (r.Family == family) && best.Family != family || ((r.Family == family) == (best.Family == family) && r.Time.After(best.Time))
+		var better bool
+		switch {
+		case !found:
+			better = true
+		case afterClear:
+			better = end.After(bestEnd) // the session that ended last is the one /clear replaced
+		default:
+			same, bestSame := r.Family != "" && r.Family == family, best.Family != "" && best.Family == family
+			better = same && !bestSame || same == bestSame && r.Time.After(best.Time)
+		}
 		if better {
-			best, found = r, true
+			best, bestEnd, found = r, end, true
 		}
 	}
 	return best, found

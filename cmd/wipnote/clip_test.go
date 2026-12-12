@@ -68,7 +68,7 @@ func TestClip_BigOutputRecoverableFromFile(t *testing.T) {
 	if lines := strings.Count(string(full), "\n"); lines != 5000 {
 		t.Errorf("saved file has %d lines, want 5000", lines)
 	}
-	if filepath.Base(filepath.Dir(m[1])) != "clips" && filepath.Base(filepath.Dir(m[1])) != "wipnote-clips" {
+	if filepath.Base(filepath.Dir(m[1])) != "clips" && !strings.HasPrefix(filepath.Base(filepath.Dir(m[1])), "wipnote-clips") {
 		t.Errorf("clip saved at %s", m[1])
 	}
 }
