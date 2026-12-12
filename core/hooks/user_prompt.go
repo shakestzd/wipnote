@@ -3,6 +3,7 @@ package hooks
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/ingest"
 )
@@ -26,6 +27,17 @@ func UserPrompt(event *CloudEvent) (*HookResult, error) {
 	}
 
 	projectDir := ResolveProjectDir(event.CWD, event.SessionID)
+	// The cold-resume note is user-only and never blocks the prompt.
+	coldNote := usageColdResume(event, projectDir, sessionID, coldResumeInput{}, time.Now())
+	result, err := userPromptResult(event, projectDir, sessionID)
+	if result != nil && coldNote != "" {
+		result.SystemMessage = coldNote
+	}
+	return result, err
+}
+
+// userPromptResult is the UserPromptSubmit work after the usage check.
+func userPromptResult(event *CloudEvent, projectDir, sessionID string) (*HookResult, error) {
 	ClaimLaunchWorkItem(projectDir, sessionID)
 	recordDelegatePrompt(event, projectDir, sessionID)
 	// Background tasks that ended while the agent waited (feat-36658c22).

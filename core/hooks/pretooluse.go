@@ -137,6 +137,8 @@ func (st *preToolState) recordAndAllow() (*HookResult, error) {
 		appendAdditionalContext(result, st.researchDispatchAdvisory)
 		appendAdditionalContext(result, st.orchestratorAdvice)
 		appendAdditionalContext(result, strings.Join(st.researchAdvice, "\n"))
+		// Usage levers last, on the input every earlier rewrite left.
+		applyUsagePreTool(st.event, st.ctx, result)
 	}
 	return result, err
 }

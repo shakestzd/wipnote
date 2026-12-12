@@ -14,6 +14,7 @@ import (
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/projection"
 	"github.com/shakestzd/wipnote/core/slug"
+	"github.com/shakestzd/wipnote/core/usage"
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/spf13/cobra"
 )
@@ -64,37 +65,57 @@ func runStatuslineCache() error {
 }
 
 func runStatusline(sessionID string) error {
+	// Claude Code pipes the session's JSON (session_id, context_window,
+	// prompt_cache, transcript_path) to the status line command.
+	input := readStatuslineInput()
+	if sessionID == "" {
+		sessionID = usage.ParseStatusInput(input).SessionID
+	}
 	dir, err := findExistingWipnoteDir()
 	if err != nil {
+		// No store: the usage monitor still works, it just records nothing.
+		if seg := statuslineUsageSegment("", input, sessionID, ""); seg != "" {
+			fmt.Println(seg)
+		}
 		return nil
-	}
-
-	// If a session ID is provided, look up its open claim episode.
-	if sessionID != "" {
-		return statuslineFromSession(dir, sessionID)
 	}
 
 	// No session ID: return nothing. The global HTML scan has no session context and
 	// would leak cross-session state (e.g. show a bug from session B when session A
 	// is calling). An empty statusline is correct when no session is scoped.
+	if sessionID == "" {
+		return nil
+	}
+	featureID, line := statuslineItem(dir, sessionID)
+	if seg := statuslineUsageSegment(dir, input, sessionID, featureID); seg != "" {
+		line = joinStatusline(line, seg)
+	}
+	if line != "" {
+		fmt.Println(line)
+	}
 	return nil
 }
 
 func statuslineFromSession(dir, sessionID string) error {
-	featureID, err := activeClaimForStatusline(dir, sessionID, os.Getenv("WIPNOTE_AGENT_ID"))
-	if err != nil {
-		return nil
+	if _, line := statuslineItem(dir, sessionID); line != "" {
+		fmt.Println(line)
 	}
-	if featureID == "" {
-		return nil
+	return nil
+}
+
+// statuslineItem returns the session's active work item and its status line
+// text ("" when there is none or it is done).
+func statuslineItem(dir, sessionID string) (string, string) {
+	featureID, err := activeClaimForStatusline(dir, sessionID, os.Getenv("WIPNOTE_AGENT_ID"))
+	if err != nil || featureID == "" {
+		return "", ""
 	}
 
 	// Look up the title from the HTML file.
 	p, err := workitem.Open(dir, "claude-code")
 	if err != nil {
 		// We have the ID but can't get title — still show the ID.
-		fmt.Println(featureID)
-		return nil
+		return featureID, featureID
 	}
 	defer p.Close()
 
@@ -107,7 +128,7 @@ func statuslineFromSession(dir, sessionID string) error {
 		node, err := col.Get(featureID)
 		if err == nil && node != nil {
 			if node.Status == "done" || node.Status == "completed" {
-				return nil // Feature was completed — don't show it
+				return "", "" // Feature was completed — don't show it
 			}
 			featureType = typeName
 			featureTitle = node.Title
@@ -116,18 +137,16 @@ func statuslineFromSession(dir, sessionID string) error {
 		}
 	}
 	if featureTitle == "" {
-		return nil
+		return "", ""
 	}
 
 	// Check if feature belongs to a track.
 	trackLine := resolveTrackContext(dir, item)
 
 	if trackLine != "" {
-		fmt.Printf("%s → %s %s\n", trackLine, iconFor(featureType), slug.Truncate(featureTitle, 25))
-	} else {
-		fmt.Printf("%s %s\n", iconFor(featureType), slug.Truncate(featureTitle, 30))
+		return featureID, fmt.Sprintf("%s → %s %s", trackLine, iconFor(featureType), slug.Truncate(featureTitle, 25))
 	}
-	return nil
+	return featureID, fmt.Sprintf("%s %s", iconFor(featureType), slug.Truncate(featureTitle, 30))
 }
 
 func activeClaimForStatusline(wipnoteDir, sessionID, agentID string) (string, error) {

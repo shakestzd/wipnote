@@ -8,7 +8,11 @@ Answer "why does this code exist?" in one command. wipnote traces causal chains 
 
 - **Not a hosted platform.** Local-first. Your data stays on your machine — no cloud sync, no telemetry.
 - **Not a general-purpose dev tool yet.** Today it's power-user and Claude-Code-centric. Other CLI integrations exist but are less mature.
-- **Not a behavioral agent coordinator.** It observes and attributes what agents do — it does not dispatch, steer, or enforce behavior on agents at runtime.
+- **Not a behavioral agent coordinator.** It observes and attributes what agents do — it does not dispatch agents or decide what they work on.
+- **One exception: context conservation.** To keep Claude Code sessions cheap, wipnote acts on a session to keep its context small. It clips large Bash and MCP tool output to a file, bounds large file reads, writes a handoff before a session gets huge, and warns before a cold resume rewrites the whole cache. Three limits hold for every such action:
+  - **Visible.** Each action says what it did and why: a footer on clipped output, a note on bounded reads, a user-only message for handoffs and cold resumes, and `wipnote usage --actions` lists them all.
+  - **Switchable.** Each lever has its own key under `usage` in `.wipnote/config.json` (or `~/.wipnote/config.json`), and `WIPNOTE_USAGE_GUARD=off` turns them all off. See [docs/guides/usage-guard.md](docs/guides/usage-guard.md).
+  - **Lossless and non-blocking.** wipnote never blocks a prompt, and anything it trims stays recoverable from a file under `.wipnote/clips/`.
 
 ## Architecture
 
