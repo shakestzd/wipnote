@@ -109,7 +109,7 @@
         ]
       },
       {
-        "matcher": "^mcp__",
+        "matcher": "^mcp__(?!claude-artifacts__db_)",
         "hooks": [
           {
             "type": "command",

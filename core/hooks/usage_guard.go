@@ -101,7 +101,8 @@ func setUpdatedInput(result *HookResult, updated map[string]any) {
 }
 
 // PostToolUseClip trims a large MCP or browser tool result to a saved file
-// (Claude Code PostToolUse, matcher ^mcp__). When the result is too big but
+// (Claude Code PostToolUse, matcher ^mcp__ except the artifact db tools a
+// mod polls, which bug-1cd6a8aa keeps off synchronous hooks). When the result is too big but
 // in a shape it will not rewrite, it tells the model once per session per
 // tool to ask for less.
 func PostToolUseClip(event *CloudEvent) (*HookResult, error) {

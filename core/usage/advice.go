@@ -44,4 +44,4 @@ func ColdResumeMessage(ctx int64, oneHour bool, freshTokens int, handoffPath str
 
 // DelegateHint is the two lines SessionStart adds once per session.
 const DelegateHint = "Context is re-sent on every call, so keep it small: send exploration, log reading and browser QA to a subagent and bring back only a summary.\n" +
-	"Bound noisy commands yourself (`| tail -50`, `-n`, offset/limit on Read); wipnote clips the rest to a file."
+	"Bound noisy commands yourself (`| tail -50`, `-n`, offset/limit on Read); wipnote may clip the rest to a file you can read."
