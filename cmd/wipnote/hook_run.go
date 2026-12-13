@@ -56,6 +56,7 @@ func runHookNamed(subcommand string, handler func(*hooks.CloudEvent) (*hooks.Hoo
 	}
 
 	hooks.TraceInvocation(subcommand, rawPayload, event)
+	event.RawPayload = rawPayload
 
 	result, err := handler(event)
 	if err != nil {
@@ -129,7 +130,7 @@ func hookEventNameForResponse(subcommand string, event *hooks.CloudEvent) string
 		return "UserPromptSubmit"
 	case "pretooluse":
 		return "PreToolUse"
-	case "posttooluse", "posttooluse-record":
+	case "posttooluse", "posttooluse-record", "posttooluse-clip":
 		return "PostToolUse"
 	default:
 		return ""

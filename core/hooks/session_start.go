@@ -67,7 +67,11 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 
 	wireSessionFamily(projectDir, sessionID, s.AgentAssigned)
 	clearAnnouncedItem(projectDir, sessionID)
-	return sessionStartResultForSource(event.Source, projectDir, sessionID), nil
+	res := sessionStartResultForSource(event.Source, projectDir, sessionID)
+	if extra := usageSessionStart(event, projectDir, sessionID); extra != "" {
+		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, extra)
+	}
+	return res, nil
 }
 
 // bootstrapSessionStart repairs the worktree gitdir, starts the background

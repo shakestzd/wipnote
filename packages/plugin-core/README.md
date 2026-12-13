@@ -88,6 +88,7 @@ edit the manifest.
 | `PreToolUse` | `pretooluse` | x | x | x | timeout 15s |
 | `PostToolUse` | `posttooluse` | x |  |  | matcher: `^(Write|Edit|MultiEdit|NotebookEdit|Bash)$`, timeout 15s |
 | `PostToolUse` | `posttooluse-record` | x |  |  | matcher: `^(?!(?:ArtifactData|Artifact|mcp__claude-artifacts__db_\w+)$)` skips the page data tools, timeout 15s, async |
+| `PostToolUse` | `posttooluse-clip` | x |  |  | matcher: `^mcp__(?!claude-artifacts__db_)`, timeout 10s; clips a large MCP result to `.wipnote/clips/` via `updatedToolOutput` |
 | `PostToolUse` | `posttooluse` |  | x | x |  |
 | `PostToolUse` | `exit-plan-mode` | x |  |  | matcher: `ExitPlanMode`, timeout 30s |
 | `SubagentStart` | `subagent-start` | x | x |  | timeout 30s |

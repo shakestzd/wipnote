@@ -80,6 +80,12 @@ type CloudEvent struct {
 	// SessionStart / SessionEnd / Stop — common session fields
 	TranscriptPath string `json:"transcript_path"`
 	Source         string `json:"source"` // startup, resume, clear, compact
+	// SessionStart on resume or fork (Claude Code 2.1.251+, checked against
+	// https://code.claude.com/docs/en/hooks 2026-12-12): the context the
+	// resumed session will send and whether its prompt cache likely expired.
+	ContextTokens            int64   `json:"context_tokens"`
+	PromptCacheLikelyExpired bool    `json:"prompt_cache_likely_expired"`
+	SecondsSinceLastResponse float64 `json:"seconds_since_last_response"`
 	// ScratchpadDir is the session's scratch folder. Claude Code sends it as a
 	// common input field (live SessionEnd capture, Claude Code 2.1.331:
 	// testdata/claude-2.1.331-session-end.json). Empty on other harnesses.
@@ -165,6 +171,12 @@ type CloudEvent struct {
 	// (agent_identity_claude.go) once other harnesses register their own —
 	// re-run that grep before trusting this default again.
 	Harness Harness `json:"-"`
+
+	// RawPayload is the hook's stdin as the harness sent it, set by the hook
+	// CLI after parsing. A handler that must answer in the exact shape of a
+	// payload field the typed decode reshapes (PostToolUse tool_response for
+	// updatedToolOutput) reads it from here.
+	RawPayload []byte `json:"-"`
 }
 
 // HookResult is the JSON written to stdout to control Claude Code behaviour.
@@ -175,6 +187,12 @@ type HookResult struct {
 	Reason            string `json:"reason,omitempty"`
 	Message           string `json:"message,omitempty"`           // shown on stderr
 	AdditionalContext string `json:"additionalContext,omitempty"` // injected into conversation
+	// SystemMessage is shown to the user and not added to the model's
+	// context (https://code.claude.com/docs/en/hooks, checked 2026-12-12:
+	// "Warning message shown to the user"; every event accepts it, Setup,
+	// StopFailure and Interrupt discard it). The usage levers use it so that
+	// telling the user what wipnote did costs no context.
+	SystemMessage string `json:"systemMessage,omitempty"`
 
 	// HookSpecificOutput carries the newer per-event structured response shape
 	// Claude Code introduced for controlling events (verified against
@@ -226,6 +244,13 @@ type HookSpecificOutput struct {
 	// build their own wire-format structs field-by-field and do not read it,
 	// so it is inert (and safely ignored) for every other harness.
 	UpdatedInput map[string]any `json:"updatedInput,omitempty"`
+	// UpdatedToolOutput is Claude Code's PostToolUse replacement for a tool's
+	// result before the model sees it (https://code.claude.com/docs/en/hooks,
+	// checked 2026-12-12: "updatedToolOutput replaces the tool's result").
+	// Claude Code 2.1.346 says it "works for all tools" and keeps the
+	// original output when the replacement does not match the tool's output
+	// shape, so a shape mistake fails safe.
+	UpdatedToolOutput any `json:"updatedToolOutput,omitempty"`
 }
 
 // PermissionDecision is the decision body inside HookSpecificOutput for the

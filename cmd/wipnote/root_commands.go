@@ -74,6 +74,7 @@ func queryCommands() []cliinternal.GroupedCommand {
 		blameCmd(),
 		codeAreasCmd(),
 		contextPackCmd(),
+		usageCmd(),
 		executePreviewCmd(),
 		searchCmd(),
 		webCmd(),
@@ -148,6 +149,7 @@ func devCommands() []cliinternal.GroupedCommand {
 		laneCmd(),
 		agentInitCmd(),
 		shCmd(),
+		clipCmd(),
 		delegateCmd(),
 		wrapperRunCmd(),
 	)

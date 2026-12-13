@@ -109,6 +109,20 @@
         ]
       },
       {
+        "matcher": "^mcp__(?!claude-artifacts__db_)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "wipnote",
+            "args": [
+              "hook",
+              "posttooluse-clip"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
         "matcher": "ExitPlanMode",
         "hooks": [
           {

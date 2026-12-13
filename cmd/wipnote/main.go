@@ -158,6 +158,10 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 	// (stdout is the JSON-RPC channel).
 	case "mcp":
 		return nil
+	// `wipnote clip` wraps the agent's Bash commands: it must add no startup
+	// cost and no output of its own. `wipnote usage` only reads.
+	case "clip", "usage":
+		return nil
 	// `wipnote report <tool>` (overview|sessions|session_trace|work_items|cost)
 	// is the read-only MCP tool snapshot: same rules as `mcp`, stdout must stay
 	// clean JSON. `report [session-id]` keeps its original behaviour.

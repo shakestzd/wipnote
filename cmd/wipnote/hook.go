@@ -71,6 +71,7 @@ Usage in hooks.json:
 		// and Antigravity keep one combined entry (PostToolUseForHarness).
 		hookSubcmd("posttooluse", "Handle PostToolUse event", continueResult, hooks.PostToolUseForHarness),
 		hookSubcmd("posttooluse-record", "Record a PostToolUse event (Claude async hook)", continueResult, hooks.PostToolUseRecord),
+		hookSubcmd("posttooluse-clip", "Clip a large MCP or browser tool result to a saved file (Claude PostToolUse, ^mcp__)", continueResult, hooks.PostToolUseClip),
 		hookSubcmd("subagent-start", "Handle SubagentStart event", continueResult, hooks.SubagentStart),
 		hookSubcmd("subagent-stop", "Handle SubagentStop event", continueResult, hooks.SubagentStop),
 		hookSubcmd("stop", "Handle Stop event", continueResult, hooks.Stop),
