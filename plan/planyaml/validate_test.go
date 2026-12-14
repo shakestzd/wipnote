@@ -717,10 +717,12 @@ func TestValidate_InvalidComplexity_Errors(t *testing.T) {
 	}
 }
 
-// legacyFinalizedPlanFixture is a copy of the finalized plan-1c14d560, kept
-// beside the tests. The tests used to read it from the repo's .wipnote store,
-// which stopped being a tracked folder when the store moved to the app store
-// (bug-6a53df34).
+// legacyFinalizedPlanFixture is a trimmed copy of the finalized plan-1c14d560,
+// kept beside the tests: its meta, its design and its first slice. The tests
+// used to read the whole plan from the repo's .wipnote store, which stopped
+// being a tracked folder when the store moved to the app store (bug-6a53df34).
+// The other slices are left out because they name skills that no longer
+// exist, and tests in cmd/wipnote fail a tracked file that names them.
 const legacyFinalizedPlanFixture = "testdata/plan-1c14d560.yaml"
 
 func TestValidate_ExistingFinalizedPlan_1c14d560(t *testing.T) {
