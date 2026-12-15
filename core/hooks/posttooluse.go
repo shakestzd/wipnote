@@ -82,12 +82,13 @@ func postToolUseRecord(event *CloudEvent, ctx *toolUseContext) {
 
 	// Append event to session HTML activity log (non-critical, errors silently logged).
 	AppendEventToSessionHTML(ctx.ProjectDir, ctx.SessionID, SessionEvent{
-		Timestamp: time.Now().UTC(),
-		ToolName:  event.ToolName,
-		Success:   success,
-		EventID:   eventID,
-		FeatureID: ctx.FeatureID,
-		Summary:   SummariseInput(event.ToolName, event.ToolInput),
+		Timestamp:     time.Now().UTC(),
+		ToolName:      event.ToolName,
+		Success:       success,
+		EventID:       eventID,
+		FeatureID:     ctx.FeatureID,
+		Summary:       SummariseInput(event.ToolName, event.ToolInput),
+		ParentEventID: codeModeRecordedParent(event, ctx),
 	})
 }
 

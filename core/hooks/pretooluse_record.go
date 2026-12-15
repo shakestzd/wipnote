@@ -3,6 +3,7 @@ package hooks
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // recordEventAndAllow records the tool call in the canonical tool log and
@@ -29,6 +30,7 @@ func recordEventAndAllow(event *CloudEvent, ctx *toolUseContext) (*HookResult, e
 			Input:   toolInputStr,
 			ID:      toolCallEventID(ctx.SessionID, event.ToolUseID),
 			TS:      toolLogNow().Unix(),
+			Parent:  codeModeParentFor(event, ctx),
 		})
 		// A Codex shell call starts a run record here (feat-36658c22).
 		recordRunFromPreToolUse(event, ctx)
@@ -54,6 +56,11 @@ func SummariseInput(toolName string, input map[string]any) string {
 		return summariseReadInput(input)
 	}
 
+	// Code Mode's REPL tool carries a script, not a path.
+	if toolName == "REPL" {
+		return summariseREPLInput(input)
+	}
+
 	// For file tools, use the path.
 	for _, key := range []string{"path", "file_path", "command", "cmd", "query", "prompt"} {
 		if v, ok := input[key].(string); ok && v != "" {
@@ -70,6 +77,32 @@ func SummariseInput(toolName string, input map[string]any) string {
 		s = s[:200] + "…"
 	}
 	return s
+}
+
+// summariseREPLInput summarises a Claude Code Code Mode call (feat-c52e8eba):
+// the REPL tool runs model-written JavaScript from tool_input.code. The
+// script's own description names it best. Without one, the first line that
+// says something does better than a JSON blob of the whole source.
+func summariseREPLInput(input map[string]any) string {
+	if desc, _ := input["description"].(string); strings.TrimSpace(desc) != "" {
+		desc = strings.TrimSpace(desc)
+		if len(desc) > 120 {
+			desc = desc[:120] + "…"
+		}
+		return desc
+	}
+	code, _ := input["code"].(string)
+	for _, line := range strings.Split(code, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if len(line) > 120 {
+			line = line[:120] + "…"
+		}
+		return line
+	}
+	return "REPL"
 }
 
 // summariseReadInput builds a summary for the Read tool that includes the file

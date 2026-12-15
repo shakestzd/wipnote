@@ -55,6 +55,9 @@ type canonicalToolEvent struct {
 	Input   string `json:"i,omitempty"`
 	ID      string `json:"id,omitempty"`
 	TS      int64  `json:"ts,omitempty"`
+	// Parent is the event id of the Code Mode script that made this call
+	// (codemode.go); empty for a call the model made directly.
+	Parent string `json:"p,omitempty"`
 }
 
 // canonicalToolLogPath is the log for one session.

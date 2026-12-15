@@ -132,6 +132,7 @@ func sessionEventLI(ev SessionEvent) string {
 	writeOptionalAttr(&li, "data-feature", ev.FeatureID)
 	writeOptionalAttr(&li, "data-status", ev.Status)
 	writeOptionalAttr(&li, "data-reason", ev.Reason)
+	writeOptionalAttr(&li, "data-parent", ev.ParentEventID)
 	li.WriteString(`>`)
 	li.WriteString(html.EscapeString(ev.Summary))
 	li.WriteString("</li>\n")

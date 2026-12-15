@@ -14,6 +14,13 @@ func checkBashCwdGuard(event *CloudEvent) string {
 	if !isShellTool(event.ToolName) {
 		return ""
 	}
+	// A Code Mode script's command in a folder reaches the hook as
+	// `cd 'app' && git push` (Claude Code docs, Code Mode permission checks).
+	// The guard cannot tell that prefix from one the model wrote, and blocking
+	// it would refuse every scripted command that names a folder (feat-c52e8eba).
+	if isCodeModeInnerCall(event.ToolUseID) {
+		return ""
+	}
 	cmd := shellCommand(event.ToolInput)
 	if cmd == "" {
 		return ""

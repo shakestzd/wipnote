@@ -31,6 +31,9 @@ type SessionEvent struct {
 	Summary   string
 	Status    string
 	Reason    string
+	// ParentEventID is written as data-parent, which reindex reads into
+	// parent_event_id. Set for a call made by a Code Mode script.
+	ParentEventID string
 }
 
 // CreateSessionHTML writes the initial session HTML file to
