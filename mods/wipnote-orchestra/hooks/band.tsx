@@ -1,13 +1,16 @@
-import type { AgentRow, PromptInfo, RunRow, Tally, WorkCard, WorkCounts } from '../types'
+import type { AgentRow, PromptInfo, RunRow, ScopedMeter, Tally, WorkCard, WorkCounts } from '../types'
 import type { Segment, Span } from './model'
 import { attentionSpans, clip, clockText, fit, groupByItem, groupSpans, isLive, limitSpans, lineSpans, needsAttention, tallyText, wrapSegments } from './model'
 import type { Elements } from './register'
 import { runsText, visibleRuns } from './runs'
+import { scopedSpans } from './usage'
 import type { WorkView } from './workview'
 import { DEFAULT_VIEW, summaryText, visibleWork } from './workview'
 
 export type BandData = {
   info: PromptInfo | null
+  /** The per-model weekly meters, drawn after the session's own windows. */
+  scoped?: ScopedMeter[]
   /** Every agent the session has followed (the last 100). */
   rows: AgentRow[]
   tally: Tally
@@ -133,6 +136,7 @@ export function drawBand({ Box, Text }: Elements, data: BandData, room: BandRoom
     limits.length > 0 ? '' : clock,
   )
   if (segs.length === 0) return null
+  if (limits.length > 0) limits.push(...scopedSpans(data.scoped ?? [], data.at, data.zone))
   if (limits.length > 0 && clock !== '') limits.push({ text: '   ' }, { text: `\uF017 ${clock}`, color: '#d0d0d0' })
 
   const draw = (key: string, spans: readonly Span[]) => (
