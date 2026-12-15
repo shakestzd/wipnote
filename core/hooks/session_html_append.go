@@ -28,7 +28,7 @@ func noteSessionHTMLRead(n int) {
 const sessionHTMLTailWindow = 8 * 1024
 
 // AppendEventToSessionHTML appends a <li> element to the session's HTML
-// activity log, just before the last </ol>. It holds an exclusive flock for
+// activity log, just before the </ol> that closes it. It holds an exclusive flock for
 // the whole update, preventing lost updates from concurrent hook invocations.
 // Errors are silently logged (non-critical path).
 //
@@ -54,7 +54,7 @@ func AppendEventToSessionHTML(projectDir, sessionID string, ev SessionEvent) {
 	}
 	defer syscall.Flock(int(f.Fd()), syscall.LOCK_UN) //nolint:errcheck
 
-	off, tail, err := lastMarkerTail(f, "</ol>")
+	off, tail, err := lastMarkerTail(f, activityLogClose)
 	if err != nil {
 		debugLog(projectDir, "[session-html] read %s: %v", htmlPath, err)
 		return
@@ -69,13 +69,27 @@ func AppendEventToSessionHTML(projectDir, sessionID string, ev SessionEvent) {
 	}
 }
 
-// lastMarkerTail returns the offset of the last occurrence of marker in f and
-// the file's bytes from there to EOF, or -1 when marker is absent. It reads the
-// last sessionHTMLTailWindow bytes and only falls back to the whole file when
-// the marker is not in that window. A last occurrence inside the window is the
-// file's last occurrence, so the answer equals strings.LastIndex on the whole
-// content either way.
-func lastMarkerTail(f *os.File, marker string) (int64, string, error) {
+// activityLogClose returns the index in buf of the </ol> that closes the
+// activity log list, or -1. That is the last </ol>, unless a usage rollup
+// section follows the activity log: then it is the last </ol> before the
+// rollup section, so entries never land in the rollup's own list
+// (bug-75edcb53). A rollup whose start lies before buf goes unseen; the OTel
+// materializer now writes the rollup before the activity log, so that only
+// happens in a file it has not rewritten since.
+func activityLogClose(buf []byte) int {
+	end := len(buf)
+	if r := bytes.LastIndex(buf, []byte("<section data-otel-rollup")); r > bytes.LastIndex(buf, []byte("<section data-activity-log>")) {
+		end = r
+	}
+	return bytes.LastIndex(buf[:end], []byte("</ol>"))
+}
+
+// lastMarkerTail returns the offset find reports in f and the file's bytes
+// from there to EOF, or -1 when find finds nothing. It reads the last
+// sessionHTMLTailWindow bytes and only falls back to the whole file when find
+// fails in that window. find must give the same answer on the window as on
+// the whole content whenever it succeeds on the window.
+func lastMarkerTail(f *os.File, find func([]byte) int) (int64, string, error) {
 	info, err := f.Stat()
 	if err != nil {
 		return 0, "", err
@@ -85,7 +99,7 @@ func lastMarkerTail(f *os.File, marker string) (int64, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	if i := bytes.LastIndex(buf, []byte(marker)); i >= 0 {
+	if i := find(buf); i >= 0 {
 		return start + int64(i), string(buf[i:]), nil
 	}
 	if start == 0 {
@@ -95,7 +109,7 @@ func lastMarkerTail(f *os.File, marker string) (int64, string, error) {
 	if err != nil {
 		return 0, "", err
 	}
-	i := bytes.LastIndex(buf, []byte(marker))
+	i := find(buf)
 	if i < 0 {
 		return -1, "", nil
 	}

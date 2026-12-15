@@ -122,3 +122,55 @@ func TestReindex_DeletedHTMLAbsentAfterRebuild(t *testing.T) {
 		t.Error("surviving feature missing after rebuild")
 	}
 }
+
+// TestParseSessionHTML_ReadsEntriesMisplacedInRollupList pins bug-75edcb53:
+// the appender once put activity entries into the usage rollup list. Reindex
+// must read them, skip the real prompt rollup rows, and count an entry that
+// also sits in the activity log only once.
+func TestParseSessionHTML_ReadsEntriesMisplacedInRollupList(t *testing.T) {
+	dir := t.TempDir()
+	database := openReindexTestDB(t)
+	const sessionID = "75edcb53-misplaced-entries"
+	li := func(id, tool string) string {
+		return `<li data-ts="2026-12-15T08:00:00Z" data-tool="` + tool + `" data-success="true" data-event-id="` + id + `">` + tool + ` call</li>`
+	}
+	content := `<!DOCTYPE html><html><body>
+<article id="` + sessionID + `" data-type="session" data-status="active" data-agent="claude-code" data-started-at="2026-12-15T07:00:00Z">
+    <section data-activity-log>
+        <ol reversed>
+            ` + li("evt-log-1", "Bash") + `
+            ` + li("evt-dup", "Read") + `
+        </ol>
+    </section>
+    <section data-otel-rollup data-harness="claude_code">
+        <ol data-prompt-rollups>
+            <li data-prompt-id="prompt-A" data-tool-calls="2">2 tools · 1 API · $0.0100</li>
+            ` + li("evt-late-1", "Edit") + `
+            ` + li("evt-late-2", "Grep") + `
+            ` + li("evt-dup", "Read") + `
+        </ol>
+    </section>
+</article></body></html>`
+	path := filepath.Join(dir, sessionID+".html")
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := parseSessionHTML(database, path, "/test/project")
+	if err != nil {
+		t.Fatalf("parseSessionHTML: %v", err)
+	}
+	if n != 4 {
+		t.Errorf("entries read: got %d, want 4", n)
+	}
+	var rows int
+	database.QueryRow(`SELECT COUNT(*) FROM agent_events WHERE session_id = ?`, sessionID).Scan(&rows)
+	if rows != 4 {
+		t.Errorf("event rows: got %d, want 4", rows)
+	}
+	for _, id := range []string{"evt-log-1", "evt-dup", "evt-late-1", "evt-late-2"} {
+		if _, err := dbtest.GetEvent(database, id); err != nil {
+			t.Errorf("event %s missing: %v", id, err)
+		}
+	}
+}

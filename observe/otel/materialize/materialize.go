@@ -212,8 +212,10 @@ func writeSQLite(db *sql.DB, r *Rollup) error {
 
 // existingRollupRe matches a previously-written rollup section so
 // re-materialization can remove it before inserting the new one.
-// Matches <section data-otel-rollup...> with any attribute suffix.
-var existingRollupRe = regexp.MustCompile(`(?s)\s*<section data-otel-rollup(?:\s[^>]*)?>.*?</section>\s*`)
+// Matches <section data-otel-rollup...> with any attribute suffix, plus the
+// indentation before it and the newline after it, so a rewrite leaves the
+// lines around it as they were.
+var existingRollupRe = regexp.MustCompile(`(?s)[ \t]*<section data-otel-rollup(?:\s[^>]*)?>.*?</section>[ \t]*\n?`)
 
 // articleOpenTagRe captures the opening <article ...> tag so we can add
 // or update OTel rollup attributes on it.
@@ -247,21 +249,10 @@ func writeHTML(projectDir string, r *Rollup, prompts []PromptBreakdown) error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", htmlPath, err)
 	}
-	content := string(data)
-
-	// Remove any prior rollup section before inserting a fresh one.
-	content = existingRollupRe.ReplaceAllString(content, "\n")
-
-	// Build the rollup section.
-	section := renderRollupSection(r, prompts)
-
-	// Insert just before </article>.
-	marker := "</article>"
-	idx := strings.LastIndex(content, marker)
-	if idx == -1 {
-		return fmt.Errorf("no </article> marker in %s", htmlPath)
+	content, err := placeRollup(string(data), renderRollupSection(r, prompts))
+	if err != nil {
+		return fmt.Errorf("%w in %s", err, htmlPath)
 	}
-	content = content[:idx] + section + content[idx:]
 
 	// Update (or add) article-level data-* attributes so the dashboard
 	// can render totals without parsing the section body.

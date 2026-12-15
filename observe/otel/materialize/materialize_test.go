@@ -323,3 +323,47 @@ func absDiff(a, b float64) float64 {
 	}
 	return b - a
 }
+
+// TestMaterialize_KeepsActivityLogLast pins bug-75edcb53: the rollup section
+// goes before the activity log, so the activity log stays the file's last
+// list, and activity entries an old appender left in the rollup list move
+// back into the activity log instead of being dropped with the old section.
+func TestMaterialize_KeepsActivityLogLast(t *testing.T) {
+	projectDir, database, sessionID := seedSession(t)
+	htmlPath := filepath.Join(projectDir, ".wipnote", "sessions", sessionID+".html")
+	if err := materialize.Materialize(database, projectDir, sessionID); err != nil {
+		t.Fatalf("Materialize: %v", err)
+	}
+	data, _ := os.ReadFile(htmlPath)
+	content := string(data)
+	if r, a := strings.Index(content, "<section data-otel-rollup"), strings.Index(content, "<section data-activity-log>"); r < 0 || r > a {
+		t.Fatalf("rollup section (at %d) is not before the activity log (at %d):\n%s", r, a, content)
+	}
+
+	// Rebuild the old layout: rollup after the log, holding a late entry.
+	late := `<li data-ts="2026-12-15T08:00:00Z" data-tool="Edit" data-success="true" data-event-id="evt-late">Edit: x</li>`
+	r := strings.Index(content, "    <section data-otel-rollup")
+	end := strings.Index(content, "    </section>\n") + len("    </section>\n")
+	section := strings.Replace(content[r:end], "        </ol>", "            "+late+"\n        </ol>", 1)
+	content = content[:r] + content[end:]
+	content = strings.Replace(content, "    </article>", section+"    </article>", 1)
+	if err := os.WriteFile(htmlPath, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := materialize.Materialize(database, projectDir, sessionID); err != nil {
+		t.Fatalf("second Materialize: %v", err)
+	}
+	data, _ = os.ReadFile(htmlPath)
+	content = string(data)
+	log := content[strings.Index(content, "<section data-activity-log>"):]
+	if !strings.Contains(log[:strings.Index(log, "</section>")], `data-event-id="evt-late"`) {
+		t.Errorf("late entry not moved into the activity log:\n%s", content)
+	}
+	if n := strings.Count(content, `data-event-id="evt-late"`); n != 1 {
+		t.Errorf("late entry appears %d times, want 1", n)
+	}
+	if r, a := strings.Index(content, "<section data-otel-rollup"), strings.Index(content, "<section data-activity-log>"); r < 0 || r > a {
+		t.Errorf("rollup section not moved before the activity log:\n%s", content)
+	}
+}

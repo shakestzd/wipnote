@@ -5,13 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
-	dbpkg "github.com/shakestzd/wipnote/core/db"
-	"github.com/shakestzd/wipnote/core/ingest"
-	"github.com/shakestzd/wipnote/core/models"
 )
 
 const maxInputSummaryLen = 200
@@ -128,65 +124,7 @@ func parseSessionHTML(database *sql.DB, path, fallbackProjectDir string) (int, e
 		)
 	}
 
-	var count int
-
-	article.Find("section[data-activity-log] ol li").Each(func(_ int, li *goquery.Selection) {
-		eventID := attrOrDefault(li, "data-event-id", "")
-		if eventID == "" {
-			return // skip entries without an event ID
-		}
-
-		tsStr := attrOrDefault(li, "data-ts", "")
-		ts := parseSessionTimestamp(tsStr)
-
-		toolName := attrOrDefault(li, "data-tool", "")
-		featureID := attrOrDefault(li, "data-feature", "")
-		parentEventID := attrOrDefault(li, "data-parent", "")
-
-		successStr := attrOrDefault(li, "data-success", "true")
-		status := "completed"
-		if successStr == "false" {
-			status = "failed"
-		}
-		// An explicit data-status attribute on the <li> (e.g. "aborted" from
-		// the orphan sweep) takes precedence over the success→status mapping
-		// so round-trip reindex rebuilds aborted events as aborted.
-		if explicit := attrOrDefault(li, "data-status", ""); explicit != "" {
-			status = explicit
-		}
-
-		summary := strings.TrimSpace(li.Text())
-		if len([]rune(summary)) > maxInputSummaryLen {
-			summary = string([]rune(summary)[:maxInputSummaryLen-1]) + "\u2026"
-		}
-		if toolName == "UserQuery" && ingest.IsSystemMessage(summary) {
-			return
-		}
-
-		evt := &models.AgentEvent{
-			EventID:       eventID,
-			AgentID:       agentID,
-			EventType:     models.EventToolCall,
-			Timestamp:     ts,
-			ToolName:      toolName,
-			InputSummary:  summary,
-			SessionID:     sessionID,
-			FeatureID:     featureID,
-			ParentEventID: parentEventID,
-			Status:        status,
-			Source:        "reindex",
-			CreatedAt:     now,
-			UpdatedAt:     now,
-		}
-
-		if upsertErr := dbpkg.UpsertEvent(database, evt); upsertErr != nil {
-			_ = upsertErr // skip on upsert failure
-			return
-		}
-		count++
-	})
-
-	return count, nil
+	return upsertActivityEntries(database, article, sessionID, agentID, now), nil
 }
 
 // attrOrDefault returns the named attribute value from a goquery selection,
