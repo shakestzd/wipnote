@@ -2,8 +2,10 @@
 
 Every API call re-sends the whole context, so most usage is cache reads of
 context that is already there. wipnote measures that and pulls five levers to
-keep context small. Each lever is visible, has its own switch, never blocks a
-prompt, and keeps anything it trims in a file.
+keep context small. Each lever is visible, has its own switch and keeps
+anything it trims in a file. One lever holds a prompt: the first prompt sent
+to a cold session, once per idle gap, which it saves and gives back (sending
+it again goes through).
 
 Units below are tokens weighted by API price ratios: input ×1, cache read ×0.1,
 5-minute cache write ×1.25, 1-hour cache write ×2, output ×5. Plan limits are
@@ -20,6 +22,7 @@ API-price-weighted.
 | MCP and browser clip | PostToolUse on `mcp__*` tools | the result's head and tail plus a footer naming the saved file | `clip_mcp`, `clip_mcp_chars` |
 | Handoff | end of a turn, first time context reaches 250k, then 500k | "Handoff saved. /clear and the next session picks it up." (user-only) | `handoff`, `handoff_thresholds` |
 | Cold resume | resume or prompt after the cache expired, context ≥ 100k | what resuming costs against a fresh session (user-only) | `cold_resume`, `cold_resume_min_context`, `fresh_session_tokens` |
+| Cold-resume hold | first prompt of an idle gap after the cache expired, context ≥ 100k | holds the prompt (no tokens spent) and saves it; send again to resume, or press Fresh start in the orchestra band (`wipnote usage cold --fresh-start`, then `/clear`) to start fresh with the handoff and get the prompt back | `cold_resume_block` |
 | Delegation hint | once at startup or /clear | two lines asking the agent to send noisy work to a subagent | `delegate_hint` |
 
 `WIPNOTE_USAGE_GUARD=off` turns every lever off at once.

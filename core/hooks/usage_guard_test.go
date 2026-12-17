@@ -302,3 +302,50 @@ func TestUsageSessionStart_DelegateHintOnceAndHandoffPickup(t *testing.T) {
 		t.Errorf("a picked-up handoff was injected again: %q", again)
 	}
 }
+
+func TestUsageColdBlock_HoldsFirstPromptOncePerGap(t *testing.T) {
+	dir := usageTestProject(t)
+	last := time.Now().Add(-10 * time.Minute)
+	ev := &CloudEvent{SessionID: "s1", Prompt: "keep going", TranscriptPath: transcriptAt(t, dir, 240_000, last)}
+	reason := usageColdBlock(ev, dir, "s1", time.Now())
+	if !strings.Contains(reason, "held this prompt") || !strings.Contains(reason, "cold_resume_block=false") {
+		t.Fatalf("cold, 240k: want a hold, got %q", reason)
+	}
+	st := ColdResumeStatus(dir, "s1", ev.TranscriptPath, time.Now())
+	if !st.Cold || !st.FreshStart || st.Prompt != "keep going" || st.Label == "" {
+		t.Errorf("status after the hold: %+v", st)
+	}
+	if again := usageColdBlock(ev, dir, "s1", time.Now()); again != "" {
+		t.Errorf("sent again must resume, got %q", again)
+	}
+	fresh := PrepareFreshStart(dir, "s1", ev.TranscriptPath, time.Now())
+	if fresh.Handoff == "" || fresh.Prompt != "keep going" {
+		t.Errorf("fresh start: %+v", fresh)
+	}
+	if st := ColdResumeStatus(dir, "s1", ev.TranscriptPath, time.Now()); st.Prompt != "" {
+		t.Errorf("held prompt returned twice: %q", st.Prompt)
+	}
+}
+
+func TestUsageColdBlock_LetsThrough(t *testing.T) {
+	dir := usageTestProject(t)
+	cold := time.Now().Add(-10 * time.Minute)
+	slash := &CloudEvent{SessionID: "s1", Prompt: "/clear", TranscriptPath: transcriptAt(t, dir, 240_000, cold)}
+	if r := usageColdBlock(slash, dir, "s1", time.Now()); r != "" {
+		t.Errorf("slash command held: %q", r)
+	}
+	warm := &CloudEvent{SessionID: "s2", Prompt: "hi", TranscriptPath: transcriptAt(t, t.TempDir(), 240_000, time.Now())}
+	if r := usageColdBlock(warm, dir, "s2", time.Now()); r != "" {
+		t.Errorf("warm cache held: %q", r)
+	}
+	small := t.TempDir()
+	smallEv := &CloudEvent{SessionID: "s3", Prompt: "hi", TranscriptPath: transcriptAt(t, small, 50_000, cold)}
+	if r := usageColdBlock(smallEv, dir, "s3", time.Now()); r != "" {
+		t.Errorf("small context held: %q", r)
+	}
+	t.Setenv(usage.KillSwitchEnv, "off")
+	other := &CloudEvent{SessionID: "s4", Prompt: "hi", TranscriptPath: slash.TranscriptPath}
+	if r := usageColdBlock(other, dir, "s4", time.Now()); r != "" {
+		t.Errorf("kill switch ignored: %q", r)
+	}
+}

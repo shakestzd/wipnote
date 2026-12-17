@@ -42,6 +42,22 @@ func ColdResumeMessage(ctx int64, oneHour bool, freshTokens int, handoffPath str
 	return msg + " (switch off: usage.cold_resume=false)"
 }
 
+// ColdBlockMessage is the reason shown when the first prompt to a cold
+// session is held. promptPath is where the held prompt was saved.
+func ColdBlockMessage(ctx int64, oneHour bool, freshTokens int, handoffPath, promptPath string) string {
+	msg := fmt.Sprintf("wipnote held this prompt: the prompt cache has expired, so sending it rewrites %s tokens (~%s units). A fresh session with the handoff costs ~%s.",
+		HumanTokens(float64(ctx)), HumanTokens(RewriteUnits(ctx, oneHour)), HumanTokens(RewriteUnits(int64(freshTokens), false)))
+	msg += " Press Fresh start in the orchestra band or type /clear: the new session picks up the handoff"
+	if handoffPath != "" {
+		msg += " (" + handoffPath + ")"
+	}
+	msg += "."
+	if promptPath != "" {
+		msg += " Your prompt is saved at " + promptPath + " and Fresh start puts it back."
+	}
+	return msg + " Send it again to resume here anyway. (switch off: usage.cold_resume_block=false)"
+}
+
 // DelegateHint is the two lines SessionStart adds once per session.
 const DelegateHint = "Context is re-sent on every call, so keep it small: send exploration, log reading and browser QA to a subagent and bring back only a summary.\n" +
 	"Bound noisy commands yourself (`| tail -50`, `-n`, offset/limit on Read); wipnote may clip the rest to a file you can read."

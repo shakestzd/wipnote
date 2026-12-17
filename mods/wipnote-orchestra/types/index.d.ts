@@ -73,6 +73,14 @@ export type CardEntry = { state: 'loaded'; card: Card; at: number } | { state: '
 export type Mode = 'full' | 'compact' | 'off'
 export type Placement = 'above' | 'below'
 
+/** A session whose prompt cache expired, as `wipnote usage cold --json` reports it: drawn only when a fresh start pays. */
+export type ColdState = {
+  /** "cache cold · resuming ~300k units · fresh start ~38k". */
+  label: string
+  /** The prompt the cold-resume guard held, if any. */
+  prompt: string
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'wipnote-orchestra': {
@@ -96,6 +104,8 @@ declare module 'claude-code' {
       runDetails: Record<string, string>
       questions: string | null
       cardQuestions: Record<string, string[]>
+      /** The fresh-start offer while the cache is cold, else null. */
+      cold: ColdState | null
     }
   }
 }

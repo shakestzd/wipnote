@@ -61,7 +61,11 @@ type Config struct {
 	// Cold-resume advisory.
 	ColdResume           bool `json:"cold_resume"`
 	ColdResumeMinContext int  `json:"cold_resume_min_context"`
-	FreshSessionTokens   int  `json:"fresh_session_tokens"`
+	// ColdResumeBlock holds the first prompt sent to a cold session, once per
+	// idle gap, so it costs nothing until the user picks a fresh start or
+	// sends it again (needs cold_resume).
+	ColdResumeBlock    bool `json:"cold_resume_block"`
+	FreshSessionTokens int  `json:"fresh_session_tokens"`
 
 	// Delegation hint at session start.
 	DelegateHint bool `json:"delegate_hint"`
@@ -103,7 +107,7 @@ func DefaultConfig() Config {
 		ReadLimit: true, ReadLimitBytes: 100_000, ReadLimitLines: 600,
 		ClipMCP: true, ClipMCPChars: 40_000,
 		Handoff: true, HandoffThresholds: []int{250_000, 500_000},
-		ColdResume: true, ColdResumeMinContext: 100_000, FreshSessionTokens: 30_000,
+		ColdResume: true, ColdResumeBlock: true, ColdResumeMinContext: 100_000, FreshSessionTokens: 30_000,
 		DelegateHint: true,
 	}
 }
@@ -116,7 +120,7 @@ func LoadConfig(projectDir string) Config {
 	paths.ReadLayeredConfig(projectDir, paths.LayeredOptions{Section: ConfigSection}, &cfg)
 	if killed() {
 		cfg.Statusline, cfg.ClipBash, cfg.ReadLimit, cfg.ClipMCP = false, false, false, false
-		cfg.Handoff, cfg.ColdResume, cfg.DelegateHint = false, false, false
+		cfg.Handoff, cfg.ColdResume, cfg.ColdResumeBlock, cfg.DelegateHint = false, false, false, false
 	}
 	return cfg.sane()
 }
