@@ -8,7 +8,7 @@ import type { Hint } from './agents'
 import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { BandData } from './band'
 import { drawBand } from './band'
-import { COLD_ARGV, COLD_EVERY_TICKS, drawCold, FRESH_ARGV, heldPrompt, parseCold } from './cold'
+import { COLD_ARGV, COLD_EVERY_TICKS, drawCold, FRESH_ARGV, parseCold, parseFresh } from './cold'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
 import { applyWipnote, describeCall, modelLabel, parseItemJson, parseTrackText, pillIndent, showArgv, zoneOf } from './model'
 import type { OpenQuestion } from './questions'
@@ -137,10 +137,16 @@ async function freshStart($: EngineInterface) {
       $.ui.toast('Fresh start: wipnote could not write the handoff. Type /clear to start fresh anyway.')
       return
     }
+    const got = parseFresh(r.stdout)
+    if (got.handoff === '') {
+      // No handoff (usage.handoff off, or the write failed): never /clear into nothing.
+      if (got.prompt !== '') await $.prompt.fill({ text: got.prompt, mode: 'replace' }).catch(() => undefined)
+      $.ui.toast('Fresh start: no handoff was written, so the conversation was kept.')
+      return
+    }
     // A second press finds the prompt already taken: keep the one the first press took.
-    const held = heldPrompt(r.stdout)
-    if (held !== '') {
-      restart.prompt = held
+    if (got.prompt !== '') {
+      restart.prompt = got.prompt
       restart.at = await $.clock.now()
     }
     await update($, cold, () => null)
@@ -503,6 +509,7 @@ function onTurnAndSwap(on: On, swap: SwapState) {
     const r = await next(e)
     if (e.reason === 'clear' || e.reason === 'resume') await checkSwap($, swap)
     if (e.reason === 'clear') await giveBackPrompt($) // the Enter path of a fresh start
+    if (e.reason === 'resume') restart.prompt = '' // another conversation: the held prompt is not its
     return r
   })
 }

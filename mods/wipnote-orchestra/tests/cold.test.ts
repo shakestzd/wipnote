@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { heldPrompt, parseCold } from '../hooks/cold'
+import { parseCold, parseFresh } from '../hooks/cold'
 
 test('a cold session worth a fresh start is offered with its label and held prompt', async () => {
   const out = JSON.stringify({
@@ -20,8 +20,8 @@ test('a warm cache, a small context or unreadable output offers nothing', async 
   expect(parseCold('not json')).toBe(null)
 })
 
-test('a fresh start gives back the held prompt once, or nothing', async () => {
-  expect(heldPrompt(JSON.stringify({ prompt: 'keep going', handoff: '/p/handoff.md' }))).toBe('keep going')
-  expect(heldPrompt(JSON.stringify({ handoff: '/p/handoff.md' }))).toBe('')
-  expect(heldPrompt('')).toBe('')
+test('a fresh start returns the handoff and the held prompt, or empty strings', async () => {
+  expect(parseFresh(JSON.stringify({ prompt: 'keep going', handoff: '/p/handoff.md' }))).toEqual({ handoff: '/p/handoff.md', prompt: 'keep going' })
+  expect(parseFresh(JSON.stringify({ prompt: 'keep going' }))).toEqual({ handoff: '', prompt: 'keep going' })
+  expect(parseFresh('')).toEqual({ handoff: '', prompt: '' })
 })

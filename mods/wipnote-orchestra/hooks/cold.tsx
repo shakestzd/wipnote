@@ -21,13 +21,13 @@ export function parseCold(stdout: string): ColdState | null {
   }
 }
 
-/** The prompt a fresh start gives back, from `--fresh-start --json`; '' with none or unreadable output. */
-export function heldPrompt(stdout: string): string {
+/** What `--fresh-start --json` returns: the handoff it wrote ('' when none) and the held prompt ('' with none). */
+export function parseFresh(stdout: string): { handoff: string; prompt: string } {
   try {
-    const st = JSON.parse(stdout) as { prompt?: string }
-    return typeof st.prompt === 'string' ? st.prompt : ''
+    const st = JSON.parse(stdout) as { handoff?: unknown; prompt?: unknown }
+    return { handoff: typeof st.handoff === 'string' ? st.handoff : '', prompt: typeof st.prompt === 'string' ? st.prompt : '' }
   } catch {
-    return ''
+    return { handoff: '', prompt: '' }
   }
 }
 

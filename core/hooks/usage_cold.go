@@ -56,7 +56,8 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 	st.Cold = usage.ColdAfter(now.Sub(tail.Last.Time), tail.OneHour)
 	st.ResumeCost = usage.RewriteUnits(st.Context, tail.OneHour)
 	st.FreshCost = usage.RewriteUnits(int64(cfg.FreshSessionTokens), false)
-	st.FreshStart = st.Cold && cfg.ColdResume && st.Context >= int64(cfg.ColdResumeMinContext)
+	// Without handoffs a fresh start has nothing to pick up, so none is offered.
+	st.FreshStart = st.Cold && cfg.ColdResume && cfg.Handoff && st.Context >= int64(cfg.ColdResumeMinContext)
 	st.Prompt = heldPrompt(projectDir, sessionID, tail.Last.Time)
 	if st.FreshStart {
 		st.Label = "cache cold · resuming ~" + usage.HumanTokens(st.ResumeCost) + " units · fresh start ~" + usage.HumanTokens(st.FreshCost)
