@@ -8,6 +8,7 @@ import type { Hint } from './agents'
 import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { BandData } from './band'
 import { drawBand } from './band'
+import { COLD_ARGV, COLD_EVERY_TICKS, drawCold, FRESH_ARGV, parseCold, parseFresh } from './cold'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
 import { applyWipnote, describeCall, modelLabel, parseItemJson, parseTrackText, pillIndent, showArgv, zoneOf } from './model'
 import type { OpenQuestion } from './questions'
@@ -76,6 +77,7 @@ const questions = atom({ plugin: 'wipnote-orchestra', key: 'questions' } as cons
 const refs = atom({ plugin: 'wipnote-orchestra', key: 'refs' } as const, {})
 // An item's open questions, as card lines; a failed read keeps the last ones.
 const cardQuestions = atom({ plugin: 'wipnote-orchestra', key: 'cardQuestions' } as const, {})
+const cold = atom({ plugin: 'wipnote-orchestra', key: 'cold' } as const, null)
 
 const KEEP_DONE_MS = 90_000
 
@@ -98,6 +100,67 @@ async function wipnoteJSON($: EngineInterface, argv: string[]): Promise<CliResul
     return cliResult(await $.process.run(argv, { timeoutMs: CLI_TIMEOUT_MS, env: { CLAUDE_CODE_SESSION_ID: sessionId } }))
   } catch {
     return cliResult(undefined)
+  }
+}
+
+/** The fresh-start offer: shown while the cache is cold and the context large enough to pay for it. */
+async function refreshCold($: EngineInterface) {
+  const r = await wipnoteJSON($, COLD_ARGV)
+  const offer = r.ok ? parseCold(r.stdout) : null
+  await update($, cold, () => offer)
+}
+
+// The prompt the guard held, given back once /clear has started the fresh session. It is kept
+// for GIVE_BACK_MS only and dropped by the next turn, so an abandoned fresh start never fills a
+// later, unrelated session.
+const GIVE_BACK_MS = 120_000
+const restart = { busy: false, prompt: '', at: 0 }
+
+async function giveBackPrompt($: EngineInterface) {
+  const text = restart.prompt
+  const recent = (await $.clock.now()) - restart.at <= GIVE_BACK_MS
+  restart.prompt = ''
+  if (text !== '' && recent) await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
+}
+
+/**
+ * Fresh start: write the handoff and take the held prompt (`wipnote usage cold --fresh-start`),
+ * then /clear, so the next session picks up the handoff and no prompt wakes the cold one.
+ * Where /clear cannot run from a mod, it is put in the prompt for one Enter.
+ */
+async function freshStart($: EngineInterface) {
+  if (restart.busy) return
+  restart.busy = true
+  try {
+    const r = await wipnoteJSON($, FRESH_ARGV)
+    if (!r.ok) {
+      $.ui.toast('Fresh start: wipnote could not write the handoff. Type /clear to start fresh anyway.')
+      return
+    }
+    const got = parseFresh(r.stdout)
+    if (got.handoff === '') {
+      // No handoff (usage.handoff off, or the write failed): never /clear into nothing.
+      if (got.prompt !== '') await $.prompt.fill({ text: got.prompt, mode: 'replace' }).catch(() => undefined)
+      $.ui.toast('Fresh start: no handoff was written, so the conversation was kept.')
+      return
+    }
+    // A second press finds the prompt already taken: keep the one the first press took.
+    if (got.prompt !== '') {
+      restart.prompt = got.prompt
+      restart.at = await $.clock.now()
+    }
+    await update($, cold, () => null)
+    try {
+      await $.command.run({ command: 'clear' })
+    } catch {
+      await $.prompt.fill({ text: '/clear', mode: 'replace' }).catch(() => undefined)
+      $.ui.toast('Press Enter to run /clear: the new session picks up the handoff.')
+      return
+    }
+    await giveBackPrompt($)
+    $.ui.toast('Fresh start: the new session picks up the handoff.')
+  } finally {
+    restart.busy = false
   }
 }
 
@@ -332,6 +395,7 @@ async function tick($: EngineInterface, n: number, pending: ReadonlyMap<string, 
     })
   }
   if (n % 5 === 3) await refreshQuestions($)
+  if (n % COLD_EVERY_TICKS === 7) await refreshCold($)
 }
 
 /** session.start: the /orchestra command, the first reads and the one-second clock. */
@@ -343,6 +407,11 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
       argumentHint: 'full|compact|off|above|below',
     })
     await registerRunsCommand($)
+    await $.command.register({
+      name: 'fresh-start',
+      description: 'Fresh start: write the handoff, /clear, and give back the prompt the cold-resume guard held',
+    })
+    void refreshCold($).catch(() => undefined)
     await refreshPrompt($).catch(() => undefined)
     swapStarted(swap, await sessionId($))
     void refreshClaim($).catch(() => undefined)
@@ -362,8 +431,12 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
   })
 }
 
-/** /orchestra full|compact|off|above|below; no argument toggles off and full. */
+/** /orchestra full|compact|off|above|below; no argument toggles off and full. /fresh-start is the button's keyboard twin. */
 function onCommand(on: On) {
+  on('command.run', { command: 'fresh-start' }, async $ => {
+    await freshStart($)
+    return { text: 'Fresh start requested.' }
+  })
   on('command.run', { command: 'orchestra' }, async ($, e) => {
     const arg = e.args.trim()
     if (arg === 'above' || arg === 'below') {
@@ -422,6 +495,8 @@ function onToolCall(on: On, pending: ReadonlyMap<string, Hint>) {
 function onTurnAndSwap(on: On, swap: SwapState) {
   on('turn.complete', async ($, e, next) => {
     await update($, mainTool, () => null)
+    await update($, cold, () => null) // a turn just ran: the cache is warm again
+    restart.prompt = '' // the old session went on: no fresh start to give a prompt back to
     await refreshPrompt($).catch(() => undefined)
     void refreshClaim($).catch(() => undefined)
     refreshAfterTurn($)
@@ -433,17 +508,28 @@ function onTurnAndSwap(on: On, swap: SwapState) {
   on('session.end', async ($, e, next) => {
     const r = await next(e)
     if (e.reason === 'clear' || e.reason === 'resume') await checkSwap($, swap)
+    if (e.reason === 'clear') await giveBackPrompt($) // the Enter path of a fresh start
+    if (e.reason === 'resume') restart.prompt = '' // another conversation: the held prompt is not its
     return r
   })
 }
 
-/** The band above the prompt, when placed there. */
+/** The fresh-start row (whatever the band's placement) and the band above the prompt, when placed there. */
 function onRenderAbove(on: On, zone: string, view: WorkView) {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    const [shown, where] = await Promise.all([read($, mode), read($, placement)])
-    if (e.props.hasSurvey || shown === 'off' || where !== 'above') return next(e)
-    const tree = drawBand($.ui.resolve(e), await bandData($, zone, view), aboveRoom(e.props, shown))
-    return tree ?? next(e)
+    const [shown, where, offer] = await Promise.all([read($, mode), read($, placement), read($, cold)])
+    if (e.props.hasSurvey) return next(e)
+    const els = $.ui.resolve(e)
+    const row = offer !== null && !e.props.isWorking ? drawCold(els, offer, () => void freshStart($).catch(() => undefined)) : null
+    const tree = shown === 'off' || where !== 'above' ? null : drawBand(els, await bandData($, zone, view), aboveRoom(e.props, shown))
+    if (row === null) return tree ?? next(e)
+    const { Box } = els
+    return (
+      <Box flexDirection="column">
+        {row}
+        {(tree ?? (await next(e))) as never}
+      </Box>
+    )
   })
 }
 

@@ -302,3 +302,87 @@ func TestUsageSessionStart_DelegateHintOnceAndHandoffPickup(t *testing.T) {
 		t.Errorf("a picked-up handoff was injected again: %q", again)
 	}
 }
+
+func TestUsageColdBlock_HoldsFirstPromptOncePerGap(t *testing.T) {
+	dir := usageTestProject(t)
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	t.Setenv(DelegateRunEnv, "")
+	last := time.Now().Add(-10 * time.Minute)
+	ev := &CloudEvent{SessionID: "s1", Prompt: "keep going", TranscriptPath: transcriptAt(t, dir, 240_000, last)}
+	reason := usageColdBlock(ev, dir, "s1", time.Now())
+	if !strings.Contains(reason, "held this prompt") || !strings.Contains(reason, "cold_resume_block=false") {
+		t.Fatalf("cold, 240k: want a hold, got %q", reason)
+	}
+	st := ColdResumeStatus(dir, "s1", ev.TranscriptPath, time.Now())
+	if !st.Cold || !st.FreshStart || st.Prompt != "keep going" || st.Label == "" {
+		t.Errorf("status after the hold: %+v", st)
+	}
+	fresh := PrepareFreshStart(dir, "s1", ev.TranscriptPath, time.Now())
+	if fresh.Handoff == "" || fresh.Prompt != "keep going" {
+		t.Errorf("fresh start: %+v", fresh)
+	}
+	if st := ColdResumeStatus(dir, "s1", ev.TranscriptPath, time.Now()); st.Prompt != "" {
+		t.Errorf("held prompt returned twice: %q", st.Prompt)
+	}
+	if again := usageColdBlock(ev, dir, "s1", time.Now()); again != "" {
+		t.Errorf("sent again must resume, got %q", again)
+	}
+}
+
+func TestUsageColdBlock_ResendDropsHeldPrompt(t *testing.T) {
+	dir := usageTestProject(t)
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	t.Setenv(DelegateRunEnv, "")
+	ev := &CloudEvent{SessionID: "s1", Prompt: "keep going", TranscriptPath: transcriptAt(t, dir, 240_000, time.Now().Add(-10*time.Minute))}
+	if usageColdBlock(ev, dir, "s1", time.Now()) == "" {
+		t.Fatal("not held")
+	}
+	if usageColdBlock(ev, dir, "s1", time.Now()) != "" {
+		t.Fatal("resend held")
+	}
+	if st := ColdResumeStatus(dir, "s1", ev.TranscriptPath, time.Now()); st.Prompt != "" {
+		t.Errorf("a resent prompt is still offered as held: %q", st.Prompt)
+	}
+	// A prompt held in an earlier gap is never offered in a later one.
+	_ = writeSessionFile(dir, "s1", coldPromptFile, []byte("old"))
+	old := time.Now().Add(-3 * time.Hour)
+	_ = os.Chtimes(filepath.Join(dir, ".wipnote", "sessions", "s1", coldPromptFile), old, old)
+	if st := ColdResumeStatus(dir, "s1", ev.TranscriptPath, time.Now()); st.Prompt != "" {
+		t.Errorf("a prompt from an earlier gap is offered: %q", st.Prompt)
+	}
+}
+
+func TestUsageColdBlock_LetsThrough(t *testing.T) {
+	dir := usageTestProject(t)
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	t.Setenv(DelegateRunEnv, "")
+	cold := time.Now().Add(-10 * time.Minute)
+	path := transcriptAt(t, dir, 240_000, cold)
+	for _, p := range []string{"/clear", "<task-notification>\n<task-id>b1</task-id> done</task-notification>"} {
+		if r := usageColdBlock(&CloudEvent{SessionID: "s1", Prompt: p, TranscriptPath: path}, dir, "s1", time.Now()); r != "" {
+			t.Errorf("%q held: %q", p, r)
+		}
+	}
+	warm := &CloudEvent{SessionID: "s2", Prompt: "hi", TranscriptPath: transcriptAt(t, t.TempDir(), 240_000, time.Now())}
+	if r := usageColdBlock(warm, dir, "s2", time.Now()); r != "" {
+		t.Errorf("warm cache held: %q", r)
+	}
+	smallEv := &CloudEvent{SessionID: "s3", Prompt: "hi", TranscriptPath: transcriptAt(t, t.TempDir(), 50_000, cold)}
+	if r := usageColdBlock(smallEv, dir, "s3", time.Now()); r != "" {
+		t.Errorf("small context held: %q", r)
+	}
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "sdk-cli")
+	if r := usageColdBlock(&CloudEvent{SessionID: "s5", Prompt: "hi", TranscriptPath: path}, dir, "s5", time.Now()); r != "" {
+		t.Errorf("headless run held: %q", r)
+	}
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	t.Setenv(DelegateRunEnv, "dlg-0123456789ab")
+	if r := usageColdBlock(&CloudEvent{SessionID: "s6", Prompt: "hi", TranscriptPath: path}, dir, "s6", time.Now()); r != "" {
+		t.Errorf("delegate worker held: %q", r)
+	}
+	t.Setenv(DelegateRunEnv, "")
+	t.Setenv(usage.KillSwitchEnv, "off")
+	if r := usageColdBlock(&CloudEvent{SessionID: "s4", Prompt: "hi", TranscriptPath: path}, dir, "s4", time.Now()); r != "" {
+		t.Errorf("kill switch ignored: %q", r)
+	}
+}

@@ -12,7 +12,7 @@ Answer "why does this code exist?" in one command. wipnote traces causal chains 
 - **One exception: context conservation.** To keep Claude Code sessions cheap, wipnote acts on a session to keep its context small. It clips large Bash and MCP tool output to a file, bounds large file reads, writes a handoff before a session gets huge, and warns before a cold resume rewrites the whole cache. Three limits hold for every such action:
   - **Visible.** Each action says what it did and why: a footer on clipped output, a note on bounded reads, a user-only message for handoffs and cold resumes, and `wipnote usage --actions` lists them all.
   - **Switchable.** Each lever has its own key under `usage` in `.wipnote/config.json` (or `~/.wipnote/config.json`), and `WIPNOTE_USAGE_GUARD=off` turns them all off. See [docs/guides/usage-guard.md](docs/guides/usage-guard.md).
-  - **Lossless and non-blocking.** wipnote never blocks a prompt, and anything it trims stays recoverable from a file under `.wipnote/clips/`.
+  - **Lossless and switchable.** wipnote holds a prompt only once, when it would wake a session whose cache expired (send it again to resume, or start fresh with the handoff; `usage.cold_resume_block=false` turns it off), and anything it trims stays recoverable from a file under `.wipnote/clips/`.
 
 ## Architecture
 

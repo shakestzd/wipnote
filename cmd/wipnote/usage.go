@@ -45,6 +45,7 @@ top work items, calls per session and the biggest tool outputs.
 	cmd.Flags().BoolVar(&o.thisProject, "this-project", false, "Only this project's transcripts")
 	cmd.Flags().IntVar(&o.top, "top", 10, "How many sessions and outputs to list")
 	cmd.Flags().StringVar(&o.root, "transcripts", "", "Transcript folder (default ~/.claude/projects)")
+	cmd.AddCommand(usageColdCmd())
 	return cmd
 }
 
@@ -225,7 +226,7 @@ func printActions(w io.Writer, store string, since time.Time, jsonOut bool) erro
 		fmt.Fprintf(w, "    clipped by prefix: %s\n", topSubjects(subjects[usage.ActionClip]))
 		fmt.Fprintf(w, "    passed through:    %s\n", topSubjects(subjects[usage.ActionClipPass]))
 	}
-	for _, k := range []string{usage.ActionReadLimit, usage.ActionMCPClip, usage.ActionMCPAdvice, usage.ActionHandoff, usage.ActionColdResume, usage.ActionDelegate} {
+	for _, k := range []string{usage.ActionReadLimit, usage.ActionMCPClip, usage.ActionMCPAdvice, usage.ActionHandoff, usage.ActionColdResume, usage.ActionColdBlock, usage.ActionDelegate} {
 		if s := by[k]; s != nil {
 			fmt.Fprintf(w, "  %-14s %d", k, s.Count)
 			if s.Saved > 0 {

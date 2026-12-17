@@ -65,7 +65,19 @@ Waiting on you
 - **Which runs**: every live run, oldest first, then the newest `ENDED_CAP` ended runs. A closing line counts the older ones.
 - **Read-only**: the pane starts, stops and answers no run. Use `wipnote delegate` for that.
 
+## Fresh start (cold cache)
+
+Once the prompt cache has expired, the next prompt re-sends the whole context. Every 15 s the mod
+runs `wipnote usage cold --json`; while the cache is cold and the context is past
+`usage.cold_resume_min_context`, a row above the prompt shows what resuming costs and a
+**Fresh start with handoff** button. The button (or `/fresh-start`) runs
+`wipnote usage cold --fresh-start` (writes the handoff), then `/clear`: the new session picks up the
+handoff, and a prompt the usage guard held (`usage.cold_resume_block`) is put back in the prompt.
+Where a mod cannot run `/clear`, the button puts `/clear` in the prompt for one Enter instead.
+
 ## Commands
+
+`/fresh-start` — the Fresh start button from the keyboard.
 
 `/runs-pane [close]` — open the Runs pane, or close it. Where no surface draws a pane, the command answers with the run count.
 
@@ -84,6 +96,7 @@ hooks/band.tsx               the band's tree (pure: data + room → elements)
 hooks/model.ts               pure helpers: parsing (git, wipnote, hint), agents (by work item, needs a look, tally), run state, layout (wrap, fit), formatting (time, limits)
 hooks/runs.ts                delegate runs, pure: run folders, the delegations ledger, the project lookup, which runs show, the band's count
 hooks/runspane.tsx           the Runs pane's tree (pure: runs + open rows → elements)
+hooks/cold.tsx               the fresh-start row: `wipnote usage cold` parsing and the button
 types/index.d.ts             $.state contract (PluginState['wipnote-orchestra'])
 tests/*.test.ts(x)           claude plugin test suites (pure helpers + mounted band on terminal and desktop)
 tests/memfs.ts               an in-memory $.fs for the run tests, logging every fs op

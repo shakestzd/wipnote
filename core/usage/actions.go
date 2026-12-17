@@ -19,6 +19,7 @@ const (
 	ActionMCPAdvice  = "mcp_advice"    // an MCP result was too big and could not be trimmed
 	ActionHandoff    = "handoff"       // a handoff brief was written
 	ActionColdResume = "cold_resume"   // the cold-resume cost was shown
+	ActionColdBlock  = "cold_block"    // the first prompt to a cold session was held
 	ActionDelegate   = "delegate_hint" // the delegation hint was injected
 )
 
