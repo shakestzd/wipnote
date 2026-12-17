@@ -110,13 +110,17 @@ async function refreshCold($: EngineInterface) {
   await update($, cold, () => offer)
 }
 
-// The prompt the guard held, given back once /clear has started the fresh session.
-const restart = { busy: false, prompt: '' }
+// The prompt the guard held, given back once /clear has started the fresh session. It is kept
+// for GIVE_BACK_MS only and dropped by the next turn, so an abandoned fresh start never fills a
+// later, unrelated session.
+const GIVE_BACK_MS = 120_000
+const restart = { busy: false, prompt: '', at: 0 }
 
 async function giveBackPrompt($: EngineInterface) {
   const text = restart.prompt
+  const recent = (await $.clock.now()) - restart.at <= GIVE_BACK_MS
   restart.prompt = ''
-  if (text !== '') await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
+  if (text !== '' && recent) await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
 }
 
 /**
@@ -133,7 +137,12 @@ async function freshStart($: EngineInterface) {
       $.ui.toast('Fresh start: wipnote could not write the handoff. Type /clear to start fresh anyway.')
       return
     }
-    restart.prompt = heldPrompt(r.stdout)
+    // A second press finds the prompt already taken: keep the one the first press took.
+    const held = heldPrompt(r.stdout)
+    if (held !== '') {
+      restart.prompt = held
+      restart.at = await $.clock.now()
+    }
     await update($, cold, () => null)
     try {
       await $.command.run({ command: 'clear' })
@@ -481,6 +490,7 @@ function onTurnAndSwap(on: On, swap: SwapState) {
   on('turn.complete', async ($, e, next) => {
     await update($, mainTool, () => null)
     await update($, cold, () => null) // a turn just ran: the cache is warm again
+    restart.prompt = '' // the old session went on: no fresh start to give a prompt back to
     await refreshPrompt($).catch(() => undefined)
     void refreshClaim($).catch(() => undefined)
     refreshAfterTurn($)

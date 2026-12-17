@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/ingest"
 	"github.com/shakestzd/wipnote/core/usage"
 )
 
@@ -56,9 +57,7 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 	st.ResumeCost = usage.RewriteUnits(st.Context, tail.OneHour)
 	st.FreshCost = usage.RewriteUnits(int64(cfg.FreshSessionTokens), false)
 	st.FreshStart = st.Cold && cfg.ColdResume && st.Context >= int64(cfg.ColdResumeMinContext)
-	if data, err := readSessionFile(projectDir, sessionID, coldPromptFile); err == nil {
-		st.Prompt = string(data)
-	}
+	st.Prompt = heldPrompt(projectDir, sessionID, tail.Last.Time)
 	if st.FreshStart {
 		st.Label = "cache cold · resuming ~" + usage.HumanTokens(st.ResumeCost) + " units · fresh start ~" + usage.HumanTokens(st.FreshCost)
 	}
@@ -73,17 +72,18 @@ func PrepareFreshStart(projectDir, sessionID, transcript string, now time.Time) 
 	if st.Context > 0 && usage.LoadConfig(projectDir).Handoff {
 		st.Handoff = writeUsageHandoff(projectDir, sessionID, st.Context)
 	}
-	if path, err := sessionFilePath(projectDir, sessionID, coldPromptFile); err == nil {
-		_ = os.Remove(path)
-	}
+	dropHeldPrompt(projectDir, sessionID)
 	return st
 }
 
 // usageColdBlock holds the first prompt of an idle gap when the cache is
 // cold and the context large: it saves the prompt and returns the reason to
-// show, or "" to let the prompt through. A slash command is never held.
+// show, or "" to let the prompt through. Only a prompt a person typed into
+// an interactive session is held: never a slash command, a prompt Claude
+// Code sends itself (a background task's notice), a headless (-p, SDK) run
+// or a delegate worker, where nobody is there to send it again.
 func usageColdBlock(event *CloudEvent, projectDir, sessionID string, now time.Time) string {
-	if !mainSessionTranscript(event) || strings.HasPrefix(strings.TrimSpace(event.Prompt), "/") {
+	if !mainSessionTranscript(event) || !holdablePrompt(event.Prompt) || !interactiveSession() {
 		return ""
 	}
 	cfg := usage.LoadConfig(projectDir)
@@ -96,7 +96,8 @@ func usageColdBlock(event *CloudEvent, projectDir, sessionID string, now time.Ti
 	}
 	key := "usage-cold-block-" + strconv.FormatInt(tail.Last.Time.Unix(), 10)
 	if !usageOnce(usageStoreDir(projectDir), sessionID, key) {
-		return "" // sent again after the hold: resume as asked
+		dropHeldPrompt(projectDir, sessionID) // sent again after the hold: resume as asked
+		return ""
 	}
 	promptPath := ""
 	if writeSessionFile(projectDir, sessionID, coldPromptFile, []byte(event.Prompt)) == nil {
@@ -114,10 +115,43 @@ func usageColdBlock(event *CloudEvent, projectDir, sessionID string, now time.Ti
 	return usage.ColdBlockMessage(tail.Context(), tail.OneHour, cfg.FreshSessionTokens, handoff, promptPath)
 }
 
-// readSessionFile reads a file from the session folder without creating it.
-func readSessionFile(projectDir, sessionID, name string) ([]byte, error) {
-	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) || sessionID == "." || sessionID == ".." {
-		return nil, os.ErrNotExist
+// holdablePrompt reports whether a prompt is one a person typed: not a
+// slash command and not a message Claude Code sends itself.
+func holdablePrompt(prompt string) bool {
+	p := strings.TrimSpace(prompt)
+	return p != "" && !strings.HasPrefix(p, "/") && !ingest.IsSystemMessage(p) && !ingest.IsSystemMessage(sanitizePrompt(prompt))
+}
+
+// interactiveSession reports whether the hook runs for a session a person
+// is at: not a print-mode or SDK run, and not a wipnote delegate worker.
+func interactiveSession() bool {
+	if os.Getenv(DelegateRunEnv) != "" {
+		return false
 	}
-	return os.ReadFile(filepath.Join(projectDir, ".wipnote", "sessions", sessionID, name))
+	return !strings.HasPrefix(os.Getenv("CLAUDE_CODE_ENTRYPOINT"), "sdk")
+}
+
+// heldPrompt returns the prompt held in the idle gap that began at last,
+// or "": a prompt held in an earlier gap was answered or abandoned.
+func heldPrompt(projectDir, sessionID string, last time.Time) string {
+	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) || sessionID == "." || sessionID == ".." {
+		return ""
+	}
+	path := filepath.Join(projectDir, ".wipnote", "sessions", sessionID, coldPromptFile)
+	fi, err := os.Stat(path)
+	if err != nil || fi.ModTime().Before(last) {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// dropHeldPrompt removes the held prompt once it was sent or given back.
+func dropHeldPrompt(projectDir, sessionID string) {
+	if path, err := sessionFilePath(projectDir, sessionID, coldPromptFile); err == nil {
+		_ = os.Remove(path)
+	}
 }
