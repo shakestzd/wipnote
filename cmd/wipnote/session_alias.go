@@ -15,11 +15,11 @@ func sessionAliasCmd() *cobra.Command {
 		Use:   "alias",
 		Short: "Name sessions without changing their history",
 	}
-	cmd.AddCommand(sessionAliasSubCmd("set <session-id> <name>", "Set a name by hand and lock it", 2,
+	cmd.AddCommand(sessionAliasSubCmd("set <id-or-alias> <name>", "Set a name by hand and lock it", 2,
 		func(s *sessionalias.Store, args []string) (sessionalias.Record, error) {
 			return s.Set(args[0], args[1])
 		}))
-	cmd.AddCommand(sessionAliasSubCmd("show <session-id>", "Show a session's alias record", 1,
+	cmd.AddCommand(sessionAliasSubCmd("show <id-or-alias>", "Show a session's alias record", 1,
 		func(s *sessionalias.Store, args []string) (sessionalias.Record, error) {
 			r, found, err := s.Get(args[0])
 			if err == nil && !found {
@@ -27,7 +27,7 @@ func sessionAliasCmd() *cobra.Command {
 			}
 			return r, err
 		}))
-	cmd.AddCommand(sessionAliasSubCmd("unlock <session-id>", "Let automatic naming change the alias again", 1,
+	cmd.AddCommand(sessionAliasSubCmd("unlock <id-or-alias>", "Let automatic naming change the alias again", 1,
 		func(s *sessionalias.Store, args []string) (sessionalias.Record, error) {
 			return s.Unlock(args[0])
 		}))
@@ -35,7 +35,7 @@ func sessionAliasCmd() *cobra.Command {
 }
 
 // sessionAliasSubCmd runs one store operation and prints the resulting record.
-// The first argument is always the full session id.
+// The first argument names the session, by id or unique alias.
 func sessionAliasSubCmd(use, short string, nargs int,
 	op func(*sessionalias.Store, []string) (sessionalias.Record, error)) *cobra.Command {
 	return &cobra.Command{
@@ -45,6 +45,9 @@ func sessionAliasSubCmd(use, short string, nargs int,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			dir, err := findWipnoteDir()
 			if err != nil {
+				return err
+			}
+			if args[0], err = resolveSessionRef(dir, args[0]); err != nil {
 				return err
 			}
 			r, err := op(sessionalias.NewStore(dir), args)

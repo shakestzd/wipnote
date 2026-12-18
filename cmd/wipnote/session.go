@@ -38,6 +38,7 @@ func sessionCmd() *cobra.Command {
 	cmd.AddCommand(sessionArchiveCmd())
 	cmd.AddCommand(sessionLedgerCmd())
 	cmd.AddCommand(sessionAliasCmd())
+	cmd.AddCommand(sessionOrganizeCmd())
 	return cmd
 }
 
@@ -168,7 +169,7 @@ func newLedgerSessionID() string { return uuid.NewString() }
 // sessionEndCmd ends a session by ID (or the most recent active session).
 func sessionEndCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "end [session-id]",
+		Use:   "end [id-or-alias]",
 		Short: "End a session",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -176,7 +177,7 @@ func sessionEndCmd() *cobra.Command {
 			if len(args) > 0 {
 				id = args[0]
 			}
-			return runSessionEnd(id)
+			return withSessionID(id, runSessionEnd)
 		},
 	}
 }
@@ -263,11 +264,11 @@ func openReadOnlyDB(wipnoteDir string) (*sql.DB, error) {
 // sessionShowCmd returns a cobra.Command that displays full session details.
 func sessionShowCmd() *cobra.Command {
 	return &cobra.Command{
-		Use:   "show <session-id>",
+		Use:   "show <id-or-alias>",
 		Short: "Show session details",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return runSessionShow(args[0])
+			return withSessionID(args[0], runSessionShow)
 		},
 	}
 }

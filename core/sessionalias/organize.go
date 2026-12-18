@@ -79,7 +79,7 @@ func (s *Store) Organize(items []Item, apply bool) ([]Proposal, error) {
 		}
 		defer release()
 	}
-	records, held, err := s.load()
+	records, held, _, err := s.load() // an unreadable record stops no other session
 	if err != nil {
 		return nil, err
 	}
@@ -131,28 +131,31 @@ func (s *Store) lockNames() (func(), error) {
 	return s.lock(filepath.Join(s.dir, "names"))
 }
 
-// load reads every record and who holds each name. An unreadable record is
-// skipped: it must not stop other sessions from being named.
-func (s *Store) load() (map[string]Record, holders, error) {
-	records, held := map[string]Record{}, holders{}
+// load reads every record and who holds each name. It skips a record it cannot
+// read and returns why in unread.
+func (s *Store) load() (records map[string]Record, held holders, unread []error, err error) {
+	records, held = map[string]Record{}, holders{}
 	if _, err := s.path("names"); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	entries, err := os.ReadDir(s.dir)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok {
 			continue
 		}
-		if r, found, err := s.Get(id); err == nil && found {
+		r, found, err := s.Get(id)
+		if err != nil {
+			unread = append(unread, err)
+		} else if found {
 			records[id] = r
 			held.add(r.Alias, id)
 		}
 	}
-	return records, held, nil
+	return records, held, unread, nil
 }
 
 // propose decides what an automatic naming of one session does. It reads

@@ -15,8 +15,10 @@ func sessionRestoreCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "restore <session-id>",
 		Short: "Restore an archived session for re-indexing",
-		Long: `Extracts a previously-archived session (.wipnote/archive/<yyyy-mm>/<sid>.tar.gz)
-back into .wipnote/sessions/<sid>/ so the next 'wipnote reindex' replays it.
+		Long: `Extracts a previously-archived session (.wipnote/archive/<yyyy-mm>/<sid>.tar.gz
+and .wipnote/session-files/<sid>.tar.gz) back into .wipnote/sessions/<sid>/ so
+the next 'wipnote reindex' replays it. A file that is already there stays, and
+the command fails when it differs from the archived one.
 The session must have been archived by the retention job, which the writer
 daemon runs every 24h.`,
 		Args: cobra.ExactArgs(1),

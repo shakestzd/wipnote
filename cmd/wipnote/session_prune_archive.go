@@ -6,7 +6,8 @@
 //
 // archive: move a single session's events.ndjson into a compressed archive in
 //
-//	.wipnote/archive/<yyyy-mm>/, leaving it restorable via session restore.
+//	.wipnote/archive/<yyyy-mm>/ and its other files into .wipnote/session-files/,
+//	leaving both restorable via session restore.
 package main
 
 import (
@@ -82,8 +83,11 @@ func sessionArchiveCmd() *cobra.Command {
 		Use:   "archive <session-id>",
 		Short: "Archive a session's logs out of the hot path",
 		Long: `Move a session's events.ndjson into .wipnote/archive/<yyyy-mm>/<id>.tar.gz
-and remove the live session directory. The session remains restorable via
-'wipnote session restore <id>'.
+and its other files into .wipnote/session-files/<id>.tar.gz, then remove the
+live session directory. 'wipnote session restore <id>' brings both back.
+
+The other files can quote prompts and tool calls, so git ignores their folder
+and only you can read it.
 
 The active session is always excluded — attempting to archive it is an error.
 The indexer must have fully consumed events.ndjson (.index-offset == file size)
