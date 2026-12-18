@@ -717,11 +717,19 @@ func TestValidate_InvalidComplexity_Errors(t *testing.T) {
 	}
 }
 
+// legacyFinalizedPlanFixture is a trimmed copy of the finalized plan-1c14d560,
+// kept beside the tests: its meta, its design and its first slice. The tests
+// used to read the whole plan from the repo's .wipnote store, which stopped
+// being a tracked folder when the store moved to the app store (bug-6a53df34).
+// The other slices are left out because they name skills that no longer
+// exist, and tests in cmd/wipnote fail a tracked file that names them.
+const legacyFinalizedPlanFixture = "testdata/plan-1c14d560.yaml"
+
 func TestValidate_ExistingFinalizedPlan_1c14d560(t *testing.T) {
-	// Regression: the on-disk plan-1c14d560.yaml (status=finalized) must
+	// Regression: the stored plan-1c14d560.yaml (status=finalized) must
 	// continue to validate clean after the triage-gated rules ship — it
 	// pre-dates decisions_notes and ships finalized.
-	plan, err := Load("../../.wipnote/plans/plan-1c14d560.yaml")
+	plan, err := Load(legacyFinalizedPlanFixture)
 	if err != nil {
 		t.Fatalf("failed to load plan-1c14d560.yaml: %v", err)
 	}
@@ -1252,7 +1260,7 @@ func TestValidate_LegacyCorpusExempt(t *testing.T) {
 	// A finalized plan from the existing block-free corpus must still
 	// validate clean — the blocks gate is exempt for finalized plans, same
 	// as the decisions_notes and what-cap gates.
-	plan, err := Load("../../.wipnote/plans/plan-1c14d560.yaml")
+	plan, err := Load(legacyFinalizedPlanFixture)
 	if err != nil {
 		t.Fatalf("failed to load plan-1c14d560.yaml: %v", err)
 	}
