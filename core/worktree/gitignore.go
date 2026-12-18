@@ -45,6 +45,9 @@ delegate/
 # Saved scratch drafts and their manifest (local rescue copies, never committed)
 scratch/
 
+# Session names, local to this machine
+session-aliases/
+
 # Per-user project config (host paths); config.json stays committed
 config.local.json
 
