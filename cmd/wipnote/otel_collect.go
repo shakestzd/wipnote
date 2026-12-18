@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/observe/otel"
 	"github.com/shakestzd/wipnote/observe/otel/adapter"
 	"github.com/shakestzd/wipnote/observe/otel/collector"
@@ -59,6 +60,11 @@ func otelCollectCmd() *cobra.Command {
 }
 
 func runOtelCollect(sessionID, projectDir, listenAddr string, noIdleTimeout bool) error {
+	// A repo with no store of its own stays untouched (bug-3b6dcfb8): a
+	// .wipnote/ made here would hide the app-owned store that serves it.
+	if !paths.StoreCreationAllowed(projectDir) {
+		return paths.ErrNoStore
+	}
 	sessDir := filepath.Join(projectDir, ".wipnote", "sessions", sessionID)
 	if err := os.MkdirAll(sessDir, 0o755); err != nil {
 		return fmt.Errorf("create session dir: %w", err)

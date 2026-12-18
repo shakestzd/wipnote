@@ -28,6 +28,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // HTTP paths the collector serves besides the OTLP signal paths.
@@ -206,6 +208,11 @@ func EnsureShared(binPath, projectDir string, spawn SharedSpawnFn) (SharedRecord
 // lockShared takes the project's shared-collector flock, waiting up to
 // sharedLockTimeout for a launch that holds it.
 func lockShared(projectDir string) (func(), error) {
+	// A repo with no store of its own stays untouched (bug-3b6dcfb8): a
+	// .wipnote/ made here would hide the app-owned store that serves it.
+	if !paths.StoreCreationAllowed(projectDir) {
+		return nil, paths.ErrNoStore
+	}
 	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
 		return nil, err
 	}

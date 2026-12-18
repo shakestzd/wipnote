@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // SharedCollectorOpts configures a SharedCollector.
@@ -220,6 +222,11 @@ func openSharedLog(projectDir string) *os.File {
 // openCollectorLog opens <project>/.wipnote/logs/otel-collector.log for
 // append, creating the logs folder when it is missing.
 func openCollectorLog(projectDir string) (*os.File, error) {
+	// A repo with no store of its own stays untouched (bug-3b6dcfb8): a
+	// .wipnote/ made here would hide the app-owned store that serves it.
+	if !paths.StoreCreationAllowed(projectDir) {
+		return nil, paths.ErrNoStore
+	}
 	dir := filepath.Join(projectDir, ".wipnote", "logs")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err

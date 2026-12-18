@@ -21,7 +21,12 @@ checkout, so linked worktrees share it; any other folder's by the folder.
 A project that already has a store keeps it, in-repo stores included.
 
 With --in-repo, creates a .wipnote/ directory in the current folder instead.
-Safe to run on an existing project: only missing pieces are created.`,
+Safe to run on an existing project: only missing pieces are created.
+
+An in-repo .wipnote/ is a store when it holds a work-item folder (features/,
+bugs/, spikes/, tracks/, plans/ or specs/) or styles.css, as --in-repo makes
+it. A .wipnote/ that holds only runtime files (logs/, sessions/, locks) or a
+guard profile is not a store: the app-owned store still serves the project.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if inRepo {
 				return runInitInRepo()

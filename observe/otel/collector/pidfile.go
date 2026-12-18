@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // WriteCollectorPID writes the collector PID to the session directory.
@@ -49,6 +51,11 @@ func WriteSharedSessionPID(projectDir, sessionID string, pid, port int, exp Sess
 }
 
 func writeCollectorPIDFile(projectDir, sessionID string, pid, port int, shared bool, exp SessionExport) {
+	// A repo with no store of its own stays untouched (bug-3b6dcfb8): a
+	// .wipnote/ made here would hide the app-owned store that serves it.
+	if !paths.StoreCreationAllowed(projectDir) {
+		return
+	}
 	sessDir := filepath.Join(projectDir, ".wipnote", "sessions", sessionID)
 	_ = os.MkdirAll(sessDir, 0o755)
 	pidPath := filepath.Join(sessDir, ".collector-pid")

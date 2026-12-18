@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 
 	coreevents "github.com/shakestzd/wipnote/core/eventsink"
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/observe/otel"
 	"github.com/shakestzd/wipnote/observe/otel/sink/ndjson"
 )
@@ -30,6 +31,11 @@ func newSink(projectDir, sessionID string) (coreevents.Sink, error) {
 	// The NDJSON sink opens .wipnote/sessions/<id>/events.ndjson immediately and
 	// does not create the parent dir, so ensure it exists here. Owning this in
 	// the adapter keeps callers (core hooks) ignorant of telemetry storage layout.
+	// A repo with no store of its own stays untouched (bug-3b6dcfb8): a
+	// .wipnote/ made here would hide the app-owned store that serves it.
+	if !paths.StoreCreationAllowed(projectDir) {
+		return nil, paths.ErrNoStore
+	}
 	sessDir := filepath.Join(projectDir, ".wipnote", "sessions", sessionID)
 	if err := os.MkdirAll(sessDir, 0o755); err != nil {
 		return nil, err

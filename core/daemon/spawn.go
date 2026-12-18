@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // Only a launcher starts the writer (bug-5ca53f70).
@@ -35,6 +37,11 @@ func spawnHeadlessWriter(selfExe, projectRoot string) error {
 			return fmt.Errorf("resolve self exe: %w", err)
 		}
 		selfExe = exe
+	}
+	// A repo with no store of its own stays untouched (bug-3b6dcfb8): a
+	// .wipnote/ made here would hide the app-owned store that serves it.
+	if !paths.StoreCreationAllowed(projectRoot) {
+		return paths.ErrNoStore
 	}
 	logDir := filepath.Join(projectRoot, ".wipnote", "logs")
 	_ = os.MkdirAll(logDir, 0o755)

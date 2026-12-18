@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/observe/otel/collector"
 	"github.com/shakestzd/wipnote/observe/otel/sink/ndjson"
 )
@@ -227,6 +228,11 @@ func (s *sessionSinks) get(sid string) (*ndjson.Sink, error) {
 	if e, ok := s.bySession[sid]; ok {
 		e.last = time.Now()
 		return e.snk, nil
+	}
+	// A repo with no store of its own stays untouched (bug-3b6dcfb8): a
+	// .wipnote/ made here would hide the app-owned store that serves it.
+	if !paths.StoreCreationAllowed(s.projectDir) {
+		return nil, paths.ErrNoStore
 	}
 	if err := os.MkdirAll(filepath.Join(s.projectDir, ".wipnote", "sessions", sid), 0o755); err != nil {
 		return nil, err
