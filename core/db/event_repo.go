@@ -16,7 +16,7 @@ func ListEventsBySessionAsc(db *sql.DB, sessionID string, limit int) ([]models.A
 	}
 	rows, err := db.Query(`
 		SELECT event_id, agent_id, event_type, timestamp, tool_name,
-			session_id, feature_id, parent_event_id, status, model
+			session_id, feature_id, parent_event_id, status, model, input_summary
 		FROM agent_events
 		WHERE session_id = ?
 		ORDER BY timestamp ASC
@@ -30,11 +30,11 @@ func ListEventsBySessionAsc(db *sql.DB, sessionID string, limit int) ([]models.A
 	for rows.Next() {
 		var e models.AgentEvent
 		var tsStr string
-		var toolName, featID, parentEvt, model sql.NullString
+		var toolName, featID, parentEvt, model, summary sql.NullString
 
 		if err := rows.Scan(
 			&e.EventID, &e.AgentID, &e.EventType, &tsStr, &toolName,
-			&e.SessionID, &featID, &parentEvt, &e.Status, &model,
+			&e.SessionID, &featID, &parentEvt, &e.Status, &model, &summary,
 		); err != nil {
 			return nil, err
 		}
@@ -43,6 +43,7 @@ func ListEventsBySessionAsc(db *sql.DB, sessionID string, limit int) ([]models.A
 		e.FeatureID = featID.String
 		e.ParentEventID = parentEvt.String
 		e.Model = model.String
+		e.InputSummary = summary.String
 		events = append(events, e)
 	}
 	return events, rows.Err()
