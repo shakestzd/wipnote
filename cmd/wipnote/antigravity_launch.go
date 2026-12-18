@@ -125,10 +125,7 @@ func execAntigravity(opts antigravityLaunchOpts) error {
 		return nil
 	}
 
-	markerRoot := opts.ProjectRoot
-	if opts.WipnoteRoot != "" {
-		markerRoot = opts.WipnoteRoot
-	}
+	markerRoot := launchRoot(opts.WipnoteRoot, opts.ProjectRoot)
 	writeLaunchMarker("default", markerRoot)
 
 	// Start the work-item daemon now and collect it just before exec. Only a
@@ -140,10 +137,7 @@ func execAntigravity(opts antigravityLaunchOpts) error {
 		return fmt.Errorf("agy not found in PATH: %w\nInstall Antigravity CLI first.", err)
 	}
 
-	effectiveProjDir := opts.ProjectRoot
-	if opts.WipnoteRoot != "" {
-		effectiveProjDir = opts.WipnoteRoot
-	}
+	effectiveProjDir := markerRoot
 
 	// Show the one-time OTel first-launch notice.
 	MaybeShowOtelNotice(effectiveProjDir)
@@ -169,11 +163,7 @@ func execAntigravity(opts antigravityLaunchOpts) error {
 	env := os.Environ()
 	switch {
 	case opts.WorktreeRoot != "":
-		projectDir := opts.WipnoteRoot
-		if projectDir == "" {
-			projectDir = opts.ProjectRoot
-		}
-		env = launcher.SetEnv(env, "WIPNOTE_PROJECT_DIR", projectDir)
+		env = launcher.SetEnv(env, "WIPNOTE_PROJECT_DIR", markerRoot)
 		c.Dir = opts.WorktreeRoot
 	case opts.ProjectRoot != "":
 		env = launcher.SetEnv(env, "WIPNOTE_PROJECT_DIR", launchStateRoot(opts.WipnoteRoot, opts.ProjectRoot))

@@ -408,10 +408,7 @@ func buildClaudeArgs(opts LaunchOpts, systemPromptFile string) []string {
 // launchMarkerRoot is where the launch marker goes: the wipnote root, not
 // the dir claude runs in (a worktree, or a delegate worker's --work-dir).
 func launchMarkerRoot(opts LaunchOpts) string {
-	if opts.WipnoteRoot != "" {
-		return opts.WipnoteRoot
-	}
-	return opts.ProjectRoot
+	return launchRoot(opts.WipnoteRoot, opts.ProjectRoot)
 }
 
 // claudeEnvProjectDir is the WIPNOTE_PROJECT_DIR exported to the Claude
@@ -423,10 +420,7 @@ func launchMarkerRoot(opts LaunchOpts) string {
 // every hook then read the worktree's .wipnote/ while Claude worked in the main
 // checkout (issue #202).
 func claudeEnvProjectDir(opts LaunchOpts) string {
-	if opts.WipnoteRoot != "" {
-		return opts.WipnoteRoot
-	}
-	return opts.ProjectRoot
+	return launchRoot(opts.WipnoteRoot, opts.ProjectRoot)
 }
 
 // Harness identifiers for the WIPNOTE_HARNESS env var (feat-9348de66 slice 1).

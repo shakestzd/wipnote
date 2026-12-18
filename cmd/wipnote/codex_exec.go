@@ -115,11 +115,7 @@ func execCodex(opts codexLaunchOpts) error {
 // the launcher-side session state: the wipnote root when set, else the
 // project root.
 func (opts codexLaunchOpts) effectiveProjectDir() string {
-	effectiveProjDir := opts.ProjectRoot
-	if opts.WipnoteRoot != "" {
-		effectiveProjDir = opts.WipnoteRoot
-	}
-	return effectiveProjDir
+	return launchRoot(opts.WipnoteRoot, opts.ProjectRoot)
 }
 
 // spawnCodexOtelIfEnabled attaches to the shared OTel collector when a project
@@ -190,11 +186,7 @@ func buildCodexChildEnv(opts codexLaunchOpts, otelPort int, otelSessionID, effec
 
 	switch {
 	case opts.WorktreeRoot != "":
-		projectDir := opts.WipnoteRoot
-		if projectDir == "" {
-			projectDir = opts.ProjectRoot
-		}
-		env = launcher.SetEnv(env, "WIPNOTE_PROJECT_DIR", projectDir)
+		env = launcher.SetEnv(env, "WIPNOTE_PROJECT_DIR", launchRoot(opts.WipnoteRoot, opts.ProjectRoot))
 		workDir = opts.WorktreeRoot
 	case opts.ProjectRoot != "":
 		env = launcher.SetEnv(env, "WIPNOTE_PROJECT_DIR", launchStateRoot(opts.WipnoteRoot, opts.ProjectRoot))

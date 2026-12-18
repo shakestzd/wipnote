@@ -84,7 +84,7 @@ func ensureGuardProfile(projectRoot string) {
 }
 
 func ensureGuardProfileWith(projectRoot string, deps guardInitDeps) {
-	if projectRoot == "" {
+	if projectRoot = guardStoreRoot(projectRoot); projectRoot == "" {
 		return
 	}
 	p, err := guardprofile.Load(projectRoot)
@@ -109,6 +109,11 @@ func ensureGuardProfileWith(projectRoot string, deps guardInitDeps) {
 // the shared body behind both ensureGuardProfile and the explicit
 // `wipnote guard init` command, so the two paths cannot drift.
 func runGuardSetup(projectRoot string, deps guardInitDeps) (*guardprofile.Profile, error) {
+	root := guardStoreRoot(projectRoot)
+	if root == "" {
+		return nil, fmt.Errorf("no wipnote store serves %s: run `wipnote init` first", projectRoot)
+	}
+	projectRoot = root
 	// Re-approval path (roborev #3703): if a profile already exists on disk,
 	// approve ITS current content rather than regenerating from manifests —
 	// discovery would overwrite the user's hand-edited guards. Discovery runs
@@ -246,6 +251,23 @@ func promptApprove(in io.Reader, out io.Writer) bool {
 	default:
 		return false
 	}
+}
+
+// guardStoreRoot is the folder whose .wipnote/ holds dir's guard profile: the
+// store that serves dir (its shadow root included), or dir itself where a store
+// may be made there. It is "" in a repo no store serves: a profile written there
+// made a .wipnote/ that hid the app-owned store (bug-3b6dcfb8).
+func guardStoreRoot(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	if root := storeRootOf(dir); paths.IsStoreOwner(root) {
+		return root
+	}
+	if paths.StoreCreationAllowed(dir) {
+		return dir
+	}
+	return ""
 }
 
 // writeGuardProfile marshals p to .wipnote/guard-profile.yaml under repoRoot,

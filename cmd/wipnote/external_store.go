@@ -46,12 +46,25 @@ func externalWipnoteRoot(wipnoteRoot, projectRoot string) string {
 
 // launchStateRoot is where launcher state that lives in .wipnote/ belongs (the
 // OTel collector, the guard profile, first-launch notices). It is the shadow
-// root under an external store and otherwise projectRoot, as it always was.
+// root under an external store and otherwise projectRoot, mapped by storeRootOf.
 func launchStateRoot(wipnoteRoot, projectRoot string) string {
 	if paths.IsExternalStore(wipnoteRoot) {
 		return wipnoteRoot
 	}
-	return projectRoot
+	return storeRootOf(projectRoot)
+}
+
+// storeRootOf is the root a launcher hands on for dir: the shadow root that
+// serves dir when dir has no store of its own, else dir. Launchers fall back
+// to the code root when no canonical root resolves. Passed on as is, that root
+// made guard setup and runtime writers put .wipnote/ into the repo, where it
+// hid the app-owned store (bug-3b6dcfb8).
+func storeRootOf(dir string) string {
+	if dir == "" {
+		return ""
+	}
+	owner, _ := paths.Roots(dir)
+	return owner
 }
 
 // ensureExternalStore makes the app-owned store for dir and says where it is.
@@ -142,4 +155,13 @@ func launcherMayCreateStore(cmd *cobra.Command) bool {
 		}
 	}
 	return true
+}
+
+// launchRoot is wipnoteRoot, or projectRoot when it is unset, mapped by
+// storeRootOf.
+func launchRoot(wipnoteRoot, projectRoot string) string {
+	if wipnoteRoot != "" {
+		return storeRootOf(wipnoteRoot)
+	}
+	return storeRootOf(projectRoot)
 }

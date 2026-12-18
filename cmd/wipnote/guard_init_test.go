@@ -189,7 +189,7 @@ func TestGuardInit_RevertsProfileWhenCommitFails(t *testing.T) {
 // sweep unrelated already-staged changes into the guard-profile commit.
 func TestGuardInit_CommitScopedToProfilePath(t *testing.T) {
 	root := writeGoMod(t)
-	initGitRepo(t, root)
+	initRepoWithStore(t, root)
 
 	// Pre-stage an unrelated file.
 	unrelated := filepath.Join(root, "unrelated.txt")
@@ -368,5 +368,15 @@ func TestGuardInit_ReapprovalRestoresProfileOnCommitFailure(t *testing.T) {
 	// ...as the ORIGINAL unapproved content (no leaked approval signature).
 	if guardprofile.IsApproved(loaded) {
 		t.Error("restored profile must be the original UNAPPROVED content")
+	}
+}
+
+// initRepoWithStore makes root a git repo with an in-repo store: guard setup
+// writes its profile only into a store.
+func initRepoWithStore(t *testing.T, root string) {
+	t.Helper()
+	initGitRepo(t, root)
+	if err := createSubdirs(filepath.Join(root, ".wipnote")); err != nil {
+		t.Fatal(err)
 	}
 }
