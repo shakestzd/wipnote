@@ -123,11 +123,11 @@ func worktreeCleanCmd() *cobra.Command {
 		Use:   "clean",
 		Short: "Remove clean, merged worktrees and their local branches (dry run unless --yes)",
 		Long: `Remove worktrees whose branch is merged upstream (ancestor of the default
-branch, squash-merged, or a merged GitHub PR with the same head) and that have
-no tracked changes or untracked files. Edits hidden by git's assume-unchanged or
-skip-worktree flags count as tracked changes. The main checkout, the current
-worktree, locked worktrees and the worktrees of unfinished work items and open
-delegate runs are kept. A store, item, branch record, run or ledger that cannot
+branch, squash-merged, or a GitHub PR with the same head that was merged into the
+default branch) and that have no tracked changes or untracked files. Edits hidden
+by git's assume-unchanged or skip-worktree flags count as tracked changes. The
+main checkout, the current worktree, locked worktrees and the worktrees of
+unfinished work items and open delegate runs are kept. A store, item, branch record, run or ledger that cannot
 be read stops the command before it removes anything. Each is read again before
 every removal, and a worktree it can no longer check is kept.
 
@@ -141,7 +141,7 @@ belongs to another user and the system hides it. An archive that something
 deletes during the removal is written again.
 
 A branch is deleted only when its commits are pushed, in the default branch or
-the head of a merged PR, and it gained none meanwhile. Remote branches are never
+the head of such a PR, and it gained none meanwhile. Remote branches are never
 deleted.`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {

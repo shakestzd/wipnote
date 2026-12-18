@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -46,8 +47,8 @@ type Entry struct {
 	RemovableUnknown bool `json:"removable_unknown,omitempty"`
 }
 
-// prLookup reports a merged PR for branch whose head equals tip. An error
-// means the question could not be asked, not that there is no such PR.
+// prLookup reports a PR for branch, merged into the default branch, whose head
+// equals tip. An error means the question could not be asked, not that there is no such PR.
 type prLookup func(repoRoot, branch, tip string) (int, bool, error)
 
 // ghMergedPR is the lookup in use. A var so tests can stand in for the network.
@@ -71,7 +72,7 @@ func DefaultRef(repoRoot string) string {
 
 // MergedState says how tip is merged into defaultRef, by the first rule that
 // matches: ancestry, a merge-tree equal to the default tree (squash), then a
-// merged GitHub PR whose head equals tip.
+// GitHub PR merged into the default branch whose head equals tip.
 func MergedState(repoRoot, defaultRef, branch, tip string) string {
 	state, _ := mergedState(repoRoot, defaultRef, branch, tip)
 	return state
@@ -107,43 +108,65 @@ func squashMerged(repoRoot, defaultRef, tip string) bool {
 // ghTimeout bounds one GitHub lookup.
 const ghTimeout = 30 * time.Second
 
+// ghIn is a gh command about the repository at repoRoot. GH_REPO would point it at
+// another one, whose answer says nothing about the branches here.
+func ghIn(ctx context.Context, repoRoot string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	cmd.Dir = repoRoot
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "GH_REPO=") })
+	return cmd
+}
+
 func defaultGhMergedPR(repoRoot, branch, tip string) (int, bool, error) {
-	if !githubRemote(repoRoot) {
-		return 0, false, nil // no GitHub remote, so no pull request
+	if on, err := githubRemote(repoRoot); err != nil || !on {
+		return 0, false, err // no GitHub remote, so no pull request
 	}
 	if _, err := exec.LookPath("gh"); err != nil {
 		return 0, false, err
 	}
-	// Run in the repo so gh resolves its GitHub remote, not the caller's cwd.
 	// A stalled lookup fails, and a failed lookup keeps the branch.
 	ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", "pr", "list", "--head", branch, "--state", "merged",
-		"--json", "number,headRefOid")
-	cmd.Dir = repoRoot
+	cmd := ghIn(ctx, repoRoot, "pr", "list", "--head", branch, "--state", "merged",
+		"--json", "number,headRefOid,baseRefName")
 	out, err := cmd.Output()
 	if err != nil {
 		return 0, false, fmt.Errorf("gh pr list: %w", err)
 	}
 	var prs []struct {
-		Number     int    `json:"number"`
-		HeadRefOid string `json:"headRefOid"`
+		Number      int    `json:"number"`
+		HeadRefOid  string `json:"headRefOid"`
+		BaseRefName string `json:"baseRefName"`
 	}
 	if err := json.Unmarshal(out, &prs); err != nil {
 		return 0, false, fmt.Errorf("gh pr list: %w", err)
 	}
+	// A PR merged into a release branch leaves its changes out of the default one.
+	base := branchOf(DefaultRef(repoRoot))
 	for _, pr := range prs {
-		if pr.HeadRefOid == tip {
+		if pr.HeadRefOid == tip && pr.BaseRefName == base {
 			return pr.Number, true, nil
 		}
 	}
 	return 0, false, nil
 }
 
-// githubRemote reports whether origin is on GitHub, so it can have pull requests.
-func githubRemote(repoRoot string) bool {
-	url, err := git(repoRoot, "remote", "get-url", "origin")
-	return err == nil && strings.Contains(url, "github.com")
+// githubRemote reports whether any remote is on GitHub, whatever its name, so
+// the repo can have pull requests. A failure is no answer.
+func githubRemote(repoRoot string) (bool, error) {
+	remotes, err := git(repoRoot, "remote", "-v")
+	if err != nil {
+		return false, fmt.Errorf("git remote: %w: %s", err, firstLine(remotes))
+	}
+	return strings.Contains(remotes, "github.com"), nil
+}
+
+// branchOf is the branch name in a default ref: "main" for "origin/main".
+func branchOf(defaultRef string) string {
+	if _, name, ok := strings.Cut(defaultRef, "/"); ok {
+		return name
+	}
+	return defaultRef
 }
 
 // ListWorktrees returns every worktree of the repo; cwd marks the current one.
@@ -236,11 +259,7 @@ func keepReason(e *Entry) string {
 // commits of its own, which is a just-created worktree whose worker has not
 // committed yet rather than finished work.
 func protectReason(repoRoot, defaultRef string, e *Entry) string {
-	local := defaultRef
-	if _, name, ok := strings.Cut(defaultRef, "/"); ok {
-		local = name
-	}
-	if e.Branch == local || e.Branch == "main" || e.Branch == "master" {
+	if e.Branch == branchOf(defaultRef) || e.Branch == "main" || e.Branch == "master" {
 		return "default branch"
 	}
 	if defaultRef == "" {

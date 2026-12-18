@@ -36,8 +36,9 @@ func AddWorktree(repoRoot, worktreePath, branchName, startPoint string) (string,
 // commit made on the branch after the caller last looked makes the delete
 // fail instead of losing that commit (feat-7e33d2ab fourth review). It does
 // not check whether a worktree has the branch checked out: the caller must.
+// --no-deref: a branch that turned into an alias must not lose its target.
 func DeleteBranchAt(repoRoot, branchName, sha string) error {
-	out, err := exec.Command("git", "-C", repoRoot, "update-ref", "-d", "refs/heads/"+branchName, sha).CombinedOutput()
+	out, err := exec.Command("git", "-C", repoRoot, "update-ref", "--no-deref", "-d", "refs/heads/"+branchName, sha).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("delete branch %s at %s: %w\n%s", branchName, sha, err, strings.TrimSpace(string(out)))
 	}
