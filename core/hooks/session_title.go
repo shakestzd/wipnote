@@ -31,7 +31,9 @@ func MarkSessionTitlePending(projectDir, sessionID, itemID string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, pendingTitleFile), []byte(strings.TrimSpace(itemID)+"\n"), 0o644)
+	err := os.WriteFile(filepath.Join(dir, pendingTitleFile), []byte(strings.TrimSpace(itemID)+"\n"), 0o644)
+	RefreshSessionAlias(projectDir, sessionID, AliasHint{WorkItem: strings.TrimSpace(itemID), Role: workerRole(projectDir)})
+	return err
 }
 
 // takePendingSessionTitle returns the marked item id and removes the mark.

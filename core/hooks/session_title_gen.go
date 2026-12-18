@@ -133,6 +133,11 @@ var secretWord = regexp.MustCompile(`(?i)(?:\b|_)(?:passw(?:or)?ds?|pwds?|passph
 // urlLogin finds a URL that carries a login ("postgres://user:x@host/db").
 var urlLogin = regexp.MustCompile(`://\S*@`)
 
+// holdsCredential reports text that may hold a credential.
+func holdsCredential(text string) bool {
+	return secretWord.MatchString(text) || urlLogin.MatchString(text) || secretscan.Match([]byte(text))
+}
+
 // promptTitleOf is the name a session carries until the model's title is
 // ready: its first prompt's opening words. A slash command, markup or a very
 // short prompt gives "", because none of them says what the work is. So does a
@@ -142,7 +147,7 @@ func promptTitleOf(prompt string) string {
 	if strings.HasPrefix(prompt, "/") || strings.HasPrefix(prompt, "<") {
 		return ""
 	}
-	if secretWord.MatchString(prompt) || urlLogin.MatchString(prompt) || secretscan.Match([]byte(prompt)) {
+	if holdsCredential(prompt) {
 		return ""
 	}
 	title := SanitizeGeneratedTitle(prompt, sessionTitleWidth)

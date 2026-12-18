@@ -69,15 +69,24 @@ func canonicalActiveWorkItem(projectDir, sessionID string) string {
 // workItemDirs maps a work item id prefix to its canonical directory.
 var workItemDirs = map[string]string{"feat": "features", "bug": "bugs", "spk": "spikes"}
 
-// canonicalWorkItemNode parses a work item's canonical HTML, or returns nil
-// when the id has no known prefix or the file cannot be read.
-func canonicalWorkItemNode(projectDir, id string) *models.Node {
+// canonicalWorkItemPath is where a work item's canonical HTML belongs, or ""
+// when the id has no known prefix.
+func canonicalWorkItemPath(projectDir, id string) string {
 	prefix, _, ok := strings.Cut(id, "-")
 	dir := workItemDirs[prefix]
 	if !ok || dir == "" || projectDir == "" || strings.ContainsAny(id, `/\`) {
+		return ""
+	}
+	return filepath.Join(projectDir, ".wipnote", dir, id+".html")
+}
+
+// canonicalWorkItemNode parses a work item's canonical HTML, or returns nil
+// when the id has no known prefix or the file cannot be read.
+func canonicalWorkItemNode(projectDir, id string) *models.Node {
+	path := canonicalWorkItemPath(projectDir, id)
+	if path == "" {
 		return nil
 	}
-	path := filepath.Join(projectDir, ".wipnote", dir, id+".html")
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}

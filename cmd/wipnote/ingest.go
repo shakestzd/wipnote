@@ -191,6 +191,11 @@ func ingestFileWithAgent(database *sql.DB, sf ingest.SessionFile, agentID string
 	_ = dbpkg.UpdateTranscriptSync(database, sf.SessionID, sf.Path)
 
 	if wipnoteDir, err := findWipnoteDir(); err == nil {
+		// --all reads every project. Each session is named in its own project's
+		// store, by that project's settings.
+		if owner := transcriptOwner(sf.Path, filepath.Dir(wipnoteDir)); owner != "" {
+			hooks.RefreshIngestedSessionAlias(owner, sf.SessionID, agentID, result)
+		}
 		if rerr := hooks.RenderIngestedSessionHTML(wipnoteDir, sf.SessionID, sessionSourceDir, result, force); rerr != nil {
 			fmt.Fprintf(os.Stderr, "  warn: render HTML for %s: %v\n", slug.Truncate(sf.SessionID, 12), rerr)
 		}
