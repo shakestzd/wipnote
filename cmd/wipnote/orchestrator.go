@@ -3,11 +3,16 @@ package main
 // Register in main.go: rootCmd.AddCommand(orchestratorCmd())
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"github.com/spf13/cobra"
 
 	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // orchestratorConfig is the canonical config type, owned by core/hooks so the
@@ -129,4 +134,58 @@ func saveOrchestratorConfig(cfg orchestratorConfig) error {
 		return err
 	}
 	return hooks.SaveOrchestratorConfig(dir, cfg)
+}
+
+// beforeGuidanceWrite is a test seam: it runs right before the config is
+// created, where another launch or `disable` can get in first.
+var beforeGuidanceWrite = func() {}
+
+// enableGuidanceAtLaunch turns orchestrator guidance mode on for a project
+// that has no orchestrator.json. An existing config is never touched, so
+// `disable` and `enable --strict` persist. Lean launches, delegate workers and
+// subagents execute the work themselves, so they write nothing. No store is
+// made, and a failed write is ignored: it must never stop a launch.
+func enableGuidanceAtLaunch(dir string, lean bool) {
+	if lean || os.Getenv(hooks.DelegateRunEnv) != "" || hooks.LaunchedInSubagent() {
+		return
+	}
+	// The store that serves dir, as the hooks resolve it: in the repo, in the
+	// main checkout of a linked worktree, or under the app home.
+	owner := paths.StoreOwnerFor(dir)
+	if owner == "" {
+		return
+	}
+	beforeGuidanceWrite()
+	_ = createOrchestratorConfig(filepath.Join(owner, ".wipnote"), hooks.OrchestratorConfig{
+		Enabled: true, Mode: hooks.OrchestratorModeGuidance,
+	})
+}
+
+// beforeConfigPublish is a test seam: it runs when the temp file is written and
+// the final name has not been linked yet.
+var beforeConfigPublish = func(tmp string) {}
+
+// createOrchestratorConfig writes cfg only when no config exists. The file is
+// written under a temp name and then linked, so a hook never reads part of it.
+// Link fails when the name exists, so a concurrent writer is never overwritten.
+func createOrchestratorConfig(wipnoteDir string, cfg hooks.OrchestratorConfig) error {
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal config: %w", err)
+	}
+	f, err := os.CreateTemp(wipnoteDir, "orchestrator-*.tmp")
+	if err != nil {
+		return fmt.Errorf("create temp config: %w", err)
+	}
+	defer os.Remove(f.Name()) //nolint:errcheck // only ever the temp name
+	_, err = f.Write(append(data, '\n'))
+	if err = errors.Join(err, f.Chmod(0o644), f.Close()); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	beforeConfigPublish(f.Name())
+	err = os.Link(f.Name(), hooks.OrchestratorConfigPath(wipnoteDir))
+	if err != nil && !errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("publish config: %w", err)
+	}
+	return nil
 }
