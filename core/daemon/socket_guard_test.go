@@ -198,7 +198,7 @@ func TestLease_LegacyLiveOwnerIsHeld(t *testing.T) {
 	if _, err := AcquireLease(root); err != ErrLeaseHeld {
 		t.Fatalf("acquire beside a live legacy owner: err = %v, want ErrLeaseHeld", err)
 	}
-	if st := InspectLease(root); st.Status != LeaseLegacyHeld || OlderOwnerNotice(root, "0.81.0") == "" {
+	if st := InspectLease(root); st.Status != LeaseLegacyHeld || OlderOwnerNotice(root, "0.81.0", EnsureResult{}) == "" {
 		t.Fatalf("legacy owner not reported: %+v", st)
 	}
 	_ = legacy.Process.Kill()
