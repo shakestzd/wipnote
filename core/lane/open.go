@@ -270,13 +270,23 @@ func (r *OpenResult) ensureWorktree(entry *models.LaneItem) error {
 	}
 	if !exists {
 		beforeCut()
-		if err := worktree.CreateBranch(r.repoRoot, entry.Branch, entry.BaseSHA); err != nil {
+		// A branch that completion deleted comes back where it was, so its
+		// pushed commits come back with it.
+		start := entry.BaseSHA
+		if entry.DeletedTip != "" {
+			start = entry.DeletedTip
+		}
+		if err := worktree.CreateBranch(r.repoRoot, entry.Branch, start); err != nil {
 			if branchExists(r.repoRoot, entry.Branch) {
 				return errNeedsAdopt(entry)
 			}
 			return fmt.Errorf("lane open %s: %w", entry.ItemID, err)
 		}
 		r.createdBranch = entry.Branch
+		if entry.DeletedUpstream != "" {
+			// The remote branch can be gone by now. The lane works without it.
+			_ = worktree.SetUpstream(r.repoRoot, entry.Branch, entry.DeletedUpstream)
+		}
 	}
 	resolved, created, err := worktree.AddWorktree(r.repoRoot, r.absWorktree, entry.Branch, entry.BaseSHA)
 	if err != nil {
@@ -333,6 +343,7 @@ func (r *OpenResult) record(req OpenRequest, entry models.LaneItem) error {
 		l.UpdatedAt = time.Now().UTC()
 		if it := l.Item(entry.ItemID); it != nil {
 			it.Worktree = entry.Worktree
+			it.DeletedTip, it.DeletedUpstream = "", "" // the branch is back
 			addRun(it, req.AuthorRun)
 		} else {
 			addRun(&entry, req.AuthorRun)

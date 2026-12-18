@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -39,15 +38,11 @@ func ignoredFiles(path string) ([]ignoredFile, error) {
 	// Only the second list names empty folders. The first is git's plain answer
 	// for files, which does not depend on how git groups folders.
 	for _, extra := range [][]string{nil, {"--directory"}} {
-		args := append([]string{"-C", path, "ls-files", "-z", "--others", "--ignored", "--exclude-standard"}, extra...)
-		out, err := exec.Command("git", args...).Output()
+		names, err := listIgnored(path, append([]string{"--exclude-standard"}, extra...)...)
 		if err != nil {
-			return nil, fmt.Errorf("list ignored files: %w", err)
+			return nil, err
 		}
-		for name := range strings.SplitSeq(string(out), "\x00") {
-			if name == "" {
-				continue
-			}
+		for _, name := range names {
 			if err := l.addTree(filepath.Clean(filepath.FromSlash(name))); err != nil {
 				return nil, err
 			}

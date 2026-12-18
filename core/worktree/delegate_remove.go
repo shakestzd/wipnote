@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,17 +38,34 @@ const BranchPushed = "pushed"
 // happens to the branch before anything is removed; if it fails the branch
 // stays. The caller holds the worktrees lock.
 func RemoveIfClean(repoRoot, path, branch, baseSHA, store string, record func(Removal) error) Removal {
-	return removeClean(repoRoot, path, branch, baseSHA, store, false, record)
+	return checkout{repoRoot: repoRoot, path: path, branch: branch, baseSHA: baseSHA, store: store}.remove(record)
+}
+
+// RemoveIfDisposable is RemoveIfClean for a worktree that a person may still
+// look into. It archives nothing: an ignored file that is not build output or
+// wipnote's own runtime file keeps the worktree, and the reason names it. inUse
+// is asked last, when nobody can enter the folder any more: a reason brings the
+// folder back.
+func RemoveIfDisposable(repoRoot, path, branch, baseSHA string, inUse func() string, record func(Removal) error) Removal {
+	return checkout{repoRoot: repoRoot, path: path, branch: branch, baseSHA: baseSHA, keepIgnored: true, inUse: inUse}.remove(record)
 }
 
 // RemoveKeepingBranch is RemoveIfClean for a worktree on a branch that was there
 // before it, which therefore stays.
 func RemoveKeepingBranch(repoRoot, path, branch, baseSHA, store string, record func(Removal) error) Removal {
-	return removeClean(repoRoot, path, branch, baseSHA, store, true, record)
+	return checkout{repoRoot: repoRoot, path: path, branch: branch, baseSHA: baseSHA, store: store, keepBranch: true}.remove(record)
 }
 
-func removeClean(repoRoot, path, branch, baseSHA, store string, keepBranch bool, record func(Removal) error) Removal {
-	v, why := decide(repoRoot, path, branch, baseSHA)
+// checkout is a worktree to remove. Its ignored files go to an archive under
+// store, or keep it when keepIgnored is set.
+type checkout struct {
+	repoRoot, path, branch, baseSHA, store string
+	keepIgnored, keepBranch                bool
+	inUse                                  func() string // nil: nobody to ask
+}
+
+func (c checkout) remove(record func(Removal) error) Removal {
+	v, why := c.decide()
 	note := func(tip string, deleting bool) string {
 		if record == nil || tip == "" {
 			return ""
@@ -60,17 +78,20 @@ func removeClean(repoRoot, path, branch, baseSHA, store string, keepBranch bool,
 	keep := func(why string) Removal {
 		return Removal{Kept: !v.gone, BranchKept: v.tip != "" || v.unreadTip, Tip: v.tip, Why: joinWhy(why, note(v.tip, false))}
 	}
+	if why == "" && v.gone {
+		why = c.inUseWhy()
+	}
 	if why != "" {
 		return keep(why)
 	}
-	if keepBranch && v.unsafe == "" {
+	if c.keepBranch && v.unsafe == "" {
 		v.unsafe = "it was there before this worktree"
 	}
 	v.unsafe = joinWhy(v.unsafe, note(v.tip, v.unsafe == ""))
 	var archive, lost string
 	if v.gone {
-		forgetMissing(repoRoot, path)
-	} else if archive, why, lost = archiveAndRemove(repoRoot, path, branch, v.tip, store); why != "" {
+		forgetMissing(c.repoRoot, c.path)
+	} else if archive, why, lost = c.archiveAndRemove(v.tip); why != "" {
 		why = joinWhy(joinWhy(v.unsafe, why), lost)
 		if v.unsafe == "" {
 			why = joinWhy(why, note(v.tip, false)) // the delete that was noted never came
@@ -79,7 +100,7 @@ func removeClean(repoRoot, path, branch, baseSHA, store string, keepBranch bool,
 	}
 	r := Removal{}
 	if v.tip != "" {
-		if r = settleBranch(repoRoot, branch, v); r.BranchKept && v.unsafe == "" {
+		if r = settleBranch(c.repoRoot, c.branch, v); r.BranchKept && v.unsafe == "" {
 			r.Why = joinWhy(r.Why, note(r.Tip, false)) // the delete that was noted failed
 		}
 	}
@@ -87,31 +108,53 @@ func removeClean(repoRoot, path, branch, baseSHA, store string, keepBranch bool,
 	return r
 }
 
-// archiveAndRemove archives the ignored files and removes the checkout as clean
-// does. A non-empty why means it stays. lost says why the
-// archive is not safe, or is "".
-func archiveAndRemove(repoRoot, path, branch, tip, store string) (archive, why, lost string) {
-	out, err := git(repoRoot, "worktree", "list", "--porcelain")
-	if err != nil {
-		return "", "git could not list the worktrees: " + out, ""
-	}
-	var linked []string
-	for _, e := range parseWorktreeList(out)[1:] { // the first is the main checkout
-		linked = append(linked, e.Path)
-	}
-	archive, wrote, err := archiveIgnored(path, store, linked)
-	if err != nil {
-		return "", cannotArchive + firstLine(err.Error()), ""
+// archiveAndRemove archives the ignored files, unless they keep the checkout,
+// and removes the checkout as clean does. A non-empty why means it stays. lost
+// says why the archive is not safe, or is "".
+func (c checkout) archiveAndRemove(tip string) (archive, why, lost string) {
+	var wrote fs.FileInfo
+	var held *heldArchive // nil: keepWhy judges the ignored files
+	if !c.keepIgnored {
+		if archive, wrote, why = c.archive(); why != "" {
+			return "", why, ""
+		}
+		held = &heldArchive{path: archive}
 	}
 	beforeRemoval()
 	// The pull request lookup and the archive take time, so look again.
-	o := removeAside(repoRoot, path, &heldArchive{path: archive}, func(aside string) string {
-		return keepWorktreeWhy(aside, branch, tip)
+	o := removeAside(c.repoRoot, c.path, held, func(aside string) string {
+		if why := c.keepWhy(aside, tip); why != "" {
+			return why
+		}
+		return c.inUseWhy()
 	})
 	if !o.begun {
 		dropArchive(archive, wrote) // nothing is removed, so the copy is spare
 	}
 	return o.archive, o.why, o.lost
+}
+
+func (c checkout) inUseWhy() string {
+	if c.inUse == nil {
+		return ""
+	}
+	return c.inUse()
+}
+
+// archive copies the ignored files into the store and returns the copy's path.
+func (c checkout) archive() (archive string, wrote fs.FileInfo, why string) {
+	out, err := git(c.repoRoot, "worktree", "list", "--porcelain")
+	if err != nil {
+		return "", nil, "git could not list the worktrees: " + out
+	}
+	var linked []string
+	for _, e := range parseWorktreeList(out)[1:] { // the first is the main checkout
+		linked = append(linked, e.Path)
+	}
+	if archive, wrote, err = archiveIgnored(c.path, c.store, linked); err != nil {
+		return "", nil, cannotArchive + firstLine(err.Error())
+	}
+	return archive, wrote, ""
 }
 
 // verdict is what decide found before anything is removed. unsafe says why
@@ -122,25 +165,25 @@ type verdict struct {
 }
 
 // decide runs every check. A non-empty why means remove nothing.
-func decide(repoRoot, path, branch, baseSHA string) (v verdict, why string) {
-	_, statErr := os.Stat(path)
+func (c checkout) decide() (v verdict, why string) {
+	_, statErr := os.Stat(c.path)
 	v.gone = errors.Is(statErr, os.ErrNotExist)
-	tip, err := BranchTip(repoRoot, branch)
+	tip, err := BranchTip(c.repoRoot, c.branch)
 	v.tip, v.unreadTip = tip, err != nil
 	switch {
 	case statErr != nil && !v.gone:
 		return v, "the worktree folder cannot be read: " + statErr.Error()
 	case err != nil:
-		return v, "git could not read branch " + branch + ": " + err.Error()
+		return v, "git could not read branch " + c.branch + ": " + err.Error()
 	}
 	if !v.gone {
-		if why := keepWorktreeWhy(path, branch, tip); why != "" {
+		if why := c.keepWhy(c.path, tip); why != "" {
 			return v, why
 		}
 	}
 	if tip != "" {
-		if v.merged, v.unsafe, err = judgeBranch(repoRoot, branch, tip, baseSHA); err != nil {
-			return v, "cannot tell whether " + branch + " is merged: " + err.Error()
+		if v.merged, v.unsafe, err = judgeBranch(c.repoRoot, c.branch, tip, c.baseSHA); err != nil {
+			return v, "cannot tell whether " + c.branch + " is merged: " + err.Error()
 		}
 	}
 	return v, ""
@@ -160,6 +203,15 @@ func settleBranch(repoRoot, branch string, v verdict) Removal {
 		return kept
 	}
 	return Removal{Deleted: true, Tip: v.tip, Merged: v.merged}
+}
+
+// keepWhy says why removing the checkout, now at path, would lose something.
+func (c checkout) keepWhy(path, tip string) string {
+	why := keepWorktreeWhy(path, c.branch, tip)
+	if why == "" && c.keepIgnored {
+		why = personalIgnoredWhy(path)
+	}
+	return why
 }
 
 // keepWorktreeWhy says why removing the checkout would lose something, or "".

@@ -183,7 +183,24 @@ func wiCompleteCmd(typeName string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "complete <id>",
 		Short: "Mark a " + typeName + " as done",
-		Args:  cobra.ExactArgs(1),
+		Long: `Mark a ` + typeName + ` as done.
+
+Completing also removes the item's lane worktree when that loses nothing. The
+worktree stays when it has changes, edits hidden by git's assume-unchanged or
+skip-worktree flags, untracked files or a git operation in progress. It stays
+when git has it locked, when it is the current folder, or when another
+unfinished item or a live delegate worker uses it.
+
+A git-ignored file keeps the worktree too, and the output names some of them.
+Only files that a tool makes again do not count: node_modules, __pycache__,
+.pytest_cache, .mypy_cache, .ruff_cache, .DS_Store and wipnote's own runtime
+files under .wipnote. Those are deleted with the worktree.
+
+The branch goes when it has no commits of its own, or when its commits are in
+the default branch, on a remote-tracking ref or in a merged GitHub pull request.
+Starting the item again brings a deleted branch back at the same commit, with
+its upstream. The item is done whether or not the worktree could be removed.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return runWiSetStatus(typeName, args[0], "done")
 		},

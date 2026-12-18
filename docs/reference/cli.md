@@ -22,13 +22,16 @@ Commands for managing the core work item types. All four types share the same li
 | `create` | `wipnote feature create "Title" --track <trk-id> --description "..."` | Create a new work item |
 | `show` | `wipnote feature show <id>` | Display work item details |
 | `start` | `wipnote feature start <id>` | Mark as in-progress and set as active |
-| `complete` | `wipnote feature complete <id>` | Mark as done |
+| `complete` | `wipnote feature complete <id>` | Mark as done, and remove the item's lane worktree when that loses nothing |
 | `list` | `wipnote feature list [--status todo\|in-progress\|done]` | List work items with optional status filter |
 | `add-step` | `wipnote feature add-step <id> "Step description"` | Add an implementation step |
 | `delete` | `wipnote feature delete <id>` | Delete a work item |
 
 !!! note "Required flags"
     `feature create` and `bug create` require `--track <trk-id>` and `--description "..."`.
+
+!!! note "What `complete` does with the lane worktree"
+    The worktree stays when it has changes, hidden edits, untracked files or a git operation in progress. It also stays when it is locked, is the current folder, is open in another program, or is used by another unfinished item or a live delegate worker. Git-ignored files keep it too, and the output names some of them. Only files that a tool makes again do not count: `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`, `.DS_Store` and wipnote's own runtime files under `.wipnote`. A branch with commits that are not pushed or merged stays. Starting the item again brings a deleted branch back at the same commit, with its upstream.
 
 !!! note "`completion_base` (config key)"
     `complete` needs a linked commit on the default branch. `.wipnote/config.json` key `completion_base` (env `WIPNOTE_COMPLETION_BASE` wins) sets which one: `upstream` (origin default only), `local` (local `main`/`master` or upstream; for projects that merge locally and never push), or `auto` (default: upstream, plus local `main`/`master` while it is ahead of upstream). Unknown values warn and use `auto`.

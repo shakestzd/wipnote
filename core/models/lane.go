@@ -73,6 +73,14 @@ type LaneItem struct {
 	// back at BaseSHA, and only a ref that is back clears this flag
 	// (feat-7e33d2ab seventh review).
 	RestorePending bool `json:"restore_pending,omitempty"`
+	// DeletedTip is the commit the branch was at when completion deleted it.
+	// A later start recreates the branch there, not at BaseSHA. It is set only
+	// while the branch is gone. Limit: an older wipnote that rewrites the lane
+	// record drops this field, and a later start then uses BaseSHA.
+	DeletedTip string `json:"deleted_tip,omitempty"`
+	// DeletedUpstream is the ref that the deleted branch tracked, if any. It
+	// is set and cleared with DeletedTip.
+	DeletedUpstream string `json:"deleted_upstream,omitempty"`
 }
 
 // Lane is the record for one track: which branch and worktree each of its
