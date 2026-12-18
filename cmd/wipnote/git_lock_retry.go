@@ -60,13 +60,19 @@ func isGitLockContention(output string) bool {
 // The lock file is never deleted; the holder (gitstatus daemon, IDE) releases
 // it within milliseconds and retrying is sufficient.
 func runGitWithLockRetry(repoRoot string, args ...string) ([]byte, error) {
-	out, err := gitRunner(repoRoot, args...)
+	return runGitWithLockRetryVia(gitRunner, repoRoot, args...)
+}
+
+// runGitWithLockRetryVia is runGitWithLockRetry with the runner given by the
+// caller, for a caller that bounds each git call.
+func runGitWithLockRetryVia(run func(string, ...string) ([]byte, error), repoRoot string, args ...string) ([]byte, error) {
+	out, err := run(repoRoot, args...)
 	if err == nil || !isGitLockContention(string(out)) {
 		return out, err
 	}
 	for _, d := range gitLockBackoff {
 		gitLockSleep(d)
-		out, err = gitRunner(repoRoot, args...)
+		out, err = run(repoRoot, args...)
 		if err == nil || !isGitLockContention(string(out)) {
 			return out, err
 		}

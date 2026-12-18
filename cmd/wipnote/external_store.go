@@ -14,7 +14,7 @@ import (
 
 // errContainerExternalStore: a devcontainer mounts the repo, and an app-owned
 // store is outside it.
-var errContainerExternalStore = errors.New("delegate --container cannot be used with an external store: the container cannot reach a store kept outside the repo; run the worker on the host, or use an in-repo store (`wipnote init --in-repo`)")
+var errContainerExternalStore = errors.New("delegate --container cannot be used with an external store: the container cannot reach a store kept outside the repo; run the worker on the host")
 
 // withoutHomeEntry drops a registry entry for $HOME or the app home. Older
 // versions registered $HOME as a project; ~/.wipnote is the application's home.

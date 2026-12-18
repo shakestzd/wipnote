@@ -74,6 +74,7 @@ func runWriterOnly() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	lease.Keep(ctx, cancel)
+	stopWhenStoreMoves(ctx, cancel, wipnoteDir)
 
 	startTelemetryCatchUpLoop(ctx, telemetryCatchUpInterval, projectRoot)
 	defer stopOnSignal(ctx, cancel)()

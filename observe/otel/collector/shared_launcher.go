@@ -69,7 +69,7 @@ func (c *SharedCollector) Spawn(binPath, sessionID, projectDir string) (int, fun
 			stop()
 			cur := w.current()
 			_ = postLauncher(cur.Port, DetachPath+"?session="+sessionID+"&", launcher)
-			removeCollectorPIDIfMatches(projectDir, sessionID, cur.PID)
+			removeCollectorPIDIfMatches(w.dir(), sessionID, cur.PID)
 		})
 	}
 	return rec.Port, cleanup, nil
@@ -89,8 +89,33 @@ type sharedWatch struct {
 
 // writePID records rec as the collector and keeps the launch-time export port.
 func (w *sharedWatch) writePID(rec SharedRecord) {
-	WriteSharedSessionPID(w.projectDir, w.sessionID, rec.PID, rec.Port,
+	WriteSharedSessionPID(w.dir(), w.sessionID, rec.PID, rec.Port,
 		SessionExport{Port: w.exportPort, Launcher: os.Getpid(), Harness: w.c.opts.Harness})
+}
+
+// dir is the folder whose store this launcher's session records live in now.
+func (w *sharedWatch) dir() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.projectDir
+}
+
+// followMove moves this launcher's records to the app store once the
+// project's store has moved there (feat-b153fe64). Without it the watchdog
+// kept writing the session's pid file into the old folder, and started a
+// second collector for a lease that had left with the store.
+func (w *sharedWatch) followMove() {
+	old := w.dir()
+	moved := MovedProjectDir(old)
+	if moved == old {
+		return
+	}
+	AdoptSharedRecord(old, moved)
+	removeCollectorPIDIfMatches(old, w.sessionID, w.current().PID)
+	w.mu.Lock()
+	w.projectDir = moved
+	w.mu.Unlock()
+	w.writePID(w.current())
 }
 
 func (w *sharedWatch) current() SharedRecord {
@@ -120,11 +145,12 @@ func (w *sharedWatch) start() func() {
 // check is one watchdog tick. A lease that still names our live collector
 // costs one small file read; anything else re-runs EnsureShared.
 func (w *sharedWatch) check() {
-	cur := w.current()
-	if rec, err := ReadSharedRecord(w.projectDir); err == nil && rec.PID == cur.PID && PIDAlive(cur.PID) {
+	w.followMove()
+	cur, dir := w.current(), w.dir()
+	if rec, err := ReadSharedRecord(dir); err == nil && rec.PID == cur.PID && PIDAlive(cur.PID) {
 		return
 	}
-	rec, err := EnsureShared(w.binPath, w.projectDir, w.c.opts.SpawnFn)
+	rec, err := EnsureShared(w.binPath, dir, w.c.opts.SpawnFn)
 	if err != nil {
 		w.logf("shared collector re-ensure failed: %v", err)
 		return
@@ -150,7 +176,7 @@ func (w *sharedWatch) check() {
 func (w *sharedWatch) logf(format string, args ...any) {
 	out := w.c.opts.Log
 	if out == nil {
-		out = CollectorLog(w.projectDir)
+		out = CollectorLog(w.dir())
 	}
 	fmt.Fprintf(out, "wipnote: warning: "+format+"\n", args...)
 }

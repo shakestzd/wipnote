@@ -59,7 +59,7 @@ func runSharedOtelCollect(projectDir, listenAddr string) error {
 			fmt.Fprintf(os.Stderr, "otel-collect --shared serve: %v\n", err)
 		}
 	}()
-	return awaitSharedShutdown(srv, sinks, attached, projectDir)
+	return awaitSharedShutdown(srv, sinks, attached)
 }
 
 // buildSharedMux routes /s/<sid>/v1/* to that session's sink and serves the
@@ -110,7 +110,7 @@ func launcherPIDHandler(fn func(int), onSession func(string)) http.HandlerFunc {
 	}
 }
 
-func awaitSharedShutdown(srv *http.Server, sinks *sessionSinks, attached *attachSet, projectDir string) error {
+func awaitSharedShutdown(srv *http.Server, sinks *sessionSinks, attached *attachSet) error {
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 	ticker := time.NewTicker(sharedTick)
@@ -120,7 +120,8 @@ func awaitSharedShutdown(srv *http.Server, sinks *sessionSinks, attached *attach
 		case <-sigCh:
 			return shutdownShared(srv, sinks)
 		case now := <-ticker.C:
-			if attached.emptyFor(now) >= sharedEmptyGrace || supersededShared(projectDir) {
+			sinks.followMove()
+			if attached.emptyFor(now) >= sharedEmptyGrace || supersededShared(sinks.dir()) {
 				return shutdownShared(srv, sinks)
 			}
 			sinks.closeIdle(now, sharedSinkIdle)
