@@ -5,12 +5,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/spf13/cobra"
 
 	"github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/core/ingest"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
@@ -81,10 +83,11 @@ Because each worker has its own checkout, several workers may share one work ite
 (without --worktree there is one live worker per item). The cap of 6 still holds.
 Use it when workers edit overlapping files; each branch is merged on its own.
 A taken name or branch refuses the spawn. It is for Claude and Antigravity workers and refuses
---container and --resume. delegate stop removes the worktree and branch when they
-have no changes, no untracked files and no commits; otherwise it keeps them and
-reports {worktree, branch, kept}. A resume of a stopped worktree worker runs in its
-worktree while that folder still exists. A worker spawned from a linked worktree
+--container and --resume. delegate stop removes a clean worktree and keeps an
+unmerged branch (see "delegate stop --help"). A resume of a stopped worktree
+worker runs in its worktree, recreated from the branch when stop removed it. It
+is refused when the branch was merged, or when a newer worker took the worktree.
+A worker spawned from a linked worktree
 runs in that worktree.
 
 --container starts the worker in the project's own devcontainer: the boot in
@@ -280,8 +283,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 	} else {
 		printStoreTrustLine(cmd.ErrOrStderr(), projectDir)
 	}
-	fmt.Fprintln(cmd.ErrOrStderr(), spawnNextHint(s.Name))
-	fmt.Fprintln(cmd.ErrOrStderr(), spawnWatchHint)
+	printSpawnHints(cmd.ErrOrStderr(), s)
 	return writeJSON(cmd.OutOrStdout(), s)
 }
 
@@ -318,13 +320,37 @@ func delegateSessionDeps(wipnoteDir string) (session.Deps, herdr.Env, error) {
 		return session.Deps{}, herdr.Env{}, err
 	}
 	d := session.Deps{Store: store, Ledger: delegationledger.NewStore(wipnoteDir),
-		Claims: claimLedgerStore(wipnoteDir), ExpireClaims: expireDelegateWorkerClaims(wipnoteDir),
+		Claims: claimLedgerStore(wipnoteDir), HasConversation: hasConversation, StoreDir: wipnoteDir, ExpireClaims: expireDelegateWorkerClaims(wipnoteDir),
 		ResolveWorkItem: func(id string) (string, error) { return resolveSpawnWorkItem(wipnoteDir, id) }}
 	env := herdr.EnvFrom(os.Getenv)
 	if env.InHerdr {
 		d.Herdr = herdr.NewClient(env, 0)
 	}
 	return d, env, nil
+}
+
+// printSpawnHints prints what a resume did, and the commands to use next.
+func printSpawnHints(w io.Writer, s session.Spawned) {
+	if s.Note != "" {
+		fmt.Fprintln(w, "wipnote: "+s.Note)
+	}
+	fmt.Fprintln(w, spawnNextHint(s.Name))
+	fmt.Fprintln(w, spawnWatchHint)
+}
+
+// hasConversation reports that a resume can continue sid. Claude Code keeps a
+// conversation as <data>/projects/<folder>/<sid>.jsonl, under the folder it ran
+// in, so a recreated folder at the same path finds it. A file with no messages
+// holds no conversation. One that cannot be read is left for Claude to judge.
+func hasConversation(harness, sid string) bool {
+	if harness != session.HarnessClaude {
+		return true
+	}
+	found, _ := filepath.Glob(filepath.Join(oneshot.ClaudeDataDir(), "projects", "*", sid+".jsonl"))
+	return slices.ContainsFunc(found, func(path string) bool {
+		parsed, err := ingest.ParseFile(path)
+		return err != nil || len(parsed.Messages) > 0
+	})
 }
 
 // resolveSpawnWorkItem turns a work-item id or unambiguous prefix into its

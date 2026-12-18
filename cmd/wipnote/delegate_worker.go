@@ -22,7 +22,7 @@ func delegateWorkerOptions(wipnoteDir, caller string) *oneshot.WorkerOptions {
 		exe = "wipnote"
 	}
 	return &oneshot.WorkerOptions{
-		Deps: session.Deps{Claims: claimLedgerStore(wipnoteDir), ExpireClaims: expireDelegateWorkerClaims(wipnoteDir),
+		Deps: session.Deps{StoreDir: wipnoteDir, Claims: claimLedgerStore(wipnoteDir), ExpireClaims: expireDelegateWorkerClaims(wipnoteDir),
 			ResolveWorkItem: func(id string) (string, error) { return resolveSpawnWorkItem(wipnoteDir, id) }},
 		BootLine:   func(run string) string { return session.BootLine(exe, projectDir, run, caller) },
 		StatusLine: func(run string) string { return delegateStatusLineCommand(exe, projectDir, run) },

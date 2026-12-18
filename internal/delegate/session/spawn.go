@@ -80,7 +80,17 @@ type SpawnOptions struct {
 	// Base (HEAD when empty); wt is that checkout, or a resumed worker's.
 	Worktree bool
 	Base     string
-	wt       wtInfo
+	// restored marks a resume that made the removed checkout again, so a
+	// failed spawn removes it; note is the line that says what resume did.
+	// fresh starts a new conversation in place of ResumeSession.
+	restored, fresh bool
+	// keepBranch: the resume found the branch, so a failure must not delete it.
+	keepBranch bool
+	note       string
+	// unlock releases the worktrees lock that a worktree spawn or resume holds
+	// until its run is recorded. It is nil for other spawns.
+	unlock func()
+	wt     wtInfo
 
 	ProjectDir string        // with WorkDir: the run store's project (Info.ProjectDir)
 	ShellWait  time.Duration // DefaultShellWait when zero
@@ -106,6 +116,9 @@ type Spawned struct {
 	Worktree string `json:"worktree,omitempty"`
 	Branch   string `json:"branch,omitempty"`
 	Warning  string `json:"warning,omitempty"`
+	// Note says a resume recreated the worktree, and whether the old
+	// conversation continues.
+	Note string `json:"note,omitempty"`
 }
 
 // Spawn starts a worker and returns with status starting. Refusals come
@@ -113,6 +126,7 @@ type Spawned struct {
 // name, a live worker on the item, and a full workers tab ("at cap").
 func Spawn(ctx context.Context, d Deps, o SpawnOptions) (Spawned, error) {
 	if err := prepareSpawn(ctx, d, &o); err != nil {
+		dropWorktree(d, o)
 		return Spawned{}, err
 	}
 	if o.Worktree {
@@ -121,9 +135,12 @@ func Spawn(ctx context.Context, d Deps, o SpawnOptions) (Spawned, error) {
 		}
 	}
 	linkedDirs(&o)
+	if err := holdSharedWorktree(d, &o); err != nil {
+		return Spawned{}, err
+	}
 	s, err := spawnPlaced(ctx, d, o)
 	if err != nil {
-		dropWorktree(o)
+		dropWorktree(d, o)
 		return Spawned{}, err
 	}
 	s.Worktree, s.Branch = o.wt.Path, o.wt.Branch
@@ -284,6 +301,9 @@ func claimName(ctx context.Context, d Deps, o SpawnOptions) (Info, *runstore.Run
 		return Info{}, nil, lost, err
 	}
 	info, rf, err := openRun(d, o)
+	if err == nil && o.unlock != nil {
+		o.unlock()
+	}
 	return info, rf, lost, err
 }
 
@@ -302,6 +322,9 @@ func openRun(d Deps, o SpawnOptions) (Info, *runstore.RunFolder, error) {
 		Run: row.ID, Name: o.Name, Harness: o.Harness, WorkItem: o.WorkItem, WorkTitle: o.WorkTitle, Caller: o.CallerSession, CallerLabel: o.CallerLabel,
 		CallerPane: string(o.CallerPane), Cwd: o.Cwd, Place: placeOf(o), Created: d.now().Format(time.RFC3339),
 		ResumedFrom: o.ResumedFrom, ResumeSession: o.ResumeSession, Model: o.Model, Flags: o.Flags, Lean: o.Lean, Setup: o.setup(),
+	}
+	if o.fresh {
+		info.ResumeSession, info.ReplacedSession = "", o.ResumeSession
 	}
 	if o.Container {
 		info.Root = o.Root

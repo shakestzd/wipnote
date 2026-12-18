@@ -116,6 +116,12 @@ type Deps struct {
 	// PreseedAgyTrust adds a folder to agy's trustedWorkspaces before an
 	// Antigravity worker starts there; nil skips it.
 	PreseedAgyTrust func(dir string) error
+	// HasConversation reports that harness can still continue session sid. A
+	// resume of a worktree worker starts anew when not. Nil means it can.
+	HasConversation func(harness, sid string) bool
+	// StoreDir is the wipnote store, where stop archives a worktree's ignored
+	// files before it removes the worktree. Empty keeps such a worktree.
+	StoreDir string
 }
 
 func (d Deps) now() time.Time {

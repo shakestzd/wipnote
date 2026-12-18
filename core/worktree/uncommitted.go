@@ -20,6 +20,9 @@ type Uncommitted struct {
 	Hidden    bool // edits git status leaves out (HiddenEdits)
 }
 
+// hiddenReason is what a person reads when Hidden keeps a worktree.
+const hiddenReason = "edits hidden by assume-unchanged or skip-worktree"
+
 // Any reports whether removing the checkout would lose something.
 func (u Uncommitted) Any() bool { return u.Tracked || u.Untracked }
 

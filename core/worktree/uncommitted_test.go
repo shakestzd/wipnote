@@ -82,7 +82,7 @@ func TestRemovals_KeepHiddenEdits(t *testing.T) {
 			t.Fatal(err)
 		}
 		hideEdit(t, worker, flag, rewrite)
-		if kept, _ := RemoveIfClean(repo, worker, "delegate/worker", base); !kept {
+		if r := RemoveIfClean(repo, worker, "delegate/worker", base, storeOf(repo), nil); !r.Kept {
 			t.Errorf("%s: RemoveIfClean removed it", flag)
 		}
 		for _, p := range []string{lane, worker} {
