@@ -17,7 +17,7 @@ import (
 func TestPreToolUse_GuardsOff_RecordsOverrideAndAllows(t *testing.T) {
 	clearNestedEnv(t)
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)

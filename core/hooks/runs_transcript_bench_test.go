@@ -45,7 +45,7 @@ func BenchmarkSyncTranscriptRuns_FirstRead(b *testing.B) {
 		b.Run(c.name, func(b *testing.B) {
 			dir := b.TempDir()
 			projectDir := filepath.Join(dir, "proj")
-			os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755)
+			os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755)
 			transcript := largeTranscript(b, dir, 10, c.every)
 			offset := filepath.Join(projectDir, ".wipnote", "sessions", runsSession, runOffsetFile)
 			b.ResetTimer()

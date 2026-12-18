@@ -15,7 +15,7 @@ import (
 // on the session <article>.
 func TestCreateSessionHTML_ProvenanceAttrs(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestCreateSessionHTML_ProvenanceAttrs(t *testing.T) {
 // (no provenance fields populated) round-trip without spurious attributes.
 func TestCreateSessionHTML_NoProvenanceWhenAbsent(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s := &models.Session{

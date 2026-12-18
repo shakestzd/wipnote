@@ -24,7 +24,7 @@ func setupTestProject(t *testing.T) string {
 	t.Helper()
 	tmpDir := t.TempDir()
 	hgDir := filepath.Join(tmpDir, ".wipnote")
-	if err := os.MkdirAll(hgDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(hgDir, "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	// Create a .git directory so looksLikeRealProject passes the git-ancestor

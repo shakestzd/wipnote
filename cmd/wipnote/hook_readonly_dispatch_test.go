@@ -20,7 +20,7 @@ func TestHookSubcmd_CallsHandler(t *testing.T) {
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	t.Setenv(headlessHookEnv, "")
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(projectDir)

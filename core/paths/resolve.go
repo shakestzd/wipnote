@@ -237,8 +237,7 @@ func ResolveViaGitCommonDir(dir string) string {
 	if inScope && scope.MainRoot != realDir(mainRepoRoot) {
 		mainRepoRoot = scope.MainRoot
 	}
-	candidate := filepath.Join(mainRepoRoot, ".wipnote")
-	if info, err := os.Stat(candidate); err == nil && info.IsDir() && !IsReservedDir(mainRepoRoot) {
+	if hasStoreAt(mainRepoRoot) {
 		return mainRepoRoot
 	}
 	if inScope && scope.inRepoStore(dir, 0) == "" {

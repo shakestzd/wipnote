@@ -229,7 +229,7 @@ func TestClaudeLaunchEnv_FromLinkedWorktreeMatchesClaudeDir(t *testing.T) {
 	base := t.TempDir()
 	mainRepo := filepath.Join(base, "repo")
 	wt := filepath.Join(base, "repo-wt-feature")
-	if err := os.MkdirAll(filepath.Join(mainRepo, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(mainRepo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	initGitRepo(t, mainRepo)

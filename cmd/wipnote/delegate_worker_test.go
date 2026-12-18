@@ -110,7 +110,7 @@ func TestClaudeLaunchDirs_MonorepoSubdir(t *testing.T) {
 	}
 	project := filepath.Join(repo, "services", "api")
 	sub := filepath.Join(project, "pkg")
-	must(t, os.MkdirAll(filepath.Join(project, ".wipnote"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(project, ".wipnote", "features"), 0o755))
 	must(t, os.MkdirAll(sub, 0o755))
 	child, root, err := claudeLaunchDirs(sub)
 	if err != nil || child != sub || root != project {

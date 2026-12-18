@@ -965,7 +965,7 @@ func TestCodexFlagsParseWorktree(t *testing.T) {
 
 func TestPrepareCodexDevMarketplace_RefreshesLocalCache(t *testing.T) {
 	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	marketplaceDir := filepath.Join(repo, "port", "packages", "codex-marketplace")
@@ -1025,7 +1025,7 @@ func TestPrepareCodexDevMarketplace_RefreshesLocalCache(t *testing.T) {
 
 func TestPrepareCodexDevMarketplace_DryRunDoesNotMutateCache(t *testing.T) {
 	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	marketplaceDir := filepath.Join(repo, "port", "packages", "codex-marketplace")
@@ -1200,7 +1200,7 @@ func TestRunCodexInit_RendersFramedSetupSummary(t *testing.T) {
 
 func TestLaunchCodexDevDryRunDoesNotExec(t *testing.T) {
 	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	marketplaceDir := filepath.Join(repo, "port", "packages", "codex-marketplace")
@@ -1280,7 +1280,7 @@ func TestLaunchCodexDevDryRunDoesNotExec(t *testing.T) {
 
 func TestLaunchCodexDevDryRunSkipsWorkItemStart(t *testing.T) {
 	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	marketplaceDir := filepath.Join(repo, "port", "packages", "codex-marketplace")
@@ -1377,7 +1377,7 @@ func TestLaunchCodexDevDryRunSkipsWorkItemStart(t *testing.T) {
 
 func TestLaunchCodexDevDryRunSkipsWorktreeCreation(t *testing.T) {
 	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	marketplaceDir := filepath.Join(repo, "port", "packages", "codex-marketplace")

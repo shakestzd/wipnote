@@ -23,7 +23,7 @@ func debugLogProject(t *testing.T) (string, string) {
 	t.Setenv("WIPNOTE_PROJECT_DIR", "")
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(dir)

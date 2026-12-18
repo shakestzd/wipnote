@@ -21,7 +21,7 @@ func setupSessionEndFixture(t *testing.T) string {
 	t.Helper()
 	projectDir := t.TempDir()
 	wipnoteDir := filepath.Join(projectDir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 

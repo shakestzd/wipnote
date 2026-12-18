@@ -13,7 +13,7 @@ import (
 
 func TestCreateSessionHTML(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -112,7 +112,7 @@ func TestCreateSessionHTML_ActiveFeatureID(t *testing.T) {
 
 func TestCreateSessionHTMLSubagent(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -327,7 +327,7 @@ func TestFinalizeSessionHTML(t *testing.T) {
 
 func TestMissingSessionHTMLDoesNotError(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -349,7 +349,7 @@ func TestMissingSessionHTMLDoesNotError(t *testing.T) {
 func TestCreateSessionHTMLCreatesDirectory(t *testing.T) {
 	projectDir := t.TempDir()
 	// Only create .wipnote, NOT .wipnote/sessions — CreateSessionHTML should handle it.
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -523,7 +523,7 @@ func TestRenderIngestedSessionHTML_Idempotent(t *testing.T) {
 // new file when no file exists at the target path.
 func TestCreateSessionHTML_GuardAbsent(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 

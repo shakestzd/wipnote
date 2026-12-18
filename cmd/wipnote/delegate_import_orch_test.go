@@ -21,7 +21,7 @@ func orchCmdFixture(t *testing.T) (string, string, string) {
 		os.Unsetenv(k)
 	}
 	project := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(project, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(project, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	initGitRepo(t, project)

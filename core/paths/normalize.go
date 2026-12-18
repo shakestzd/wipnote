@@ -104,7 +104,7 @@ func resolveWipnoteAnchor(dir string) string {
 	if IsHomeDir(toplevel) { // a dotfiles repo at $HOME counts as no repo
 		return ""
 	}
-	if hasStoreAt(toplevel) || (hasWipnoteDir(mainRepoRoot) && !IsHomeDir(mainRepoRoot)) {
+	if hasStoreAt(toplevel) || hasStoreAt(mainRepoRoot) {
 		return toplevel
 	}
 	// A repo served by an app-owned store is wipnote-aware with no .wipnote/ of
@@ -113,15 +113,6 @@ func resolveWipnoteAnchor(dir string) string {
 		return toplevel
 	}
 	return ""
-}
-
-// hasWipnoteDir reports whether dir contains a .wipnote/ subdirectory.
-func hasWipnoteDir(dir string) bool {
-	if dir == "" {
-		return false
-	}
-	info, err := os.Stat(filepath.Join(dir, ".wipnote"))
-	return err == nil && info.IsDir()
 }
 
 // MustNormalize calls NormalizeToRepoRelative and returns the normalised path

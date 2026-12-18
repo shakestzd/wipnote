@@ -108,7 +108,7 @@ func TestGetGitRemoteURL_GitRepo(t *testing.T) {
 func TestResolveProjectDir_WipnoteProjectDirEnv(t *testing.T) {
 	// Set up a real project directory with .wipnote/.
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -165,7 +165,7 @@ func TestResolveProjectDir_WipnoteProjectDirEnv_Invalid(t *testing.T) {
 func TestResolveProjectDir_HintFile(t *testing.T) {
 	// Set up a real project directory with .wipnote/.
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -200,7 +200,7 @@ func TestResolveProjectDir_HintFile(t *testing.T) {
 func TestResolveProjectDir_HintFile_Invalid(t *testing.T) {
 	// A project dir that DOES have .wipnote/ — used as EventCWD direct hit.
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -261,11 +261,11 @@ func runGit(dir string, args ...string) error {
 // is also set (confirming the env var was written by the current session's hooks).
 func TestResolveProjectDir_PrefersClaudeProjectDirWhenSessionIDPresent(t *testing.T) {
 	projectA := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectA, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectA, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in A: %v", err)
 	}
 	projectB := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectB, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectB, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in B: %v", err)
 	}
 
@@ -290,11 +290,11 @@ func TestResolveProjectDir_PrefersClaudeProjectDirWhenSessionIDPresent(t *testin
 // Regression test for bug-71fc095f.
 func TestResolveProjectDir_IgnoresStaleClaudeProjectDir(t *testing.T) {
 	projectA := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectA, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectA, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in A: %v", err)
 	}
 	projectB := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectB, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectB, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in B: %v", err)
 	}
 
@@ -320,11 +320,11 @@ func TestResolveProjectDir_IgnoresStaleClaudeProjectDir(t *testing.T) {
 // takes priority over CLAUDE_PROJECT_DIR even when WIPNOTE_SESSION_ID is set.
 func TestResolveProjectDir_FlagBeatsClaudeProjectDir(t *testing.T) {
 	flagDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(flagDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(flagDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in flagDir: %v", err)
 	}
 	claudeDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(claudeDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(claudeDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in claudeDir: %v", err)
 	}
 
@@ -347,11 +347,11 @@ func TestResolveProjectDir_FlagBeatsClaudeProjectDir(t *testing.T) {
 // WIPNOTE_PROJECT_DIR takes priority over CLAUDE_PROJECT_DIR.
 func TestResolveProjectDir_WipnoteEnvBeatsClaudeProjectDir(t *testing.T) {
 	wipnoteDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(wipnoteDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in wipnoteDir: %v", err)
 	}
 	claudeDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(claudeDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(claudeDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in claudeDir: %v", err)
 	}
 
@@ -374,7 +374,7 @@ func TestResolveProjectDir_WipnoteEnvBeatsClaudeProjectDir(t *testing.T) {
 func TestResolveProjectDir_FallsBackToCwdWhenNoWipnoteDirInClaudeProjectDir(t *testing.T) {
 	noWipnoteDir := t.TempDir() // no .wipnote/ subdirectory
 	realProjectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(realProjectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(realProjectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in realProjectDir: %v", err)
 	}
 

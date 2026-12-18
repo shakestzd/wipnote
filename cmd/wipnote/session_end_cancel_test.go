@@ -56,7 +56,7 @@ func newCancelProject(t *testing.T) *cancelProject {
 	t.Helper()
 	p := &cancelProject{dir: t.TempDir()}
 	p.wipnoteDir = filepath.Join(p.dir, ".wipnote")
-	if err := os.MkdirAll(p.wipnoteDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(p.wipnoteDir, "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := sessionledger.NewStore(p.wipnoteDir).Open(sessionledger.Record{

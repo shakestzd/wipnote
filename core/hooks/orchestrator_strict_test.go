@@ -160,7 +160,7 @@ func TestOrchestratorStrictGuard_Exemptions(t *testing.T) {
 	t.Run("no config", func(t *testing.T) {
 		t.Setenv(OrchestratorRescueEnv, "")
 		projectDir := t.TempDir()
-		if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 			t.Fatalf("mkdir: %v", err)
 		}
 		advisory, block := checkOrchestratorStrictGuard(event, orchestratorCtx(projectDir, false))

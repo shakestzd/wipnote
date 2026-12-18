@@ -32,7 +32,7 @@ func initMainRepo(t *testing.T) string {
 	}
 	run("add", "seed.txt")
 	run("commit", "-q", "-m", "seed")
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	return dir
@@ -50,7 +50,7 @@ func TestResolveToolUseContext_BackfillsCanonicalParent(t *testing.T) {
 	const rootSession = "019ee380-abcd-7000-8000-0000000088a0"
 	const childSession = "019ee380-abcd-7000-8000-0000000088a1"
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", "")

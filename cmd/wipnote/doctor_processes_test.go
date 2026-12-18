@@ -19,7 +19,7 @@ import (
 // the restart hint, and no restart is attempted.
 func TestDoctorProcesses_ReportOnly(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	origDir := projectDirFlag

@@ -41,7 +41,7 @@ func seedDirtyDoneFeatures(t *testing.T, td *testDB, n int) (projectDir, session
 	t.Helper()
 	root := t.TempDir()
 	gitInitRepo(t, root)
-	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < n; i++ {

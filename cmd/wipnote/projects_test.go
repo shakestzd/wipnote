@@ -81,7 +81,7 @@ func withRegistryAtAndStale(t *testing.T, entries []registry.Entry) string {
 func TestProjectsList_Output(t *testing.T) {
 	realProject := makeProjectWithItems(t, 3, 2, 1)
 	staleProjectDir := filepath.Join(t.TempDir(), "stale-project")
-	if err := os.MkdirAll(filepath.Join(staleProjectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(staleProjectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(staleProjectDir, ".git"), 0o755); err != nil {
@@ -127,7 +127,7 @@ func TestProjectsList_Output(t *testing.T) {
 func TestProjectsPrune_RemovesAndSaves(t *testing.T) {
 	realProject := makeProjectWithItems(t, 0, 0, 0)
 	staleProjectDir := filepath.Join(t.TempDir(), "stale-project")
-	if err := os.MkdirAll(filepath.Join(staleProjectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(staleProjectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(staleProjectDir, ".git"), 0o755); err != nil {

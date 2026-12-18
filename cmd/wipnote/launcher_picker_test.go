@@ -285,7 +285,7 @@ func TestPicksExistingSession(t *testing.T) {
 
 func TestApplyLaunchPlanOpts_InPlacePlansNoAdhocWorktree(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, ".wipnote", "config.json"), []byte(`{"launch_isolation":"auto"}`), 0o644); err != nil {

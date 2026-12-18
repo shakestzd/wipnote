@@ -169,10 +169,41 @@ func inAppHome(dir string) bool {
 	return len(parts) < 2 || parts[0] != "projects"
 }
 
-// hasStoreAt reports a .wipnote at dir that can be a project store.
+// storeMarkers are the entries only a store has: the work-item folders and
+// the stylesheet `wipnote init` writes. Launchers and running sessions write
+// logs/, sessions/, lock and pid files, .gitignore and the guard profile into
+// any .wipnote/ they are pointed at, so none of those marks a store
+// (bug-3b6dcfb8). styles.css is committed, so a clone of a store with no items
+// yet, whose empty item folders git dropped, still counts.
+var storeMarkers = []string{"features", "bugs", "spikes", "tracks", "plans", "specs", "styles.css"}
+
+// hasStoreAt reports a .wipnote at dir that is a project store: a shadow root's,
+// whatever it holds yet, since only CreateExternalStore makes one there; any
+// other folder's when it holds a store marker. A real store costs two stats.
 func hasStoreAt(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, ".wipnote"))
-	return err == nil && !IsReservedDir(dir)
+	store := filepath.Join(dir, ".wipnote")
+	if !isDir(store) || IsReservedDir(dir) {
+		return false
+	}
+	if underProjectsDir(dir) {
+		return true
+	}
+	for _, m := range storeMarkers {
+		if _, err := os.Stat(filepath.Join(store, m)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// HasStore reports whether dir/.wipnote is a project store, by the rule
+// hasStoreAt states.
+func HasStore(dir string) bool { return hasStoreAt(dir) }
+
+// underProjectsDir reports dir inside ProjectsDir, where only shadow roots live.
+func underProjectsDir(dir string) bool {
+	rel, err := filepath.Rel(realDir(ProjectsDir()), realDir(dir))
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // isExplicitStore reports a shadow root made by `wipnote init`.
@@ -210,11 +241,7 @@ func validStoreOwner(dir string) bool {
 	if pf, ok := readProjectFile(dir); ok {
 		return isDir(pf.CodeRoot)
 	}
-	if rel, err := filepath.Rel(realDir(ProjectsDir()), realDir(dir)); err == nil && rel != "." &&
-		rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false
-	}
-	return true
+	return !underProjectsDir(dir)
 }
 
 // repoScope is the git repo a directory belongs to, for store resolution.
@@ -335,7 +362,7 @@ func StoreOwnerFor(dir string) string {
 		if owner := s.inRepoStore(dir, 0); owner != "" {
 			return owner
 		}
-		if isDir(filepath.Join(s.MainRoot, ".wipnote")) {
+		if hasStoreAt(s.MainRoot) {
 			return s.MainRoot
 		}
 		return s.shadow()
@@ -361,14 +388,15 @@ func Roots(dir string) (owner, code string) {
 }
 
 // StoreCreationAllowed reports whether code that needs .wipnote/ under
-// projectDir may make it. $HOME's belongs to the application, and inside a repo
-// only `wipnote init --in-repo` may; elsewhere the old create-on-demand stands
+// projectDir may make it or write into it. $HOME's belongs to the application,
+// and inside a repo only a real store (see hasStoreAt) or `wipnote init
+// --in-repo` may: a stray folder holding runtime files does not count; elsewhere the old create-on-demand stands
 // for the low-level helpers, which the CLI no longer reaches without a store.
 func StoreCreationAllowed(projectDir string) bool {
 	if IsReservedDir(projectDir) {
 		return false
 	}
-	if isDir(filepath.Join(projectDir, ".wipnote")) {
+	if hasStoreAt(projectDir) {
 		return true
 	}
 	_, inRepo := scopeOf(projectDir)

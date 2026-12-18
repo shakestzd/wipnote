@@ -49,7 +49,7 @@ func initFixtureRepo(t *testing.T) string {
 	runIn(dir, "git", "config", "commit.gpgsign", "false")
 
 	wipnoteDir := filepath.Join(dir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

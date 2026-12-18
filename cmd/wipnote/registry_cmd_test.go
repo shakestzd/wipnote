@@ -50,7 +50,7 @@ func TestRegistryPrune_DefaultIsDryRun(t *testing.T) {
 func TestRegistryPrune_ForceRemovesStale(t *testing.T) {
 	// Create a live project outside temp roots so it is not treated as a test tempdir.
 	liveProject := makeSafeProjDir(t)
-	if err := os.MkdirAll(filepath.Join(liveProject, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(liveProject, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -94,7 +94,7 @@ func TestRegistryPrune_ForceRemovesStale(t *testing.T) {
 func TestRegistryPrune_ForcePreservesValidProject(t *testing.T) {
 	// Use makeSafeProjDir so the project dir is not inside a temp root.
 	validProject := makeSafeProjDir(t)
-	if err := os.MkdirAll(filepath.Join(validProject, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(validProject, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -128,14 +128,14 @@ func TestRegistryPrune_TempdirEntries(t *testing.T) {
 		base = os.TempDir()
 	}
 	testTempProjDir := filepath.Join(base, "TestFakeProj9876543", "001")
-	if err := os.MkdirAll(filepath.Join(testTempProjDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(testTempProjDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(filepath.Join(base, "TestFakeProj9876543"))
 
 	// A valid non-tempdir project (use makeSafeProjDir so it's not a Test* path).
 	validProject := makeSafeProjDir(t)
-	if err := os.MkdirAll(filepath.Join(validProject, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(validProject, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -169,11 +169,11 @@ func TestRegistryPrune_TempdirEntries(t *testing.T) {
 func TestRegistryPrune_SinceFlag(t *testing.T) {
 	// Use makeSafeProjDir so projects are not inside a temp root.
 	oldProject := makeSafeProjDir(t)
-	if err := os.MkdirAll(filepath.Join(oldProject, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(oldProject, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	recentProject := makeSafeProjDir(t)
-	if err := os.MkdirAll(filepath.Join(recentProject, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(recentProject, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -214,13 +214,13 @@ func TestRegistryPrune_GOTMPDIRPaths(t *testing.T) {
 
 	// Create a project inside the synthetic GOTMPDIR with Test* naming.
 	testProjDir := filepath.Join(altTmp, "TestGotmpdir1234", "001")
-	if err := os.MkdirAll(filepath.Join(testProjDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(testProjDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	// A valid project outside the temp area.
 	validProject := makeSafeProjDir(t)
-	if err := os.MkdirAll(filepath.Join(validProject, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(validProject, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

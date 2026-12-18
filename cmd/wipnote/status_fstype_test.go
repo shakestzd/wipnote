@@ -14,7 +14,7 @@ func TestStatusOutput_RendersCanonicalStorage(t *testing.T) {
 	// Set up a minimal project directory with a .wipnote dir.
 	tmpDir := t.TempDir()
 	wipnoteDir := filepath.Join(tmpDir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 

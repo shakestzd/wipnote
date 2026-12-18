@@ -515,7 +515,7 @@ func TestSyncReturnsStagedCountOnCommitFailure(t *testing.T) {
 // before the first commit.
 func seedWipnoteCommit(t *testing.T, repoRoot string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(repoRoot, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repoRoot, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("seedWipnoteCommit mkdir: %v", err)
 	}
 	keep := filepath.Join(repoRoot, ".wipnote", ".keep")

@@ -165,7 +165,7 @@ func TestCheckYoloSubagentGrace_Canonical(t *testing.T) {
 func TestCanonicalParentSessionID(t *testing.T) {
 	clearNestedEnv(t)
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	if err := agent.RegisterSessionFamily(projectDir, "child-own-session", "family-root"); err != nil {

@@ -20,7 +20,7 @@ import (
 func stubEnsure(t *testing.T, fn func(ctx context.Context) (string, error)) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	old := ensureDaemonFn

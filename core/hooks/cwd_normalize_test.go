@@ -19,7 +19,7 @@ import (
 func makeTestRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	if err := exec.Command("git", "-C", dir, "init", "-q").Run(); err != nil {

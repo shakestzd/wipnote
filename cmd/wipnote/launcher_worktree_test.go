@@ -34,7 +34,7 @@ func TestLauncherEnv_WorktreeCanonicalRoot(t *testing.T) {
 	mustGit(t, mainRepo, "config", "user.name", "Test")
 
 	// Create .wipnote/ so ResolveViaGitCommonDir validates the candidate.
-	if err := os.MkdirAll(filepath.Join(mainRepo, ".wipnote"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(mainRepo, ".wipnote", "features"), 0755); err != nil {
 		t.Fatalf("MkdirAll .wipnote: %v", err)
 	}
 	// Need at least one commit for git worktree add to work.
@@ -90,7 +90,7 @@ func TestLauncherEnv_MainRepoNoOverride(t *testing.T) {
 	mustGit(t, mainRepo, "init")
 	mustGit(t, mainRepo, "config", "user.email", "test@example.com")
 	mustGit(t, mainRepo, "config", "user.name", "Test")
-	if err := os.MkdirAll(filepath.Join(mainRepo, ".wipnote"), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(mainRepo, ".wipnote", "features"), 0755); err != nil {
 		t.Fatalf("MkdirAll .wipnote: %v", err)
 	}
 

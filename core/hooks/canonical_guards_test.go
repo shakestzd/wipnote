@@ -23,7 +23,7 @@ func canonGuardProject(t *testing.T) string {
 	t.Helper()
 	isolateParityEnv(t)
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Chdir(projectDir)

@@ -161,7 +161,7 @@ func TestStopReconcile_GeminiCodex_DurableWarningSurfacedAtSessionStart(t *testi
 	for _, h := range []string{"gemini", "codex"} {
 		t.Run(h, func(t *testing.T) {
 			root := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+			if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			rep := &ReconcileReport{PortDrift: []string{"port/packages/antigravity-extension/z"}}

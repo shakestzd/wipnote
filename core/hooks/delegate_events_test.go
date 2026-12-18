@@ -95,7 +95,7 @@ func TestDelegateEvents_AskCaptured(t *testing.T) {
 	}
 	// A permission prompt that reaches the person is recorded; an
 	// auto-allowed read-only query never shows a prompt and is not.
-	if err := os.MkdirAll(filepath.Join(project, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(project, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	perm := &CloudEvent{SessionID: "sid-1", CWD: project, ToolName: "Bash", ToolInput: map[string]any{"command": "rm -rf build"}}

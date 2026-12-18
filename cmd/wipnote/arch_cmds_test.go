@@ -22,7 +22,7 @@ func setupArchTestDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	wipnoteDir := filepath.Join(dir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil {
 		t.Fatalf("create .wipnote: %v", err)
 	}
 	// Override the project dir so findWipnoteDir resolves to our temp dir.

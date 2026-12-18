@@ -52,7 +52,7 @@ func TestReconcileDrain_Uncapped_ReconcilesOldDirtyBeyond500(t *testing.T) {
 
 	root := t.TempDir()
 	gitInitRepo(t, root)
-	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 

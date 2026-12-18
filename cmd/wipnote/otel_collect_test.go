@@ -63,7 +63,7 @@ func buildOtelCollectTestBinary(t *testing.T) string {
 func mkOtelCollectProject(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdirall: %v", err)
 	}
 	return dir

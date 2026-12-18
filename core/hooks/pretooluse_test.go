@@ -45,7 +45,7 @@ func TestCheckOrchestratorResearchDelegationAdvisory_SkipsForSubagent(t *testing
 func TestPreToolUse_NilDB_RunsDBIndependentGuards(t *testing.T) {
 	clearNestedEnv(t)
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
@@ -293,7 +293,7 @@ func TestResolveToolUseContext_DoesNotUseUnrelatedProjectClaim(t *testing.T) {
 
 func TestCheckYoloWorkItemGuard_DiagnosticsIncludeCheckedSession(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	got := checkYoloWorkItemGuard(

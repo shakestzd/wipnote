@@ -34,7 +34,7 @@ func TestRedirect_NamesTheSameArgv(t *testing.T) {
 func devcontainerProject(t *testing.T, withConfig bool) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, d := range []string{".wipnote", "sub"} {
+	for _, d := range []string{filepath.Join(".wipnote", "features"), "sub"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
 			t.Fatal(err)
 		}

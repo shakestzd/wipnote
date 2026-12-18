@@ -26,10 +26,7 @@ func setupArchMigrateEnv(t *testing.T) (projectDir string, mdPath string) {
 	t.Helper()
 	projectDir = t.TempDir()
 	wipnoteDir := filepath.Join(projectDir, ".wipnote")
-	archDir := filepath.Join(wipnoteDir, "arch")
-	if err := os.MkdirAll(archDir, 0o755); err != nil {
-		t.Fatalf("create arch dir: %v", err)
-	}
+	archDir := mkArchStore(t, wipnoteDir)
 	mdPath = filepath.Join(archDir, "test-hazard.md")
 	if err := os.WriteFile(mdPath, []byte(sampleMDCard), 0o644); err != nil {
 		t.Fatalf("write md card: %v", err)
@@ -92,10 +89,7 @@ func TestMigrateArchCards_HappyPath(t *testing.T) {
 func TestMigrateArchCards_IdempotentWithExistingLedgerEntry(t *testing.T) {
 	projectDir := t.TempDir()
 	wipnoteDir := filepath.Join(projectDir, ".wipnote")
-	archDir := filepath.Join(wipnoteDir, "arch")
-	if err := os.MkdirAll(archDir, 0o755); err != nil {
-		t.Fatalf("create arch dir: %v", err)
-	}
+	archDir := mkArchStore(t, wipnoteDir)
 	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)
 
 	// Pre-populate the ledger WITHOUT a .md file so store.Create succeeds.
@@ -190,10 +184,7 @@ Body text for timestamp preservation test.
 func TestMigrateArchCards_PreservesTimestamps(t *testing.T) {
 	projectDir := t.TempDir()
 	wipnoteDir := filepath.Join(projectDir, ".wipnote")
-	archDir := filepath.Join(wipnoteDir, "arch")
-	if err := os.MkdirAll(archDir, 0o755); err != nil {
-		t.Fatalf("create arch dir: %v", err)
-	}
+	archDir := mkArchStore(t, wipnoteDir)
 	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)
 
 	wantCreated := time.Date(2026, 1, 15, 10, 0, 0, 0, time.UTC)
@@ -256,4 +247,17 @@ func TestMigrateArchCards_PreservesTimestamps(t *testing.T) {
 			t.Errorf("UpdatedAt %v is before test start %v", got.UpdatedAt, before)
 		}
 	})
+}
+
+// mkArchStore makes wipnoteDir a store (features/ marks it as one) with an
+// arch/ folder, and returns that folder.
+func mkArchStore(t *testing.T, wipnoteDir string) string {
+	t.Helper()
+	archDir := filepath.Join(wipnoteDir, "arch")
+	for _, d := range []string{archDir, filepath.Join(wipnoteDir, "features")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("create %s: %v", d, err)
+		}
+	}
+	return archDir
 }

@@ -31,6 +31,9 @@ func setupCleanTestDir(t *testing.T) (projectDir, wipnoteDir string) {
 	if err := os.MkdirAll(archDir, 0o755); err != nil {
 		t.Fatalf("mkdir arch: %v", err)
 	}
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil { // a store marker
+		t.Fatal(err)
+	}
 	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)
 
 	writeFile := func(path, content string) {
@@ -159,16 +162,20 @@ func TestClean_Idempotent(t *testing.T) {
 // when the resolved .wipnote path is not a directory, rather than silently
 // reporting a clean project outside any wipnote checkout.
 //
-// Strategy: place a regular FILE at <projectDir>/.wipnote so findWipnoteDir
-// returns a path that exists but is not a directory — our stat guard must
-// reject it with a clear error rather than proceeding.
+// Strategy: place a regular FILE at <projectDir>/.wipnote and name that folder
+// with --project-dir. A file is no store, so the run must fail with a clear
+// error rather than proceed.
 func TestClean_NoWipnoteDir(t *testing.T) {
 	fake := t.TempDir()
 	// Write a regular file named ".wipnote" — not a directory.
 	if err := os.WriteFile(filepath.Join(fake, ".wipnote"), []byte("not a dir"), 0o644); err != nil {
 		t.Fatalf("write fake .wipnote file: %v", err)
 	}
-	t.Setenv("WIPNOTE_PROJECT_DIR", fake)
+	// A .wipnote file is no store, so naming the folder must be refused, not
+	// answered with some other folder's store.
+	old := projectDirFlag
+	projectDirFlag = fake
+	t.Cleanup(func() { projectDirFlag = old })
 
 	err := runClean(false)
 	if err == nil {
@@ -190,7 +197,7 @@ func TestClean_ApplyUnremovableArtifactReturnsError(t *testing.T) {
 
 	projectDir := t.TempDir()
 	wipnoteDir := filepath.Join(projectDir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil {
 		t.Fatalf("mkdir wipnoteDir: %v", err)
 	}
 	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)

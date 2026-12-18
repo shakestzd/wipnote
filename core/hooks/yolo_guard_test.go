@@ -288,7 +288,7 @@ func TestCheckYoloCommitGuard(t *testing.T) {
 func setupIsolatedProjectDir(t *testing.T) string {
 	t.Helper()
 	projDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_PROJECT_DIR", projDir)

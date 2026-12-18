@@ -18,7 +18,7 @@ import (
 func TestRunStatuslineCache_NonBlockingStdin(t *testing.T) {
 	// Isolated project + cache so we control exactly what the cache returns.
 	proj := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(proj, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(proj, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("WIPNOTE_PROJECT_DIR", proj)

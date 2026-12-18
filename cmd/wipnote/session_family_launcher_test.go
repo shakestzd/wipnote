@@ -12,7 +12,7 @@ import (
 // any prior state gets its own ID as the family (self-as-family).
 func TestResolveSessionFamilyID_FreshLaunch(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	t.Setenv("WIPNOTE_SESSION_FAMILY_ID", "")
@@ -39,7 +39,7 @@ func TestResolveSessionFamilyID_InheritEnv(t *testing.T) {
 // an existing family from the project index is inherited.
 func TestResolveSessionFamilyID_ResumeInheritsFamily(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	t.Setenv("WIPNOTE_SESSION_FAMILY_ID", "")
@@ -62,7 +62,7 @@ func TestResolveSessionFamilyID_ResumeInheritsFamily(t *testing.T) {
 // family-x, never the family of an unrelated parallel root.
 func TestResolveSessionFamilyID_ResumeConcreteSession(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	t.Setenv("WIPNOTE_SESSION_FAMILY_ID", "")
@@ -93,7 +93,7 @@ func TestResolveSessionFamilyID_ResumeConcreteSession(t *testing.T) {
 // most-recently-registered session, not an arbitrary map entry.
 func TestResolveSessionFamilyID_ResumeLastIsMostRecent(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	t.Setenv("WIPNOTE_SESSION_FAMILY_ID", "")
@@ -120,7 +120,7 @@ func TestResolveSessionFamilyID_ResumeLastIsMostRecent(t *testing.T) {
 // concrete write path persists session state and family index.
 func TestPersistLauncherSessionFamily_Codex(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 
@@ -155,7 +155,7 @@ func TestPersistLauncherSessionFamily_Codex(t *testing.T) {
 // concrete write path persists session state and family index.
 func TestPersistLauncherSessionFamily_Gemini(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 

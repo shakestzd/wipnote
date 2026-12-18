@@ -141,7 +141,7 @@ func TestHasRecentResearch_CanonicalFallback(t *testing.T) {
 
 	const sessionID = "canon-research-1"
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -174,7 +174,7 @@ func TestHasRecentResearch_CanonicalFallbackUsesFamilyRoot(t *testing.T) {
 	const rootSession = "canon-research-root"
 	const childSession = "canon-research-child"
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	if err := agent.RegisterSessionFamily(projectDir, childSession, rootSession); err != nil {

@@ -81,6 +81,9 @@ func setupWipnoteDirWithDB(t *testing.T) (string, *sql.DB) {
 	if err := os.MkdirAll(sessionsDir, 0o755); err != nil {
 		t.Fatalf("mkdir sessions: %v", err)
 	}
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil { // a store marker
+		t.Fatal(err)
+	}
 
 	if err := os.MkdirAll(filepath.Join(wipnoteDir, ".db"), 0o755); err != nil {
 		t.Fatalf("mkdir .db: %v", err)

@@ -44,7 +44,7 @@ func TestLauncherEnvMarksSessionRoot(t *testing.T) {
 func TestLauncherEnvTurnsOldTriggerIntoRootRow(t *testing.T) {
 	clearOtelEnv(t)
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	t.Setenv("CLAUDE_ENV_FILE", "")

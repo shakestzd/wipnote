@@ -518,7 +518,7 @@ func setupStaleSchemaDB(t *testing.T) {
 	t.Helper()
 	tmpDir := t.TempDir()
 	wipnoteDir := filepath.Join(tmpDir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(wipnoteDir, "features"), 0o755); err != nil {
 		t.Fatalf("create .wipnote dir: %v", err)
 	}
 

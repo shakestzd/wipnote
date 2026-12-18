@@ -78,7 +78,7 @@ func TestExcludeWorktreesDir_InRepoStoreAndIgnoredRepoUntouched(t *testing.T) {
 		t.Fatalf("an already ignored folder was excluded: %q", after)
 	}
 
-	if err := os.MkdirAll(filepath.Join(repo, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(repo, ".gitignore")); err != nil {

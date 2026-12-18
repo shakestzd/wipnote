@@ -20,7 +20,7 @@ import (
 // its activity log with <li> entries until the file is at least size bytes.
 func writeSessionHTMLFixture(tb testing.TB, projectDir, sessionID string, size int) string {
 	tb.Helper()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		tb.Fatal(err)
 	}
 	CreateSessionHTML(projectDir, &models.Session{

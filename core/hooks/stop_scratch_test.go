@@ -31,7 +31,7 @@ func scratchProject(t *testing.T) (projectDir, pad string) {
 	}
 	projectDir = filepath.Join(base, "project")
 	pad = filepath.Join(base, "scratchpad")
-	for _, d := range []string{filepath.Join(projectDir, ".wipnote"), pad} {
+	for _, d := range []string{filepath.Join(projectDir, ".wipnote", "features"), pad} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}

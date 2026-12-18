@@ -32,7 +32,7 @@ func setupMissingEventsDB(t *testing.T) (*testDB, string) {
 func setupGitRepoForWorktreeCreate(t *testing.T) string {
 	t.Helper()
 	repoRoot := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repoRoot, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repoRoot, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	run := func(args ...string) {

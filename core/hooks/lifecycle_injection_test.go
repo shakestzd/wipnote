@@ -14,7 +14,7 @@ func TestReconcilePortDrift_Injection(t *testing.T) {
 	t.Cleanup(func() { PortDriftPathsFn = prev })
 
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 

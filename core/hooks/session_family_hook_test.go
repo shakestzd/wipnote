@@ -12,7 +12,7 @@ import (
 // written by the SessionStart hook are linkable by session_family_id.
 func TestEventTree_SessionFamilyGrouping(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	database, err := openWipnoteTestDB(t, projectDir)
@@ -61,7 +61,7 @@ func TestEventTree_SessionFamilyGrouping(t *testing.T) {
 // is unset, the session gets its own ID as the family (self-as-family backfill).
 func TestSessionStart_FamilyFallback(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	database, err := openWipnoteTestDB(t, projectDir)

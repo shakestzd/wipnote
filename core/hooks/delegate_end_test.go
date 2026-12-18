@@ -15,7 +15,7 @@ func delegateEndProject(t *testing.T, run string) (string, string) {
 	os.Unsetenv("WIPNOTE_PROJECT_DIR")
 	os.Unsetenv("CLAUDE_PROJECT_DIR")
 	project := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(project, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(project, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return project, delegateRunDir(t, project, run)

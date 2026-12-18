@@ -55,7 +55,7 @@ func newRepo(t *testing.T, dir string) string {
 
 func mkStore(t *testing.T, owner string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(owner, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(owner, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 }

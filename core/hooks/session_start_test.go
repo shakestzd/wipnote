@@ -17,7 +17,7 @@ import (
 func TestSessionStartStoresProjectDir(t *testing.T) {
 	// Set up a temporary project directory with a .wipnote subdir.
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -53,7 +53,7 @@ func TestSessionStartStoresProjectDir(t *testing.T) {
 
 func TestSessionStartActiveSessionContainsProjectDir(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -90,7 +90,7 @@ func TestSessionStartActiveSessionContainsProjectDir(t *testing.T) {
 
 func TestSessionStartContinueHandoffAdditionalContext(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -137,13 +137,13 @@ func TestSessionStartContinueHandoffAdditionalContext(t *testing.T) {
 func TestSessionStart_PrefersClaudeProjectDirOverCWD(t *testing.T) {
 	// Project A: where Claude Code was launched (CLAUDE_PROJECT_DIR).
 	projectA := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectA, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectA, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in A: %v", err)
 	}
 
 	// Project B: where the user cd'd during the session.
 	projectB := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectB, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectB, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote in B: %v", err)
 	}
 
@@ -222,7 +222,7 @@ func TestInsertAndGetSessionProjectDir(t *testing.T) {
 
 func TestSessionStartUsesOnDemandAttributionGuidance(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -293,7 +293,7 @@ func TestSessionStartUsesOnDemandAttributionGuidance(t *testing.T) {
 // stays suppressed for launcher-managed sessions.
 func TestSessionStartNoOpenItemsNonBareLaunch(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -343,7 +343,7 @@ func TestSessionStartNoOpenItemsNonBareLaunch(t *testing.T) {
 // SessionStart returns startup guidance plus the bare-launch nudge.
 func TestSessionStartNoOpenItemsBareLaunch(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 

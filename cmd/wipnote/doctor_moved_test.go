@@ -25,7 +25,7 @@ func writeSessionRecord(t *testing.T, root, sid, body string) {
 func TestDoctorMovedSessions_ReportsOnlyLiveDivergentSessions(t *testing.T) {
 	root := t.TempDir()
 	lease, _ := json.Marshal(collector.SharedRecord{PID: os.Getpid(), Port: 5555})
-	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(collector.SharedLeasePath(root), lease, 0o644); err != nil {

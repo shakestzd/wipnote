@@ -11,7 +11,7 @@ import (
 // file still parses with an empty Harness.
 func TestWriteActiveSessionForHarness_TagsHarness(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	WriteActiveSessionForHarness("sess-codex", projectDir, "codex")
@@ -40,7 +40,7 @@ func TestWriteActiveSessionForHarness_TagsHarness(t *testing.T) {
 // Claude marker from a parent shell.
 func TestSessionStart_TagsActiveSessionWithEventHarness(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir: %v", err)
 	}
 	t.Setenv("WIPNOTE_HARNESS", "")

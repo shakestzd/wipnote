@@ -18,7 +18,7 @@ const ledgerTestSessionID = "aaaabbbb-cccc-dddd-eeee-ffff00001111"
 func newLedgerHookProject(t *testing.T) string {
 	t.Helper()
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	t.Setenv("CLAUDE_SESSION_ID", "")

@@ -87,7 +87,7 @@ func TestIsSessionProcessAlive(t *testing.T) {
 // and the live session safe-degrades to LIVE instead of being false-reaped).
 func TestResolveOwningPIDStaleMarkerOmits(t *testing.T) {
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 	markerPath := filepath.Join(projectDir, ".wipnote", ".launch-mode")
@@ -132,7 +132,7 @@ func TestSessionResumeRefreshesPid(t *testing.T) {
 	clearNestedSessionEnv(t)
 
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
@@ -212,7 +212,7 @@ func TestSessionResumeRemovesStaleAnchor(t *testing.T) {
 	clearNestedSessionEnv(t)
 
 	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
 
