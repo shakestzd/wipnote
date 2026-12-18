@@ -37,6 +37,7 @@ func sessionCmd() *cobra.Command {
 	cmd.AddCommand(sessionPruneCmd())
 	cmd.AddCommand(sessionArchiveCmd())
 	cmd.AddCommand(sessionLedgerCmd())
+	cmd.AddCommand(sessionAliasCmd())
 	return cmd
 }
 
