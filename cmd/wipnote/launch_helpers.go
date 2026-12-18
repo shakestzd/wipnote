@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // devcontainerDetector is the function used to detect a devcontainer.
@@ -48,10 +50,10 @@ func MaybeShowOtelNotice(projectDir string) {
 	if isExplicitlyDisabled(os.Getenv("WIPNOTE_OTEL_ENABLED")) {
 		return
 	}
-	// Only print when .wipnote/ already exists — don't create it just
-	// to write the marker.
-	wipnoteDir := filepath.Join(projectDir, ".wipnote")
-	if _, err := os.Stat(wipnoteDir); os.IsNotExist(err) {
+	// Only print when a store is there: never create .wipnote/ just to write
+	// the marker, and never write it into a stray folder that holds only
+	// runtime files, which is no store (bug-3b6dcfb8).
+	if !paths.HasStore(projectDir) {
 		return
 	}
 	markerPath := otelNoticeMarkerPath(projectDir)

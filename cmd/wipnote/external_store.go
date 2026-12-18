@@ -46,25 +46,35 @@ func externalWipnoteRoot(wipnoteRoot, projectRoot string) string {
 
 // launchStateRoot is where launcher state that lives in .wipnote/ belongs (the
 // OTel collector, the guard profile, first-launch notices). It is the shadow
-// root under an external store and otherwise projectRoot, mapped by storeRootOf.
+// root under an external store, otherwise projectRoot mapped by storeRootOf.
+// When no store serves projectRoot (a --work-dir outside the repo), it is
+// wipnoteRoot if that holds a store: every runtime writer refuses a folder
+// with none.
 func launchStateRoot(wipnoteRoot, projectRoot string) string {
 	if paths.IsExternalStore(wipnoteRoot) {
 		return wipnoteRoot
 	}
-	return storeRootOf(projectRoot)
+	root := storeRootOf(projectRoot)
+	if !paths.IsStoreOwner(root) && paths.IsStoreOwner(wipnoteRoot) {
+		return wipnoteRoot
+	}
+	return root
 }
 
-// storeRootOf is the root a launcher hands on for dir: the shadow root that
-// serves dir when dir has no store of its own, else dir. Launchers fall back
-// to the code root when no canonical root resolves. Passed on as is, that root
-// made guard setup and runtime writers put .wipnote/ into the repo, where it
-// hid the app-owned store (bug-3b6dcfb8).
+// storeRootOf is the root a launcher hands on for dir: dir when it holds a
+// store, else the store that serves it (the shadow root, or the main
+// checkout's in-repo store for a linked worktree that has none of its own),
+// else dir. Launchers fall back to the code root when no canonical root
+// resolves. Passed on as is, that root made guard setup and runtime writers
+// put .wipnote/ into the repo, where it hid the app-owned store (bug-3b6dcfb8).
 func storeRootOf(dir string) string {
-	if dir == "" {
-		return ""
+	if dir == "" || paths.IsStoreOwner(dir) {
+		return dir
 	}
-	owner, _ := paths.Roots(dir)
-	return owner
+	if owner := paths.StoreOwnerFor(dir); owner != "" {
+		return owner
+	}
+	return dir
 }
 
 // ensureExternalStore makes the app-owned store for dir and says where it is.

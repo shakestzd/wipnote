@@ -173,8 +173,9 @@ func inAppHome(dir string) bool {
 // the stylesheet `wipnote init` writes. Launchers and running sessions write
 // logs/, sessions/, lock and pid files, .gitignore and the guard profile into
 // any .wipnote/ they are pointed at, so none of those marks a store
-// (bug-3b6dcfb8). styles.css is committed, so a clone of a store with no items
-// yet, whose empty item folders git dropped, still counts.
+// (bug-3b6dcfb8). Init commits nothing, but the managed .gitignore leaves
+// styles.css tracked, so a store its owner committed carries it: a clone of
+// one with no items yet, whose empty item folders git dropped, still counts.
 var storeMarkers = []string{"features", "bugs", "spikes", "tracks", "plans", "specs", "styles.css"}
 
 // hasStoreAt reports a .wipnote at dir that is a project store: a shadow root's,
