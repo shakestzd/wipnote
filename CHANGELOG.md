@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wipnote delegate run -- agy -p PROMPT` runs the Antigravity CLI as a recorded one-shot delegation, with a ledger row (harness `antigravity-print`), a run folder and the answer in the report (feat-e014b05b).
 - `launch.claude.startup` in `~/.wipnote/config.json` picks the MCP servers, plugins and tools a launched Claude session leaves out, and how much context the skill list may use. `WIPNOTE_FULL_STARTUP=1` loads everything for one launch.
 - The `wipnote-connectors` mod starts a `wipnote claude` session with every claude.ai connector off. Claude turns one on in the running session with its `connect` tool, and you can with `/connectors <name>`. `launch.claude.startup.holdConnectors=false` connects them all at the start.
+- `wipnote worktree sweep` lists the local branches that are merged into the default branch, and `--yes` deletes them. It first saves every tip under `refs/wipnote-archive/`. It keeps branches that a worktree has checked out, is rebasing or is bisecting, that belong to an unfinished work item or that have an open pull request (feat-eaebdcc9).
 
 ### Changed
 - `wipnote claude`, `yolo`, `dev` and `delegate spawn` Claude workers now start Claude Code with `--autocompact 400k` (was `300k`). A `launch.claude.autoCompactWindow` value in `~/.wipnote/config.json` still wins.

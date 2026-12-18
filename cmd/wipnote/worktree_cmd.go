@@ -21,7 +21,7 @@ func worktreeCmd() *cobra.Command {
 		Use:   "worktree",
 		Short: "List and clean up the repo's git worktrees",
 	}
-	cmd.AddCommand(worktreeListCmd(), worktreeCleanCmd())
+	cmd.AddCommand(worktreeListCmd(), worktreeCleanCmd(), worktreeSweepCmd())
 	return cmd
 }
 
