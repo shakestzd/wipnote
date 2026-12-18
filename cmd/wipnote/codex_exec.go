@@ -76,6 +76,7 @@ func execCodex(opts codexLaunchOpts) error {
 	// (spk-5a716533), so this marker is the only durable signal that a
 	// wipnote launcher is behind THIS session.
 	writeLaunchMarker(string(opts.effectiveMode()), effectiveProjDir)
+	enableGuidanceAtLaunch(effectiveProjDir, false)
 
 	// Start the work-item daemon now and collect it just before exec. Only a
 	// launcher starts the writer (bug-5ca53f70): Codex hooks never do.

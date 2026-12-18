@@ -88,6 +88,7 @@ func preToolUseGuards() []preToolGuard {
 		{"port-drift-commit", guardPortDriftCommit},
 		{"dependency-research-commit", guardDependencyResearchCommit},
 		{"research-dispatch", guardResearchDispatch},
+		{"spec-dispatch", guardSpecDispatch},
 		{"yolo-work-item", guardYoloWorkItem},
 		{"read-before-write", guardReadBeforeWrite},
 		{"external-tech-research", guardExternalTechResearch},

@@ -178,8 +178,8 @@ func fileHasAtMostLines(path string, maxLines int) bool {
 //
 // It returns (advisory, block). A non-empty block must stop the tool call; a
 // non-empty advisory is surfaced through additionalContext and the call
-// proceeds. Both are empty when the guard does not apply: a subagent (which is
-// the delegate, and must be free to work), orchestrator mode off, a
+// proceeds. Both are empty when the guard does not apply: a subagent or a
+// delegate worker (which must be free to work), orchestrator mode off, a
 // whitelisted tool, or the bug-c8ac6a11 rescue escape hatch.
 //
 // guidance mode advises and never counts; strict mode counts each violation
@@ -190,7 +190,7 @@ func checkOrchestratorStrictGuard(event *CloudEvent, ctx *toolUseContext) (advis
 	if event == nil || ctx == nil || ctx.IsSubagent {
 		return "", ""
 	}
-	if os.Getenv(OrchestratorRescueEnv) == "1" {
+	if os.Getenv(OrchestratorRescueEnv) == "1" || os.Getenv(DelegateRunEnv) != "" {
 		return "", ""
 	}
 	cfg, ok := LoadOrchestratorConfig(ctx.HgDir)
@@ -228,11 +228,23 @@ func checkOrchestratorStrictGuard(event *CloudEvent, ctx *toolUseContext) (advis
 	return onceAdvisory(ctx, event.ToolName, cfg.Violations, maxViolations), ""
 }
 
-// onceAdvisory returns the advisory only the first time in a session. Since
+// directWriteTools get their own once-per-session advisory, so an early read
+// or search never uses up the reminder about editing.
+var directWriteTools = map[string]bool{
+	"Write": true, "Edit": true, "MultiEdit": true, "NotebookEdit": true,
+	"apply_patch": true, "write_file": true, "replace": true,
+}
+
+// onceAdvisory returns the advisory only the first time in a session, counted
+// separately for write tools and for all other tools. Since
 // Claude Code now delivers hook context to the model, repeating it on every
 // direct tool call would burn context; counting is unaffected.
 func onceAdvisory(ctx *toolUseContext, toolName string, violations, maxViolations int) string {
-	if !claimSessionOnce(ctx.HgDir, ctx.SessionID, "orchestrator-advisory") {
+	key := "orchestrator-advisory"
+	if directWriteTools[toolName] {
+		key += "-write"
+	}
+	if !claimSessionOnce(ctx.HgDir, ctx.SessionID, key) {
 		return ""
 	}
 	return orchestratorAdvisory(toolName, violations, maxViolations)
@@ -241,10 +253,13 @@ func onceAdvisory(ctx *toolUseContext, toolName string, violations, maxViolation
 // orchestratorAdvisory is the non-blocking nudge. maxViolations == 0 means
 // guidance mode, where nothing is counted.
 func orchestratorAdvisory(toolName string, violations, maxViolations int) string {
-	msg := fmt.Sprintf("wipnote orchestrator advisory: delegate %s via Task(...).", toolName)
+	// The strict form stays short, because its count suffix is added to it.
+	msg := fmt.Sprintf("wipnote orchestrator advisory: %s: use a coder agent or wipnote delegate.", toolName)
 	if maxViolations > 0 {
 		msg += fmt.Sprintf(" Violation %d/%d; strict mode blocks at %d.",
 			violations, maxViolations, maxViolations)
+	} else {
+		msg += " Coder agents: patch-coder, feature-coder, architect-coder."
 	}
 	if toolName == "Read" {
 		msg += " " + orchestratorReadGuidance

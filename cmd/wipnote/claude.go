@@ -236,6 +236,7 @@ func launchClaude(opts LaunchOpts) error {
 	// Write launch marker to the main project root, not the worktree.
 	markerRoot := launchMarkerRoot(opts)
 	writeLaunchMarker(opts.Mode, markerRoot)
+	enableGuidanceAtLaunch(markerRoot, opts.NoOrchestrator)
 	launchHerdrLabel(markerRoot, opts.WorkItem)
 
 	// Start the work-item daemon ensure now and collect it just before exec,

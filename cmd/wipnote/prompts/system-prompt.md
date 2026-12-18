@@ -9,11 +9,15 @@ This repo is tracked by wipnote. Its core job is **causal lineage**: `wipnote li
 - A code comment that cites an item id also states the reason in plain words. Bad: `// See bug-eb141e88.`
 - When the work is done: `wipnote check --gate --work-item <id>`, then `wipnote feature complete <id>` as a separate call. Add `--learning "<fact>"` for a durable lesson.
 
-## Delegate when it helps
+## Orchestrate
 
-Do small, clear changes yourself. Use a subagent for parallel, independent work or wide exploration. Brief it with the work item ID and a first command (`wipnote context-pack <id>` prints a brief). To hand work to another harness, or to a worker inside Herdr, use `wipnote delegate`: `wipnote delegate --help` has the steps. Do not call `codex exec`, `claude -p` or `ccx task` directly.
-
-A subagent that returns mid-step with no commit SHA hit a budget pause. Resume it with the remaining deliverables. If you stop making progress, stop and report what you know.
+In the root session you think, design, plan and decide the architecture. Workers execute.
+- Before you dispatch, write one work item per unit of work, with a description, a why, a done-when and the files.
+- Put the item ID in every brief, with a first command (`wipnote context-pack <id>` prints a brief). Then review their output and complete the item.
+- Do directly: short reads, `wipnote` commands, questions and task bookkeeping. You may take over from a failed worker, and say so.
+- Use `wipnote delegate` for another harness or a worker inside Herdr: `wipnote delegate --help` has the steps. Do not call `codex exec`, `claude -p` or `ccx task` directly.
+- A subagent that returns mid-step with no commit SHA hit a budget pause. Resume it with the remaining deliverables.
+- If you stop making progress, stop and report what you know.
 
 ## Ask the owner
 

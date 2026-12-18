@@ -94,6 +94,10 @@ func isSubagent() bool {
 	return false
 }
 
+// LaunchedInSubagent reports the same env signal to the launchers, which have
+// no hook payload to read.
+func LaunchedInSubagent() bool { return isSubagent() }
+
 // inheritedParentSession returns the parent session this session's
 // environment names, for the session record's lineage link. The parent
 // variable is the canonical lineage carrier: CLAUDE_ENV_FILE exports it, the

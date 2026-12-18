@@ -35,6 +35,21 @@ Verdicts: **Enforced** means a hook, test or command checks it. **Prose only** m
 | 39 | - Run the quality gate before committing (`wipnote check --gate` de... | Enforced | `wipnote check --gate` | Dropped. Same as the Track section. |
 | 41 | `wipnote help --compact` prints the CLI. | Prose only | none | Kept. |
 
+### Orchestrate section (feat-46e37bda)
+
+These rows replace the "Delegate when it helps" rows above, which record the removed section. Line numbers refer to the file after this change. A session started without a wipnote launcher gets no guard until `wipnote orchestrator enable`.
+
+| Line | Text | Verdict | Enforced by | Action |
+|---|---|---|---|---|
+| 12 | ## Orchestrate | Advised | Orchestrator guard in guidance mode (core/hooks/orchestrator_strict.go), enabled by `wipnote claude` and `wipnote codex` | Added. |
+| 14 | In the root session you think, design, plan and decide... | Advised | Orchestrator guard in guidance mode (core/hooks/orchestrator_strict.go), enabled by `wipnote claude` and `wipnote codex` | Added. |
+| 15 | - Before you dispatch, write one work item per unit of work... | Advised | Spec advisory on a coder dispatch (core/hooks/spec_dispatch_guard.go). It checks Acceptance Criteria on the first item named. It never blocks. | Added. |
+| 16 | - Put the item ID in every brief, with a first command... | Prose only | none | Added. |
+| 17 | - Do directly: short reads, `wipnote` commands, questions... | Advised | Orchestrator guard in guidance mode (core/hooks/orchestrator_strict.go), enabled by `wipnote claude` and `wipnote codex` | Added. |
+| 18 | - Use `wipnote delegate` for another harness or a worker inside Herdr... | Enforced | `wipnote delegate` help and spawn hints; denial of bare `codex exec`, `claude -p`, `ccx task` | Added. |
+| 19 | - A subagent that returns mid-step with no commit SHA hit a budget pause... | Prose only | none | Added. |
+| 20 | - If you stop making progress, stop and report what you know. | Prose only | none | Added. |
+
 ## `.claude/rules/code-hygiene.md`
 
 | Line | Text | Verdict | Enforced by | Action |

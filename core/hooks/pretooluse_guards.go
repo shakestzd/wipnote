@@ -155,6 +155,15 @@ func guardDependencyResearchCommit(st *preToolState) *guardOutcome {
 	return st.adviseOrBlockOutcome(checkDependencyResearchCommitGuard(st.event, st.ctx))
 }
 
+// guardSpecDispatch asks for Acceptance Criteria before a coder is dispatched.
+// It only advises, so a false positive can never stop a dispatch.
+func guardSpecDispatch(st *preToolState) *guardOutcome {
+	if advisory := checkSpecDispatchGuard(st.event, st.ctx); advisory != "" {
+		st.researchAdvice = append(st.researchAdvice, advisory)
+	}
+	return nil
+}
+
 // guardResearchDispatch is the research-first gate on implementer dispatch.
 // Advisory in warn mode, deny in block mode, for a gated item with no research
 // record (docs/design/research-gate.md). File state only.
