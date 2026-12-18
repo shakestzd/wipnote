@@ -94,7 +94,8 @@ func applyLockRule(cur, next Record) (Record, bool) {
 }
 
 // Write replaces the record of sessionID with next and returns what is stored,
-// subject to applyLockRule. SessionID, Revision and UpdatedAt are set here.
+// subject to applyLockRule. The caller answers for the name being free, as
+// Organize does under the names lock. SessionID, Revision and UpdatedAt are set here.
 func (s *Store) Write(sessionID string, next Record) (Record, error) {
 	if next.Source != SourceAuto && next.Source != SourceManual {
 		return Record{}, fmt.Errorf("unknown alias source %q", next.Source)
@@ -109,11 +110,18 @@ func (s *Store) Write(sessionID string, next Record) (Record, error) {
 }
 
 // Set names sessionID by hand and locks the record. It keeps the work item,
-// track, family and worker already recorded.
+// track, family and worker already recorded. It holds the names lock, so
+// automatic naming never picks a name that a person is giving out.
 func (s *Store) Set(sessionID, alias string) (Record, error) {
 	if err := ValidateAlias(alias); err != nil {
 		return Record{}, err
 	}
+	s = s.begin()
+	release, err := s.lockNames()
+	if err != nil {
+		return Record{}, err
+	}
+	defer release()
 	return s.update(sessionID, func(cur Record, _ bool) (Record, bool, error) {
 		next := cur
 		next.Alias, next.Source = alias, SourceManual

@@ -55,3 +55,18 @@ func tighten(path string, perm fs.FileMode) error {
 	}
 	return nil
 }
+
+// tightenRecord closes a record that is read but not rewritten.
+func (s *Store) tightenRecord(sessionID string, found bool) error {
+	if !found {
+		return nil
+	}
+	path, err := s.path(sessionID)
+	if err != nil {
+		return err
+	}
+	if err := s.secureDir(); err != nil {
+		return err
+	}
+	return tighten(path, filePerm)
+}

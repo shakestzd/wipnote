@@ -14,7 +14,7 @@ const Crumb = " › "
 // TitleSep separates the parts of a session name: a worker's title from the
 // name its caller gave it. Sessions named by wipnote before titles replaced
 // launch names carry "wipnote-20261116-22.59.16 · fix stop drafts".
-const TitleSep = " · "
+const TitleSep = slug.TitleSep
 
 // maxCrumbName bounds a plain parent name used as a label.
 const maxCrumbName = 24
@@ -46,27 +46,13 @@ func ParentLabel(callerName, callerSession string) string {
 		if title := strings.TrimSpace(oldCodes.ReplaceAllString(name, "")); title != "" {
 			name = title
 		}
-		return cutCrumb(name)
+		return slug.CutWords(name, maxCrumbName)
 	case callerSession == "":
 		return ""
 	case len(callerSession) > 8:
 		return callerSession[:8]
 	}
 	return callerSession
-}
-
-// cutCrumb cuts name to maxCrumbName runes, at the last space when the cut
-// falls inside a word.
-func cutCrumb(name string) string {
-	r := []rune(name)
-	if len(r) <= maxCrumbName {
-		return name
-	}
-	cut := string(r[:maxCrumbName])
-	if i := strings.LastIndex(cut, " "); i > 0 && r[maxCrumbName] != ' ' {
-		cut = cut[:i]
-	}
-	return strings.TrimSpace(cut)
 }
 
 // WorkerTitle is what a person sees a worker called: its work item's title. A
@@ -77,10 +63,10 @@ func WorkerTitle(name, workItem, workTitle string) string {
 		return name
 	}
 	title := slug.WorkTitle(workItem, workTitle, slug.TitleWidth)
-	if name == "" || name == slug.WorkerName(workItem, workTitle) {
-		return title
+	if chosen := slug.ChosenName(name, workItem, workTitle); chosen != "" {
+		return title + TitleSep + chosen
 	}
-	return title + TitleSep + name
+	return title
 }
 
 // ClaudeSessionName is the --name of a new Claude worker: the parent label,

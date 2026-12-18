@@ -19,6 +19,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/secretscan"
+	"github.com/shakestzd/wipnote/core/slug"
 )
 
 // LaunchNameEnv carries the launch name the launcher passed as --name. It is
@@ -240,18 +241,5 @@ func SanitizeGeneratedTitle(s string, width int) string {
 	}, line)
 	line = strings.Trim(strings.TrimPrefix(strings.TrimSpace(line), "Title:"), " '‘’")
 	line = strings.TrimRight(strings.Join(strings.Fields(line), " "), ".:;,!- ")
-	return cutWords(line, width)
-}
-
-// cutWords cuts s to at most width runes, at the last space when there is one.
-func cutWords(s string, width int) string {
-	r := []rune(s)
-	if width <= 0 || len(r) <= width {
-		return s
-	}
-	cut := string(r[:width])
-	if i := strings.LastIndex(cut, " "); i > 0 {
-		cut = cut[:i]
-	}
-	return strings.TrimRight(cut, ".:;,!- ")
+	return slug.CutWords(line, width)
 }
