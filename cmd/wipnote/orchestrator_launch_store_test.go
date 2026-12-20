@@ -56,7 +56,8 @@ func TestEnableGuidance_ShadowStore(t *testing.T) {
 func TestEnableGuidance_LinkedWorktree(t *testing.T) {
 	launchFixture(t)
 	repo := gitRepo(t)
-	if err := os.Mkdir(filepath.Join(repo, ".wipnote"), 0o755); err != nil {
+	// A store marker: a bare .wipnote/ is no store since bug-3b6dcfb8.
+	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	tree := filepath.Join(t.TempDir(), "linked")

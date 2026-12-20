@@ -10,7 +10,8 @@ import (
 )
 
 // launchFixture stubs both harness binaries and returns a project with an
-// empty store.
+// empty store. The features folder marks it as one: a bare .wipnote/ is no
+// store since bug-3b6dcfb8, and a launch writes no config into such a folder.
 func launchFixture(t *testing.T) string {
 	t.Helper()
 	root, binDir := t.TempDir(), t.TempDir()
@@ -19,7 +20,7 @@ func launchFixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
