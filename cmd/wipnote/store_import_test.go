@@ -1,11 +1,14 @@
 package main
 
 import (
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/shakestzd/wipnote/core/paths"
@@ -248,5 +251,102 @@ func TestSnapshotOldHomeStore_RuntimeWritesAreNotChanges(t *testing.T) {
 		if diff := snapshotDiff(before, snapshotOldHomeStore(t, app)); !strings.Contains(diff, rel) {
 			t.Fatalf("change to %s not named: %q", rel, diff)
 		}
+	}
+}
+
+// Another process can put its own file at the destination during the copy.
+func TestCopyNewFile_LeavesAnotherProcesssFileAlone(t *testing.T) {
+	for name, copyErr := range map[string]error{"copy fails": errors.New("disk full"), "copy works": nil} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "out", "dst")
+			if err := os.WriteFile(src, []byte("ours"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			saved := copyFileData
+			t.Cleanup(func() { copyFileData = saved })
+			copyFileData = func(w io.Writer, r io.Reader) (int64, error) {
+				_ = os.Remove(dst)
+				if err := os.WriteFile(dst, []byte("theirs"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				n, err := io.Copy(w, r)
+				return n, errors.Join(err, copyErr)
+			}
+			copied, err := copyNewFile(src, dst)
+			if copied || (err != nil) != (copyErr != nil) {
+				t.Errorf("copied = %v, err = %v", copied, err)
+			}
+			if got, _ := os.ReadFile(dst); string(got) != "theirs" {
+				t.Errorf("the other file now holds %q", got)
+			}
+			if left, _ := os.ReadDir(filepath.Dir(dst)); len(left) != 1 {
+				t.Errorf("the copy left files behind: %v", left)
+			}
+		})
+	}
+}
+
+// The copy gets the source's mode less the umask, as any new file does.
+func TestCopyNewFile_HonoursTheUmask(t *testing.T) {
+	for _, tc := range []struct {
+		umask      int
+		mode, want os.FileMode
+	}{
+		{0o077, 0o644, 0o600},
+		{0o022, 0o644, 0o644},
+		{0o022, 0o600, 0o600},
+		{0o022, 0o444, 0o444},
+	} {
+		dir := t.TempDir()
+		src, dst := filepath.Join(dir, "src"), filepath.Join(dir, "dst")
+		if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(src, tc.mode); err != nil {
+			t.Fatal(err)
+		}
+		saved := syscall.Umask(tc.umask)
+		copied, err := copyNewFile(src, dst)
+		syscall.Umask(saved)
+		if err != nil || !copied {
+			t.Fatalf("copied = %v, err = %v", copied, err)
+		}
+		fi, err := os.Stat(dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fi.Mode().Perm(); got != tc.want {
+			t.Errorf("umask %o, source %o: the copy is %o, want %o", tc.umask, tc.mode, got, tc.want)
+		}
+	}
+}
+
+// TestCopyNewFile_SkipsBeforeItReads: a file already imported must not stop the
+// import because its source can no longer be read.
+func TestCopyNewFile_SkipsBeforeItReads(t *testing.T) {
+	dst := filepath.Join(t.TempDir(), "there")
+	if err := os.WriteFile(dst, []byte("kept"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if copied, err := copyNewFile(filepath.Join(t.TempDir(), "no-such-source"), dst); copied || err != nil {
+		t.Fatalf("copied=%v err=%v", copied, err)
+	}
+}
+
+// TestCommitImport_LeavesOutAnotherImportsTemporaryFile: the second import's
+// half-written copy must not enter the store's history.
+func TestCommitImport_LeavesOutAnotherImportsTemporaryFile(t *testing.T) {
+	_, store := strayProject(t)
+	strayFiles(t, store, "features/feat-00000001.html", "features/.copy-1.tmp/new")
+	if err := commitImport(store); err != nil {
+		t.Fatal(err)
+	}
+	out, err := paths.GitOutput(store, "ls-files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "feat-00000001.html") || strings.Contains(out, ".copy-") {
+		t.Fatalf("committed files:\n%s", out)
 	}
 }

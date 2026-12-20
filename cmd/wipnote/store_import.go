@@ -34,7 +34,7 @@ func storeCmd() *cobra.Command {
 	// Hidden: a one-off migration step, run on request, that should not cost a
 	// line of the compact help agents read. `wipnote store --help` still works.
 	cmd := &cobra.Command{Use: "store", Short: "Manage wipnote's app-owned project stores", Hidden: true}
-	cmd.AddCommand(storeImportHomeCmd(), storeTrustCmd())
+	cmd.AddCommand(storeImportHomeCmd(), storeTrustCmd(), storeRemoveStrayCmd())
 	return cmd
 }
 
@@ -174,39 +174,67 @@ func copyImportHome(w io.Writer, src, destRoot string, items []importItem) error
 	return nil
 }
 
+// copyTempPattern names the temporary folders of writeNewFile. The import commit
+// leaves them out, because another import may be filling one.
+const copyTempPattern = ".copy-*.tmp"
+
+// copyFileData copies the bytes of one file. Tests replace it.
+var copyFileData = io.Copy
+
 // copyNewFile copies src to dst unless dst exists, which it never overwrites.
 func copyNewFile(src, dst string) (bool, error) {
-	info, err := os.Stat(src)
-	if err != nil {
-		return false, err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return false, err
-	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
-	if errors.Is(err, fs.ErrExist) {
+	// Before the open: a source that cannot be read is no fault when dst is there.
+	if _, err := os.Lstat(dst); err == nil {
 		return false, nil
-	}
-	if err != nil {
-		return false, err
 	}
 	in, err := os.Open(src)
 	if err != nil {
-		out.Close()
 		return false, err
 	}
 	defer in.Close()
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
+	info, err := in.Stat()
+	if err != nil {
 		return false, err
 	}
-	return true, out.Close()
+	return writeNewFile(in, info.Mode().Perm(), dst)
+}
+
+// writeNewFile writes in to dst unless dst exists, which it never overwrites.
+// It fills a file in a private temporary folder and links it to dst. So it never
+// removes a file another process put at dst, and dst never holds half a file.
+// The file is created with perm, so the umask applies. A chmod would ignore it.
+func writeNewFile(in io.Reader, perm os.FileMode, dst string) (bool, error) {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return false, err
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		return false, nil
+	}
+	dir, err := os.MkdirTemp(filepath.Dir(dst), copyTempPattern)
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(dir) //nolint:errcheck // only ever the temp folder
+	tmp, err := os.OpenFile(filepath.Join(dir, "new"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return false, err
+	}
+	_, err = copyFileData(tmp, in)
+	if err = errors.Join(err, tmp.Close()); err != nil {
+		return false, err
+	}
+	err = os.Link(tmp.Name(), dst) // fails when dst exists
+	if errors.Is(err, fs.ErrExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // commitImport records the imported files in the store's own repo. Files its
 // managed gitignore marks as runtime stay untracked, as in any store.
 func commitImport(destRoot string) error {
-	if out, err := exec.Command("git", "-C", destRoot, "add", "-A", "--", ".wipnote").CombinedOutput(); err != nil {
+	if out, err := exec.Command("git", "-C", destRoot, "add", "-A", "--", ".wipnote",
+		":(exclude,glob)**/"+copyTempPattern+"/**").CombinedOutput(); err != nil {
 		return fmt.Errorf("git add: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	if exec.Command("git", "-C", destRoot, "diff", "--cached", "--quiet").Run() == nil {

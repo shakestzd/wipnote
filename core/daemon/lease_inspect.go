@@ -26,7 +26,9 @@ type LeaseState struct {
 	Status LeaseStatus
 	// Record is the owner's record when Status is LeaseHeld and it parsed.
 	Record *LeaseRecord
-	// LegacyPID is the legacy owner's pid when Status is LeaseLegacyHeld.
+	// LegacyPID is the legacy owner's pid when Status is LeaseLegacyHeld. With
+	// LeaseFree it is a live pid whose command line could not be read. It may
+	// be a writer, so a caller that removes files must keep them.
 	LegacyPID int
 }
 
@@ -56,8 +58,9 @@ func inspectLeaseDir(wipnoteDir string, now time.Time) LeaseState {
 	case !errors.Is(err, fs.ErrNotExist):
 		return LeaseState{Status: LeaseHeld}
 	}
-	if pid := legacyOwnerPID(wipnoteDir); pid > 0 {
+	pid, writer := legacyOwnerPID(wipnoteDir)
+	if writer {
 		return LeaseState{Status: LeaseLegacyHeld, LegacyPID: pid}
 	}
-	return LeaseState{Status: LeaseFree}
+	return LeaseState{Status: LeaseFree, LegacyPID: pid}
 }

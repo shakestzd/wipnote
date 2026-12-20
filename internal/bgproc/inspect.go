@@ -14,13 +14,18 @@ package bgproc
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/daemon"
 	"github.com/shakestzd/wipnote/internal/procsweep"
+	"github.com/shakestzd/wipnote/observe/otel/collector"
 )
 
 // Kind is the sort of background process.
@@ -68,11 +73,73 @@ func Inspect(ctx context.Context, root string, opts Options) ([]Proc, error) {
 	if err != nil {
 		return nil, err
 	}
-	procs := candidates(root)
+	procs, _ := candidates(root) // a report shows what it can read, and InUse is strict
 	for i := range procs {
 		classify(ctx, root, &procs[i], table, opts)
 	}
 	return procs, nil
+}
+
+// InUse lists the running processes that may still use root's .wipnote/: those a
+// lease or PID file in it names, unless the argv shows a reused pid. The argv
+// may name root by another path, such as a link, so it is not compared with
+// root. An unreadable argv counts as in use. A lease or PID file that cannot be
+// read is an error, because it may name a live process. daemon.InspectLease
+// decides who holds the writer lease.
+func InUse(ctx context.Context, root string, opts Options) ([]Proc, error) {
+	procs, err := candidates(root)
+	if err != nil {
+		return nil, err
+	}
+	writers, held, err := leaseWriters(root)
+	if err != nil {
+		return nil, err
+	}
+	if held {
+		return writers, nil
+	}
+	table, err := userTable(ctx, opts.withDefaults().Lister)
+	if err != nil {
+		return nil, err
+	}
+	var live []Proc
+	for _, p := range append(procs, writers...) {
+		raw, listed := table[p.PID]
+		if p.PID == os.Getpid() || (!listed && !collector.PIDAlive(p.PID)) {
+			continue
+		}
+		p.PPID, p.Command = raw.PPID, raw.Command
+		if argv := " " + p.Command + " "; strings.TrimSpace(argv) == "" ||
+			strings.Contains(argv, " _serve-child ") || strings.Contains(argv, " otel-collect ") {
+			live = append(live, p)
+		}
+	}
+	return live, nil
+}
+
+// inspectLease is daemon.InspectLease. Tests replace it.
+var inspectLease = daemon.InspectLease
+
+// leaseWriters gives the writer that daemon.InspectLease names. held means its
+// heartbeat is fresh, which is enough alone: a writer in a container has no pid
+// here. A legacy writer has only a pid, so the caller still checks its argv. That
+// includes a live pid whose argv InspectLease could not read.
+func leaseWriters(root string) (writers []Proc, held bool, err error) {
+	legacy := daemon.LegacyLeasePath(root)
+	if _, err := os.ReadFile(legacy); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, false, err // InspectLease reads this as no legacy writer
+	}
+	lease := inspectLease(root)
+	switch {
+	case lease.Status == daemon.LeaseHeld:
+		if lease.Record == nil {
+			return nil, false, fmt.Errorf("%s is recent and names no writer yet", daemon.LeasePath(root))
+		}
+		return []Proc{{Kind: KindWriter, PID: lease.Record.PID, Source: daemon.LeasePath(root)}}, true, nil
+	case lease.LegacyPID > 0:
+		return []Proc{{Kind: KindWriter, PID: lease.LegacyPID, Source: legacy}}, false, nil
+	}
+	return nil, false, nil
 }
 
 // userTable lists the current user's processes keyed by pid.

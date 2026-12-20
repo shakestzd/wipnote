@@ -11,6 +11,24 @@ import (
 // The helpers never fall back to the process cwd: pass "." to mean it.
 var errNoGitDir = errors.New("git: no directory given")
 
+// GitOutput runs git in dir and returns its trimmed output. It drops GIT_DIR and
+// the other variables that would point git at another repo, so dir alone names
+// the repo. It is bounded by gitProbeTimeout. An error carries git's message.
+func GitOutput(dir string, args ...string) (string, error) {
+	if dir == "" {
+		return "", errNoGitDir
+	}
+	out, err := gitOutput(dir, args...)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return "", fmt.Errorf("git -C %s %s: %w", dir, strings.Join(args, " "), err)
+	}
+	return out, nil
+}
+
 // GitTopLevel returns the top-level directory of the worktree that owns dir
 // (`git -C dir rev-parse --show-toplevel`), independent of the process cwd.
 func GitTopLevel(dir string) (string, error) {

@@ -4,6 +4,7 @@ import (
 	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/paths"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -88,6 +89,38 @@ migrations/*.done
 
 // upgradeMarker heads the lines the upgrader appends to an existing file.
 const upgradeMarker = "# Added by wipnote: managed patterns missing from this file."
+
+// personalPatterns are the managed patterns that name a person's own files. Git
+// ignores them because they are local, yet they are not runtime output. A new
+// pattern of that sort must be added here too.
+var personalPatterns = map[string]bool{"scratch/": true, "config.local.json": true}
+
+// IsRuntimeArtifact reports whether the managed policy ignores an entry as
+// runtime output, which wipnote can make again. rel is its slash-separated path
+// under .wipnote/. A folder counts only when a pattern ending in / names it.
+func IsRuntimeArtifact(rel string, isDir bool) bool {
+	for _, p := range missingPatterns("") {
+		dirName, dirOnly := strings.CutSuffix(p, "/")
+		if personalPatterns[p] || dirOnly != isDir {
+			continue
+		}
+		if dirOnly {
+			if rel == dirName {
+				return true
+			}
+			continue
+		}
+		p = strings.TrimPrefix(p, "**/")
+		name := rel
+		if !strings.Contains(p, "/") { // such a pattern matches at any depth
+			name = path.Base(rel)
+		}
+		if ok, _ := path.Match(p, name); ok {
+			return true
+		}
+	}
+	return false
+}
 
 // EnsureWipnoteGitignore ensures that .wipnote/.gitignore holds the wipnote
 // runtime-artifact policy. A missing file is written whole; an existing one

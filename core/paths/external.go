@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -177,6 +178,10 @@ func inAppHome(dir string) bool {
 // styles.css tracked, so a store its owner committed carries it: a clone of
 // one with no items yet, whose empty item folders git dropped, still counts.
 var storeMarkers = []string{"features", "bugs", "spikes", "tracks", "plans", "specs", "styles.css"}
+
+// IsStoreMarker reports whether an entry of that name in a .wipnote/ marks it
+// as a store, by the same list hasStoreAt reads.
+func IsStoreMarker(name string) bool { return slices.Contains(storeMarkers, name) }
 
 // hasStoreAt reports a .wipnote at dir that is a project store: a shadow root's,
 // whatever it holds yet, since only CreateExternalStore makes one there; any

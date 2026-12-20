@@ -109,23 +109,27 @@ func pidGone(pid int) bool {
 	return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
-// legacyOwnerPID returns the pid of a live pre-heartbeat writer that holds
-// .wipnote/writer.pid, or 0. A legacy owner has no heartbeat, so its pid is
-// the only signal there is; it is trusted only when it names a live writer
-// process (see legacyWriterAlive).
-func legacyOwnerPID(wipnoteDir string) int {
+// legacyWriter is legacyWriterAlive. Tests replace it.
+var legacyWriter = legacyWriterAlive
+
+// legacyOwnerPID returns the pid of a live pre-heartbeat writer that
+// .wipnote/writer.pid names, or 0. A legacy owner has no heartbeat, so its pid
+// is the only signal there is. writer reports that the process is known to be a
+// writer. It is false with a pid when the command line could not be read.
+func legacyOwnerPID(wipnoteDir string) (pid int, writer bool) {
 	data, err := leaseFS.ReadFile(filepath.Join(wipnoteDir, legacyLeaseName))
 	if err != nil {
-		return 0
+		return 0, false
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || pid <= 0 || pid == os.Getpid() {
-		return 0
+	pid, err = strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 || pid == os.Getpid() || pidGone(pid) {
+		return 0, false
 	}
-	if pidGone(pid) || !legacyWriterAlive(pid) {
-		return 0
+	writer, err = legacyWriter(pid)
+	if !writer && (err == nil || pidGone(pid)) { // another program, or it just exited
+		return 0, false
 	}
-	return pid
+	return pid, writer
 }
 
 func newToken() string {

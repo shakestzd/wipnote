@@ -220,7 +220,7 @@ func waitLegacyArgv(t *testing.T, pid int) {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if legacyWriterAlive(pid) {
+		if writer, _ := legacyWriterAlive(pid); writer {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
