@@ -404,15 +404,27 @@ func TestSpawnSessionCollectorTo_SingleAttempt(t *testing.T) {
 	origFn := spawnCollectorFn
 	t.Cleanup(func() { spawnCollectorFn = origFn })
 
+	// The fake collector is a real process the test owns. A made-up PID reads
+	// as dead, so the watchdog would respawn it on every tick.
 	spawnCollectorFn = func(binPath, sessionID, projectDir string, requestedPort int) (int, *os.Process, error) {
 		callCount++
-		return 8888, &os.Process{Pid: 99999}, nil
+		cmd := exec.Command("sleep", "60")
+		if err := cmd.Start(); err != nil {
+			return 0, nil, err
+		}
+		t.Cleanup(func() { _ = cmd.Process.Kill() })
+		return 8888, cmd.Process, nil
 	}
 
 	var buf bytes.Buffer
 	projectDir := t.TempDir()
 
 	overrides, wantExit := spawnSessionCollectorTo(projectDir, "/fake/bin", &buf)
+	// Stop the watchdog before the test returns (bug-f6462093). Left running,
+	// it respawned the fake and probed git from inside later tests.
+	if overrides.Cleanup != nil {
+		t.Cleanup(overrides.Cleanup)
+	}
 
 	if wantExit {
 		t.Error("expected wantExit=false on success")
