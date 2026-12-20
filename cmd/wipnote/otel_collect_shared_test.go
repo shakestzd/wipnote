@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -134,8 +133,18 @@ func TestSharedCollector_TwoLaunchesOneProcess(t *testing.T) {
 	project := mkOtelCollectProject(t)
 	t.Setenv("WIPNOTE_OTEL_SHARED", "")
 
-	first, exit1 := spawnSessionCollectorTo(project, bin, io.Discard)
-	second, exit2 := spawnSessionCollectorTo(project, bin, io.Discard)
+	// Keep what the spawns write: a failure here is rare, and its cause is
+	// lost with the project folder (bug-771ff666). The launcher writes its
+	// warning to spawnErr. The collector writes its own errors to the log.
+	var spawnErr bytes.Buffer
+	t.Cleanup(func() {
+		if t.Failed() {
+			log, err := os.ReadFile(filepath.Join(project, ".wipnote", "logs", "otel-collector.log"))
+			t.Logf("spawn stderr:\n%s\ncollector log (read error %v):\n%s", spawnErr.String(), err, log)
+		}
+	})
+	first, exit1 := spawnSessionCollectorTo(project, bin, &spawnErr)
+	second, exit2 := spawnSessionCollectorTo(project, bin, &spawnErr)
 	if exit1 || exit2 || first.CollectorPort == 0 {
 		t.Fatalf("spawn failed: %+v %+v", first, second)
 	}

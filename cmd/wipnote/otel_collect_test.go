@@ -54,6 +54,14 @@ func buildOtelCollectTestBinary(t *testing.T) string {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("build wipnote for otel-collect tests: %v", err)
 	}
+	// Run it once before any test times it. On macOS the first start of a
+	// newly linked binary takes about half a second, against 30-100ms after,
+	// and the collector handshake allows 1s. A launcher never pays this: it
+	// spawns its own executable, which is already running (bug-771ff666).
+	// --help stays offline; version can call gh, which has no time limit.
+	if out, err := exec.Command(bin, "--help").CombinedOutput(); err != nil {
+		t.Fatalf("first run of the test binary: %v\n%s", err, out)
+	}
 	otelCollectTestBinary = bin
 	return bin
 }
