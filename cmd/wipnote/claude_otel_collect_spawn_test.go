@@ -399,6 +399,9 @@ func TestWatchdog_IntervalEnvOverride(t *testing.T) {
 // A spawn that succeeds on the first call returns valid overrides with wantExit=false.
 func TestSpawnSessionCollectorTo_SingleAttempt(t *testing.T) {
 	t.Setenv("WIPNOTE_OTEL_STRICT", "")
+	// Pin the test to the per-session process collector. With the shared
+	// collector on, the launch first tries a real spawn of the fake binary.
+	t.Setenv("WIPNOTE_OTEL_SHARED", "0")
 
 	callCount := 0
 	origFn := spawnCollectorFn
