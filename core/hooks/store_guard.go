@@ -1,31 +1,45 @@
 package hooks
 
 import (
+	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // Store guard: decides whether a shell command MUTATES the managed .wipnote/
-// store (GH-#180). The decision is made per shell segment on resolved operation
-// targets — redirect destinations, arguments of file-mutating commands, and the
-// pathspecs of path-taking git subcommands — never on the store path merely
-// appearing somewhere in the command text. Heredoc bodies are dropped and
-// segments are never split inside a quoted span before segmenting, so quoted
-// prose ("never run git add against .wipnote/", or "Never; rm .wipnote/x")
-// is never a target and documenting the rule cannot trip the guard. Runtime
-// scratch directories the store never commits (.wipnote/logs/) are exempt —
-// see isWipnoteRuntimeExemptPath.
+// store (GH-#180). parseShellCommands reads the line as the shell would, and
+// the decision is made per simple command on resolved operation targets:
+// redirect destinations, arguments of file-mutating commands, and the pathspecs
+// of path-taking git subcommands. The store path merely appearing in a message,
+// a comment, a heredoc body or quoted prose is never a target, so documenting
+// the rule cannot trip the guard. Runtime scratch directories the store never
+// commits (.wipnote/logs/) are exempt, see isWipnoteRuntimeExemptPath.
+//
+// The guard keeps an agent on the sanctioned path. It is not a sandbox: a
+// `git add -A`, a `cd` into the store, a script file, or a target produced by
+// command substitution like `rm "$(printf /tmp/p/.wipnote/bugs/a.html)"` passes.
 
-// bashCommandWritesWipnoteStore reports whether any segment of cmd mutates the
-// store. Segments that invoke the wipnote CLI itself are exempt: the CLI is the
-// sanctioned writer (and commitWipnoteArtifact runs inside that process, so it
-// never passes through this hook at all).
+// bashCommandWritesWipnoteStore reports whether any command in cmd mutates the
+// store. The wipnote CLI is the sanctioned writer and passes because it is not
+// one of the commands judged here (commitWipnoteArtifact runs inside that
+// process, so its git calls never reach this hook). A shell redirect of its
+// output into the store is still a direct write.
 func bashCommandWritesWipnoteStore(cmd string) bool {
-	for _, segment := range splitShellCommandSegments(stripHeredocBodies(cmd)) {
-		if segmentStartsWithWipnoteCLI(segment) {
-			continue
+	return scriptWritesWipnoteStore(cmd, maxNestedScripts)
+}
+
+// maxNestedScripts is how many `sh -c` and `eval` scripts inside one another
+// the guard reads. Each level reads its text again, so the depth is bounded.
+const maxNestedScripts = 4
+
+func scriptWritesWipnoteStore(script string, nested int) bool {
+	for _, c := range parseShellCommands(script) {
+		name, args := resolveShellCommand(c.words)
+		if anyWipnoteStorePath(c.writes) || commandMutatesWipnoteStore(name, args) {
+			return true
 		}
-		if segmentMutatesWipnoteStore(segment) {
+		if inner := inlineScript(name, args); inner != "" && nested > 0 && scriptWritesWipnoteStore(inner, nested-1) {
 			return true
 		}
 	}
@@ -61,39 +75,46 @@ func stripHeredocBodies(cmd string) string {
 	return strings.Join(out, "\n")
 }
 
-// segmentMutatesWipnoteStore resolves the operation targets of one shell
-// segment and reports whether any of them is inside the store.
-func segmentMutatesWipnoteStore(segment string) bool {
-	words := tokenizeShellWords(segment)
-	if redirectTargetsWipnoteStore(words) {
-		return true
-	}
-	cmd, args := splitShellCommandArgs(words)
-	switch cmd {
-	case "rm", "mv", "cp", "touch", "chmod", "mkdir", "tee":
+// commandMutatesWipnoteStore reports whether running name with args changes a
+// file inside the store.
+func commandMutatesWipnoteStore(name string, args []string) bool {
+	switch name {
+	case "rm", "mv", "touch", "chmod", "mkdir", "tee":
 		return anyWipnoteStorePath(args)
+	case "cp":
+		return isWipnoteStorePath(cpDestination(args))
 	case "sed":
-		return hasSedInPlaceFlag(args) && anyWipnoteStorePath(args)
+		return anyWipnoteStorePath(sedEditedFiles(args))
 	case "python", "python2", "python3":
-		return pythonInlineCodeTouchesStore(args)
+		return pythonInlineCodeWritesStore(args)
 	case "git":
 		return gitMutatesWipnoteStore(args)
 	}
 	return false
 }
 
-// redirectTargetsWipnoteStore reports whether any output redirect (>, >>, N>,
-// N>>, &>, &>>) in words points into the store.
-func redirectTargetsWipnoteStore(words []string) bool {
-	for i, w := range words {
-		if !isOutputRedirectOp(w) || i+1 >= len(words) {
-			continue
+// cpDestination returns where cp writes: the -t value, or the last operand.
+// Copying out of the store only reads it.
+func cpDestination(args []string) string {
+	last := ""
+	for i, a := range args {
+		if a == "-t" || a == "--target-directory" {
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
 		}
-		if isWipnoteStorePath(words[i+1]) {
-			return true
+		if dir, ok := strings.CutPrefix(a, "--target-directory="); ok {
+			return dir
+		}
+		if dir, ok := strings.CutPrefix(a, "-t"); ok {
+			return dir
+		}
+		if !strings.HasPrefix(a, "-") {
+			last = a
 		}
 	}
-	return false
+	return last
 }
 
 // splitShellCommandArgs returns the command word and its arguments, skipping
@@ -139,13 +160,10 @@ func isOutputRedirectOp(tok string) bool {
 
 // isWipnoteStorePath reports whether a single argument is a path inside the
 // managed store: ".wipnote", ".wipnote/…", or ".wipnote/" as a path element
-// after "/" or "=". Prose containing whitespace, or ".wipnote/" embedded in a
-// sed/regex expression (e.g. 's|.wipnote/|x|'), is not a target.
+// after "/" or "=". ".wipnote/" inside prose or a sed/regex expression (e.g.
+// 's|.wipnote/|x|') is not a target.
 func isWipnoteStorePath(arg string) bool {
 	arg = strings.TrimRight(arg, ")};")
-	if arg == "" || strings.ContainsAny(arg, " \t\n") {
-		return false
-	}
 	if arg == ".wipnote" || strings.HasSuffix(arg, "/.wipnote") {
 		return true // the store root itself, not a runtime subpath under it
 	}
@@ -179,7 +197,7 @@ var wipnoteRuntimeExemptPrefixes = []string{"logs/"}
 
 func isWipnoteRuntimeExemptPath(rel string) bool {
 	for _, prefix := range wipnoteRuntimeExemptPrefixes {
-		if strings.HasPrefix(rel, prefix) {
+		if strings.HasPrefix(path.Clean(rel)+"/", prefix) {
 			return true
 		}
 	}
@@ -195,59 +213,74 @@ func anyWipnoteStorePath(args []string) bool {
 	return false
 }
 
-func hasSedInPlaceFlag(args []string) bool {
-	for _, a := range args {
-		if strings.HasPrefix(a, "-i") || strings.HasPrefix(a, "--in-place") {
-			return true
-		}
-		if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "i") {
-			return true // combined short flags such as -ni / -Ei
-		}
-	}
-	return false
-}
-
-// pythonInlineCodeTouchesStore reports whether a `python -c <code>` literal
-// references the store. Inline code is executable, not prose, so a mention in
-// it is treated as a target.
-func pythonInlineCodeTouchesStore(args []string) bool {
-	for i, a := range args {
-		if a == "-c" && i+1 < len(args) {
-			return strings.Contains(args[i+1], ".wipnote/")
-		}
-	}
-	return false
-}
-
-// gitMutatesWipnoteStore reports whether a git invocation runs a path-taking
-// mutating subcommand (add, rm, mv, restore, checkout, stash [push]) with a
-// pathspec inside the store. Global options before the subcommand (-C dir,
-// -c k=v, --no-pager, …) are skipped.
-func gitMutatesWipnoteStore(args []string) bool {
-	sub, rest := gitSubcommand(args)
-	switch sub {
-	case "add", "rm", "mv", "restore", "checkout":
-		return anyWipnoteStorePath(rest)
-	case "stash":
-		if len(rest) > 0 && rest[0] == "push" {
-			rest = rest[1:]
-		}
-		return anyWipnoteStorePath(rest)
-	}
-	return false
-}
-
-func gitSubcommand(args []string) (string, []string) {
+// sedEditedFiles returns the files sed changes: its operands without the
+// script when it edits in place, and none otherwise.
+func sedEditedFiles(args []string) []string {
+	var operands []string
+	inPlace, hasScriptFlag := false, false
 	for i := 0; i < len(args); i++ {
 		a := args[i]
-		if !strings.HasPrefix(a, "-") {
-			return a, args[i+1:]
-		}
-		if a == "-C" || a == "-c" {
-			i++ // option takes a separate value
+		switch {
+		case a == "": // the suffix of BSD `sed -i ''`
+		case a == "--expression" || a == "--file":
+			hasScriptFlag = true
+			i++
+		case strings.HasPrefix(a, "--"):
+			inPlace = inPlace || strings.HasPrefix(a, "--in-place")
+			hasScriptFlag = hasScriptFlag || strings.HasPrefix(a, "--expression") || strings.HasPrefix(a, "--file")
+		case strings.HasPrefix(a, "-"):
+			// The rest of the word after i, e or f is that flag's value.
+			end := strings.IndexAny(a, "ief")
+			if end < 0 {
+				continue
+			}
+			if a[end] == 'i' {
+				inPlace = true
+				continue
+			}
+			hasScriptFlag = true
+			if end == len(a)-1 {
+				i++
+			}
+		default:
+			operands = append(operands, a)
 		}
 	}
-	return "", nil
+	if !inPlace {
+		return nil
+	}
+	if !hasScriptFlag && len(operands) > 0 {
+		return operands[1:]
+	}
+	return operands
+}
+
+// pythonStoreWrite matches the calls that change files: open for writing, the
+// pathlib, os and shutil writers, and running another program.
+var pythonStoreWrite = regexp.MustCompile(
+	`open\((?:[^)]*,)?\s*(?:mode\s*=\s*)?['"](?:[wax][bt+]*|r[bt]*\+[bt]*)['"]` +
+		`|\.(?:write_text|write_bytes|unlink|mkdir|touch|rmdir|rename|chmod|symlink_to|hardlink_to)\(` +
+		`|\b(?:pathlib\.)?Path\([^)]*\)\.replace\(` +
+		`|\.replace\(\s*(?:target\s*=\s*)?[^,=()]+\s*\)` +
+		`|\bos\.(?:remove|replace|rename|renames|rmdir|unlink|mkdir|makedirs|chmod|symlink|link|system|truncate)\(` +
+		`|\bshutil\.(?:move|rmtree)\(` +
+		`|\bshutil\.copy\w*\([^,]*,[^)]*\.wipnote/` +
+		`|\bsubprocess\.`)
+
+// pythonInlineCodeWritesStore reports whether a `python -c <code>` literal
+// names the store and also changes files. It does not work out which file is
+// changed, so code that reads the store and writes elsewhere counts too, as
+// does any subprocess call. A one-positional-argument or target-keyword
+// .replace is assumed to be pathlib; a regex cannot tell receiver types or
+// aliases. Other reads do not count.
+func pythonInlineCodeWritesStore(args []string) bool {
+	for i, a := range args {
+		if a == "-c" && i+1 < len(args) {
+			code := args[i+1]
+			return strings.Contains(code, ".wipnote/") && pythonStoreWrite.MatchString(code)
+		}
+	}
+	return false
 }
 
 // tokenizeShellWords splits one shell segment into words with POSIX-style
@@ -319,4 +352,143 @@ func readDoubleQuoted(segment string, start int, cur *strings.Builder) int {
 		cur.WriteByte(c)
 	}
 	return i
+}
+
+// gitOptions describes the options of a git subcommand that change how the
+// store guard reads its arguments.
+type gitOptions struct {
+	// takesValue options are followed by a message, a branch or a ref, which
+	// is never a pathspec.
+	takesValue []string
+	// dryRun options make git only print what it would do.
+	dryRun []string
+}
+
+// gitStoreMutations lists the git subcommands that stage, commit or change the
+// paths they are given. For commit, "-n" skips the hooks and is no dry run.
+var gitStoreMutations = map[string]gitOptions{
+	"add":      {dryRun: []string{"-n", "--dry-run"}},
+	"checkout": {takesValue: []string{"-b", "-B", "--orphan", "--conflict"}},
+	"clean":    {takesValue: []string{"-e", "--exclude"}, dryRun: []string{"-n", "--dry-run"}},
+	"commit": {takesValue: []string{"-m", "--message", "-F", "--file", "-C", "--reuse-message",
+		"-c", "--reedit-message", "-t", "--template", "--author", "--date", "--fixup", "--squash", "--trailer"},
+		dryRun: []string{"--dry-run", "--short", "--porcelain", "--long"}},
+	"mv":      {dryRun: []string{"-n", "--dry-run"}},
+	"restore": {takesValue: []string{"-s", "--source", "--conflict"}},
+	"rm":      {dryRun: []string{"-n", "--dry-run"}},
+	"stash":   {takesValue: []string{"-m", "--message"}},
+}
+
+// gitGlobalValueFlags are the options before the subcommand that take a
+// separate argument.
+var gitGlobalValueFlags = []string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+
+// gitMutatesWipnoteStore reports whether a git invocation runs one of
+// gitStoreMutations on a pathspec inside the store, or anywhere when -C puts it
+// inside the store. Dry runs, the stash forms that take no pathspec, and
+// pathspecs that exclude the store are not mutations.
+func gitMutatesWipnoteStore(args []string) bool {
+	sub, rest, dir := gitSubcommand(args)
+	opts, mutates := gitStoreMutations[sub]
+	if !mutates {
+		return false
+	}
+	if sub == "stash" && len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		if rest[0] != "push" {
+			return false
+		}
+		rest = rest[1:]
+	}
+	specs, dryRun := gitPathspecs(rest, opts)
+	if dryRun {
+		return false
+	}
+	return isWipnoteStorePath(dir) || anyWipnoteStorePath(specs)
+}
+
+// gitSubcommand returns the subcommand, its arguments and the folder the -C
+// options select.
+func gitSubcommand(args []string) (sub string, rest []string, dir string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if !strings.HasPrefix(a, "-") {
+			return a, args[i+1:], dir
+		}
+		if !slices.Contains(gitGlobalValueFlags, a) || i+1 >= len(args) {
+			continue
+		}
+		i++
+		if a == "-C" {
+			if path.IsAbs(args[i]) {
+				dir = ""
+			}
+			dir = path.Join(dir, args[i])
+		}
+	}
+	return "", nil, dir
+}
+
+// gitPathspecs returns the paths a subcommand is given and whether it is a dry
+// run. Refs come back as paths too: git tells them apart only by looking at the
+// repository.
+func gitPathspecs(args []string, opts gitOptions) (specs []string, dryRun bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			for _, spec := range args[i+1:] {
+				specs = append(specs, includedGitPath(spec))
+			}
+			break
+		}
+		if !strings.HasPrefix(a, "-") {
+			specs = append(specs, includedGitPath(a))
+			continue
+		}
+		flags, valueFollows := splitGitFlags(a, opts.takesValue)
+		for _, flag := range flags {
+			dryRun = dryRun || slices.Contains(opts.dryRun, flag)
+		}
+		if valueFollows {
+			i++
+		}
+	}
+	return specs, dryRun
+}
+
+// splitGitFlags splits an option word into its flags ("-am" is "-a" and "-m")
+// and reports whether the last one takes the next word as its value. In
+// "-mtext" the rest of the word is the value.
+func splitGitFlags(word string, takesValue []string) (flags []string, valueFollows bool) {
+	if strings.HasPrefix(word, "--") {
+		return []string{word}, slices.Contains(takesValue, word)
+	}
+	for i := 1; i < len(word); i++ {
+		flag := "-" + word[i:i+1]
+		flags = append(flags, flag)
+		if slices.Contains(takesValue, flag) {
+			return flags, i == len(word)-1
+		}
+	}
+	return flags, false
+}
+
+// includedGitPath strips pathspec magic (":/", ":(top)") from spec and returns
+// "" for one that excludes its path (":!", ":^", ":(exclude)").
+func includedGitPath(spec string) string {
+	if magic, ok := strings.CutPrefix(spec, ":("); ok {
+		words, rest, _ := strings.Cut(magic, ")")
+		if slices.Contains(strings.Split(words, ","), "exclude") {
+			return ""
+		}
+		return rest
+	}
+	short, ok := strings.CutPrefix(spec, ":")
+	if !ok {
+		return spec
+	}
+	rest := strings.TrimLeft(short, "/!^")
+	if strings.ContainsAny(short[:len(short)-len(rest)], "!^") {
+		return ""
+	}
+	return rest
 }
