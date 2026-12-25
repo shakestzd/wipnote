@@ -19,6 +19,7 @@ func TestPreToolUse_GuardOrder(t *testing.T) {
 		"orchestrator-strict",
 		"subagent-work-item",
 		"subagent-commit",
+		"git-item-id",
 		"port-drift-commit",
 		"dependency-research-commit",
 		"research-dispatch",

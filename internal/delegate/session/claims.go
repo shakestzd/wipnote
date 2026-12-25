@@ -9,6 +9,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
@@ -51,11 +52,23 @@ func rulesBlock() string {
 	return strings.TrimSpace(WorkerRules) + "\n\n"
 }
 
+// gitRules tells a worker to keep item ids out of git where the project does.
+func gitRules(info Info) string {
+	dir := info.Cwd
+	if info.ProjectDir != "" {
+		dir = info.ProjectDir
+	}
+	if rules := gitlink.RulesFor(dir); dir != "" && rules != "" {
+		return rules + "\n\n"
+	}
+	return ""
+}
+
 // TaskPreamble is what goes before a task's text, in the brief and in every
 // sent task: the claim, the project-rules note, the worker rules, then the
 // result preamble. A sent task repeats the rules because a /clear drops them.
 func TaskPreamble(info Info, mailDir string) string {
-	return ClaimLine(info.WorkItem) + rulesLine(info) + rulesBlock() + Preamble(info, mailDir)
+	return ClaimLine(info.WorkItem) + rulesLine(info) + rulesBlock() + gitRules(info) + Preamble(info, mailDir)
 }
 
 // paneWindow bounds how long a spawn may take from opening its row to

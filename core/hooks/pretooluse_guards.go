@@ -127,6 +127,12 @@ func guardSubagentCommit(st *preToolState) *guardOutcome {
 	return blockIf(checkSubagentCommitGuard(st.event, st.ctx.ParentSessionID, st.ctx.ProjectDir))
 }
 
+// guardGitItemID blocks a work item id on its way into the git history of a
+// repo that keeps them out. Always on: a pushed id cannot be taken back.
+func guardGitItemID(st *preToolState) *guardOutcome {
+	return blockIf(checkGitItemIDGuard(st.event, st.ctx.ProjectDir))
+}
+
 // guardPortDriftCommit blocks git commit when generator-input files are staged
 // but the generated plugin trees are stale (not regenerated via build-ports).
 // Always-on correctness gate — not YOLO-gated. Fast path: a single

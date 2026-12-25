@@ -11,10 +11,11 @@ import (
 // variables or globs, follow `cd`, or read a script file.
 
 // shellSimpleCommand is one command: its words with quotes removed, and the
-// targets of its output redirects. The 1 of 2>&1 is listed like a file.
+// targets of its output and input redirects. The 1 of 2>&1 is listed like a file.
 type shellSimpleCommand struct {
 	words  []string
 	writes []string
+	reads  []string
 }
 
 // substitutionMark stands in for the unknown output of a command substitution.
@@ -98,7 +99,7 @@ func (s *shellScanner) scanList() {
 
 func (s *shellScanner) finish(b *shellCommandBuilder) {
 	b.endWord()
-	if len(b.cmd.words)+len(b.cmd.writes) > 0 {
+	if len(b.cmd.words)+len(b.cmd.writes)+len(b.cmd.reads) > 0 {
 		s.commands = append(s.commands, b.cmd)
 	}
 	*b = shellCommandBuilder{}
@@ -173,7 +174,7 @@ func (s *shellScanner) skipComment() {
 }
 
 // scanInputRedirect reads "<file", "<&n", "<<EOF", "<<<word" or "<(cmd)".
-// None of them writes, so the operand is dropped.
+// None of them writes. The operand is kept as read, a "<<<" word included.
 func (s *shellScanner) scanInputRedirect(b *shellCommandBuilder) {
 	switch {
 	case s.at("<<<"):
@@ -194,7 +195,7 @@ func (s *shellScanner) scanInputRedirect(b *shellCommandBuilder) {
 		s.pos++
 	}
 	b.endFDPrefix()
-	b.next = operandIgnored
+	b.next = operandRead
 }
 
 // scanOutputRedirect reads ">file", ">>file", ">|file", ">&n" or ">(cmd)".
@@ -395,7 +396,7 @@ type shellOperand int
 const (
 	operandWord shellOperand = iota
 	operandWritten
-	operandIgnored
+	operandRead
 )
 
 type shellCommandBuilder struct {
@@ -423,6 +424,8 @@ func (b *shellCommandBuilder) endWord() {
 		b.cmd.words = append(b.cmd.words, b.word.String())
 	case operandWritten:
 		b.cmd.writes = append(b.cmd.writes, b.word.String())
+	case operandRead:
+		b.cmd.reads = append(b.cmd.reads, b.word.String())
 	}
 	b.word.Reset()
 	b.inWord = false

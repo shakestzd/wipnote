@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/paths"
 )
 
@@ -28,7 +29,8 @@ func workerRulesFor(agentType string) string {
 // the subagent's own hooks read them: the traceparent file and the env vars.
 // It writes no database rows (feat-174dc958).
 func SubagentStart(event *CloudEvent) (*HookResult, error) {
-	result := &HookResult{Continue: true, AdditionalContext: workerRulesFor(event.AgentType)}
+	result := &HookResult{Continue: true, AdditionalContext: joinSessionStartContext(
+		workerRulesFor(event.AgentType), gitlink.RulesFor(ResolveProjectDir(event.CWD, event.SessionID)))}
 	sessionID := resolveSessionIDWithHarness(event)
 	if sessionID == "" {
 		return result, nil

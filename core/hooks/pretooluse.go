@@ -85,6 +85,7 @@ func preToolUseGuards() []preToolGuard {
 		{"orchestrator-strict", guardOrchestratorStrict},
 		{"subagent-work-item", guardSubagentWorkItem},
 		{"subagent-commit", guardSubagentCommit},
+		{"git-item-id", guardGitItemID},
 		{"port-drift-commit", guardPortDriftCommit},
 		{"dependency-research-commit", guardDependencyResearchCommit},
 		{"research-dispatch", guardResearchDispatch},
