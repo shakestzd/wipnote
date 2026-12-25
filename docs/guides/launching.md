@@ -25,6 +25,7 @@ The launcher also passes `--plugin-dir <mods>`. That folder holds wipnote's Clau
 - `wipnote-plan-review`: a plan's slices and their approval state in a side pane.
 - `wipnote-ci`: a pull request's CI in a side pane.
 - `wipnote-questions`: the in-tree mod beside the others.
+- `wipnote-connectors`: starts a session with the claude.ai connectors off and turns one on when asked.
 
 The mods draw `wipnote-ref` work-item cards only. Steps, options and callouts in a reply are lulawrite blocks, and lulawrite also writes the receipt line under each turn: see "Reply visuals" in `docs/INSTALL.md`.
 
