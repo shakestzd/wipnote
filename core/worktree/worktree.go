@@ -15,9 +15,11 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/slug"
+	"github.com/shakestzd/wipnote/core/workitem"
 )
 
 // RepairGitdirIfStale checks whether the current directory is a linked git
@@ -94,7 +96,10 @@ func EnsureForFeatureStatus(featureID, repoRoot string, w io.Writer) (string, bo
 	repoRoot = code
 
 	worktreePath := filepath.Join(repoRoot, ".claude", "worktrees", featureID)
-	branchName := "yolo-" + featureID
+	branchName, err := gitlink.BranchName(repoRoot, featureID, workitem.KindForID(featureID), "yolo-"+featureID, "HEAD")
+	if err != nil {
+		return "", false, err
+	}
 
 	// Reuse existing worktree.
 	if _, err := os.Stat(worktreePath); err == nil {
@@ -164,7 +169,10 @@ func EnsureForAdhocStatus(slug, repoRoot string, w io.Writer) (string, bool, err
 func EnsureForTrackStatus(trackID, repoRoot string, w io.Writer) (string, bool, error) {
 	_, repoRoot = paths.Roots(repoRoot)
 	worktreePath := filepath.Join(repoRoot, ".claude", "worktrees", trackID)
-	branchName := trackID // Track worktrees use the track ID as the branch name.
+	branchName, err := trackBranch(repoRoot, trackID)
+	if err != nil {
+		return "", false, err
+	}
 
 	// Reuse existing worktree.
 	if _, err := os.Stat(worktreePath); err == nil {
@@ -219,7 +227,11 @@ func EnsureForTrackTitledStatus(trackTitle, trackID, repoRoot string, w io.Write
 	// compute a new path and fail because the branch is already checked out.
 	// We scan the worktrees directory for any entry ending in "-<trackID>" or
 	// equal to any titled variant that git already knows about.
-	if existing := findExistingWorktreeForBranch(repoRoot, trackID, w); existing != "" {
+	branchName, err := trackBranch(repoRoot, trackID) // The title in the folder name does not change it.
+	if err != nil {
+		return "", false, err
+	}
+	if existing := findExistingWorktreeForBranch(repoRoot, branchName, w); existing != "" {
 		fmt.Fprintf(w, "  Worktree: %s (reusing existing)\n", existing)
 		return existing, false, nil
 	}
@@ -227,7 +239,6 @@ func EnsureForTrackTitledStatus(trackTitle, trackID, repoRoot string, w io.Write
 	// New worktree: use titled path.
 	dirName := TrackWorktreeDirName(trackTitle, trackID)
 	worktreePath := filepath.Join(repoRoot, ".claude", "worktrees", dirName)
-	branchName := trackID // Branch name remains the bare track ID.
 
 	// Check if the titled path already exists (idempotent on second call with same title).
 	if _, err := os.Stat(worktreePath); err == nil {
@@ -372,6 +383,10 @@ func findExistingWorktreeForBranch(repoRoot, branchName string, _ io.Writer) str
 // Code's WorktreeCreate replacement hook. The returned path is the path Claude
 // must receive on stdout.
 func CreateForClaudeHook(repoRoot, worktreePath, branchName string, w io.Writer) (string, error) {
+	branchName, err := claudeBranch(repoRoot, branchName)
+	if err != nil {
+		return "", err
+	}
 	resolved, created, err := addOrAttachWorktree(repoRoot, worktreePath, branchName, "")
 	if err != nil {
 		return "", err

@@ -12,6 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/lane"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/paths"
@@ -26,6 +27,9 @@ var wiStartLane bool
 // initLaneCommitSeam routes lane record writes to the commit queue, like the
 // claim ledger: core/lane may not import internal/commitqueue.
 func initLaneCommitSeam() {
+	gitlink.OnCommit = func(wipnoteDir, relPath string) {
+		persistLedgerWrite(wipnoteDir, relPath, "wipnote: record git branches", "branches", "git branch record commit")
+	}
 	lane.OnCommit = func(wipnoteDir, relPath, action string) {
 		persistLedgerWrite(wipnoteDir, relPath, "wipnote: record lane "+action, "lane", "lane record commit")
 	}
