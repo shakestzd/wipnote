@@ -4,13 +4,19 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/shakestzd/wipnote/core/slug"
 )
 
 func TestParentLabel(t *testing.T) {
 	long := "an-exceedingly-long-session-name-here"
 	cases := []struct{ name, callerName, id, want string }{
-		{"item id prefix", "feat-52d2792b-name-delegated-worker", "abcdef12-3456", "feat-52d2792b"},
-		{"spike id", "spk-b32b954a research", "x", "spk-b32b954a"},
+		{"title", "3D street map", "abcdef12-3456", "3D street map"},
+		{"long title cut at a space", "3D street map artifact for the report", "x", "3D street map artifact"},
+		{"old item name gives its title", "spk-b32b954a research", "x", "research"},
+		{"old launch name gives its words", "feat-52d2792b-name-delegated-worker", "x", "name delegated worker"},
+		{"old track name gives its title", "trk-52d2792b Release week", "x", "Release week"},
+		{"bare item id kept", "feat-52d2792b", "x", "feat-52d2792b"},
 		{"plain short name", "wipnote-2026-11-16", "abcdef12-3456", "wipnote-2026-11-16"},
 		{"long name cut to 24 runes", long, "abcdef12-3456", "an-exceedingly-long-sess"},
 		{"nested chain kept whole", "feat-52d2792b › crumb-names", "abcdef12-3456", "feat-52d2792b › crumb-names"},
@@ -31,10 +37,10 @@ func TestParentLabel(t *testing.T) {
 }
 
 func TestParentLabelNestedGrows(t *testing.T) {
-	parent := ParentLabel("feat-52d2792b-x", "p")
+	parent := ParentLabel("stop drafts", "p")
 	worker := ClaudeSessionName(parent, "w1")
 	child := ClaudeSessionName(ParentLabel(worker, "w1id"), "w2")
-	if child != "feat-52d2792b › w1 › w2" {
+	if child != "stop drafts › w1 › w2" {
 		t.Errorf("chain = %q", child)
 	}
 }
@@ -58,5 +64,24 @@ func TestBootArgvSessionNameBreadcrumb(t *testing.T) {
 	info = Info{Harness: HarnessCodex, Name: "w", CallerLabel: "x"}
 	if argv = BootArgv("wipnote", info, ""); strings.Contains(strings.Join(argv, " "), "--name") {
 		t.Errorf("codex has --name: %q", argv)
+	}
+}
+
+// TestWorkerTitle: a worker reads as its work item's title; a name the caller
+// chose follows it, so workers that share an item stay apart.
+func TestWorkerTitle(t *testing.T) {
+	const item, title = "bug-0d643900", "Commit queue drops files"
+	for _, c := range []struct{ name, title, want string }{
+		{slug.WorkerName(item, title), title, title},
+		{"commit-queue-lane-0d6439", title, title + " · commit-queue-lane-0d6439"},
+		{"fixer", "", "fixer"},
+	} {
+		if got := WorkerTitle(c.name, item, c.title); got != c.want {
+			t.Errorf("WorkerTitle(%q, %q) = %q, want %q", c.name, c.title, got, c.want)
+		}
+	}
+	argv := BootArgv("wipnote", Info{Harness: HarnessClaude, Name: slug.WorkerName(item, title), WorkItem: item, WorkTitle: title, CallerLabel: "Release week"}, "")
+	if i := slices.Index(argv, "--name"); i < 0 || argv[i+1] != "Release week › "+title {
+		t.Errorf("argv = %q", argv)
 	}
 }
