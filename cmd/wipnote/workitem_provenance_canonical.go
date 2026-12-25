@@ -48,12 +48,13 @@ import (
 var linkedCommitsFn = canonicalLinkedCommits
 
 // canonicalLinkedCommits returns the commits that carry provenance for
-// workItemID, from BOTH canonical sources:
+// workItemID, from its canonical sources:
 //
 //  1. Explicit committed_in edges on the item's own artifact, written by
 //     `wipnote link-commit` (link_commit.go). These come first because they are
 //     a deliberate human assertion of provenance.
 //  2. Commits whose MESSAGE names the item under wipnote's convention.
+//  3. Commits on the branches the store records for the item (core/gitlink).
 //
 // The union is not optional. Source 2 alone cannot see a manually linked
 // commit — and a commit that does not name its item is the entire reason
@@ -90,6 +91,15 @@ func canonicalLinkedCommits(repoRoot, workItemID string, node *models.Node) []st
 
 	if repoRoot == "" || workItemID == "" || !isGitRepo(repoRoot) {
 		return hashes
+	}
+	// Source 3: the commits on the item's recorded branches, and what a rebase
+	// or squash merge made of them. This is the source where ids stay out of
+	// git, so no message can name the item.
+	for _, h := range branchLinkedCommits(repoRoot, workItemID) {
+		if !seen[h] {
+			seen[h] = true
+			hashes = append(hashes, h)
+		}
 	}
 	out, err := exec.Command(
 		"git", "-C", repoRoot, "log", "--all",

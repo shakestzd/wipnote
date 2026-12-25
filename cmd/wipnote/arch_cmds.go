@@ -14,6 +14,8 @@ import (
 	"time"
 
 	corearch "github.com/shakestzd/wipnote/core/arch"
+	"github.com/shakestzd/wipnote/core/gitlink"
+	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/paths"
 	iarch "github.com/shakestzd/wipnote/internal/arch"
 	"github.com/spf13/cobra"
@@ -564,10 +566,14 @@ func resolveWorkItemPathsWithDiag(workItemID, wipnoteDir string) (filePaths []st
 // message (bug-fddf5820, finding 11).
 const noFilesAttributedLabel = "\x00no-files-attributed"
 
-// gitCommitHashesForWorkItem runs git log to find commits whose messages
-// reference workItemID (via parenthesized or trailer convention). This is the
+// gitCommitHashesForWorkItem returns the item's linked commits where ids stay
+// out of git. Elsewhere it runs git log to find commits whose messages reference workItemID (via parenthesized or trailer convention). This is the
 // sole path-resolution source for resolveWorkItemPathsWithDiag.
 func gitCommitHashesForWorkItem(projectDir, workItemID string) []string {
+	if !gitlink.IDsAllowed(projectDir) { // no message names the item
+		node, _ := htmlparse.ParseFile(gitlink.ItemPath(paths.StoreOwnerFor(projectDir), workItemID))
+		return canonicalLinkedCommits(paths.CodeRoot(projectDir), workItemID, node)
+	}
 	out, err := exec.Command(
 		"git", "-C", projectDir,
 		"log", "--format=%H", "--grep="+workItemID, "-100",

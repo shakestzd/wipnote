@@ -213,6 +213,7 @@ func searchViaGitFileHistory(projectDir, hgDir, filePath string, scores map[stri
 		return nil
 	}
 
+	linked := itemsByCommit(hgDir)
 	for _, block := range strings.Split(string(out), "\x1e") {
 		block = strings.TrimSpace(block)
 		if block == "" {
@@ -224,7 +225,7 @@ func searchViaGitFileHistory(projectDir, hgDir, filePath string, scores map[stri
 		}
 		sha, date, subject, body := parts[0], parts[1], parts[2], parts[3]
 
-		for _, itemID := range extractCommitItems(body) {
+		for _, itemID := range append(extractCommitItems(body), linked[sha]...) {
 			filePath := resolveItemHTMLPath(hgDir, itemID)
 			var node *relevantResult
 			if filePath != "" {
@@ -269,7 +270,7 @@ func searchViaGitSHA(projectDir, hgDir, sha string, scores map[string]*relevantR
 	}
 	fullSHA, date, subject, body := parts[0], parts[1], parts[2], parts[3]
 
-	for _, itemID := range extractCommitItems(body) {
+	for _, itemID := range append(extractCommitItems(body), itemsByCommit(hgDir)[fullSHA]...) {
 		filePath := resolveItemHTMLPath(hgDir, itemID)
 		var node *relevantResult
 		if filePath != "" {
