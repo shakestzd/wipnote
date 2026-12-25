@@ -58,17 +58,23 @@ var commitIntentLight atomic.Bool
 // commit. In the SessionEnd hook (commitIntentLight) it never calls git; in every
 // other process it keeps the isGitRepo and check-ignore guards.
 func enqueueLedgerCommitIntent(wipnoteDir, relPath, msg, action, label string) error {
+	return enqueueLedgerCommitIntents(wipnoteDir, []string{relPath}, msg, action, label)
+}
+
+// enqueueLedgerCommitIntents records files that must be committed together as
+// one intent.
+func enqueueLedgerCommitIntents(wipnoteDir string, relPaths []string, msg, action, label string) error {
 	repoRoot := filepath.Dir(wipnoteDir)
 	if commitIntentLight.Load() {
 		if skipWipnoteGitMutationPath(wipnoteDir, label) {
 			return nil
 		}
-		return appendCommitIntent(repoRoot, []string{relPath}, msg, "", action)
+		return appendCommitIntent(repoRoot, relPaths, msg, "", action)
 	}
 	if skipWipnoteGitMutation(wipnoteDir, label) {
 		return nil
 	}
-	return recordCommitIntent(repoRoot, []string{relPath}, msg, "", action)
+	return recordCommitIntent(repoRoot, relPaths, msg, "", action)
 }
 
 // appendCommitIntent is the git-free half of recordCommitIntent.
@@ -89,48 +95,50 @@ func appendCommitIntent(repoRoot string, relPaths []string, message, workItemID,
 // outboxCommitter is the production Committer: it stages and commits the
 // intent's artifact paths under the repo-scoped advisory lock via
 // runGitMutationBatch, so the serialized flush never collides with any other wipnote
-// git writer. It is idempotent — an already-committed artifact yields "nothing
-// to commit", which is treated as success so an interrupted flush re-runs
-// safely.
+// git writer. It is idempotent: a commit that fails because the artifact is
+// already committed is a success, so an interrupted flush re-runs safely.
+//
+// nil means the paths are committed AND clean, with one exception: a folder with
+// no repository has nothing to commit, so its intent drains as a success. The
+// answers come from git's state, never from its output (see git_path_state.go).
 func outboxCommitter(i commitqueue.Intent) error {
 	if err := i.Validate(); err != nil {
 		return err
 	}
 	if !isGitRepo(i.RepoRoot) {
 		// Non-git project: nothing to commit. Treat as success so the intent
-		// drains rather than poisoning the queue.
+		// drains rather than poisoning the queue. A repo that is there but that
+		// git will not read (broken gitdir link, dubious ownership) is a
+		// failure: draining it would lose the commit without a word.
+		if gitEntryMayExist(i.RepoRoot) {
+			return fmt.Errorf("commit-queue: git cannot read the repository at %s", i.RepoRoot)
+		}
 		return nil
 	}
-	absPaths := make([]string, 0, len(i.RelPaths))
-	for _, rel := range i.RelPaths {
-		absPaths = append(absPaths, filepath.Join(i.RepoRoot, rel))
+	var cmds [][]string
+	stage, commit := commitPathspecs(i.RepoRoot, i.RelPaths)
+	if len(stage) > 0 {
+		cmds = append(cmds, addArgs(stage))
 	}
-
-	addArgs := append([]string{"add", "--"}, absPaths...)
-	commitArgs := append([]string{"commit", "-m", i.Message, "--"}, absPaths...)
+	if len(commit) > 0 {
+		cmds = append(cmds, commitArgs(i.Message, commit))
+	}
 
 	// Run add+commit under ONE advisory-lock acquisition so no other wipnote git
 	// mutation can interleave between staging and committing this artifact
 	// (roborev finding on feat-76504033). On error, out is the failing command's
-	// combined output; an interrupted flush that re-runs an already-committed
-	// intent surfaces "nothing to commit" here and is treated as success.
-	out, err := runGitMutationBatch(i.RepoRoot, addArgs, commitArgs)
-	if err != nil {
-		if isNothingToCommit(string(out)) {
-			return nil // idempotent no-op (e.g. artifact already committed)
-		}
-		// GH#172: a path git ignores is a misconfiguration, not a poison
-		// commit — classify it so the flush neither counts nor dead-letters it.
-		if ignErr := gitIgnoredIntentError(i.RepoRoot, i.RelPaths); ignErr != nil {
-			return ignErr
-		}
-		return fmt.Errorf("commit-queue: git add+commit: %s: %w", string(out), err)
+	// combined output.
+	out, err := runGitMutationBatch(i.RepoRoot, cmds...)
+	failure := commitFailure(i.RepoRoot, out, err, i.RelPaths...)
+	if failure == nil {
+		return nil
 	}
-	return nil
-}
-
-func isNothingToCommit(out string) bool {
-	return strings.Contains(out, "nothing to commit") || strings.Contains(out, "no changes added")
+	// GH#172: a path git ignores is a misconfiguration, not a poison
+	// commit — classify it so the flush neither counts nor dead-letters it.
+	if ignErr := gitIgnoredIntentError(i.RepoRoot, i.RelPaths); ignErr != nil {
+		return ignErr
+	}
+	return fmt.Errorf("commit-queue: %w", failure)
 }
 
 // commitQueueCmd is the "wipnote commit-queue" command group. The MVP exposes
@@ -187,6 +195,7 @@ func commitQueueFlushCmd() *cobra.Command {
 				res.Committed, res.Failed, res.DeadLettered, len(res.Ignored), res.RemainingDepth, res.DeadLetterDepth)
 			printFailedIntents(cmd.OutOrStdout(), res.Failures)
 			printIgnoredIntents(cmd.OutOrStdout(), res.Ignored)
+			printUncommittedStoreFiles(cmd.OutOrStdout(), ob, repoRoot)
 			if res.DeadLetterDepth > 0 {
 				fmt.Fprint(cmd.OutOrStdout(), deadLetterWarningLine(res.DeadLetterDepth))
 			}

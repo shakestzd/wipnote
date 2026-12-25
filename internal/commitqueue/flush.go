@@ -19,16 +19,17 @@ type IntentFailure struct {
 	Err    error
 }
 
-// Committer performs the actual git commit for one intent. It returns nil on
-// success (including the idempotent "nothing to commit" no-op) and a non-nil
-// error on a real failure (locked index, hook rejection, etc.). Production
+// Committer performs the actual git commit for one intent. It returns nil when
+// git holds the intent's paths, including when an earlier run committed them. It
+// also returns nil when there is no repository to commit to. A real failure
+// (locked index, hook rejection, etc.) is a non-nil error. Production
 // wires this to a func that calls runGitMutationBatch under the repo-scoped advisory
 // lock; tests inject a stub so they never touch real git.
 //
 // The committer MUST be idempotent: because flush rewrites the outbox only
 // AFTER a commit is confirmed, an interrupted flush re-runs the committer for
 // intents whose commit already landed. The underlying artifact commit treats an
-// already-committed file as a "nothing to commit" no-op, so re-running is safe.
+// already-committed file as a no-op, so re-running is safe.
 type Committer func(Intent) error
 
 // Clock returns the current time. Injectable so tests get deterministic timing
@@ -37,7 +38,7 @@ type Clock func() time.Time
 
 // FlushResult summarizes one drain pass.
 type FlushResult struct {
-	Committed       int // intents whose commit succeeded and were removed
+	Committed       int // intents removed as done: committed, or no repository to commit to
 	Failed          int // intents that failed this pass but stay queued (under MaxAttempts)
 	DeadLettered    int // intents moved to the dead-letter log this pass
 	RemainingDepth  int // pending intents still queued after this pass

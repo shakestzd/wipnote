@@ -18,7 +18,7 @@
 // crash mid-write loses at most the last partial line; earlier intents are
 // intact. The drain re-reads the whole file, processes survivors, and rewrites
 // the remainder — so an interrupted flush re-flushes safely because the
-// underlying artifact commit is idempotent ("nothing to commit" → no-op).
+// underlying artifact commit is idempotent (already committed → no-op).
 //
 // DEAD-LETTER: each intent carries an Attempts counter. After MaxAttempts
 // consecutive failures the intent is moved to a sibling dead-letter NDJSON file

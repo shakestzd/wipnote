@@ -73,9 +73,24 @@ shed a lock held on the data-file inode; the stable lock-file inode persists.
   atomic temp-file + rename, so a reader never sees a half-rewritten queue.
 - **Restartable / idempotent**: if a flush is interrupted after some commits but
   before the rewrite, the next flush re-runs those intents. The underlying
-  artifact commit is idempotent — an already-committed artifact yields "nothing
-  to commit", treated as success — so re-running causes no double-commit harm
-  and the queue converges to empty.
+  artifact commit is idempotent: a commit that fails on an artifact git already
+  holds unchanged is a success, so re-running causes no double-commit harm and
+  the queue converges to empty.
+- **Claims are checked against git's state**: an intent counts as committed only
+  when its paths are clean afterwards. A file that changed again keeps its
+  intent queued. Git's output is not used, because a rejecting hook can print
+  "nothing to commit" too. Direct commits and `wipnote sync` use the same check
+  (`cmd/wipnote/git_path_state.go`).
+- **No repository is the one exception**: a folder with no git repository has
+  nothing to commit, so its intents drain and count as committed. A repository
+  that git cannot read, or a folder this user cannot search, is a failure.
+- **Leftovers are named, not committed**: `commit-queue flush` lists changed
+  store files that no queued or dead-lettered intent names. They may belong to
+  another work item or session, so the flush leaves them alone and points at
+  `wipnote sync`. Both use one rule for which files count, and neither lists lock
+  files. Sync also lists files git ignores, and the flush does not.
+- **Coalescing keeps uncovered paths**: a newer intent that shares a path with an
+  older one takes over all of its paths. Paths queued together stay together.
 
 ## Dead-letter / skip semantics
 
@@ -88,14 +103,16 @@ poison commit can never freeze the ordered queue. `commit-queue flush` and
 
 ## `.gitignore` and `.wipnote/` — what may be ignored, what must be committed
 
-Every queued intent names a work-item artifact, so an intent against a path git
-ignores can never succeed (GH#172). The privacy instinct behind ignoring
+Every queued intent names a file that belongs in git: a work-item artifact, a
+ledger such as `architecture.html` or a file under `claims/` or `runs/`. A ledger
+intent has no work-item ID. An intent against a path git ignores can never
+succeed (GH#172). The privacy instinct behind ignoring
 `.wipnote/` is right — session transcripts contain prompts verbatim — but the
 rule must be targeted:
 
 | Path | Git status | Why |
 |------|-----------|-----|
-| `.wipnote/features/`, `bugs/`, `spikes/`, `tracks/`, `plans/`, `*.html` work items | **must be committed** | canonical work-item state; every artifact-commit intent points here |
+| `.wipnote/features/`, `bugs/`, `spikes/`, `tracks/`, `plans/`, `*.html` work items | **must be committed** | canonical work-item state; work-item and ledger intents point here |
 | `.wipnote/sessions/`, `events/`, `logs/`, `*.db*`, `*.jsonl`, `*.log`, pid/lock/offset markers | **may be ignored** | runtime telemetry and prompt transcripts; already listed in the managed `.wipnote/.gitignore` |
 
 Ignore the runtime paths by name in the repo's own `.gitignore` (for example
@@ -107,8 +124,8 @@ negation beneath it is silently ignored; only `.wipnote/*` lets a
 
 When wipnote detects an ignored artifact path it says so: `wipnote init` warns
 about an over-broad repo-level rule, the enqueue prints the matching rule, a
-flush reports the intent as `ignored` (it is neither retried nor
-dead-lettered — retrying cannot help), and `check --gate` prints the gitignore
+flush reports the intent as `ignored` and moves it to the dead-letter log on the
+first attempt (GH#320), because retrying cannot help, and `check --gate` prints the gitignore
 explanation instead of suggesting a flush.
 
 ## CLI

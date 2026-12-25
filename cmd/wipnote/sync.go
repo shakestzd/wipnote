@@ -47,7 +47,7 @@ var runtimeStateDirRe = regexp.MustCompile(`^\.wipnote/logs/`)
 // isRuntimeStateFile reports whether a repo-relative .wipnote/ path is volatile
 // machine-local runtime state that sync must skip (bug-fddf5820, finding 14).
 func isRuntimeStateFile(path string) bool {
-	if runtimeStateFiles[path] {
+	if runtimeStateFiles[path] || strings.HasSuffix(path, ".lock") {
 		return true
 	}
 	return runtimeStateDirRe.MatchString(path)
@@ -103,6 +103,7 @@ flushed, or "wipnote: sync <N> items" otherwise.
 
 Files under .wipnote/.pre-merge-backup-*/ are excluded — those are durability
 snapshots produced by external merge tooling and must not be re-committed.
+Lock files and other per-machine runtime state are excluded too.
 
 Use --dry-run to list planned operations without staging or committing.`,
 		RunE: func(_ *cobra.Command, _ []string) error {
@@ -139,8 +140,8 @@ Use --dry-run to list planned operations without staging or committing.`,
 // count without any git mutation.
 //
 // Non-fatal contract (matches commitWipnoteArtifact): if `git commit` fails
-// for any reason other than "nothing to commit" (hook rejection, locked
-// index, etc.), the function logs to stderr and returns nil so callers and
+// for any reason other than files that are already committed (hook rejection,
+// locked index, etc.), the function logs to stderr and returns nil so callers and
 // SessionEnd auto-flush do not roll back on a git-side concern. Only
 // `git status` and filesystem errors are returned as fatal.
 func runSync(wipnoteDir string, dryRun bool, out io.Writer) (int, error) {
@@ -176,7 +177,11 @@ func runSync(wipnoteDir string, dryRun bool, out io.Writer) (int, error) {
 		}
 		return len(files), nil
 	}
+	return commitSyncFiles(repoRoot, files, out)
+}
 
+// commitSyncFiles stages and commits files, and returns how many it handled.
+func commitSyncFiles(repoRoot string, files []string, out io.Writer) (int, error) {
 	// Stage each path explicitly. `git -C <repoRoot> add -f -- <relPath>` is
 	// the load-bearing combination: -C anchors to the main repo (bypassing any
 	// linked-worktree CWD), -f overrides the per-worktree .wipnote/ exclude
@@ -184,34 +189,37 @@ func runSync(wipnoteDir string, dryRun bool, out io.Writer) (int, error) {
 	// can still be staged. Without -f, `git add` refuses ignored paths with
 	// "Use -f if you really want to add them" and sync becomes a no-op in
 	// exactly the worktrees it is meant to flush.
-	addArgs := append([]string{"-C", repoRoot, "add", "-f", "--"}, files...)
-	if addOut, err := exec.Command("git", addArgs...).CombinedOutput(); err != nil {
-		return 0, fmt.Errorf("wipnote sync: git add: %s: %w", strings.TrimSpace(string(addOut)), err)
+	stage, commit := commitPathspecs(repoRoot, files)
+	if len(commit) == 0 {
+		return 0, nil // another process committed them, and a commit of no paths takes the whole index
+	}
+	if len(stage) > 0 {
+		forceAdd := append([]string{"-C", repoRoot, "--literal-pathspecs", "add", "-f", "--"}, stage...)
+		if addOut, err := exec.Command("git", forceAdd...).CombinedOutput(); err != nil {
+			return 0, fmt.Errorf("wipnote sync: git add: %s: %w", strings.TrimSpace(string(addOut)), err)
+		}
 	}
 
 	msg := syncCommitMessage(files)
-	commitArgs := append([]string{"-C", repoRoot, "commit", "-m", msg, "--"}, files...)
-	commitOut, err := exec.Command("git", commitArgs...).CombinedOutput()
-	if err != nil {
-		outStr := string(commitOut)
-		if strings.Contains(outStr, "nothing to commit") || strings.Contains(outStr, "no changes added") {
-			return 0, nil
-		}
-		// Non-fatal: files are staged on disk; the user can `git commit` by
-		// hand. Return the staged count rather than 0 so the CLI wrapper does
-		// not mislead the user with "nothing to sync" (roborev #1720).
-		fmt.Fprintf(stderr, "wipnote sync warning: git commit failed for %d staged file(s) — please commit manually: %s\n",
-			len(files), strings.TrimSpace(outStr))
+	commitOut, err := exec.Command("git", append([]string{"-C", repoRoot}, commitArgs(msg, commit)...)...).CombinedOutput()
+	if failure := commitFailure(repoRoot, commitOut, err, files...); failure != nil {
+		// Non-fatal: the files are on disk; the user can `git commit` by hand.
+		// Return the staged count rather than 0 so the CLI wrapper does not
+		// mislead the user with "nothing to sync" (roborev #1720).
+		fmt.Fprintf(stderr, "wipnote sync warning: %d file(s) not fully committed — please commit manually: %v\n",
+			len(files), failure)
 		return len(files), nil
+	}
+	if err != nil {
+		return 0, nil // the commit had nothing left to do
 	}
 
 	fmt.Fprintf(out, "wipnote sync: committed %d file(s) — %s\n", len(files), msg)
 	return len(files), nil
 }
 
-// dirtyWipnoteFiles returns repo-relative paths of any modified, untracked,
-// or ignored files under .wipnote/ inside repoRoot, with pre-merge-backup
-// snapshots filtered out.
+// dirtyWipnoteFiles returns the store files sync commits: every modified,
+// untracked or ignored one.
 //
 // --ignored=traditional is critical (roborev #1720): wipnote installs a per-
 // worktree exclude on .wipnote/ (excludeWipnoteFromWorktree, see
@@ -223,54 +231,36 @@ func runSync(wipnoteDir string, dryRun bool, out io.Writer) (int, error) {
 // us nothing to stage. Pairing this with `git add -f` (in runSync) lets sync
 // see and stage worktree-excluded files while the same exclude continues to
 // keep .wipnote/ noise out of normal `git status` output.
-//
-// The "-- .wipnote/" pathspec scopes the walk to wipnote artifacts only, so
-// we don't surface unrelated ignored files elsewhere in the repo.
 func dirtyWipnoteFiles(repoRoot string) ([]string, error) {
-	out, err := exec.Command(
-		"git", "-C", repoRoot, "status", "--porcelain",
-		"--untracked-files=all", "--ignored=traditional",
-		"--", ".wipnote/",
-	).CombinedOutput()
-	if err != nil {
-		return nil, fmt.Errorf("git status: %s: %w", strings.TrimSpace(string(out)), err)
-	}
+	return dirtyStoreFiles(repoRoot, "--ignored=traditional")
+}
 
+// dirtyStoreFiles lists the store files that differ from HEAD, relative to
+// repoRoot. It is the one rule for which files count, shared by sync and by the
+// note `commit-queue flush` prints. statusFlags are extra git status options.
+func dirtyStoreFiles(repoRoot string, statusFlags ...string) ([]string, error) {
+	// git prints status paths from the top of the repo, which is above repoRoot
+	// when the project lives in a subdirectory.
+	out, err := exec.Command("git", "-C", repoRoot, "rev-parse", "--show-prefix").Output()
+	if err != nil {
+		return nil, fmt.Errorf("git rev-parse: %w", err)
+	}
+	prefix := strings.TrimSuffix(string(out), "\n")
+	// The pathspec scopes the walk to the store, so unrelated ignored files
+	// elsewhere in the repo are never read.
+	entries, err := gitStatusEntries(repoRoot, statusFlags, ".wipnote")
+	if err != nil {
+		return nil, err
+	}
 	var files []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if len(line) < 4 {
+	for _, e := range entries {
+		rel := strings.TrimPrefix(e.Path, prefix)
+		// An excluded directory can appear as one entry with a trailing slash.
+		if strings.HasSuffix(rel, "/") || preMergeBackupRe.MatchString(rel) ||
+			isRuntimeStateFile(rel) || !isSyncAllowedPath(rel) {
 			continue
 		}
-		// Porcelain v1 format: "XY path" where XY is the 2-char status code.
-		path := strings.TrimSpace(line[3:])
-		// Rename entries have the shape "old -> new"; take the new path.
-		if idx := strings.Index(path, " -> "); idx >= 0 {
-			path = path[idx+len(" -> "):]
-		}
-		// Strip surrounding quotes that git uses for paths with special chars.
-		path = strings.Trim(path, `"`)
-		if !strings.HasPrefix(path, ".wipnote/") {
-			continue
-		}
-		// Skip directory entries that `--ignored=matching` may emit when a
-		// directory itself is excluded (e.g. ".wipnote/" with a trailing
-		// slash). Only individual files should be staged.
-		if strings.HasSuffix(path, "/") {
-			continue
-		}
-		if preMergeBackupRe.MatchString(path) {
-			continue
-		}
-		// Never sync volatile machine-local runtime state (finding 14).
-		if isRuntimeStateFile(path) {
-			continue
-		}
-		// Allowlist (feat-9457496e): only canonical store paths sync.
-		// Session telemetry and other per-machine files stay out of git.
-		if !isSyncAllowedPath(path) {
-			continue
-		}
-		files = append(files, path)
+		files = append(files, rel)
 	}
 	return files, nil
 }

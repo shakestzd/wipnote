@@ -3,9 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
 // commitRecapArtifact stages and commits the recap HTML file at
@@ -36,31 +34,6 @@ func commitRecapArtifact(wipnoteDir, recapID string) error {
 		return nil
 	}
 
-	absPath := filepath.Join(wipnoteDir, "recaps", recapID+".html")
-	msg := "wipnote: recap " + recapID
-
-	var resultErr error
-	_, lockErr := withGitMutationLock(repoRoot, func() ([]byte, error) {
-		if addOut, addErr := runGitWithLockRetry(repoRoot, "add", "--", absPath); addErr != nil {
-			resultErr = fmt.Errorf("recap autocommit: git add %s: %s: %w",
-				recapID, strings.TrimSpace(string(addOut)), addErr)
-			return nil, addErr
-		}
-		if exec.Command("git", "-C", repoRoot, "diff", "--cached", "--quiet", "--", absPath).Run() == nil {
-			return nil, nil
-		}
-		if commitOut, commitErr := runGitWithLockRetry(repoRoot, "commit", "-m", msg, "--", absPath); commitErr != nil {
-			outStr := string(commitOut)
-			if strings.Contains(outStr, "nothing to commit") || strings.Contains(outStr, "no changes added") {
-				return nil, nil
-			}
-			fmt.Fprintf(stderr, "recap autocommit warning: git commit failed for %s: %s\n",
-				recapID, strings.TrimSpace(outStr))
-		}
-		return nil, nil
-	})
-	if resultErr == nil {
-		resultErr = lockErr
-	}
-	return resultErr
+	return commitStorePaths(repoRoot, "recap autocommit", "wipnote: recap "+recapID,
+		filepath.Join(wipnoteDir, "recaps", recapID+".html"))
 }

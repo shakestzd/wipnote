@@ -171,60 +171,25 @@ func commitWipnoteArtifact(wipnoteDir, typeName, id, action string) error {
 		workitemArtifactCommitMessage(id, action))
 }
 
-// commitWipnotePath is the path-generic core of commitWipnoteArtifact: it
-// stages and commits ONE repo-relative path under the repo that contains
-// wipnoteDir, honouring the same non-fatal contract. Every canonical .wipnote
-// artifact that needs an auto-commit goes through here rather than growing its
-// own copy of the lock/stage/diff/commit dance.
-//
-// relPath must be repo-relative — an absolute host path would leak into commit
-// messages and diffs, which the pre-commit gate rejects.
+// commitWipnotePath is the path-generic core of commitWipnoteArtifact, for ONE
+// repo-relative path.
 func commitWipnotePath(wipnoteDir, relPath, msg string) error {
-	// Derive the repo root: wipnoteDir is .wipnote/ inside the project root.
-	repoRoot := filepath.Dir(wipnoteDir)
+	return commitWipnotePaths(wipnoteDir, []string{relPath}, msg)
+}
 
+// commitWipnotePaths commits relPaths together under the repo that contains
+// wipnoteDir, honouring commitWipnoteArtifact's non-fatal contract.
+//
+// relPaths must be repo-relative — an absolute host path would leak into commit
+// messages and diffs, which the pre-commit gate rejects.
+func commitWipnotePaths(wipnoteDir string, relPaths []string, msg string) error {
 	// Defense-in-depth: reject paths that look like Go test scratch
 	// directories. These live inside the project tree (see .gitignore comment
 	// "Go test scratch space") but must never trigger real git mutations.
 	if skipWipnoteGitMutation(wipnoteDir, "autocommit") {
 		return nil
 	}
-
-	absPath := filepath.Join(repoRoot, relPath)
-
-	// Hold ONE advisory lock across the whole add → diff → commit sequence so no
-	// other wipnote git mutation can interleave between staging and committing
-	// this artifact (roborev #3713). Inside the lock we call runGitWithLockRetry
-	// directly (the external-writer backoff layer) — not runGitMutation, which
-	// would re-acquire the lock per call.
-	var resultErr error
-	_, lockErr := withGitMutationLock(repoRoot, func() ([]byte, error) {
-		// Stage the file. Explicit path avoids sweeping unrelated changes.
-		if addOut, err := runGitWithLockRetry(repoRoot, "add", "--", absPath); err != nil {
-			resultErr = fmt.Errorf("autocommit: git add %s: %s: %w", relPath, strings.TrimSpace(string(addOut)), err)
-			return nil, err
-		}
-		// Nothing staged for this file → nothing new to commit.
-		if exec.Command("git", "-C", repoRoot, "diff", "--cached", "--quiet", "--", absPath).Run() == nil {
-			return nil, nil
-		}
-		// Commit only the artifact file — never touch the broader index.
-		if commitOut, err := runGitWithLockRetry(repoRoot, "commit", "-m", msg, "--", absPath); err != nil {
-			outStr := string(commitOut)
-			if strings.Contains(outStr, "nothing to commit") || strings.Contains(outStr, "no changes added") {
-				return nil, nil
-			}
-			fmt.Fprintf(stderr, "autocommit warning: git commit failed for %s (artifact persisted to disk — please commit manually): %s\n",
-				relPath, strings.TrimSpace(outStr))
-		}
-		return nil, nil
-	})
-	// Propagate a lock-wrapper/callback error if the callback did not already set
-	// a more specific one, so a failure can never be reported as success (#3721).
-	if resultErr == nil {
-		resultErr = lockErr
-	}
-	return resultErr
+	return commitStorePaths(filepath.Dir(wipnoteDir), "autocommit", msg, relPaths...)
 }
 
 // errReadOnlyFS is the sentinel returned (wrapped) by commitWipnoteArtifactStrict
@@ -248,7 +213,7 @@ func isReadOnlyFSError(output string) bool {
 // It mirrors commitWipnoteArtifact's staging/commit logic but RETURNS an error
 // when `git add` or `git commit` fails for a real reason (hook rejection,
 // locked index, permission denied). The genuinely benign cases —
-// non-git project, test-tmp path, or "nothing to commit" because the file is
+// non-git project, test-tmp path, or nothing left to commit because the file is
 // already committed and unchanged — are NOT failures: they return (false, nil)
 // where the bool reports whether a new commit was actually created.
 //
@@ -299,11 +264,10 @@ func commitWipnoteArtifactStrict(wipnoteDir, typeName, id, action string) (commi
 		}
 		commitOut, commitErr := runGitWithLockRetry(repoRoot, "commit", "-m", msg, "--", absPath)
 		if commitErr != nil {
-			outStr := string(commitOut)
-			if strings.Contains(outStr, "nothing to commit") || strings.Contains(outStr, "no changes added") {
+			if pathsCommitted(repoRoot, relPath) {
 				return nil, nil
 			}
-			outStrTrimmed := strings.TrimSpace(outStr)
+			outStrTrimmed := strings.TrimSpace(string(commitOut))
 			if isReadOnlyFSError(outStrTrimmed) {
 				err = fmt.Errorf("strict autocommit: git commit failed for %s: %s: %w", id, outStrTrimmed, errReadOnlyFS)
 			} else {
@@ -345,15 +309,9 @@ func artifactHeadCommit(repoRoot, absPath string) string {
 // single path is non-empty). Used as post-commit invariant (a): after a
 // successful strict commit the item's own artifact must be clean.
 func artifactPathDirty(repoRoot, absPath string) bool {
-	out, err := exec.Command(
-		"git", "-C", repoRoot, "status", "--porcelain", "--", absPath,
-	).CombinedOutput()
-	if err != nil {
-		// If we cannot determine cleanliness, treat as dirty so the
-		// transactional path errs toward the compensating re-open.
-		return true
-	}
-	return strings.TrimSpace(string(out)) != ""
+	// If git cannot say, treat as dirty so the transactional path errs toward
+	// the compensating re-open.
+	return requireCleanPaths(repoRoot, absPath) != nil
 }
 
 // commitArtifactTransactional runs the strict artifact commit for the complete

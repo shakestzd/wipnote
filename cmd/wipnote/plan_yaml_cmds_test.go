@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,14 +52,8 @@ func TestCommitPlanChange_RoutedThroughGitRunner(t *testing.T) {
 	var addCalled, commitCalled bool
 	gitRunner = func(repoRoot string, args ...string) ([]byte, error) {
 		// Record which mutations flow through this seam.
-		if len(args) > 0 {
-			switch args[0] {
-			case "add":
-				addCalled = true
-			case "commit":
-				commitCalled = true
-			}
-		}
+		addCalled = addCalled || slices.Contains(args, "add")
+		commitCalled = commitCalled || slices.Contains(args, "commit")
 		// Delegate to the real git so the commit actually happens.
 		all := append([]string{"-C", repoRoot}, args...)
 		return exec.Command("git", all...).CombinedOutput()

@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -182,17 +184,222 @@ func TestCommitQueueStatusVerbose_ListsAttemptsAndLastError(t *testing.T) {
 	}
 }
 
-// TestIsNothingToCommit covers the idempotency string match used to treat an
-// already-committed artifact as success.
-func TestIsNothingToCommit(t *testing.T) {
-	cases := map[string]bool{
-		"nothing to commit, working tree clean": true,
-		"no changes added to commit":            true,
-		"fatal: index locked":                   false,
+// setupFlushRepo builds a real git repo with a store, a temp outbox, and the
+// flush command pointed at both. The repo is under /tmp because the committer
+// refuses paths inside the project's own test scratch directories.
+func setupFlushRepo(t *testing.T) (repoRoot string, ob *commitqueue.Outbox) {
+	t.Helper()
+	tmpDir, err := os.MkdirTemp("/tmp", "wipnote-flush-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp /tmp: %v", err)
 	}
-	for out, want := range cases {
-		if got := isNothingToCommit(out); got != want {
-			t.Fatalf("isNothingToCommit(%q) = %v, want %v", out, got, want)
+	t.Cleanup(func() { os.RemoveAll(tmpDir) })
+	repoRoot = setupWorktreeGitRepoIn(t, tmpDir)
+	gitMustCommitInitial(t, repoRoot)
+	isolateProjectDir(t, repoRoot)
+	t.Setenv("WIPNOTE_ARTIFACT_COMMIT_POLICY", "defer")
+
+	outbox := filepath.Join(t.TempDir(), "commit-outbox.ndjson")
+	origPath, origDir := commitOutboxPath, projectDirFlag
+	commitOutboxPath = func(string) (string, error) { return outbox, nil }
+	projectDirFlag = repoRoot
+	t.Cleanup(func() { commitOutboxPath, projectDirFlag = origPath, origDir })
+	return repoRoot, commitqueue.NewOutbox(outbox)
+}
+
+// writeStoreFile writes content to a repo-relative path.
+func writeStoreFile(t *testing.T, repoRoot, rel, content string) {
+	t.Helper()
+	abs := filepath.Join(repoRoot, rel)
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// queueFeature writes a feature artifact and queues its intent.
+func queueFeature(t *testing.T, ob *commitqueue.Outbox, repoRoot, id string) string {
+	t.Helper()
+	rel := ".wipnote/features/" + id + ".html"
+	writeStoreFile(t, repoRoot, rel, `<article id="`+id+`"></article>`)
+	if err := ob.Append(commitqueue.Intent{
+		RepoRoot: repoRoot, RelPaths: []string{rel}, Message: "wipnote: start " + id, WorkItemID: id, Action: "start",
+	}); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	return rel
+}
+
+func gitStatusOf(t *testing.T, repoRoot, rel string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", repoRoot, "status", "--porcelain", "--untracked-files=all", "--", rel).Output()
+	if err != nil {
+		t.Fatalf("git status: %v", err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func installHook(t *testing.T, repoRoot, name, body string) {
+	t.Helper()
+	hooks := filepath.Join(repoRoot, ".git", "hooks")
+	path := filepath.Join(hooks, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A repo setting wins over a core.hooksPath from the user's global config,
+	// which would make git skip this hook.
+	if out, err := exec.Command("git", "-C", repoRoot, "config", "core.hooksPath", hooks).CombinedOutput(); err != nil {
+		t.Fatalf("git config: %v\n%s", err, out)
+	}
+}
+
+// TestFlush_HookRejectionThatSaysNothingToCommit: the committer read a rejected
+// commit as "already committed" when the hook's own output held those words,
+// so the intent was dropped and counted as committed.
+func TestFlush_HookRejectionThatSaysNothingToCommit(t *testing.T) {
+	repoRoot, ob := setupFlushRepo(t)
+	queueFeature(t, ob, repoRoot, "feat-hook")
+	installHook(t, repoRoot, "pre-commit", `echo "lint: nothing to commit until this passes"; exit 1`)
+
+	out, err := runCommitQueueFlushCmd(t)
+	if err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if !strings.Contains(out, "committed=0 failed=1") || !strings.Contains(out, "feat-hook: ") {
+		t.Errorf("a rejected commit must be reported as failed and name its item:\n%s", out)
+	}
+	if n, _ := ob.Depth(); n != 1 {
+		t.Errorf("the intent must stay queued, depth = %d", n)
+	}
+}
+
+// TestFlush_FileDirtyAfterItsCommit: the commit lands but the file has changed
+// again, so "committed" would not describe the tree.
+func TestFlush_FileDirtyAfterItsCommit(t *testing.T) {
+	repoRoot, ob := setupFlushRepo(t)
+	rel := queueFeature(t, ob, repoRoot, "feat-again")
+	installHook(t, repoRoot, "post-commit", `echo "<!-- later -->" >> `+rel)
+
+	out, err := runCommitQueueFlushCmd(t)
+	if err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if !strings.Contains(out, "committed=0 failed=1") || !strings.Contains(out, "still has uncommitted changes") {
+		t.Errorf("a file left dirty must not be counted as committed:\n%s", out)
+	}
+	if n, _ := ob.Depth(); n != 1 {
+		t.Errorf("the intent must stay queued, depth = %d", n)
+	}
+}
+
+// TestFlush_AlreadyCommittedIsStillSuccess keeps the interrupted-flush rerun
+// idempotent, also while an unrelated file is dirty.
+func TestFlush_AlreadyCommittedIsStillSuccess(t *testing.T) {
+	repoRoot, ob := setupFlushRepo(t)
+	rel := queueFeature(t, ob, repoRoot, "feat-twice")
+	for _, args := range [][]string{{"add", "--", rel}, {"commit", "-qm", "landed", "--", rel}} {
+		if out, err := exec.Command("git", append([]string{"-C", repoRoot}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
+	}
+	writeStoreFile(t, repoRoot, "unrelated.txt", "wip")
+
+	out, err := runCommitQueueFlushCmd(t)
+	if err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if !strings.Contains(out, "committed=1 failed=0") {
+		t.Errorf("an already committed file is a success:\n%s", out)
+	}
+	if st := gitStatusOf(t, repoRoot, "unrelated.txt"); st != "?? unrelated.txt" {
+		t.Errorf("flush touched an unrelated file: %q", st)
+	}
+}
+
+// TestFlush_UnreadableRepoKeepsIntent: git refusing to read an existing repo is
+// not the same as having no repo. Only the second may drain the intent.
+func TestFlush_UnreadableRepoKeepsIntent(t *testing.T) {
+	top := t.TempDir()
+	writeStoreFile(t, top, ".git", "gitdir: /nonexistent/wipnote-test\n")
+	writeStoreFile(t, top, "app/README.md", "a project below the top of its repo")
+	for _, root := range []string{top, filepath.Join(top, "app")} {
+		err := outboxCommitter(commitqueue.Intent{
+			RepoRoot: root, RelPaths: []string{".wipnote/features/feat-1.html"}, Message: "wipnote: start feat-1",
+		})
+		if err == nil {
+			t.Errorf("%s: an unreadable repo must not be reported as a finished commit", root)
+		}
+	}
+}
+
+// TestFlush_NamesUncommittedFilesWithoutIntent: flush says which store files
+// it did not commit, and commits none of them.
+func TestFlush_NamesUncommittedFilesWithoutIntent(t *testing.T) {
+	repoRoot, ob := setupFlushRepo(t)
+	queueFeature(t, ob, repoRoot, "feat-mine")
+	const stranger = ".wipnote/tracks/trk-stranger.html"
+	writeStoreFile(t, repoRoot, stranger, "<article></article>")
+	writeStoreFile(t, repoRoot, ".wipnote/sessions/sess-1/events.txt", "telemetry")
+	writeStoreFile(t, repoRoot, ".wipnote/features/feat-mine.html.lock", "")
+
+	out, err := runCommitQueueFlushCmd(t)
+	if err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+	if !strings.Contains(out, "1 .wipnote file(s)") || !strings.Contains(out, stranger) {
+		t.Errorf("flush should name the file no intent covers:\n%s", out)
+	}
+	for _, noise := range []string{"events.txt", ".lock"} {
+		if strings.Contains(out, noise) {
+			t.Errorf("runtime file %q is not store content:\n%s", noise, out)
+		}
+	}
+	if st := gitStatusOf(t, repoRoot, stranger); st != "?? "+stranger {
+		t.Errorf("flush must leave another writer's file alone, status %q", st)
+	}
+
+	// Once nothing is left over, the note goes away.
+	if err := os.Remove(filepath.Join(repoRoot, stranger)); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := runCommitQueueFlushCmd(t); strings.Contains(out, ".wipnote file(s)") {
+		t.Errorf("a clean store needs no note:\n%s", out)
+	}
+}
+
+// TestUncommittedStoreFiles_ProjectInSubdirectory: git prints paths from the
+// top of the repo, which is above a project kept in a subdirectory.
+func TestUncommittedStoreFiles_ProjectInSubdirectory(t *testing.T) {
+	repoRoot, _ := setupFlushRepo(t)
+	writeStoreFile(t, repoRoot, "app/.wipnote/bugs/bug-1.html", "<article></article>")
+	got, err := uncommittedStoreFiles(filepath.Join(repoRoot, "app"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != ".wipnote/bugs/bug-1.html" {
+		t.Fatalf("got %v, want the project-relative path", got)
+	}
+}
+
+// A path in an intent is a file name. One that looks like a pattern must not
+// bring another file into its commit.
+func TestOutboxCommitter_TakesAPathLiterally(t *testing.T) {
+	repoRoot, _ := setupFlushRepo(t)
+	const odd, other = ".wipnote/bugs/*.html", ".wipnote/bugs/bug-other.html"
+	writeStoreFile(t, repoRoot, odd, "one")
+	writeStoreFile(t, repoRoot, other, "one")
+	gitCommitPaths(t, repoRoot, ".wipnote/bugs")
+	writeStoreFile(t, repoRoot, odd, "two")
+	writeStoreFile(t, repoRoot, other, "two")
+	if err := outboxCommitter(commitqueue.Intent{RepoRoot: repoRoot, RelPaths: []string{odd}, Message: "m"}); err != nil {
+		t.Fatal(err)
+	}
+	if st := gitStatusOf(t, repoRoot, other); st == "" {
+		t.Error("the other file was committed too")
 	}
 }
