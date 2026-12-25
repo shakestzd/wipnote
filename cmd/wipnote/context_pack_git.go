@@ -61,7 +61,7 @@ func trackGitHistory(repoRoot string, featureIDs []string, limit int) ([]models.
 	for _, id := range featureIDs {
 		want[id] = true
 	}
-	return parseLinkedHistory(string(out), want)
+	return parseLinkedHistory(string(out), func(_, message string) string { return firstLinkedID(message, want) })
 }
 
 // fileTally counts how often a path was touched and by which features.
@@ -78,7 +78,9 @@ func (t *fileTally) add(path, featureID string) {
 	t.features[path][featureID] = true
 }
 
-func parseLinkedHistory(out string, want map[string]bool) ([]models.GitCommit, []blame.FileEntry) {
+// parseLinkedHistory reads git's records; itemOf names the feature a commit
+// (sha, message) belongs to, or "".
+func parseLinkedHistory(out string, itemOf func(sha, message string) string) ([]models.GitCommit, []blame.FileEntry) {
 	var commits []models.GitCommit
 	tally := &fileTally{touches: map[string]int{}, features: map[string]map[string]bool{}}
 	for _, record := range strings.Split(out, "\x1e") {
@@ -87,7 +89,7 @@ func parseLinkedHistory(out string, want map[string]bool) ([]models.GitCommit, [
 		if !ok || len(fields) < 4 {
 			continue
 		}
-		featureID := firstLinkedID(fields[2]+"\n"+fields[3], want)
+		featureID := itemOf(fields[0], fields[2]+"\n"+fields[3])
 		if featureID == "" {
 			continue // --grep matched a longer ID or prose, not a link
 		}

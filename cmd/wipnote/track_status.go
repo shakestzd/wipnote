@@ -25,10 +25,19 @@ type featureGroup struct {
 // groupByPrefix parses git log lines and groups them by feat-xxx: or (feat-xxx) prefix.
 // Lines without a recognized prefix go into a "" (unattributed) group.
 func groupByPrefix(logLines []string) []featureGroup {
-	groups := make(map[string][]commitInfo)
-
 	// Regex: match "feat-XXXX:" or "(feat-XXXX)" in subject
 	re := regexp.MustCompile(`\b(feat-[a-f0-9]+)[:\)]`)
+	return groupCommits(logLines, func(c commitInfo) string {
+		if m := re.FindStringSubmatch(c.Subject); m != nil {
+			return m[1]
+		}
+		return ""
+	})
+}
+
+// groupCommits groups git log lines by the feature featureOf names, or "".
+func groupCommits(logLines []string, featureOf func(commitInfo) string) []featureGroup {
+	groups := make(map[string][]commitInfo)
 
 	for _, line := range logLines {
 		parts := strings.SplitN(strings.TrimSpace(line), " ", 2)
@@ -39,11 +48,8 @@ func groupByPrefix(logLines []string) []featureGroup {
 		subject := parts[1]
 		ci := commitInfo{Hash: hash, Subject: subject}
 
-		if m := re.FindStringSubmatch(subject); m != nil {
-			groups[m[1]] = append(groups[m[1]], ci)
-		} else {
-			groups[""] = append(groups[""], ci)
-		}
+		id := featureOf(ci)
+		groups[id] = append(groups[id], ci)
 	}
 
 	// Sort groups alphabetically, unattributed last
