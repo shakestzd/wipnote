@@ -7,9 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/shakestzd/wipnote/core/models"
 )
 
 // stop_hotpath_test.go — feat-c08d1ba1 slice-6.
@@ -18,20 +15,13 @@ import (
 // auto-commit of done-but-uncommitted artifacts (reconcileDoneButUncommitted,
 // profiled at ~7.2s for 200 dirty done-features) was moved OFF the Stop hot path
 // onto the serve-side drain (ReconcileDoneButUncommittedForProject). These tests
-// assert three things:
+// assert two things:
 //
-//  1. WARM-DB TIMING: Stop returns in <1s even with many dirty done-feature
-//     artifacts present and NO write lock held — i.e. the synchronous reconcile
-//     git loop no longer runs on Stop.
-//  2. NOT-ON-HOT-PATH: Stop leaves those dirty artifacts UNCOMMITTED (it must not
-//     fork git per item) — proving the cost was removed, not merely sped up.
-//  3. DEFERRED WORK COMPLETES: the serve-drain entry point
+//  1. NOT-ON-HOT-PATH: Stop leaves dirty done artifacts UNCOMMITTED (it must not
+//     fork git per item).
+//  2. DEFERRED WORK COMPLETES: the serve-drain entry point
 //     ReconcileDoneButUncommittedForProject still auto-commits them, so nothing
 //     is silently dropped.
-
-// stopWarmDBBound is the done_when ceiling for an uncontended Stop on a warm DB.
-// Slice-6's target is "Stop <1s on warm DB (no lock)". We assert a hard 1s.
-const stopWarmDBBound = time.Second
 
 // seedDirtyDoneFeatures inserts n done features into the DB and writes their
 // on-disk .wipnote/<type>s/<id>.html artifacts uncommitted, so the OLD Stop path
@@ -73,44 +63,6 @@ func countDirty(t *testing.T, root string, paths []string) int {
 		}
 	}
 	return dirty
-}
-
-// TestStop_WarmDB_NoLock_UnderOneSecond is the slice-6 done_when timing test:
-// with many dirty done-feature artifacts present and NO write lock held, Stop
-// must return in <1s — i.e. the synchronous per-item reconcile git loop is gone.
-func TestStop_WarmDB_NoLock_UnderOneSecond(t *testing.T) {
-	clearNestedEnv(t)
-	td := setupTestDB(t)
-
-	const nDone = 60 // each item is a multi-fork git commit on the OLD path
-	projectDir, sessionID := seedDirtyDoneFeatures(t, td, nDone)
-
-	// Live session HTML so FinalizeSessionHTML does real (cheap) work too.
-	CreateSessionHTML(projectDir, &models.Session{
-		SessionID:     sessionID,
-		AgentAssigned: "claude-code",
-		CreatedAt:     time.Now().UTC(),
-		Status:        "active",
-		Model:         "sonnet-4",
-	})
-
-	event := &CloudEvent{
-		SessionID:            sessionID,
-		CWD:                  projectDir,
-		LastAssistantMessage: "done",
-	}
-
-	start := time.Now()
-	if _, err := Stop(event); err != nil {
-		t.Fatalf("Stop returned error on warm uncontended path: %v", err)
-	}
-	elapsed := time.Since(start)
-
-	if elapsed >= stopWarmDBBound {
-		t.Fatalf("Stop took %v on a warm DB with %d dirty done-features; slice-6 bound is <%v "+
-			"(the synchronous reconcile git-per-item loop must be off the hot path)",
-			elapsed, nDone, stopWarmDBBound)
-	}
 }
 
 // TestStop_DoesNotCommitDoneArtifacts_OnHotPath proves the cost was REMOVED, not

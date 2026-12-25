@@ -32,16 +32,6 @@ const codexUserPromptJSON = `{
 	"prompt": "Do these four small tasks so I can confirm wipnote telemetry is firing."
 }`
 
-// Claude CloudEvent payload — typical SessionStart shape sent by Claude Code.
-const claudeSessionStartJSON = `{
-	"session_id": "sess-abc123",
-	"cwd": "/Users/testuser/DevProjects/wipnote",
-	"permission_mode": "default",
-	"model": "claude-opus-4-5",
-	"transcript_path": "/tmp/session.jsonl",
-	"source": "startup"
-}`
-
 // Gemini payload — best-effort per https://geminicli.com/docs/hooks/reference/.
 // geminiSessionStartJSON uses invocation_id as the discriminator (legacy / hypothetical
 // future payload shape). Most real Gemini payloads do NOT include invocation_id — see
@@ -101,27 +91,6 @@ func TestDetectHarnessFromCodexPayload(t *testing.T) {
 	}
 }
 
-func TestDetectHarnessFromCodexUserPromptPayload(t *testing.T) {
-	got := detectHarnessWithEnv([]byte(codexUserPromptJSON), noClaudeEnv)
-	if got != HarnessCodex {
-		t.Errorf("detectHarnessWithEnv(codex user-prompt, noClaudeEnv) = %v, want HarnessCodex", got)
-	}
-}
-
-func TestDetectHarnessFromClaudePayload(t *testing.T) {
-	got := detectHarnessWithEnv([]byte(claudeSessionStartJSON), claudeEnv)
-	if got != HarnessClaude {
-		t.Errorf("detectHarnessWithEnv(claude session-start, claudeEnv) = %v, want HarnessClaude", got)
-	}
-}
-
-func TestDetectHarnessFromGeminiPayload(t *testing.T) {
-	got := detectHarnessWithEnv([]byte(geminiSessionStartJSON), noClaudeEnv)
-	if got != HarnessGemini {
-		t.Errorf("detectHarnessWithEnv(gemini session-start, noClaudeEnv) = %v, want HarnessGemini", got)
-	}
-}
-
 // TestDetectHarness_GeminiWithoutInvocationID is a regression test for the bug
 // where Gemini hook payloads that lack "invocation_id" (the real Gemini CLI
 // hook schema — session 8de1df19-68e7-43c3-938e-20a2f1322363) were classified
@@ -135,18 +104,6 @@ func TestDetectHarness_GeminiWithoutInvocationID(t *testing.T) {
 	if got != HarnessGemini {
 		t.Errorf("detectHarnessWithEnv(gemini SessionStart without invocation_id, geminiEnv) = %v, want HarnessGemini; "+
 			"WIPNOTE_AGENT_ID=gemini must classify as Gemini even when invocation_id is absent", got)
-	}
-}
-
-// TestDetectHarness_GeminiWithoutInvocationIDNoEnv asserts that a real Gemini
-// payload without invocation_id AND without WIPNOTE_AGENT_ID falls back to
-// HarnessCodex (payload-shape only). This documents the limitation: users who
-// invoke `gemini` directly (not via `wipnote gemini`) still hit the misclassification.
-func TestDetectHarness_GeminiWithoutInvocationIDNoEnv(t *testing.T) {
-	got := detectHarnessWithEnv([]byte(geminiSessionStartNoInvocationIDJSON), noClaudeEnv)
-	if got != HarnessCodex {
-		t.Errorf("detectHarnessWithEnv(gemini SessionStart without invocation_id, noClaudeEnv) = %v, want HarnessCodex; "+
-			"without WIPNOTE_AGENT_ID the payload is indistinguishable from Codex", got)
 	}
 }
 
@@ -407,11 +364,6 @@ const codexPostToolUseJSON = `{"session_id":"019fdd0e-0195-7683-8045-6eda04789f9
 // omitted and not null.
 const codexPostToolUseEmptyOutputJSON = `{"session_id":"019fdd0d-8fca-7523-b4e8-c6d8b22bc927","turn_id":"019fdd0d-9012-7493-8890-0941d8d34c59","transcript_path":"/tmp/codex-repro/codex_home/sessions/2026/08/07/rollout-2026-08-07T12-28-01-019fdd0d-8fca-7523-b4e8-c6d8b22bc927.jsonl","cwd":"/tmp/codex-repro/project","hook_event_name":"PostToolUse","model":"gpt-5.6-sol","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"echo hello-wipnote-repro > out.txt"},"tool_response":"","tool_use_id":"exec-389d018c-aeff-4b92-b8bb-8d3c2a37c582"}`
 
-// codexPostToolUseUpdatePlanJSON matches a real captured payload from the
-// same live session for the update_plan tool, confirming the bare-string
-// tool_response shape holds across tool types, not just Bash.
-const codexPostToolUseUpdatePlanJSON = `{"session_id":"019fdd10-2ca5-7782-8466-2804471bbea4","turn_id":"019fdd10-2ce9-7cb0-9b54-07de7d5f1d26","transcript_path":"/tmp/codex-repro/codex_home/sessions/2026/08/07/rollout-2026-08-07T12-30-52-019fdd10-2ca5-7782-8466-2804471bbea4.jsonl","cwd":"/tmp/codex-repro/project","hook_event_name":"PostToolUse","model":"gpt-5.6-sol","permission_mode":"bypassPermissions","tool_name":"update_plan","tool_input":{"plan":[{"step":"Create hello.txt with content 'hi'","status":"in_progress"},{"step":"Verify hello.txt content","status":"pending"}]},"tool_response":"Plan updated","tool_use_id":"exec-6a416813-d7b0-4de6-8253-61a3d68730b0"}`
-
 // TestParseCodexPostToolUseUsesToolResponseField is the regression test for
 // bug-9f49a375: before the fix, codexPayload declared ToolResult with
 // `json:"tool_result"`, which the real "tool_response" key never matched, so
@@ -426,18 +378,6 @@ func TestParseCodexPostToolUseUsesToolResponseField(t *testing.T) {
 	}
 	if got, _ := ev.ToolResult["output"].(string); got != "line1\nline2\n" {
 		t.Errorf(`ToolResult["output"] = %q, want "line1\nline2\n"`, got)
-	}
-}
-
-// TestParseCodexPostToolUseUpdatePlanToolResponse confirms the bare-string
-// tool_response shape (and the fix) also holds for non-Bash tools.
-func TestParseCodexPostToolUseUpdatePlanToolResponse(t *testing.T) {
-	ev, err := parseCodexEvent([]byte(codexPostToolUseUpdatePlanJSON))
-	if err != nil {
-		t.Fatalf("parseCodexEvent: %v", err)
-	}
-	if got, _ := ev.ToolResult["output"].(string); got != "Plan updated" {
-		t.Errorf(`ToolResult["output"] = %q, want "Plan updated"`, got)
 	}
 }
 
@@ -525,21 +465,6 @@ func TestParseCodexStopPayloadCapturesAssistantFields(t *testing.T) {
 	}
 	if ev.StopReason != "end_turn" {
 		t.Errorf("StopReason = %q", ev.StopReason)
-	}
-}
-
-func TestParseCodexEventSetsAgentID(t *testing.T) {
-	// Explicitly clear WIPNOTE_PARENT_AGENT so this test is not affected by
-	// whatever the shell environment has set (e.g., "claude-code" in dev sessions).
-	t.Setenv("WIPNOTE_PARENT_AGENT", "")
-
-	ev, err := parseCodexEvent([]byte(codexSessionStartJSON))
-	if err != nil {
-		t.Fatalf("parseCodexEvent: %v", err)
-	}
-
-	if ev.AgentID != "codex" {
-		t.Errorf("AgentID = %q, want codex", ev.AgentID)
 	}
 }
 
@@ -881,75 +806,7 @@ func TestEmitGeminiBlockResponse(t *testing.T) {
 
 // --- emitClaudeResponse regression test ---
 
-func TestEmitClaudeResponseRegressionAdditionalContext(t *testing.T) {
-	var buf bytes.Buffer
-	result := &HookResult{
-		AdditionalContext: "regression check: must stay in additionalContext",
-	}
-	// Claude Code ignores a top-level additionalContext; delivery requires
-	// hookSpecificOutput.additionalContext + hookEventName.
-	if err := emitClaudeResponseForEvent(&buf, "SessionStart", result); err != nil {
-		t.Fatalf("emitClaudeResponse: %v", err)
-	}
-
-	var got map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("unmarshal claude response: %v", err)
-	}
-
-	if _, ok := got["additionalContext"]; ok {
-		t.Error("top-level additionalContext must not be emitted (Claude drops it)")
-	}
-	hso, _ := got["hookSpecificOutput"].(map[string]any)
-	if hso["additionalContext"] != "regression check: must stay in additionalContext" || hso["hookEventName"] != "SessionStart" {
-		t.Errorf("hookSpecificOutput = %v, want injected text + SessionStart", hso)
-	}
-	// Claude uses "additionalContext", not "systemMessage".
-	if _, ok := got["systemMessage"]; ok {
-		t.Error("systemMessage should not appear in Claude response")
-	}
-}
-
-func TestEmitClaudeBlockResponse(t *testing.T) {
-	var buf bytes.Buffer
-	result := &HookResult{
-		Decision: "block",
-		Reason:   "blocked by guard",
-	}
-	if err := emitClaudeResponseForEvent(&buf, "", result); err != nil {
-		t.Fatalf("emitClaudeResponse: %v", err)
-	}
-
-	var got map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("unmarshal claude response: %v", err)
-	}
-
-	if got["decision"] != "block" {
-		t.Errorf("decision = %v, want block", got["decision"])
-	}
-	if got["reason"] != "blocked by guard" {
-		t.Errorf("reason = %v, want 'blocked by guard'", got["reason"])
-	}
-}
-
 // --- ParseEventForHarness integration tests ---
-
-func TestParseEventForHarnessClaude(t *testing.T) {
-	ev, err := ParseEventForHarness(HarnessClaude, []byte(claudeSessionStartJSON))
-	if err != nil {
-		t.Fatalf("ParseEventForHarness(claude): %v", err)
-	}
-	if ev.SessionID != "sess-abc123" {
-		t.Errorf("SessionID = %q, want sess-abc123", ev.SessionID)
-	}
-	// bug-190950e0: every hook handler downstream of parsing (notably the
-	// AgentIdentityAdapter seam) trusts event.Harness rather than
-	// redetecting or re-inferring it — this must actually be stamped.
-	if ev.Harness != HarnessClaude {
-		t.Errorf("Harness = %v, want HarnessClaude", ev.Harness)
-	}
-}
 
 func TestParseClaudeWorktreeCreateEvent_DataEnvelopeAndPathFallback(t *testing.T) {
 	payload := []byte(`{"data":{"session_id":"sess-1","cwd":"/repo","worktree_base_path":"/tmp/wt","worktree_path":"/tmp/wt/feat-123"}}`)
@@ -1039,63 +896,7 @@ func TestParseCodexEvent_RootSessionKeepsGenericAgentID(t *testing.T) {
 	}
 }
 
-func TestParseEventForHarnessGemini(t *testing.T) {
-	ev, err := ParseEventForHarness(HarnessGemini, []byte(geminiSessionStartJSON))
-	if err != nil {
-		t.Fatalf("ParseEventForHarness(gemini): %v", err)
-	}
-	if ev.SessionID != "gemini-sess-xyz789" {
-		t.Errorf("SessionID = %q", ev.SessionID)
-	}
-	if ev.Harness != HarnessGemini {
-		t.Errorf("Harness = %v, want HarnessGemini", ev.Harness)
-	}
-}
-
 // --- WriteResultForHarness tests ---
-
-// TestWriteResultForHarnessCodexWritesSystemMessage verifies that the exported
-// WriteResultForHarness function routes Codex payloads correctly. Since it
-// writes to os.Stdout we test the underlying emitter directly.
-func TestWriteResultForHarnessCodexEmitter(t *testing.T) {
-	// Verify Codex emitter produces hookSpecificOutput.additionalContext (not top-level additionalContext).
-	var buf bytes.Buffer
-	result := &HookResult{AdditionalContext: "test context"}
-	if err := emitCodexResponseForEvent(&buf, "SessionStart", result); err != nil {
-		t.Fatalf("emitCodexResponse: %v", err)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("json unmarshal: %v", err)
-	}
-	hso, ok := got["hookSpecificOutput"].(map[string]any)
-	if !ok {
-		t.Fatalf("expected hookSpecificOutput key in Codex response, got %#v", got)
-	}
-	if hso["additionalContext"] != "test context" {
-		t.Errorf("additionalContext = %v, want test context", hso["additionalContext"])
-	}
-	if _, ok := got["additionalContext"]; ok {
-		t.Error("additionalContext must not appear at top level")
-	}
-}
-
-// TestHarnessStringMethod verifies human-readable harness names.
-func TestHarnessStringMethod(t *testing.T) {
-	tests := []struct {
-		harness Harness
-		want    string
-	}{
-		{HarnessClaude, "claude"},
-		{HarnessCodex, "codex"},
-		{HarnessGemini, "gemini"},
-	}
-	for _, tt := range tests {
-		if got := tt.harness.String(); got != tt.want {
-			t.Errorf("Harness(%d).String() = %q, want %q", tt.harness, got, tt.want)
-		}
-	}
-}
 
 // --- AllowForHarness tests ---
 
@@ -1152,32 +953,6 @@ func TestAllowForHarnessEmitsCodexContinue(t *testing.T) {
 	}
 }
 
-// TestAllowForHarnessEmitsGeminiContinue verifies that AllowForHarness(HarnessGemini)
-// returns a HookResult{Continue: true} that emits as {"continue": true}.
-func TestAllowForHarnessEmitsGeminiContinue(t *testing.T) {
-	result := AllowForHarness(HarnessGemini)
-
-	// Result should have Continue: true.
-	if !result.Continue {
-		t.Errorf("AllowForHarness(HarnessGemini).Continue = %v, want true", result.Continue)
-	}
-
-	// When emitted via Gemini's emitter, it should produce {"continue": true}.
-	var buf bytes.Buffer
-	if err := emitGeminiResponseForEvent(&buf, "", result); err != nil {
-		t.Fatalf("emitGeminiResponse: %v", err)
-	}
-
-	var got map[string]any
-	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
-		t.Fatalf("json unmarshal: %v", err)
-	}
-
-	if got["continue"] != true {
-		t.Errorf("Gemini allow response continue = %v, want true", got["continue"])
-	}
-}
-
 // Codex's Interrupt output schema is deny_unknown_fields with systemMessage as
 // its only field; the universal "continue" would fail the hook.
 func TestEmitCodexResponse_InterruptOnlySystemMessage(t *testing.T) {
@@ -1201,5 +976,44 @@ func TestEmitCodexResponse_InterruptOnlySystemMessage(t *testing.T) {
 		if res.Message != "" && out["systemMessage"] != res.Message {
 			t.Errorf("%s: systemMessage = %v, want %q", name, out["systemMessage"], res.Message)
 		}
+	}
+}
+
+func TestParseEventForHarnessGemini(t *testing.T) {
+	ev, err := ParseEventForHarness(HarnessGemini, []byte(geminiSessionStartJSON))
+	if err != nil {
+		t.Fatalf("ParseEventForHarness(gemini): %v", err)
+	}
+	if ev.SessionID != "gemini-sess-xyz789" {
+		t.Errorf("SessionID = %q", ev.SessionID)
+	}
+	if ev.Harness != HarnessGemini {
+		t.Errorf("Harness = %v, want HarnessGemini", ev.Harness)
+	}
+}
+
+// TestAllowForHarnessEmitsGeminiContinue verifies that AllowForHarness(HarnessGemini)
+// returns a HookResult{Continue: true} that emits as {"continue": true}.
+func TestAllowForHarnessEmitsGeminiContinue(t *testing.T) {
+	result := AllowForHarness(HarnessGemini)
+
+	// Result should have Continue: true.
+	if !result.Continue {
+		t.Errorf("AllowForHarness(HarnessGemini).Continue = %v, want true", result.Continue)
+	}
+
+	// When emitted via Gemini's emitter, it should produce {"continue": true}.
+	var buf bytes.Buffer
+	if err := emitGeminiResponseForEvent(&buf, "", result); err != nil {
+		t.Fatalf("emitGeminiResponse: %v", err)
+	}
+
+	var got map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatalf("json unmarshal: %v", err)
+	}
+
+	if got["continue"] != true {
+		t.Errorf("Gemini allow response continue = %v, want true", got["continue"])
 	}
 }

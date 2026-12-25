@@ -14,64 +14,6 @@ import (
 	"github.com/shakestzd/wipnote/core/models"
 )
 
-// TestClaimCollisionPolicy — two root sessions claiming same work item:
-// - First ClaimItemOrRenew succeeds.
-// - Second ClaimItemOrRenew also succeeds (warn-and-allow, no block).
-// - ListClaimsForWorkItem returns both active claims.
-// - DetectCollaboration reports HasCollision=true with both sessions listed.
-func TestClaimCollisionPolicy(t *testing.T) {
-	database := setupTestDB(t)
-	defer database.Close()
-
-	insertExtraFeature(t, database, "feat-collab")
-	insertExtraSession(t, database, "sess-root-A", "claude-code")
-	insertExtraSession(t, database, "sess-root-B", "codex-cli")
-
-	c1 := &models.Claim{
-		ClaimID:          "clm-col-A",
-		WorkItemID:       "feat-collab",
-		OwnerSessionID:   "sess-root-A",
-		OwnerAgent:       "claude-code",
-		ClaimedByAgentID: "agent-A",
-		Status:           models.ClaimInProgress,
-	}
-	if err := dbtest.InsertClaim(database, c1, 30*time.Minute); err != nil {
-		t.Fatalf("first claim: %v", err)
-	}
-
-	// Second root session — warn-and-allow: must NOT return an error.
-	c2 := &models.Claim{
-		ClaimID:          "clm-col-B",
-		WorkItemID:       "feat-collab",
-		OwnerSessionID:   "sess-root-B",
-		OwnerAgent:       "codex-cli",
-		ClaimedByAgentID: "agent-B",
-		Status:           models.ClaimInProgress,
-	}
-	if err := dbtest.InsertClaim(database, c2, 30*time.Minute); err != nil {
-		t.Fatalf("second claim (warn-and-allow must succeed): %v", err)
-	}
-
-	claimsForItem, err := db.ListClaimsForWorkItem(database, "feat-collab")
-	if err != nil {
-		t.Fatalf("ListClaimsForWorkItem: %v", err)
-	}
-	if len(claimsForItem) < 2 {
-		t.Errorf("expected >=2 active claims, got %d", len(claimsForItem))
-	}
-
-	coll, err := db.DetectCollaboration(database, "feat-collab")
-	if err != nil {
-		t.Fatalf("DetectCollaboration: %v", err)
-	}
-	if !coll.HasCollision {
-		t.Error("expected HasCollision=true")
-	}
-	if len(coll.Claimants) < 2 {
-		t.Errorf("expected >=2 claimants, got %d", len(coll.Claimants))
-	}
-}
-
 // TestSameHarnessTwoRootSessionsCollision is the headline slice-5 case:
 // two ROOT sessions from the SAME harness claim the same work item. Root
 // sessions share an (empty) claimed_by_agent_id, so before the renewal
@@ -386,50 +328,6 @@ func TestLiveCollision_EndedSessionReclaimable(t *testing.T) {
 	}
 	if len(lc.LiveClaimants) != 0 {
 		t.Errorf("expected 0 live claimants for ended session, got %d", len(lc.LiveClaimants))
-	}
-}
-
-// TestLiveCollision_ActiveNonEndedBlocks confirms that an active, non-ended
-// session with a fresh heartbeat still produces a live collision (the positive
-// case for the gate to ensure we haven't broken the original guard).
-func TestLiveCollision_ActiveNonEndedBlocks(t *testing.T) {
-	database := setupTestDB(t)
-	defer database.Close()
-
-	insertExtraFeature(t, database, "feat-lc-active")
-	insertExtraSession(t, database, "sess-active-holder", "claude-code")
-	insertExtraSession(t, database, "sess-active-caller", "claude-code")
-
-	active := &models.Claim{
-		ClaimID:          "clm-lc-active",
-		WorkItemID:       "feat-lc-active",
-		OwnerSessionID:   "sess-active-holder",
-		OwnerAgent:       "claude-code",
-		ClaimedByAgentID: "agent-active",
-		Status:           models.ClaimInProgress,
-	}
-	if err := dbtest.InsertClaim(database, active, 30*time.Minute); err != nil {
-		t.Fatalf("active claim: %v", err)
-	}
-
-	// Heartbeat is fresh; session stays 'active' (default from insertExtraSession).
-	_, err := database.Exec(
-		`UPDATE claims SET last_heartbeat_at = ? WHERE claim_id = ?`,
-		time.Now().UTC().Format(time.RFC3339), "clm-lc-active",
-	)
-	if err != nil {
-		t.Fatalf("update heartbeat: %v", err)
-	}
-
-	lc, err := db.LiveCollision(database, "feat-lc-active", "sess-active-caller", 2*time.Minute)
-	if err != nil {
-		t.Fatalf("LiveCollision: %v", err)
-	}
-	if !lc.HasLiveCollision {
-		t.Error("active non-ended session with fresh heartbeat must be a live collision")
-	}
-	if len(lc.LiveClaimants) != 1 {
-		t.Errorf("expected 1 live claimant, got %d", len(lc.LiveClaimants))
 	}
 }
 

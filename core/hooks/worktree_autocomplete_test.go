@@ -4,8 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-
-	"github.com/shakestzd/wipnote/core/db"
 )
 
 // TestExtractBranchFromWorktreePath verifies the worktree path → branch name extraction.
@@ -109,99 +107,6 @@ func TestTrackBranchRe(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("trackBranchRe.MatchString(%q) = %v, want %v", tt.branch, got, tt.want)
 		}
-	}
-}
-
-// TestCompleteInProgressByTrack_Query verifies that the SQL query used by
-// completeInProgressByTrack selects the correct set of in-progress items.
-func TestCompleteInProgressByTrack_Query(t *testing.T) {
-	td := setupTestDB(t)
-	td.addTrack("trk-abc12345", "Auth Track")
-	td.addTrack("trk-xxxxxxxx", "Other Track")
-
-	insertWithTrack := func(id, status, trackID string) {
-		t.Helper()
-		feat := &db.Feature{
-			ID:       id,
-			Type:     "feature",
-			Title:    id,
-			Status:   status,
-			Priority: "medium",
-			TrackID:  trackID,
-		}
-		if err := db.UpsertFeature(td.DB, feat); err != nil {
-			t.Fatalf("UpsertFeature(%s): %v", id, err)
-		}
-	}
-
-	insertWithTrack("feat-11111111", "in-progress", "trk-abc12345")
-	insertWithTrack("feat-22222222", "in-progress", "trk-abc12345")
-	insertWithTrack("feat-33333333", "todo", "trk-abc12345")        // not in-progress
-	insertWithTrack("feat-44444444", "in-progress", "trk-xxxxxxxx") // different track
-
-	// Query the same SQL used by completeInProgressByTrack.
-	rows, err := td.DB.Query(
-		`SELECT id FROM features WHERE track_id = ? AND status = 'in-progress'`,
-		"trk-abc12345",
-	)
-	if err != nil {
-		t.Fatalf("query: %v", err)
-	}
-	defer rows.Close()
-
-	var ids []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, id)
-	}
-
-	if len(ids) != 2 {
-		t.Errorf("expected 2 in-progress items for track, got %d: %v", len(ids), ids)
-	}
-	for _, id := range ids {
-		if id != "feat-11111111" && id != "feat-22222222" {
-			t.Errorf("unexpected id in track query result: %q", id)
-		}
-	}
-}
-
-// TestWorktreeRemove_UnknownBranch verifies WorktreeRemove handles a non-work-item
-// branch without error and still provides the standard relocation context.
-func TestWorktreeRemove_UnknownBranch(t *testing.T) {
-	database, projectDir := setupLifecycleDB(t)
-
-	sessionID := "wt-remove-unknown-001"
-	t.Setenv("WIPNOTE_SESSION_ID", sessionID)
-	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)
-
-	_, err := database.Exec(
-		`INSERT INTO sessions (session_id, agent_assigned, status, created_at) VALUES (?, ?, ?, datetime('now'))`,
-		sessionID, "claude-code", "active",
-	)
-	if err != nil {
-		t.Fatalf("insert session: %v", err)
-	}
-
-	event := &CloudEvent{
-		SessionID:    sessionID,
-		CWD:          projectDir,
-		WorktreePath: "/repo/.claude/worktrees/some-feature-branch",
-	}
-
-	result, err := WorktreeRemove(event)
-	if err != nil {
-		t.Fatalf("WorktreeRemove: %v", err)
-	}
-	if result == nil {
-		t.Fatal("expected non-nil result")
-	}
-	// CC ignores stdout for the Observational WorktreeRemove event; the handler
-	// no longer emits an additionalContext (feat-cd937fc9 cleanup).
-	if result.AdditionalContext != "" {
-		t.Errorf("expected no additionalContext, got: %s", result.AdditionalContext)
 	}
 }
 

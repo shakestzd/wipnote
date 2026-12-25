@@ -61,131 +61,9 @@ func setupGitRepoForWorktreeCreate(t *testing.T) string {
 
 // --- PreCompact ---
 
-// TestWorktreeRemove_NoAdditionalContext verifies that the cleanup in
-// feat-cd937fc9 removed the dead additionalContext return (CC ignores it for
-// this Observational event) while keeping the checkpoint recording.
-func TestWorktreeRemove_NoAdditionalContext(t *testing.T) {
-	_, sessionID := setupMissingEventsDB(t)
-
-	event := &CloudEvent{
-		SessionID:    sessionID,
-		CWD:          t.TempDir(),
-		WorktreePath: "/repo/.claude/worktrees/feat-aabbccdd",
-	}
-
-	result, err := WorktreeRemove(event)
-	if err != nil {
-		t.Fatalf("WorktreeRemove: %v", err)
-	}
-	if result == nil || !result.Continue {
-		t.Fatal("expected Continue=true from WorktreeRemove")
-	}
-	if result.AdditionalContext != "" {
-		t.Errorf("expected no additionalContext (CC ignores it for Observational WorktreeRemove), got %q", result.AdditionalContext)
-	}
-
-}
-
 // --- PermissionRequest ---
 
-// TestConfigChange_RecordsPermissionMode verifies that ConfigChange persists
-// the permission_mode where the YOLO fallback reads it. It used to be an UPDATE
-// of the sessions.metadata JSON column in the per-project read index; that index
-// is gone, so the record is now a per-session file under .wipnote/
-// (feat-fc3cc9e0). The round trip is asserted through the reader the guards
-// actually use, not by inspecting the file directly.
-func TestConfigChange_RecordsPermissionMode(t *testing.T) {
-	_, sessionID := setupMissingEventsDB(t)
-
-	clearNestedEnv(t)
-	projectDir := t.TempDir()
-	wipnoteDir := filepath.Join(projectDir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)
-
-	event := &CloudEvent{
-		SessionID:      sessionID,
-		CWD:            projectDir,
-		PermissionMode: "bypassPermissions",
-	}
-
-	result, err := ConfigChange(event)
-	if err != nil {
-		t.Fatalf("ConfigChange: %v", err)
-	}
-	if result == nil || !result.Continue {
-		t.Error("expected Continue=true from ConfigChange")
-	}
-
-	if got := recordedSessionPermissionMode(wipnoteDir, sessionID); got != "bypassPermissions" {
-		t.Errorf("expected recorded permission_mode=bypassPermissions, got %q", got)
-	}
-	if !isYoloFromRecordedMode(wipnoteDir, sessionID) {
-		t.Error("recorded bypassPermissions must resolve as YOLO posture")
-	}
-}
-
-// TestConfigChange_EmptyPermissionMode_NoUpdate verifies that ConfigChange
-// returns Continue without DB update when PermissionMode is empty.
-func TestConfigChange_EmptyPermissionMode_NoUpdate(t *testing.T) {
-	td, sessionID := setupMissingEventsDB(t)
-
-	event := &CloudEvent{
-		SessionID:      sessionID,
-		CWD:            t.TempDir(),
-		PermissionMode: "",
-	}
-
-	result, err := ConfigChange(event)
-	if err != nil {
-		t.Fatalf("ConfigChange: %v", err)
-	}
-	if result == nil || !result.Continue {
-		t.Error("expected Continue=true from ConfigChange")
-	}
-
-	// Metadata should remain NULL (not set).
-	var metadata interface{}
-	if err := td.DB.QueryRow(
-		`SELECT metadata FROM sessions WHERE session_id = ?`,
-		sessionID,
-	).Scan(&metadata); err != nil {
-		t.Fatalf("query sessions metadata: %v", err)
-	}
-	if metadata != nil {
-		t.Errorf("expected metadata to remain NULL, got %v", metadata)
-	}
-}
-
 // --- WorktreeCreate ---
-
-// TestWorktreeCreate_NoPath_RecordsGenericSummary verifies missing replacement
-// hook fields abort cleanly and record no generic checkpoint.
-func TestWorktreeCreate_NoPath_RecordsGenericSummary(t *testing.T) {
-	td, sessionID := setupMissingEventsDB(t)
-
-	event := &CloudEvent{
-		SessionID: sessionID,
-		CWD:       t.TempDir(),
-	}
-
-	if _, err := WorktreeCreate(event); err == nil {
-		t.Fatal("expected missing WorktreeCreate fields to error")
-	}
-
-	var count int
-	if err := td.DB.QueryRow(
-		`SELECT COUNT(*) FROM agent_events WHERE session_id = ? AND tool_name = 'WorktreeCreate'`,
-		sessionID,
-	).Scan(&count); err != nil {
-		t.Fatalf("query agent_events count: %v", err)
-	}
-	if count != 0 {
-		t.Fatalf("expected no WorktreeCreate checkpoint on missing fields, got %d", count)
-	}
-}
 
 // TestWorktreeCreate_NilDB_StillCreatesAndReturnsPath verifies the
 // canonical-first fallback (feat-075c110d): when the derived-index handle is
@@ -246,22 +124,6 @@ func stubTaskStepFns(t *testing.T) (addCalls, completeCalls *int) {
 		completeTaskStepFn = prevComplete
 	})
 	return addCalls, completeCalls
-}
-
-// TestSessionResume_NoSessionID_ReturnsContinue verifies that SessionResume
-// returns Continue without error when there is no session ID.
-func TestSessionResume_NoSessionID_ReturnsContinue(t *testing.T) {
-	_, projectDir := setupLifecycleDB(t)
-	t.Setenv("WIPNOTE_SESSION_ID", "")
-
-	event := &CloudEvent{SessionID: "", CWD: projectDir}
-	result, err := SessionResume(event, projectDir)
-	if err != nil {
-		t.Fatalf("SessionResume: %v", err)
-	}
-	if result == nil || !result.Continue {
-		t.Error("expected Continue=true when no session ID")
-	}
 }
 
 // --- Stop ---

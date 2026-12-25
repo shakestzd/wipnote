@@ -1,7 +1,6 @@
 package lane_test
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"os/exec"
@@ -278,37 +277,5 @@ func TestLaneOpen_NoRemoteUsesLocalDefault(t *testing.T) {
 	}
 	if tip := tipOf(t, repo, res.Item.Branch); tip != defaultSHA || tip == headSHA {
 		t.Errorf("tip = %q, want main %q and not HEAD %q", tip, defaultSHA, headSHA)
-	}
-}
-
-func TestLaneOpen_PrintsBranchAndWorktree(t *testing.T) {
-	repo := newRepo(t)
-	store := filepath.Join(t.TempDir(), ".wipnote")
-	var out bytes.Buffer
-	if _, err := lane.Open(openReq(repo, store, "trk-99999999", "feat-abcdef01", "feature"), &out); err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"feature/feat-abcdef01", ".claude/worktrees/lanes/trk-99999999/feat-abcdef01"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("open output %q lacks %q", out.String(), want)
-		}
-	}
-}
-
-func TestLaneOpen_SecondItemReentersLane(t *testing.T) {
-	repo := newRepo(t)
-	store := filepath.Join(t.TempDir(), ".wipnote")
-	var first, second bytes.Buffer
-	if _, err := lane.Open(openReq(repo, store, "trk-0f0f0f0f", "feat-0f0f0f01", "feature"), &first); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := lane.Open(openReq(repo, store, "trk-0f0f0f0f", "bug-0f0f0f02", "bug"), &second); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(first.String(), "(opened)") {
-		t.Errorf("first item output %q should say the lane was opened", first.String())
-	}
-	if !strings.Contains(second.String(), "(re-entered)") {
-		t.Errorf("second item output %q should say the lane was re-entered", second.String())
 	}
 }

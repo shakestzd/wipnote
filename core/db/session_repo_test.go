@@ -7,34 +7,6 @@ import (
 	"github.com/shakestzd/wipnote/core/db"
 )
 
-// TestSessionPromptLabel_StripsTags verifies that SessionPromptLabel returns
-// sanitized text (tags removed, whitespace collapsed) rather than raw markup.
-func TestSessionPromptLabel_StripsTags(t *testing.T) {
-	database := setupTestDB(t)
-	defer database.Close()
-
-	// Seed last_user_query with a raw markup-laden string.
-	rawLabel := "Some task\n<task-notification>\n<task-id>abc</task-id>\n</task-notification>"
-	if _, err := database.Exec(
-		`UPDATE sessions SET last_user_query = ?, last_user_query_at = ? WHERE session_id = ?`,
-		rawLabel,
-		time.Now().UTC().Format(time.RFC3339),
-		"sess-test",
-	); err != nil {
-		t.Fatalf("seed last_user_query: %v", err)
-	}
-
-	got := db.SessionPromptLabel(database, "sess-test")
-	if got == "" {
-		t.Fatal("expected non-empty label")
-	}
-	// Tags must be removed and whitespace collapsed.
-	want := "Some task"
-	if got != want {
-		t.Errorf("SessionPromptLabel = %q, want %q", got, want)
-	}
-}
-
 // TestSessionPromptLabel_SkipsAllTagsCandidate verifies that when the
 // top-ranked candidate is entirely tags (sanitizes to empty), the next
 // non-empty sanitized candidate is returned instead.

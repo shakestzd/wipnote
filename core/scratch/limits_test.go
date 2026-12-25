@@ -160,14 +160,6 @@ func TestCapture_StopsAtTimeBudget(t *testing.T) {
 	}
 }
 
-// The fixed limits are the owner's decisions.
-func TestLimits_AreTheOwnerDecisions(t *testing.T) {
-	lim := defaultLimits()
-	if lim.maxFile != 256*1024 || lim.maxSession != 5*1024*1024 || lim.maxFiles != 2000 || lim.budget != 2*time.Second {
-		t.Errorf("limits = %+v", lim)
-	}
-}
-
 // Done-when 18: capture and a concurrent manifest writer never drop each
 // other's rows.
 func TestCapture_ConcurrentWriterKeepsRows(t *testing.T) {

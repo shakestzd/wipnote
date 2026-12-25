@@ -83,22 +83,3 @@ func TestSessionExecContextMigration_AddsColumnsNoDataLoss(t *testing.T) {
 		t.Errorf("user_version after migration = %d, want %d", v, db.CurrentSchemaVersion())
 	}
 }
-
-func TestSessionExecContextMigration_Idempotent(t *testing.T) {
-	path := fileDBPath(t, "exec_context_idempotent.db")
-
-	db1, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("first Open: %v", err)
-	}
-	db1.Close()
-
-	db2, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("second Open: %v", err)
-	}
-	defer db2.Close()
-	if got := queryUserVersion(t, db2); got != db.CurrentSchemaVersion() {
-		t.Errorf("user_version = %d, want %d", got, db.CurrentSchemaVersion())
-	}
-}

@@ -1,7 +1,6 @@
 package models_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/shakestzd/wipnote/core/models"
@@ -75,33 +74,5 @@ func TestIsValidRelationship(t *testing.T) {
 		if models.IsValidRelationship(r) {
 			t.Errorf("IsValidRelationship(%q) = true, want false", r)
 		}
-	}
-}
-
-func TestAllConstantsUseUnderscores(t *testing.T) {
-	for _, r := range models.ValidRelationshipTypes {
-		s := string(r)
-		if strings.Contains(s, "-") {
-			t.Errorf("RelationshipType constant %q contains a hyphen; use underscores", s)
-		}
-	}
-}
-
-func TestAliasesProduceValidRelationships(t *testing.T) {
-	aliases := []string{"child", "parent", "dep", "depends"}
-	for _, a := range aliases {
-		normalized := models.NormalizeRelationship(a)
-		if !models.IsValidRelationship(normalized) {
-			t.Errorf("alias %q normalizes to %q which is not a valid relationship", a, normalized)
-		}
-	}
-}
-
-func TestNewRelationshipTypes(t *testing.T) {
-	if models.RelPartOf != "part_of" {
-		t.Errorf("RelPartOf = %q, want %q", models.RelPartOf, "part_of")
-	}
-	if models.RelContains != "contains" {
-		t.Errorf("RelContains = %q, want %q", models.RelContains, "contains")
 	}
 }

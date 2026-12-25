@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,101 +27,31 @@ func writePluginJSON(t *testing.T, version string) string {
 	return root
 }
 
-func TestVersionMismatchWarning_Match(t *testing.T) {
-	root := writePluginJSON(t, "0.48.1")
-	t.Setenv("CLAUDE_PLUGIN_ROOT", root)
+func TestVersionMismatchWarning(t *testing.T) {
+	for _, tc := range []struct{ name, cli, plugin, want string }{
+		{"match", "0.48.1", "0.48.1", ""},
+		{"mismatch", "0.48.1", "0.47.0", "CLI v0.48.1 != plugin v0.47.0"},
+		{"dev CLI", "dev", "0.47.0", ""},
+		{"dev plugin", "0.48.1", "dev", ""},
+		{"no plugin root", "0.48.1", "", ""},
+		{"dev build of the plugin's release", "0.55.6-34-ge86030cc", "0.55.6", ""},
+		{"pre-release is not stripped", "1.0.0-rc.1", "1.0.0", "CLI v1.0.0-rc.1 != plugin v1.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := ""
+			if tc.plugin != "" {
+				root = writePluginJSON(t, tc.plugin)
+			}
+			t.Setenv("CLAUDE_PLUGIN_ROOT", root)
+			origCLI := CLIVersion
+			CLIVersion = tc.cli
+			defer func() { CLIVersion = origCLI }()
 
-	origCLI := CLIVersion
-	CLIVersion = "0.48.1"
-	defer func() { CLIVersion = origCLI }()
-
-	if got := versionMismatchWarning(); got != "" {
-		t.Errorf("expected no warning for matching versions, got %q", got)
-	}
-}
-
-func TestVersionMismatchWarning_Mismatch(t *testing.T) {
-	root := writePluginJSON(t, "0.47.0")
-	t.Setenv("CLAUDE_PLUGIN_ROOT", root)
-
-	origCLI := CLIVersion
-	CLIVersion = "0.48.1"
-	defer func() { CLIVersion = origCLI }()
-
-	got := versionMismatchWarning()
-	if got == "" {
-		t.Error("expected a mismatch warning, got empty string")
-	}
-	if want := "CLI v0.48.1 != plugin v0.47.0"; !containsString(got, want) {
-		t.Errorf("warning %q does not contain %q", got, want)
-	}
-}
-
-func TestVersionMismatchWarning_DevCLI(t *testing.T) {
-	root := writePluginJSON(t, "0.47.0")
-	t.Setenv("CLAUDE_PLUGIN_ROOT", root)
-
-	origCLI := CLIVersion
-	CLIVersion = "dev"
-	defer func() { CLIVersion = origCLI }()
-
-	if got := versionMismatchWarning(); got != "" {
-		t.Errorf("expected no warning for dev CLI, got %q", got)
-	}
-}
-
-func TestVersionMismatchWarning_DevPlugin(t *testing.T) {
-	root := writePluginJSON(t, "dev")
-	t.Setenv("CLAUDE_PLUGIN_ROOT", root)
-
-	origCLI := CLIVersion
-	CLIVersion = "0.48.1"
-	defer func() { CLIVersion = origCLI }()
-
-	if got := versionMismatchWarning(); got != "" {
-		t.Errorf("expected no warning for dev plugin, got %q", got)
-	}
-}
-
-func TestVersionMismatchWarning_NoPluginRoot(t *testing.T) {
-	t.Setenv("CLAUDE_PLUGIN_ROOT", "")
-
-	origCLI := CLIVersion
-	CLIVersion = "0.48.1"
-	defer func() { CLIVersion = origCLI }()
-
-	if got := versionMismatchWarning(); got != "" {
-		t.Errorf("expected no warning when CLAUDE_PLUGIN_ROOT is unset, got %q", got)
-	}
-}
-
-func TestVersionMismatchWarning_DevBuildVsCleanPlugin(t *testing.T) {
-	root := writePluginJSON(t, "0.55.6")
-	t.Setenv("CLAUDE_PLUGIN_ROOT", root)
-
-	origCLI := CLIVersion
-	CLIVersion = "0.55.6-34-ge86030cc"
-	defer func() { CLIVersion = origCLI }()
-
-	if got := versionMismatchWarning(); got != "" {
-		t.Errorf("expected no warning for dev build vs clean plugin, got %q", got)
-	}
-}
-
-func TestVersionMismatchWarning_PreReleaseNotStripped(t *testing.T) {
-	root := writePluginJSON(t, "1.0.0")
-	t.Setenv("CLAUDE_PLUGIN_ROOT", root)
-
-	origCLI := CLIVersion
-	CLIVersion = "1.0.0-rc.1"
-	defer func() { CLIVersion = origCLI }()
-
-	got := versionMismatchWarning()
-	if got == "" {
-		t.Error("expected mismatch warning for pre-release vs release, got empty string")
-	}
-	if want := "CLI v1.0.0-rc.1 != plugin v1.0.0"; !containsString(got, want) {
-		t.Errorf("warning %q does not contain %q", got, want)
+			got := versionMismatchWarning()
+			if (got == "") != (tc.want == "") || !strings.Contains(got, tc.want) {
+				t.Errorf("versionMismatchWarning() = %q, want it to hold %q", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -145,16 +76,4 @@ func TestStripGitDescribeSuffix(t *testing.T) {
 			}
 		})
 	}
-}
-
-// containsString reports whether s contains sub.
-func containsString(s, sub string) bool {
-	return len(s) >= len(sub) && func() bool {
-		for i := 0; i <= len(s)-len(sub); i++ {
-			if s[i:i+len(sub)] == sub {
-				return true
-			}
-		}
-		return false
-	}()
 }

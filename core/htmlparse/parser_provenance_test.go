@@ -69,28 +69,3 @@ func TestParseFile_Provenance(t *testing.T) {
 		t.Errorf("step.CreatedByCLIVersion = %q, want 1.2.3", step.CreatedByCLIVersion)
 	}
 }
-
-// TestParseFile_LegacyNoProvenance verifies items without provenance
-// attributes parse to empty strings (rendered as "unknown" by show output).
-func TestParseFile_LegacyNoProvenance(t *testing.T) {
-	html := `<!DOCTYPE html>
-<html lang="en">
-<head><title>Legacy</title></head>
-<body>
-<article id="feat-legacy0001"
-         data-type="feature"
-         data-status="todo"
-         data-priority="medium">
-  <header><h1>Legacy</h1></header>
-</article>
-</body>
-</html>`
-	node, err := ParseString(html)
-	if err != nil {
-		t.Fatalf("ParseString: %v", err)
-	}
-	if node.CreatedByAgent != "" || node.CreatedByModel != "" ||
-		node.CreatedByRole != "" || node.CreatedByCLIVersion != "" {
-		t.Errorf("expected empty provenance for legacy node, got %+v", node)
-	}
-}

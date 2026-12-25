@@ -66,24 +66,6 @@ func TestCommitMessageHasResearchWaiver(t *testing.T) {
 	}
 }
 
-// TestR5_WaiverOutsideMessage_DoesNotBypass proves the roborev #570 fix: a
-// research-waiver token outside the -m payload (e.g. `&& echo research-waiver`)
-// must NOT satisfy the gate — only a trailer in the commit message does.
-func TestR5_WaiverOutsideMessage_DoesNotBypass(t *testing.T) {
-	root := stageGoModRepo(t)
-	const sid = "r5-waiver-bypass-sess"
-	appendCanonicalToolEvent(root, sid, canonicalToolEvent{Tool: "Read", Summary: "go.mod"})
-
-	ev := &CloudEvent{
-		ToolName:  "Bash",
-		CWD:       root,
-		ToolInput: map[string]any{"command": `git commit -m "bump dep" && echo research-waiver`},
-	}
-	if warn := checkDependencyResearchCommitGuard(ev, &toolUseContext{SessionID: sid, ProjectDir: root}); warn == "" {
-		t.Error("expected BLOCK: a research-waiver token outside the commit message must not bypass the gate")
-	}
-}
-
 // --- checkDependencyResearchCommitGuard (no-op fast paths) -------------------
 
 func TestCheckDependencyResearchCommitGuard_NonCommitAllowed(t *testing.T) {
@@ -251,5 +233,23 @@ func TestR5_StagedPackageJSONDependencyAdded_Blocks(t *testing.T) {
 		`{"dependencies":{"d3":"^7.0.0","d3-scale":"^4.0.0"}}`)
 	if warn := packageJSONCommitWarn(t, root); !strings.Contains(warn, "package.json") {
 		t.Fatalf("a dependency added to package.json must trip the commit guard, got %q", warn)
+	}
+}
+
+// TestR5_WaiverOutsideMessage_DoesNotBypass proves the roborev #570 fix: a
+// research-waiver token outside the -m payload (e.g. `&& echo research-waiver`)
+// must NOT satisfy the gate — only a trailer in the commit message does.
+func TestR5_WaiverOutsideMessage_DoesNotBypass(t *testing.T) {
+	root := stageGoModRepo(t)
+	const sid = "r5-waiver-bypass-sess"
+	appendCanonicalToolEvent(root, sid, canonicalToolEvent{Tool: "Read", Summary: "go.mod"})
+
+	ev := &CloudEvent{
+		ToolName:  "Bash",
+		CWD:       root,
+		ToolInput: map[string]any{"command": `git commit -m "bump dep" && echo research-waiver`},
+	}
+	if warn := checkDependencyResearchCommitGuard(ev, &toolUseContext{SessionID: sid, ProjectDir: root}); warn == "" {
+		t.Error("expected BLOCK: a research-waiver token outside the commit message must not bypass the gate")
 	}
 }

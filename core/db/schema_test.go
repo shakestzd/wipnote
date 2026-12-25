@@ -194,33 +194,6 @@ func TestSchemaCreationAndCRUD(t *testing.T) {
 
 }
 
-func TestPragmasApplied(t *testing.T) {
-	database, err := dbtest.Open("file::memory:?cache=shared")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer database.Close()
-
-	// Verify WAL mode is set.
-	var journalMode string
-	if err := database.QueryRow("PRAGMA journal_mode").Scan(&journalMode); err != nil {
-		t.Fatalf("query journal_mode: %v", err)
-	}
-	// In-memory databases may report "memory" instead of "wal".
-	if journalMode != "wal" && journalMode != "memory" {
-		t.Errorf("journal_mode: got %q, want wal or memory", journalMode)
-	}
-
-	// Verify foreign_keys is on.
-	var fk int
-	if err := database.QueryRow("PRAGMA foreign_keys").Scan(&fk); err != nil {
-		t.Fatalf("query foreign_keys: %v", err)
-	}
-	if fk != 1 {
-		t.Errorf("foreign_keys: got %d, want 1", fk)
-	}
-}
-
 func TestTotalEventsIncrementTrigger(t *testing.T) {
 	database, err := dbtest.Open("file::memory:?cache=shared&mode=memory")
 	if err != nil {

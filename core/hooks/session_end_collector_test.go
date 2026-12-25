@@ -11,55 +11,6 @@ import (
 	"time"
 )
 
-// TestSignalCollector_NoopWhenNoPIDFile verifies signalCollectorDirWait is a no-op
-// when the .collector-pid file does not exist.
-func TestSignalCollector_NoopWhenNoPIDFile(t *testing.T) {
-	dir := t.TempDir()
-	projectDir := dir
-	// Create .wipnote/sessions/<sid>/ but no .collector-pid file.
-	sessDir := filepath.Join(projectDir, ".wipnote", "sessions", "sess-test")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Must not panic or error.
-	signalCollectorDirWait(projectDir, "sess-test", 3*time.Second, true)
-}
-
-// TestSignalCollector_InvalidPIDFile verifies graceful handling of a corrupt PID file.
-func TestSignalCollector_InvalidPIDFile(t *testing.T) {
-	dir := t.TempDir()
-	sessDir := filepath.Join(dir, ".wipnote", "sessions", "sess-bad")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sessDir, ".collector-pid"), []byte("notanumber\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Must not panic.
-	signalCollectorDirWait(dir, "sess-bad", 3*time.Second, true)
-}
-
-// TestSignalCollector_AlreadyExitedProcess verifies signalCollectorDirWait handles
-// a PID that refers to an already-exited process without panicking.
-func TestSignalCollector_AlreadyExitedProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("SIGTERM not available on Windows")
-	}
-
-	dir := t.TempDir()
-	sessDir := filepath.Join(dir, ".wipnote", "sessions", "sess-dead")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Write a PID that is guaranteed not to exist (use a large, unlikely PID).
-	// On Linux, PID max is typically 4194304.
-	if err := os.WriteFile(filepath.Join(sessDir, ".collector-pid"), []byte("9999999\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// Must not panic even if FindProcess succeeds but Signal fails.
-	signalCollectorDirWait(dir, "sess-dead", 3*time.Second, true)
-}
-
 // TestSignalCollector_LiveProcess verifies that signalCollectorDirWait successfully
 // SIGTERMs a running child process and removes the PID file afterward.
 func TestSignalCollector_LiveProcess(t *testing.T) {

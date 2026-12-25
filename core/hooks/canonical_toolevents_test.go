@@ -79,6 +79,7 @@ func TestCanonicalToolEventClassifiers(t *testing.T) {
 		{Tool: "Read", Summary: "main.go"},
 		{Tool: "Grep", Summary: "foo"},
 		{Tool: "WebSearch", Summary: "golang flock"},
+		{Tool: "WebFetch", Summary: "https://example.com"},
 		{Tool: "Bash", Summary: "grep -rn foo ."},
 		{Tool: "Bash", Summary: "ls"},
 		{Tool: "exec_command", Summary: "cat go.mod"},

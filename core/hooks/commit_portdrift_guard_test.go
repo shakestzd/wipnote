@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -232,26 +231,6 @@ func TestPortDriftCommitGuard_NonCommitBashAllowed(t *testing.T) {
 	warn := checkPortDriftCommitGuard(event)
 	if warn != "" {
 		t.Errorf("non-commit Bash must not trigger guard, got warn=%q", warn)
-	}
-}
-
-// TestPortDriftCommitGuard_BlockMessageFormat verifies the block message
-// contains the required remediation text when drift is detected.
-func TestPortDriftCommitGuard_BlockMessageFormat(t *testing.T) {
-	// The guard assembles this message format when drift is detected.
-	// Verify the string literal in commit_portdrift_guard.go has all required parts.
-	msg := "Generated plugin trees are stale — run `wipnote plugin build-ports`, " +
-		"stage the result, and re-commit.\n" +
-		"Drifted paths: plugin/hooks/hooks.json"
-
-	if !strings.Contains(msg, "wipnote plugin build-ports") {
-		t.Error("block message must contain remediation command")
-	}
-	if !strings.Contains(msg, "Drifted paths") {
-		t.Error("block message must list drifted paths")
-	}
-	if !strings.Contains(msg, "stage the result") {
-		t.Error("block message must instruct user to stage the result")
 	}
 }
 

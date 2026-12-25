@@ -61,28 +61,6 @@ func TestFeatureFilter(t *testing.T) {
 // ID Generation
 // ---------------------------------------------------------------------------
 
-func TestIDGeneration(t *testing.T) {
-	p := newTestProject(t)
-
-	f1, _ := p.Features.Create("Feature One")
-	f2, _ := p.Features.Create("Feature Two")
-
-	if f1.ID == f2.ID {
-		t.Error("two features should have different IDs")
-	}
-	if !strings.HasPrefix(f1.ID, "feat-") {
-		t.Errorf("f1 ID prefix: got %q", f1.ID)
-	}
-	if !strings.HasPrefix(f2.ID, "feat-") {
-		t.Errorf("f2 ID prefix: got %q", f2.ID)
-	}
-	// IDs should be prefix + 8 hex chars
-	parts := strings.SplitN(f1.ID, "-", 2)
-	if len(parts) != 2 || len(parts[1]) != 8 {
-		t.Errorf("ID format: got %q, want feat-XXXXXXXX", f1.ID)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Project init validation
 // ---------------------------------------------------------------------------

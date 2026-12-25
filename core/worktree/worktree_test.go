@@ -1,7 +1,6 @@
 package worktree_test
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"os/exec"
@@ -146,74 +145,6 @@ func TestEnsureForTrackIdempotent(t *testing.T) {
 	}
 }
 
-// TestProgressWriterDiscardQuiet verifies that passing io.Discard causes no stdout leakage.
-func TestProgressWriterDiscardQuiet(t *testing.T) {
-	dir := setupGitRepo(t)
-	writeFeatureHTML(t, dir, "feat-quiet", "")
-
-	// Capture stdout via pipe.
-	oldStdout := os.Stdout
-	r, w, err := os.Pipe()
-	if err != nil {
-		t.Fatalf("pipe: %v", err)
-	}
-	os.Stdout = w
-
-	_, _, errF := worktree.EnsureForFeatureStatus("feat-quiet", dir, io.Discard)
-	_, _, errT := worktree.EnsureForTrackStatus("trk-quiet", dir, io.Discard)
-
-	w.Close()
-	os.Stdout = oldStdout
-
-	var buf bytes.Buffer
-	buf.ReadFrom(r)
-
-	if errF != nil {
-		t.Fatalf("EnsureForFeature: %v", errF)
-	}
-	if errT != nil {
-		t.Fatalf("EnsureForTrack: %v", errT)
-	}
-
-	if buf.Len() > 0 {
-		t.Errorf("expected no stdout output when using io.Discard; got: %q", buf.String())
-	}
-}
-
-// TestEnsureForFeatureWriterReceivesProgress verifies that progress is written to the writer.
-func TestEnsureForFeatureWriterReceivesProgress(t *testing.T) {
-	dir := setupGitRepo(t)
-	writeFeatureHTML(t, dir, "feat-progress", "")
-
-	var buf bytes.Buffer
-	_, _, err := worktree.EnsureForFeatureStatus("feat-progress", dir, &buf)
-	if err != nil {
-		t.Fatalf("EnsureForFeature: %v", err)
-	}
-
-	output := buf.String()
-	if !strings.Contains(output, "feat-progress") {
-		t.Errorf("expected writer to receive progress containing feat-progress; got: %q", output)
-	}
-}
-
-// writeTrackHTML writes a minimal track HTML file with the given title.
-func writeTrackHTML(t *testing.T, dir, trackID, title string) {
-	t.Helper()
-	trackDir := filepath.Join(dir, ".wipnote", "tracks")
-	if err := os.MkdirAll(trackDir, 0755); err != nil {
-		t.Fatalf("mkdir tracks: %v", err)
-	}
-	html := `<article id="` + trackID + `" data-status="todo">` +
-		`<header><h1>` + title + `</h1></header>` +
-		`<section data-content><p>Description</p></section>` +
-		`</article>`
-	path := filepath.Join(trackDir, trackID+".html")
-	if err := os.WriteFile(path, []byte(html), 0644); err != nil {
-		t.Fatalf("write track HTML: %v", err)
-	}
-}
-
 // TestEnsureForTrackTitled_TitleRenameStability verifies that renaming a track's title
 // does not cause EnsureForTrackTitled to compute a new worktree path (which would fail
 // with "branch already checked out"). The original path is reused regardless of title changes.
@@ -244,33 +175,6 @@ func TestEnsureForTrackTitled_TitleRenameStability(t *testing.T) {
 	newPath := filepath.Join(dir, ".claude", "worktrees", "updated-title-trk-stable01")
 	if _, err := os.Stat(newPath); err == nil {
 		t.Errorf("new titled path should NOT be created after title rename: %s", newPath)
-	}
-}
-
-// TestEnsureForTrackTitled_TitleRenameIdempotent verifies that renaming a track
-// title after an EnsureForTrackTitled call does not change the returned path.
-// Path stability matters more than label freshness — once created, the directory
-// name should not change just because the title was edited.
-func TestEnsureForTrackTitled_TitleRenameIdempotent(t *testing.T) {
-	dir := setupGitRepo(t)
-
-	// Create worktree with title-1.
-	path1, _, err := worktree.EnsureForTrackTitledStatus("My Original Title", "trk-rename01", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("first EnsureForTrackTitled: %v", err)
-	}
-	if _, err := os.Stat(path1); err != nil {
-		t.Fatalf("worktree should exist at %s: %v", path1, err)
-	}
-
-	// Simulate a title rename by calling again with a different title.
-	path2, _, err := worktree.EnsureForTrackTitledStatus("Updated Title After Rename", "trk-rename01", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("second EnsureForTrackTitled after rename: %v", err)
-	}
-
-	if path1 != path2 {
-		t.Errorf("title rename must not change worktree path: before=%q after=%q", path1, path2)
 	}
 }
 

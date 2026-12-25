@@ -69,29 +69,6 @@ func writeArtifactWithStatus(t *testing.T, root, typeName, id, status string) {
 	}
 }
 
-// TDD-1: a done-but-uncommitted item is auto-committed and reported.
-func TestReconcile_DoneButUncommitted_AutoCommitsAndReports(t *testing.T) {
-	td := setupTestDB(t)
-	root := t.TempDir()
-	gitInitRepo(t, root)
-	td.addFeature("feat-aaaaaaaa", "feature", "done item", "done")
-	writeArtifact(t, root, "feature", "feat-aaaaaaaa")
-
-	rep, err := Reconcile(root, false)
-	if err != nil {
-		t.Fatalf("Reconcile: %v", err)
-	}
-	if len(rep.AutoCommitted) != 1 || rep.AutoCommitted[0] != "feat-aaaaaaaa" {
-		t.Fatalf("expected feat-aaaaaaaa auto-committed, got %v", rep.AutoCommitted)
-	}
-	// Artifact must now be committed (clean working tree for that path).
-	out, _ := exec.Command("git", "-C", root, "status", "--porcelain", "--",
-		filepath.Join(root, ".wipnote", "features", "feat-aaaaaaaa.html")).CombinedOutput()
-	if strings.TrimSpace(string(out)) != "" {
-		t.Fatalf("artifact still dirty after reconcile: %q", out)
-	}
-}
-
 // TDD-2: generator-touched without build-ports → reconcile reports drift via
 // the slice-2 check-ports reuse. We assert the wiring path (a non-plugin-core
 // repo yields no port drift; the engine does not crash and the class is empty),

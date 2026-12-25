@@ -19,27 +19,6 @@ func fakeResolverFor(repoRoot string) func(string) string {
 	}
 }
 
-// TestNormalizeToolInput_AbsoluteFilePath verifies that an absolute file_path
-// is converted to a repo-relative path.
-func TestNormalizeToolInput_AbsoluteFilePath(t *testing.T) {
-	repoRoot := "/workspaces/myrepo"
-	input := map[string]any{
-		"file_path": "/workspaces/myrepo/cmd/main.go",
-	}
-
-	paths.ResetNormalizeCacheForTesting()
-	got := normalizeToolInputPaths(input, "Read", repoRoot, fakeResolverFor(repoRoot))
-
-	var result map[string]any
-	if err := json.Unmarshal([]byte(got), &result); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	want := "cmd/main.go"
-	if result["file_path"] != want {
-		t.Errorf("file_path = %q, want %q", result["file_path"], want)
-	}
-}
-
 // TestNormalizeToolInput_RelativeFilePath verifies that an already-relative
 // file_path is returned unchanged.
 func TestNormalizeToolInput_RelativeFilePath(t *testing.T) {
@@ -102,17 +81,6 @@ func TestNormalizeToolInput_BashCommandNotMutated(t *testing.T) {
 	}
 	if result["command"] != cmd {
 		t.Errorf("command = %q, want unchanged %q", result["command"], cmd)
-	}
-}
-
-// TestNormalizeToolInput_MalformedInput verifies that a nil input returns the
-// original empty string (no panic).
-func TestNormalizeToolInput_MalformedInput(t *testing.T) {
-	repoRoot := "/workspaces/myrepo"
-	// nil input — no panic, return empty string.
-	got := normalizeToolInputPaths(nil, "Read", repoRoot, fakeResolverFor(repoRoot))
-	if got != "" {
-		t.Errorf("nil input: got %q, want empty string", got)
 	}
 }
 

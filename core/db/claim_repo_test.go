@@ -2,7 +2,6 @@ package db_test
 
 import (
 	"database/sql"
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -152,18 +151,6 @@ func TestListActiveClaimsBySession(t *testing.T) {
 	if len(claims) != 1 {
 		t.Errorf("count after release: got %d, want 1", len(claims))
 	}
-}
-
-// unmarshalWriteScope is a test helper that unmarshals the write_scope JSON of a claim.
-func unmarshalWriteScope(t *testing.T, raw json.RawMessage) models.WriteScope {
-	t.Helper()
-	var scope models.WriteScope
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &scope); err != nil {
-			t.Fatalf("unmarshal write_scope: %v (raw: %s)", err, string(raw))
-		}
-	}
-	return scope
 }
 
 func TestListClaims(t *testing.T) {

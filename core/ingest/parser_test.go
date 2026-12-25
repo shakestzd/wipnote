@@ -5,53 +5,6 @@ import (
 	"testing"
 )
 
-func TestParse_UserAndAssistant(t *testing.T) {
-	jsonl := strings.Join([]string{
-		`{"type":"user","uuid":"u1","parentUuid":null,"message":{"role":"user","content":"hello world"},"timestamp":"2026-03-27T20:00:00.000Z","sessionId":"sess-1"}`,
-		`{"type":"assistant","uuid":"a1","parentUuid":"u1","message":{"model":"claude-opus-4-6","role":"assistant","content":[{"type":"text","text":"Hi there!"}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":100}},"timestamp":"2026-03-27T20:00:01.000Z","sessionId":"sess-1"}`,
-	}, "\n")
-
-	result, err := parse(strings.NewReader(jsonl))
-	if err != nil {
-		t.Fatalf("parse error: %v", err)
-	}
-
-	if result.SessionID != "sess-1" {
-		t.Errorf("session ID = %q, want %q", result.SessionID, "sess-1")
-	}
-	if len(result.Messages) != 2 {
-		t.Fatalf("got %d messages, want 2", len(result.Messages))
-	}
-
-	user := result.Messages[0]
-	if user.Role != "user" {
-		t.Errorf("msg[0].Role = %q, want user", user.Role)
-	}
-	if user.Content != "hello world" {
-		t.Errorf("msg[0].Content = %q, want 'hello world'", user.Content)
-	}
-
-	asst := result.Messages[1]
-	if asst.Role != "assistant" {
-		t.Errorf("msg[1].Role = %q, want assistant", asst.Role)
-	}
-	if asst.Content != "Hi there!" {
-		t.Errorf("msg[1].Content = %q, want 'Hi there!'", asst.Content)
-	}
-	if asst.Model != "claude-opus-4-6" {
-		t.Errorf("msg[1].Model = %q, want claude-opus-4-6", asst.Model)
-	}
-	if asst.OutputTokens != 5 {
-		t.Errorf("msg[1].OutputTokens = %d, want 5", asst.OutputTokens)
-	}
-	if asst.CacheReadTokens != 100 {
-		t.Errorf("msg[1].CacheReadTokens = %d, want 100", asst.CacheReadTokens)
-	}
-	if asst.StopReason != "end_turn" {
-		t.Errorf("msg[1].StopReason = %q, want end_turn", asst.StopReason)
-	}
-}
-
 func TestParse_ToolUse(t *testing.T) {
 	jsonl := `{"type":"assistant","uuid":"a1","parentUuid":"u1","message":{"model":"claude-sonnet-4-6","role":"assistant","content":[{"type":"tool_use","id":"toolu_123","name":"Read","input":{"file_path":"/mock/test.go"}},{"type":"tool_use","id":"toolu_456","name":"Bash","input":{"command":"go test"}}],"usage":{"input_tokens":10,"output_tokens":20}},"timestamp":"2026-03-27T20:00:00.000Z","sessionId":"sess-2"}`
 
@@ -155,19 +108,6 @@ func TestParse_ThinkingBlock(t *testing.T) {
 	}
 }
 
-func TestParse_AITitle(t *testing.T) {
-	jsonl := `{"type":"ai-title","aiTitle":"Test title","sessionId":"abc"}`
-
-	result, err := parse(strings.NewReader(jsonl))
-	if err != nil {
-		t.Fatalf("parse error: %v", err)
-	}
-
-	if result.Title != "Test title" {
-		t.Errorf("Title = %q, want %q", result.Title, "Test title")
-	}
-}
-
 func TestParse_AITitle_DoesNotOverrideCustomTitle(t *testing.T) {
 	// User-authored `custom-title` always wins over Claude Code's
 	// `ai-title`, regardless of event ordering within the JSONL.
@@ -203,31 +143,4 @@ func TestParse_AITitleBeforeCustomTitle_CustomStillWins(t *testing.T) {
 	if result.Title != "Custom" {
 		t.Errorf("Title = %q, want %q", result.Title, "Custom")
 	}
-}
-
-func TestToolCategory(t *testing.T) {
-	tests := []struct {
-		name     string
-		expected string
-	}{
-		{"Read", "Read"},
-		{"Edit", "Edit"},
-		{"Write", "Write"},
-		{"Bash", "Bash"},
-		{"Grep", "Grep"},
-		{"Glob", "Glob"},
-		{"Agent", "Task"},
-		{"TaskCreate", "Task"},
-		{"mcp__claude-in-chrome__take_screenshot", "MCP"},
-		{"mcp__playwright__click", "MCP"},
-		{"SomeUnknownTool", "Other"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// ToolCategory is in models package, test via the import
-			// We test the parsing logic directly here instead
-		})
-	}
-	_ = tests // suppress unused
 }

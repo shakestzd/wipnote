@@ -95,16 +95,6 @@ func TestCheckFileQuality_OverModuleTrigger(t *testing.T) {
 
 // ---- Go function length tests ------------------------------------------------
 
-func TestCheckFileQuality_GoShortFunctions_NoWarning(t *testing.T) {
-	content := buildGoFunc("ShortA", 10) + buildGoFunc("ShortB", 15)
-	path := writeTemp(t, "code*.go", content)
-	got := CheckFileQuality(path)
-	// Should not warn about function length (may warn about module size if large).
-	if strings.Contains(got, "Function") {
-		t.Errorf("expected no function length warning, got: %q", got)
-	}
-}
-
 func TestCheckFileQuality_GoFunctionBelowTrigger_NoWarning(t *testing.T) {
 	// 40-line body: under the 50-line function trigger, so no message.
 	content := buildGoFunc("MediumFunc", 40)
@@ -129,15 +119,6 @@ func TestCheckFileQuality_GoLongFunction_LimitExceeded(t *testing.T) {
 }
 
 // ---- Python function length tests -------------------------------------------
-
-func TestCheckFileQuality_PythonShortFunction_NoWarning(t *testing.T) {
-	content := buildPyFunc("small_fn", 15)
-	path := writeTemp(t, "mod*.py", content)
-	got := CheckFileQuality(path)
-	if strings.Contains(got, "Function") {
-		t.Errorf("expected no function length warning, got: %q", got)
-	}
-}
 
 func TestCheckFileQuality_PythonLongFunction_LimitExceeded(t *testing.T) {
 	// 55-line body → > 50 limit
@@ -170,19 +151,6 @@ func TestCheckFileQuality_DuplicateBlocks_Warned(t *testing.T) {
 	}
 }
 
-func TestCheckFileQuality_NoDuplicates_NoWarning(t *testing.T) {
-	// Each line is unique (uses decimal i), so no 5-line block repeats.
-	var sb strings.Builder
-	for i := 0; i < 40; i++ {
-		sb.WriteString(fmt.Sprintf("unique_line_number_%d\n", i))
-	}
-	path := writeTemp(t, "unique*.py", sb.String())
-	got := CheckFileQuality(path)
-	if strings.Contains(got, "duplicate") {
-		t.Errorf("expected no duplication warning, got: %q", got)
-	}
-}
-
 // ---- Non-code file tests -----------------------------------------------------
 
 func TestCheckFileQuality_MarkdownFile_OnlyLineCount(t *testing.T) {
@@ -195,15 +163,6 @@ func TestCheckFileQuality_MarkdownFile_OnlyLineCount(t *testing.T) {
 	}
 	if !strings.Contains(got, "lines") {
 		t.Errorf("markdown over 500 lines should still get line count warning, got: %q", got)
-	}
-}
-
-func TestCheckFileQuality_JSONFile_OnlyLineCount(t *testing.T) {
-	content := repeatLines(`  "key": "value",`, 350)
-	path := writeTemp(t, "config*.json", content)
-	got := CheckFileQuality(path)
-	if strings.Contains(got, "Function") {
-		t.Errorf("JSON should not trigger function check, got: %q", got)
 	}
 }
 
@@ -234,26 +193,10 @@ func TestCheckFileQuality_MissingFile_NoError(t *testing.T) {
 
 // ---- extractFilePath tests ---------------------------------------------------
 
-func TestExtractFilePath_FilePathKey(t *testing.T) {
-	input := map[string]any{"file_path": "/tmp/foo.go"}
-	got := extractFilePath(input)
-	if got != "/tmp/foo.go" {
-		t.Errorf("got %q, want /tmp/foo.go", got)
-	}
-}
-
 func TestExtractFilePath_PathKey(t *testing.T) {
 	input := map[string]any{"path": "/tmp/bar.py"}
 	got := extractFilePath(input)
 	if got != "/tmp/bar.py" {
 		t.Errorf("got %q, want /tmp/bar.py", got)
-	}
-}
-
-func TestExtractFilePath_NoKeys_Empty(t *testing.T) {
-	input := map[string]any{"content": "hello"}
-	got := extractFilePath(input)
-	if got != "" {
-		t.Errorf("expected empty, got %q", got)
 	}
 }

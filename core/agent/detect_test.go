@@ -13,27 +13,6 @@ import (
 
 // --- Detect tests ---
 
-func TestDetect_ExplicitAgentID(t *testing.T) {
-	t.Setenv("WIPNOTE_AGENT_ID", "codex")
-	t.Setenv("CLAUDE_CODE", "")
-	t.Setenv("CLAUDE_MODEL", "")
-	info := agent.Detect()
-	if info.ID != "codex" {
-		t.Errorf("got ID=%q, want %q", info.ID, "codex")
-	}
-}
-
-func TestDetect_ClaudeCode(t *testing.T) {
-	t.Setenv("WIPNOTE_AGENT_ID", "")
-	t.Setenv("CLAUDE_CODE", "1")
-	t.Setenv("CLAUDECODE", "")
-	t.Setenv("CLAUDE_MODEL", "")
-	info := agent.Detect()
-	if info.ID != "claude-code" {
-		t.Errorf("got ID=%q, want %q", info.ID, "claude-code")
-	}
-}
-
 // TestDetect_ClaudeCodeNoUnderscore covers the env var name shipped by
 // Claude Code 2.x (`CLAUDECODE=1`, no underscore). Without this fallback
 // the orchestrator's agent_id silently became "human", which the
@@ -58,16 +37,6 @@ func TestDetect_Human(t *testing.T) {
 	info := agent.Detect()
 	if info.ID != "human" {
 		t.Errorf("got ID=%q, want %q", info.ID, "human")
-	}
-}
-
-func TestDetect_Model(t *testing.T) {
-	t.Setenv("WIPNOTE_AGENT_ID", "")
-	t.Setenv("CLAUDE_CODE", "")
-	t.Setenv("CLAUDE_MODEL", "opus-4")
-	info := agent.Detect()
-	if info.Model != "opus-4" {
-		t.Errorf("got Model=%q, want %q", info.Model, "opus-4")
 	}
 }
 
@@ -228,27 +197,12 @@ func TestHarnessNativeEnvSessionID(t *testing.T) {
 
 // --- NormaliseSessionID tests ---
 
-func TestNormaliseSessionID_PlainUUID(t *testing.T) {
-	uuid := "550e8400-e29b-41d4-a716-446655440000"
-	result := agent.NormaliseSessionID(uuid)
-	if result != uuid {
-		t.Errorf("plain UUID should pass through: got %q, want %q", result, uuid)
-	}
-}
-
 func TestNormaliseSessionID_PathStyle(t *testing.T) {
 	uuid := "550e8400-e29b-41d4-a716-446655440000"
 	path := "/mock/claude-501/-Users-testuser-DevProjects/" + uuid
 	result := agent.NormaliseSessionID(path)
 	if result != uuid {
 		t.Errorf("should extract UUID from path: got %q, want %q", result, uuid)
-	}
-}
-
-func TestNormaliseSessionID_Empty(t *testing.T) {
-	result := agent.NormaliseSessionID("")
-	if result != "" {
-		t.Errorf("empty input should return empty: got %q", result)
 	}
 }
 

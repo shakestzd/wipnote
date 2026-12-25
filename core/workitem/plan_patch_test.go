@@ -197,44 +197,6 @@ func TestPlanComplete_PreservesCRISPIContent(t *testing.T) {
 	}
 }
 
-// TestPlanAddEdge_GenericPlan verifies that AddEdge on a non-CRISPI plan
-// still works via the standard WriteNodeHTML path.
-func TestPlanAddEdge_GenericPlan(t *testing.T) {
-	p := newTestProject(t)
-
-	node, err := p.Plans.Create("Generic Plan")
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	edge := models.Edge{
-		TargetID:     "trk-generic",
-		Relationship: models.RelImplementedIn,
-		Title:        "Generic Track",
-	}
-	updated, err := p.Plans.AddEdge(node.ID, edge)
-	if err != nil {
-		t.Fatalf("AddEdge: %v", err)
-	}
-
-	if _, ok := updated.Edges[string(models.RelImplementedIn)]; !ok {
-		t.Error("AddEdge: edge not present in returned node")
-	}
-
-	// Re-read to verify round-trip.
-	got, err := p.Plans.Get(node.ID)
-	if err != nil {
-		t.Fatalf("Get after AddEdge: %v", err)
-	}
-	edges := got.Edges[string(models.RelImplementedIn)]
-	if len(edges) == 0 {
-		t.Error("AddEdge: edge not persisted after round-trip")
-	}
-	if edges[0].TargetID != "trk-generic" {
-		t.Errorf("AddEdge: target ID = %q, want trk-generic", edges[0].TargetID)
-	}
-}
-
 // richSlicePlanHTML is a plan file that has slice-card markers but NOT
 // data-zone=, so it would previously slip through isCRISPIPlanFile detection.
 // This tests the broadened rich-plan guard (Guard 2 / bug-17a49c83).

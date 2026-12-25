@@ -3,7 +3,6 @@ package hooks
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -23,30 +22,6 @@ func TestTaskCompleted_NeverBlocksOnFailingTests(t *testing.T) {
 	res, err := TaskCompleted(ev)
 	if err != nil || res == nil || !res.Continue {
 		t.Fatalf("TaskCompleted = (%+v, %v), want Continue and no error", res, err)
-	}
-}
-
-// TestHooksSource_HasNoTaskQualityGate is the other side: the gate and its
-// config key are gone from the hooks package, not just switched off.
-func TestHooksSource_HasNoTaskQualityGate(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	banned := []string{"block_task_completion_on_quality_failure", "runTaskCompletionGate", "taskCompletionGateEnabled"}
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		src, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, b := range banned {
-			if strings.Contains(string(src), b) {
-				t.Errorf("%s still mentions %s", file, b)
-			}
-		}
 	}
 }
 

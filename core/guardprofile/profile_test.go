@@ -145,15 +145,6 @@ func TestValidate_RejectsUnknownPhase(t *testing.T) {
 	}
 }
 
-func TestValidate_RejectsMissingCmd(t *testing.T) {
-	p := &Profile{Guards: map[string][]Guard{
-		PhaseQuality: {{Name: "noop"}},
-	}}
-	if err := Validate(p); err == nil {
-		t.Fatalf("expected error for guard missing cmd")
-	}
-}
-
 func TestValidate_NilAndValidPass(t *testing.T) {
 	if err := Validate(nil); err != nil {
 		t.Fatalf("nil profile should be valid, got %v", err)

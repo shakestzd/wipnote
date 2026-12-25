@@ -127,38 +127,6 @@ func TestRepairGitdirUnrecognizedFormat(t *testing.T) {
 	}
 }
 
-// TestRepairGitdirFromRepoRoot verifies the convenience wrapper that derives
-// mainGitDir from the repo root.
-func TestRepairGitdirFromRepoRoot(t *testing.T) {
-	dir := setupGitRepo(t)
-
-	worktreePath, _, err := worktree.EnsureForTrackStatus("trk-repair333", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("EnsureForTrack: %v", err)
-	}
-
-	// Overwrite with a stale path.
-	gitFile := filepath.Join(worktreePath, ".git")
-	if err := os.WriteFile(gitFile, []byte("gitdir: /old/machine/path/.git/worktrees/trk-repair333\n"), 0644); err != nil {
-		t.Fatalf("overwrite .git: %v", err)
-	}
-
-	if err := worktree.RepairGitdirFromRepoRoot(worktreePath, dir); err != nil {
-		t.Fatalf("RepairGitdirFromRepoRoot: %v", err)
-	}
-
-	content, err := os.ReadFile(gitFile)
-	if err != nil {
-		t.Fatalf("read .git after repair: %v", err)
-	}
-
-	line := strings.TrimSpace(string(content))
-	repairedGitdir := strings.TrimPrefix(line, "gitdir: ")
-	if _, err := os.Stat(repairedGitdir); err != nil {
-		t.Errorf("repaired gitdir %q does not exist: %v", repairedGitdir, err)
-	}
-}
-
 // TestRepairGitdirBasenameCollision guards against the bug where repair
 // derives the admin-dir name from filepath.Base(worktreePath) instead of the
 // existing gitdir pointer. Two worktrees can share a basename (git
@@ -222,5 +190,37 @@ func TestRepairGitdirBasenameCollision(t *testing.T) {
 	if string(got2) != want2 {
 		t.Errorf("wt2 repaired to %q, want %q — "+
 			"basename-collision regression (review comment on PR #54)", got2, want2)
+	}
+}
+
+// TestRepairGitdirFromRepoRoot verifies the convenience wrapper that derives
+// mainGitDir from the repo root.
+func TestRepairGitdirFromRepoRoot(t *testing.T) {
+	dir := setupGitRepo(t)
+
+	worktreePath, _, err := worktree.EnsureForTrackStatus("trk-repair333", dir, io.Discard)
+	if err != nil {
+		t.Fatalf("EnsureForTrack: %v", err)
+	}
+
+	// Overwrite with a stale path.
+	gitFile := filepath.Join(worktreePath, ".git")
+	if err := os.WriteFile(gitFile, []byte("gitdir: /old/machine/path/.git/worktrees/trk-repair333\n"), 0644); err != nil {
+		t.Fatalf("overwrite .git: %v", err)
+	}
+
+	if err := worktree.RepairGitdirFromRepoRoot(worktreePath, dir); err != nil {
+		t.Fatalf("RepairGitdirFromRepoRoot: %v", err)
+	}
+
+	content, err := os.ReadFile(gitFile)
+	if err != nil {
+		t.Fatalf("read .git after repair: %v", err)
+	}
+
+	line := strings.TrimSpace(string(content))
+	repairedGitdir := strings.TrimPrefix(line, "gitdir: ")
+	if _, err := os.Stat(repairedGitdir); err != nil {
+		t.Errorf("repaired gitdir %q does not exist: %v", repairedGitdir, err)
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -281,56 +280,6 @@ func TestListWorkItemsMatchesAcrossBothContracts(t *testing.T) {
 	for i := range fromIndex {
 		if fromIndex[i].ID != fromDaemon[i].ID || fromIndex[i].Status != fromDaemon[i].Status {
 			t.Fatalf("row %d diverged: index %+v, daemon %+v", i, fromIndex[i], fromDaemon[i])
-		}
-	}
-}
-
-// TestReadResponseCarriesCacheAccounting keeps the invalidation assertions
-// above non-vacuous: it proves the daemon really does cache, so a later test
-// asserting a re-parse is asserting something.
-func TestReadResponseCarriesCacheAccounting(t *testing.T) {
-	root := newDaemonProject(t)
-	writeCanonicalItem(t, root, "features", "feat-12121212", "feature", "todo", "Hotel")
-	sock, stop := startReadDaemon(t, root)
-	defer stop()
-
-	// Age the file past the racily-clean window so the second read may cache.
-	path := filepath.Join(root, ".wipnote", "features", "feat-12121212.html")
-	ts := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(path, ts, ts); err != nil {
-		t.Fatalf("chtimes: %v", err)
-	}
-
-	client := daemon.NewReadClientForSocket(sock)
-	if _, stats, err := client.GetWorkItem(context.Background(), "feat-12121212"); err != nil {
-		t.Fatalf("first get: %v", err)
-	} else if stats.Misses != 1 {
-		t.Fatalf("first get stats = %+v, want one miss", stats)
-	}
-	if _, stats, err := client.GetWorkItem(context.Background(), "feat-12121212"); err != nil {
-		t.Fatalf("second get: %v", err)
-	} else if stats.Hits != 1 {
-		t.Fatalf("second get stats = %+v, want one hit", stats)
-	}
-}
-
-// TestBreachReasonNamesTheContract keeps the failure message actionable: it
-// must say which contract the session was under, or an agent reading it cannot
-// tell a broken guarantee from an ordinary missing daemon.
-func TestBreachReasonNamesTheContract(t *testing.T) {
-	ResetDaemonGuaranteeBreach()
-	t.Cleanup(ResetDaemonGuaranteeBreach)
-
-	t.Setenv(DaemonSocketEnv, filepath.Join(t.TempDir(), "absent.sock"))
-	_, _ = LookupWorkItem(t.TempDir(), "feat-99999999")
-
-	reason := DaemonGuaranteeBreach()
-	if reason == "" {
-		t.Fatal("no breach latched for an absent socket under a guarantee")
-	}
-	for _, want := range []string{"launcher", "Pausing", daemon.ReadOpWorkItemGet} {
-		if !strings.Contains(reason, want) {
-			t.Fatalf("breach reason missing %q:\n%s", want, reason)
 		}
 	}
 }

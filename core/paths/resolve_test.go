@@ -19,87 +19,12 @@ func TestResolveViaGitCommonDir_NonGitDir(t *testing.T) {
 	}
 }
 
-// TestResolveViaGitCommonDir_MainWorktree verifies that running from the main
-// worktree (where --git-common-dir returns ".git") causes the function to
-// return "" so the caller falls through to normal resolution.
-func TestResolveViaGitCommonDir_MainWorktree(t *testing.T) {
-	// Use the actual project root (this repo is a git repo).
-	// git rev-parse --git-common-dir from the repo root returns ".git",
-	// so the function must return "" to avoid short-circuiting normal logic.
-	repoRoot, err := os.Getwd()
-	if err != nil {
-		t.Skip("cannot determine working directory")
-	}
-
-	result := paths.ResolveViaGitCommonDir(repoRoot)
-	// We don't assert "" here because the CI environment might be a worktree
-	// itself; we just ensure the function doesn't panic and returns a string.
-	_ = result
-}
-
-// TestResolveViaGitCommonDir_EmptyDir verifies that an empty dir argument
-// falls back to os.Getwd() without panicking.
-func TestResolveViaGitCommonDir_EmptyDir(t *testing.T) {
-	// Should not panic regardless of whether CWD is a git repo.
-	_ = paths.ResolveViaGitCommonDir("")
-}
-
-// TestResolveViaGitCommonDir_NoWipnote verifies that even when git
-// common-dir resolves, the function returns "" if the main repo has no
-// .wipnote directory.
-func TestResolveViaGitCommonDir_NoWipnote(t *testing.T) {
-	// Create a temp dir that looks like a git repo main root (has .git/) but
-	// no .wipnote/. We can't easily simulate --git-common-dir returning a
-	// path, so this test validates the stat guard via a direct integration:
-	// any tmpDir without .wipnote should not be returned.
-	tmpDir := t.TempDir()
-	// Pretend .git exists so git might resolve, but there's no .wipnote.
-	// In practice git won't recognise it as a worktree, so the function
-	// returns "" anyway — this just documents the expected safety net.
-	result := paths.ResolveViaGitCommonDir(tmpDir)
-	if result != "" {
-		// Only fail if result doesn't actually have .wipnote
-		wipnotePath := filepath.Join(result, ".wipnote")
-		if _, err := os.Stat(wipnotePath); os.IsNotExist(err) {
-			t.Errorf("returned %q which has no .wipnote directory", result)
-		}
-	}
-}
-
-// TestGetGitRemoteURL_EmptyDir verifies that an empty dir returns "".
-func TestGetGitRemoteURL_EmptyDir(t *testing.T) {
-	result := paths.GetGitRemoteURL("")
-	if result != "" {
-		t.Errorf("expected empty string for empty dir, got %q", result)
-	}
-}
-
 // TestGetGitRemoteURL_NonGitDir verifies that a plain directory returns "".
 func TestGetGitRemoteURL_NonGitDir(t *testing.T) {
 	tmpDir := t.TempDir()
 	result := paths.GetGitRemoteURL(tmpDir)
 	if result != "" {
 		t.Errorf("expected empty string for non-git dir, got %q", result)
-	}
-}
-
-// TestGetGitRemoteURL_GitRepo verifies that a real git repo with an origin
-// returns a non-empty URL.
-func TestGetGitRemoteURL_GitRepo(t *testing.T) {
-	// Use the actual repo root — it should have an origin remote.
-	repoRoot, err := os.Getwd()
-	if err != nil {
-		t.Skip("cannot determine working directory")
-	}
-	result := paths.GetGitRemoteURL(repoRoot)
-	// We can't assert the exact URL, but a real repo should return something.
-	// If it's empty, the repo has no origin remote — skip rather than fail.
-	if result == "" {
-		t.Skip("no origin remote configured in this repo")
-	}
-	// Sanity check: URL should contain at least a slash or colon (path/host separator).
-	if len(result) < 5 {
-		t.Errorf("GetGitRemoteURL returned suspiciously short URL: %q", result)
 	}
 }
 

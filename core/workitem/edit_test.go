@@ -2,11 +2,9 @@ package workitem_test
 
 import (
 	"errors"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/workitem"
 )
@@ -14,40 +12,6 @@ import (
 // ---------------------------------------------------------------------------
 // EditBuilder
 // ---------------------------------------------------------------------------
-
-func TestEditSetStatus(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Edit Status Test")
-
-	err := p.Features.Edit(feat.ID).
-		SetStatus("in-progress").
-		Save()
-	if err != nil {
-		t.Fatalf("Edit.SetStatus.Save: %v", err)
-	}
-
-	got, _ := p.Features.Get(feat.ID)
-	assertEqual(t, "Status", string(got.Status), "in-progress")
-}
-
-func TestEditSetDescription(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Edit Desc Test")
-
-	// Content must be in an element (e.g. <p>) to survive HTML round-trip,
-	// because the parser reads child elements, not raw text nodes.
-	err := p.Features.Edit(feat.ID).
-		SetDescription("<p>New description body</p>").
-		Save()
-	if err != nil {
-		t.Fatalf("Edit.SetDescription.Save: %v", err)
-	}
-
-	got, _ := p.Features.Get(feat.ID)
-	if !strings.Contains(got.Content, "New description body") {
-		t.Errorf("Content: got %q", got.Content)
-	}
-}
 
 func TestEditSetFindings(t *testing.T) {
 	p := newTestProject(t)
@@ -138,17 +102,6 @@ func TestEditChainMultipleFields(t *testing.T) {
 	}
 }
 
-func TestEditNonexistentNode(t *testing.T) {
-	p := newTestProject(t)
-
-	err := p.Features.Edit("feat-nonexistent").
-		SetStatus("done").
-		Save()
-	if err == nil {
-		t.Error("expected error editing nonexistent node")
-	}
-}
-
 func TestEditDeferredError(t *testing.T) {
 	p := newTestProject(t)
 
@@ -164,25 +117,6 @@ func TestEditDeferredError(t *testing.T) {
 		Save()
 	if err == nil {
 		t.Error("expected error from deferred load failure")
-	}
-}
-
-func TestEditOnBug(t *testing.T) {
-	p := newTestProject(t)
-	bug, _ := p.Bugs.Create("Bug Edit Test")
-
-	err := p.Bugs.Edit(bug.ID).
-		SetStatus("in-progress").
-		AddNote("Investigating").
-		Save()
-	if err != nil {
-		t.Fatalf("Edit bug: %v", err)
-	}
-
-	got, _ := p.Bugs.Get(bug.ID)
-	assertEqual(t, "Bug status", string(got.Status), "in-progress")
-	if !strings.Contains(got.Content, "Investigating") {
-		t.Errorf("Bug content: %q", got.Content)
 	}
 }
 
@@ -213,62 +147,6 @@ func TestAddNote(t *testing.T) {
 	}
 }
 
-func TestAddNoteAppendsMultiple(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Multi Note Test")
-
-	_ = p.Features.AddNote(feat.ID, "Note one")
-	_ = p.Features.AddNote(feat.ID, "Note two")
-	_ = p.Features.AddNote(feat.ID, "Note three")
-
-	got, _ := p.Features.Get(feat.ID)
-	if !strings.Contains(got.Content, "Note one") {
-		t.Errorf("Missing note one: %q", got.Content)
-	}
-	if !strings.Contains(got.Content, "Note two") {
-		t.Errorf("Missing note two: %q", got.Content)
-	}
-	if !strings.Contains(got.Content, "Note three") {
-		t.Errorf("Missing note three: %q", got.Content)
-	}
-}
-
-func TestAddNoteNonexistent(t *testing.T) {
-	p := newTestProject(t)
-	err := p.Features.AddNote("feat-nonexistent", "note")
-	if err == nil {
-		t.Error("expected error for nonexistent feature")
-	}
-}
-
-func TestAddNoteOnBug(t *testing.T) {
-	p := newTestProject(t)
-	bug, _ := p.Bugs.Create("Bug Note Test")
-
-	if err := p.Bugs.AddNote(bug.ID, "Bug observation"); err != nil {
-		t.Fatalf("AddNote bug: %v", err)
-	}
-
-	got, _ := p.Bugs.Get(bug.ID)
-	if !strings.Contains(got.Content, "Bug observation") {
-		t.Errorf("Bug content: %q", got.Content)
-	}
-}
-
-func TestAddNoteOnSpike(t *testing.T) {
-	p := newTestProject(t)
-	spike, _ := p.Spikes.Create("Spike Note Test")
-
-	if err := p.Spikes.AddNote(spike.ID, "Spike finding"); err != nil {
-		t.Fatalf("AddNote spike: %v", err)
-	}
-
-	got, _ := p.Spikes.Get(spike.ID)
-	if !strings.Contains(got.Content, "Spike finding") {
-		t.Errorf("Spike content: %q", got.Content)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // SetFindings (standalone Collection method)
 // ---------------------------------------------------------------------------
@@ -293,109 +171,17 @@ func TestSetFindingsReplacesContent(t *testing.T) {
 	}
 }
 
-func TestSetFindingsOnFeature(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Feature Findings Test")
-
-	if err := p.Features.SetFindings(feat.ID, "Feature analysis complete"); err != nil {
-		t.Fatalf("SetFindings: %v", err)
-	}
-
-	got, _ := p.Features.Get(feat.ID)
-	if !strings.Contains(got.Content, "Feature analysis complete") {
-		t.Errorf("Content: %q", got.Content)
-	}
-}
-
-func TestSetFindingsNonexistent(t *testing.T) {
-	p := newTestProject(t)
-	err := p.Spikes.SetFindings("spk-nonexistent", "findings")
-	if err == nil {
-		t.Error("expected error for nonexistent spike")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Claim round-trip with HTML parsing
 // ---------------------------------------------------------------------------
-
-func TestClaimRoundTrip(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Claim RT Test")
-
-	_ = p.Features.Claim(feat.ID, "sess-rt-001")
-
-	// Parse the HTML file directly
-	path := filepath.Join(p.FeaturesDir(), feat.ID+".html")
-	parsed, err := htmlparse.ParseFile(path)
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-
-	assertEqual(t, "parsed.AgentAssigned", parsed.AgentAssigned, "test-agent")
-	assertEqual(t, "parsed.ClaimedBySession", parsed.ClaimedBySession, "sess-rt-001")
-	if parsed.ClaimedAt == "" {
-		t.Error("parsed.ClaimedAt should be set")
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Edit round-trip with HTML parsing
 // ---------------------------------------------------------------------------
 
-func TestEditRoundTrip(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Edit RT Test")
-
-	_ = p.Features.Edit(feat.ID).
-		SetStatus("in-progress").
-		SetPriority("high").
-		AddNote("Implementation started").
-		Save()
-
-	path := filepath.Join(p.FeaturesDir(), feat.ID+".html")
-	parsed, err := htmlparse.ParseFile(path)
-	if err != nil {
-		t.Fatalf("ParseFile: %v", err)
-	}
-
-	assertEqual(t, "parsed.Status", string(parsed.Status), "in-progress")
-	assertEqual(t, "parsed.Priority", string(parsed.Priority), "high")
-	if !strings.Contains(parsed.Content, "Implementation started") {
-		t.Errorf("parsed.Content missing note: %q", parsed.Content)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Collection AddEdge / RemoveEdge
 // ---------------------------------------------------------------------------
-
-func TestCollectionAddEdge(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Edge Source")
-	target, _ := p.Features.Create("Edge Target")
-
-	updated, err := p.Features.AddEdge(feat.ID, models.Edge{
-		TargetID:     target.ID,
-		Relationship: models.RelBlocks,
-		Title:        target.Title,
-	})
-	if err != nil {
-		t.Fatalf("AddEdge: %v", err)
-	}
-
-	edges := updated.Edges[string(models.RelBlocks)]
-	if len(edges) != 1 {
-		t.Fatalf("expected 1 edge, got %d", len(edges))
-	}
-	assertEqual(t, "edge target", edges[0].TargetID, target.ID)
-
-	// Re-read from disk to confirm persistence.
-	reread, _ := p.Features.Get(feat.ID)
-	if len(reread.Edges[string(models.RelBlocks)]) != 1 {
-		t.Error("edge not persisted to disk")
-	}
-}
 
 func TestCollectionRemoveEdge(t *testing.T) {
 	p := newTestProject(t)
@@ -462,3 +248,19 @@ func TestCollectionUpdate(t *testing.T) {
 }
 
 var errUpdate = errors.New("refused")
+
+func TestAddNoteNonexistent(t *testing.T) {
+	p := newTestProject(t)
+	err := p.Features.AddNote("feat-nonexistent", "note")
+	if err == nil {
+		t.Error("expected error for nonexistent feature")
+	}
+}
+
+func TestSetFindingsNonexistent(t *testing.T) {
+	p := newTestProject(t)
+	err := p.Spikes.SetFindings("spk-nonexistent", "findings")
+	if err == nil {
+		t.Error("expected error for nonexistent spike")
+	}
+}

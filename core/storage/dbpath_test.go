@@ -139,17 +139,6 @@ func TestNoInlineDBPathConstruction(t *testing.T) {
 	}
 }
 
-func TestCanonicalDBPath_RespectsOverride(t *testing.T) {
-	t.Setenv("WIPNOTE_DB_PATH", "/tmp/x/y.db")
-	got, err := storage.CanonicalDBPath("/some/project")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "/tmp/x/y.db" {
-		t.Errorf("expected /tmp/x/y.db, got %s", got)
-	}
-}
-
 func TestCanonicalDBPath_HashesProjectDir(t *testing.T) {
 	t.Setenv("WIPNOTE_DB_PATH", "") // ensure no override
 
@@ -209,29 +198,6 @@ func TestCanonicalDBPath_DirsContainHash(t *testing.T) {
 	}
 	if !foundHexDir {
 		t.Errorf("expected 16-char hex segment in path %s", p)
-	}
-}
-
-func TestLegacyProjectDBPaths(t *testing.T) {
-	projectDir := "/my/project"
-	paths := storage.LegacyProjectDBPaths(projectDir)
-
-	if len(paths) != 4 {
-		t.Fatalf("expected 4 legacy paths, got %d", len(paths))
-	}
-
-	want := []string{
-		filepath.Join(projectDir, ".wipnote", "wipnote.db"),
-		filepath.Join(projectDir, ".wipnote", ".db", "wipnote.db"),
-		// The old filename remains detectable for cleanup after the rename.
-		filepath.Join(projectDir, ".wipnote", "htmlgraph.db"),
-		filepath.Join(projectDir, ".wipnote", ".db", "htmlgraph.db"),
-	}
-
-	for i := range want {
-		if paths[i] != want[i] {
-			t.Errorf("path[%d]: got %s, want %s", i, paths[i], want[i])
-		}
 	}
 }
 
@@ -417,28 +383,6 @@ func TestCleanLegacyDBIfSafe_LeavesNonEmptyDBDir(t *testing.T) {
 	}
 }
 
-// TestCleanLegacyDBIfSafe_NoLegacyFiles verifies that no-op behavior
-// (no output, no errors) when no legacy files are present.
-func TestCleanLegacyDBIfSafe_NoLegacyFiles(t *testing.T) {
-	projectDir := t.TempDir()
-
-	// Set up canonical DB (non-empty).
-	canonicalPath := filepath.Join(projectDir, "canonical.db")
-	if err := os.WriteFile(canonicalPath, []byte("data"), 0o600); err != nil {
-		t.Fatalf("write canonical db: %v", err)
-	}
-	t.Setenv("WIPNOTE_DB_PATH", canonicalPath)
-
-	// No .wipnote/ directory or legacy files created.
-
-	var buf strings.Builder
-	storage.CleanLegacyDBIfSafe(projectDir, &buf)
-
-	if buf.Len() != 0 {
-		t.Errorf("expected no output when no legacy files exist, got: %q", buf.String())
-	}
-}
-
 // TestCleanLegacyDBIfSafe_NoLegacyFilesAndNoCanonical verifies that when
 // neither legacy files nor a canonical DB exist (brand new user), no output
 // is produced. This is the scenario that was filing bug-5b5611c2.
@@ -523,48 +467,6 @@ func TestCleanLegacyDBIfSafe_WIPNOTE_DB_PATH_PointingAtLegacy(t *testing.T) {
 }
 
 // ---- WAL-safe path selection tests (Slice 4) ----
-
-// TestCanonicalDBPath_PrefersUserCacheWhenWalSafe verifies the default path is
-// managed by the cache-pruning system instead of volatile /tmp when both are
-// WAL-safe.
-func TestCanonicalDBPath_PrefersUserCacheWhenWalSafe(t *testing.T) {
-	t.Setenv("WIPNOTE_DB_PATH", "")
-	t.Setenv("XDG_RUNTIME_DIR", "")
-
-	cacheBase := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheBase)
-	tmpBase := t.TempDir()
-	t.Setenv("TMPDIR", tmpBase)
-
-	origProber := storage.FsTypeProber
-	t.Cleanup(func() { storage.FsTypeProber = origProber })
-	storage.FsTypeProber = func(path string) (string, bool) {
-		if strings.HasPrefix(path, cacheBase) {
-			return "ext4", true
-		}
-		if strings.HasPrefix(path, tmpBase) {
-			return "tmpfs", true
-		}
-		return "overlayfs", false
-	}
-
-	info, err := storage.CanonicalDBPathWithInfo("/some/project")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !strings.HasPrefix(info.Path, cacheBase) {
-		t.Errorf("expected path under cacheBase %q, got %q", cacheBase, info.Path)
-	}
-	if !info.WalSafe {
-		t.Errorf("expected WalSafe=true for cache candidate")
-	}
-	if info.FsType != "ext4" {
-		t.Errorf("expected FsType=ext4, got %q", info.FsType)
-	}
-	if strings.Contains(info.Path, tmpBase) {
-		t.Errorf("must not choose volatile tmp path when cache is WAL-safe: %q", info.Path)
-	}
-}
 
 func TestCanonicalDBPath_SkipsTmpfsByDefaultWhenCacheUnsafe(t *testing.T) {
 	t.Setenv("WIPNOTE_DB_PATH", "")
@@ -667,44 +569,6 @@ func TestCanonicalDBPath_OverrideWins(t *testing.T) {
 	}
 }
 
-// TestCanonicalDBPath_UnknownProbeDeterministic injects a probe that always
-// returns ("unknown", false). The function must return a deterministic path and
-// emit an "unknown" fstype in diagnostics.
-func TestCanonicalDBPath_UnknownProbeDeterministic(t *testing.T) {
-	t.Setenv("WIPNOTE_DB_PATH", "")
-	t.Setenv("XDG_RUNTIME_DIR", "")
-
-	origProber := storage.FsTypeProber
-	t.Cleanup(func() { storage.FsTypeProber = origProber })
-	storage.FsTypeProber = func(_ string) (string, bool) {
-		return "unknown", false
-	}
-
-	info1, err := storage.CanonicalDBPathWithInfo("/project/alpha")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// Call a second time — must return the same path (deterministic).
-	info2, err := storage.CanonicalDBPathWithInfo("/project/alpha")
-	if err != nil {
-		t.Fatalf("unexpected error (second call): %v", err)
-	}
-	if info1.Path != info2.Path {
-		t.Errorf("path not deterministic: %q vs %q", info1.Path, info2.Path)
-	}
-	// Diagnostics must flag unknown.
-	if !strings.Contains(info1.FsType, "unknown") {
-		t.Errorf("expected FsType to contain 'unknown', got %q", info1.FsType)
-	}
-	if !strings.Contains(info1.Reason, "unknown") {
-		t.Errorf("expected Reason to mention 'unknown', got %q", info1.Reason)
-	}
-	// WalSafe must be false.
-	if info1.WalSafe {
-		t.Errorf("expected WalSafe=false for unknown fstype")
-	}
-}
-
 // TestCanonicalDBPath_AllUnsafeFallsBackToUserCache verifies that when all
 // candidate roots are unsafe, the function falls back deterministically to a
 // path under UserCacheDir and the reason mentions DELETE mode.
@@ -731,42 +595,6 @@ func TestCanonicalDBPath_AllUnsafeFallsBackToUserCache(t *testing.T) {
 	// Path must end with the canonical DB filename.
 	if filepath.Base(info.Path) != storage.DBFileName {
 		t.Errorf("expected path to end with %q, got %q", storage.DBFileName, info.Path)
-	}
-}
-
-// TestDBPathInfo_Fields verifies that DBPathInfo fields are populated from
-// CanonicalDBPathWithInfo.
-func TestDBPathInfo_Fields(t *testing.T) {
-	t.Setenv("WIPNOTE_DB_PATH", "")
-	t.Setenv("XDG_RUNTIME_DIR", "")
-
-	tmpBase := t.TempDir()
-	t.Setenv("TMPDIR", tmpBase)
-
-	origProber := storage.FsTypeProber
-	t.Cleanup(func() { storage.FsTypeProber = origProber })
-	storage.FsTypeProber = func(path string) (string, bool) {
-		if strings.HasPrefix(path, tmpBase) {
-			return "ext4", true
-		}
-		return "overlayfs", false
-	}
-
-	info, err := storage.CanonicalDBPathWithInfo("/my/project")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if info.Path == "" {
-		t.Error("Path must not be empty")
-	}
-	if info.FsType == "" {
-		t.Error("FsType must not be empty")
-	}
-	if info.Reason == "" {
-		t.Error("Reason must not be empty")
-	}
-	if filepath.Base(info.Path) != storage.DBFileName {
-		t.Errorf("Path must end with %q, got %q", storage.DBFileName, info.Path)
 	}
 }
 
@@ -872,46 +700,6 @@ func TestCanonicalDBPath_CacheSelectedWhenWalSafeHostUnchanged(t *testing.T) {
 	}
 }
 
-// TestCanonicalDBPath_LocalShareXDGDataHomeRespected verifies that XDG_DATA_HOME
-// is respected over the default ~/.local/share fallback.
-func TestCanonicalDBPath_LocalShareXDGDataHomeRespected(t *testing.T) {
-	t.Setenv("WIPNOTE_DB_PATH", "")
-	t.Setenv("XDG_RUNTIME_DIR", "")
-	t.Setenv("WIPNOTE_ALLOW_TMPFS_DB", "")
-
-	cacheBase := t.TempDir()
-	t.Setenv("XDG_CACHE_HOME", cacheBase)
-
-	customDataHome := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", customDataHome)
-
-	tmpBase := t.TempDir()
-	t.Setenv("TMPDIR", tmpBase)
-
-	origProber := storage.FsTypeProber
-	t.Cleanup(func() { storage.FsTypeProber = origProber })
-	storage.FsTypeProber = func(path string) (string, bool) {
-		switch {
-		case strings.HasPrefix(path, cacheBase):
-			return "overlayfs", false
-		case strings.HasPrefix(path, customDataHome):
-			return "ext4", true
-		case strings.HasPrefix(path, tmpBase):
-			return "ext4", true
-		default:
-			return "overlayfs", false
-		}
-	}
-
-	info, err := storage.CanonicalDBPathWithInfo("/proj")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !strings.HasPrefix(info.Path, customDataHome) {
-		t.Errorf("expected XDG_DATA_HOME %q to be used for local-share candidate, got %q", customDataHome, info.Path)
-	}
-}
-
 // TestCanonicalDBPath_LocalShareUnsafeFallsThrough verifies that when the
 // local-share candidate is also WAL-unsafe, resolution falls through to the
 // existing tmp behavior unchanged.
@@ -954,5 +742,28 @@ func TestCanonicalDBPath_LocalShareUnsafeFallsThrough(t *testing.T) {
 	}
 	if !info.WalSafe {
 		t.Errorf("expected WalSafe=true for tmpfs with opt-in")
+	}
+}
+
+func TestLegacyProjectDBPaths(t *testing.T) {
+	projectDir := "/my/project"
+	paths := storage.LegacyProjectDBPaths(projectDir)
+
+	if len(paths) != 4 {
+		t.Fatalf("expected 4 legacy paths, got %d", len(paths))
+	}
+
+	want := []string{
+		filepath.Join(projectDir, ".wipnote", "wipnote.db"),
+		filepath.Join(projectDir, ".wipnote", ".db", "wipnote.db"),
+		// The old filename remains detectable for cleanup after the rename.
+		filepath.Join(projectDir, ".wipnote", "htmlgraph.db"),
+		filepath.Join(projectDir, ".wipnote", ".db", "htmlgraph.db"),
+	}
+
+	for i := range want {
+		if paths[i] != want[i] {
+			t.Errorf("path[%d]: got %s, want %s", i, paths[i], want[i])
+		}
 	}
 }

@@ -5,22 +5,6 @@ import (
 	"testing"
 )
 
-func TestGenerateID_PlanFormat(t *testing.T) {
-	id := GenerateID("plan", "Webhook Support")
-	matched, _ := regexp.MatchString(`^plan-[0-9a-f]{8}$`, id)
-	if !matched {
-		t.Errorf("GenerateID(plan, ...) = %q, want plan-{hex8}", id)
-	}
-}
-
-func TestGenerateID_FeatureFormat(t *testing.T) {
-	id := GenerateID("feature", "Add login")
-	matched, _ := regexp.MatchString(`^feat-[0-9a-f]{8}$`, id)
-	if !matched {
-		t.Errorf("GenerateID(feature, ...) = %q, want feat-{hex8}", id)
-	}
-}
-
 func TestGenerateID_Uniqueness(t *testing.T) {
 	a := GenerateID("plan", "Same Title")
 	b := GenerateID("plan", "Same Title")

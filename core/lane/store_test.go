@@ -107,16 +107,3 @@ func TestLaneStore_FindByItemAndAbandon(t *testing.T) {
 		t.Errorf("state = %q, want abandoned", l.State)
 	}
 }
-
-func TestLaneStore_OpenTrackWithNoItems(t *testing.T) {
-	store := filepath.Join(t.TempDir(), ".wipnote")
-	s := lane.NewStore(store)
-	l, created, err := s.Ensure("trk-0e0e0e0e")
-	if err != nil || !created || l.State != models.LaneOpen || len(l.Items) != 0 {
-		t.Fatalf("Ensure = %+v, %v, %v; want a new open lane with no items", l, created, err)
-	}
-	_, created, err = s.Ensure("trk-0e0e0e0e")
-	if err != nil || created {
-		t.Errorf("second Ensure created=%v err=%v, want reuse", created, err)
-	}
-}

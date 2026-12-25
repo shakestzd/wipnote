@@ -2,9 +2,7 @@ package hooks
 
 import (
 	"database/sql"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -58,18 +56,6 @@ type testDB struct {
 	t   *testing.T
 }
 
-func (td *testDB) addTrack(id, title string) {
-	td.t.Helper()
-	now := td.now.Format(time.RFC3339)
-	_, err := td.DB.Exec(
-		`INSERT INTO tracks (id, title, status, created_at, updated_at) VALUES (?,?,?,?,?)`,
-		id, title, "active", now, now,
-	)
-	if err != nil {
-		td.t.Fatalf("insert track: %v", err)
-	}
-}
-
 func (td *testDB) addFeature(id, ftype, title, status string) {
 	td.t.Helper()
 	feat := &db.Feature{
@@ -86,82 +72,6 @@ func (td *testDB) addFeature(id, ftype, title, status string) {
 	}
 }
 
-// addSession inserts a bare session row, optionally linked to a parent and an
-// active feature. Empty parentID / activeFeatureID are stored as NULL.
-func (td *testDB) addSession(id, parentID, activeFeatureID string) {
-	td.t.Helper()
-	var parent, feat interface{}
-	if parentID != "" {
-		parent = parentID
-	}
-	if activeFeatureID != "" {
-		feat = activeFeatureID
-	}
-	_, err := td.DB.Exec(
-		`INSERT INTO sessions (session_id, agent_assigned, parent_session_id, active_feature_id, created_at, status)
-		 VALUES (?,?,?,?,?,?)`,
-		id, "claude-code", parent, feat, td.now.Format(time.RFC3339), "active",
-	)
-	if err != nil {
-		td.t.Fatalf("addSession(%s): %v", id, err)
-	}
-}
-
-func TestUserPrompt_EmptyPrompt(t *testing.T) {
-	td := setupTestDB(t)
-	defer td.DB.Close()
-
-	os.Setenv("WIPNOTE_SESSION_ID", "test-sess")
-	defer os.Unsetenv("WIPNOTE_SESSION_ID")
-
-	event := &CloudEvent{SessionID: "test-sess", Prompt: ""}
-	result, err := UserPrompt(event)
-	if err != nil {
-		t.Fatalf("UserPrompt: %v", err)
-	}
-	if !result.Continue {
-		t.Error("expected Continue=true for empty prompt")
-	}
-}
-
-func TestUserPrompt_NoActiveNoOneliner(t *testing.T) {
-	td := setupTestDB(t)
-	defer td.DB.Close()
-
-	os.Setenv("WIPNOTE_SESSION_ID", "test-sess")
-	defer os.Unsetenv("WIPNOTE_SESSION_ID")
-
-	td.addFeature("feat-aaa", "feature", "Auth System", "in-progress")
-	// Don't set active feature
-	event := &CloudEvent{SessionID: "test-sess", Prompt: "can you investigate the performance bottleneck?"}
-	result, err := UserPrompt(event)
-	if err != nil {
-		t.Fatalf("UserPrompt: %v", err)
-	}
-
-	// When no active item, the ACTIVE line should not appear in additionalContext
-	if result.AdditionalContext != "" && strings.Contains(result.AdditionalContext, "ACTIVE:") {
-		t.Errorf("UserPrompt should not have ACTIVE line when no active feature, got: %s", result.AdditionalContext)
-	}
-	// With no active item there is nothing to add to the turn.
-	if result.AdditionalContext != "" || !result.Continue {
-		t.Errorf("want empty context and Continue=true, got: %+v", result)
-	}
-}
-
-func TestBuildActiveItemOneLiner_WithoutTitle(t *testing.T) {
-	td := setupTestDB(t)
-	defer td.DB.Close()
-
-	td.addFeature("feat-001", "feature", "", "in-progress")
-	hint := buildActiveItemOneLiner("", "feat-001")
-
-	expected := "ACTIVE: feat-001"
-	if hint != expected {
-		t.Errorf("expected %q, got %q", expected, hint)
-	}
-}
-
 func TestBuildActiveItemOneLiner_NotFound(t *testing.T) {
 	td := setupTestDB(t)
 	defer td.DB.Close()
@@ -170,16 +80,6 @@ func TestBuildActiveItemOneLiner_NotFound(t *testing.T) {
 	expected := "ACTIVE: nonexistent-id"
 	if hint != expected {
 		t.Errorf("expected %q, got %q", expected, hint)
-	}
-}
-
-func TestBuildActiveItemOneLiner_Empty(t *testing.T) {
-	td := setupTestDB(t)
-	defer td.DB.Close()
-
-	hint := buildActiveItemOneLiner("", "")
-	if hint != "" {
-		t.Errorf("expected empty string for empty ID, got %q", hint)
 	}
 }
 

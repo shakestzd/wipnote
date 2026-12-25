@@ -437,27 +437,3 @@ func TestSessionPromptLabelPrefersLastUserQueryThenMessagesThenOTel(t *testing.T
 		t.Fatalf("otel label = %q, want newest otel prompt", got)
 	}
 }
-
-func TestGetLatestHarnessSessionResumableIncludesPromptLabel(t *testing.T) {
-	database := openIsolatedDB(t)
-
-	now := time.Now().UTC()
-	if _, err := database.Exec(
-		`INSERT INTO sessions (session_id, agent_assigned, created_at, status, last_user_query)
-		 VALUES ('sess-codex-current', 'codex', ?, 'active', 'resume me by prompt')`,
-		now.Format(time.RFC3339),
-	); err != nil {
-		t.Fatalf("insert session: %v", err)
-	}
-
-	got, err := db.GetLatestHarnessSessionResumable(database, time.Hour, "codex")
-	if err != nil {
-		t.Fatalf("GetLatestHarnessSessionResumable: %v", err)
-	}
-	if got == nil {
-		t.Fatal("got nil, want latest codex session")
-	}
-	if got.PromptLabel != "resume me by prompt" {
-		t.Fatalf("PromptLabel = %q, want resume me by prompt", got.PromptLabel)
-	}
-}

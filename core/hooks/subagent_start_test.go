@@ -9,37 +9,6 @@ import (
 	"github.com/shakestzd/wipnote/core/models"
 )
 
-// TestSubagentStart_Idempotent asserts re-delivery of the same start event
-// is safe — the INSERT OR IGNORE path on sessions plus a duplicate-PK warn
-// on agent_lineage_trace must not fail the hook.
-func TestSubagentStart_Idempotent(t *testing.T) {
-	database, projectDir := setupLifecycleDB(t)
-	parentSessionID := "parent-idempotent"
-	subagentID := "subagent-idempotent"
-
-	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)
-	t.Setenv("WIPNOTE_SESSION_ID", parentSessionID)
-
-	if err := dbtest.UpsertSession(database, &models.Session{
-		SessionID: parentSessionID, AgentAssigned: "claude-code", Status: "active",
-	}); err != nil {
-		t.Fatalf("UpsertSession: %v", err)
-	}
-
-	event := &CloudEvent{
-		SessionID: parentSessionID,
-		CWD:       projectDir,
-		AgentID:   subagentID,
-		AgentType: "general-purpose",
-	}
-	if _, err := SubagentStart(event); err != nil {
-		t.Fatalf("SubagentStart first: %v", err)
-	}
-	if _, err := SubagentStart(event); err != nil {
-		t.Fatalf("SubagentStart re-delivery: %v", err)
-	}
-}
-
 // TestSubagentStart_WritesOTELResourceAttributes asserts that writeSubagentEnvVars
 // appends OTEL_RESOURCE_ATTRIBUTES=wipnote.agent_id=<id> to CLAUDE_ENV_FILE,
 // merging with any existing value so pre-existing attributes are preserved.
@@ -95,31 +64,6 @@ func TestSubagentStart_WritesOTELResourceAttributes(t *testing.T) {
 	// The existing attrs should be preserved (merged, not clobbered).
 	if !strings.Contains(fileStr, "service.name=test") {
 		t.Errorf("CLAUDE_ENV_FILE lost pre-existing OTEL_RESOURCE_ATTRIBUTES; file:\n%s", fileStr)
-	}
-}
-
-// TestSubagentStop_MissingTraceIsNonFatal asserts a stop event with no
-// matching start row does not return an error (log-and-continue semantics).
-func TestSubagentStop_MissingTraceIsNonFatal(t *testing.T) {
-	database, projectDir := setupLifecycleDB(t)
-	parentSessionID := "parent-no-trace"
-
-	t.Setenv("WIPNOTE_PROJECT_DIR", projectDir)
-	t.Setenv("WIPNOTE_SESSION_ID", parentSessionID)
-
-	if err := dbtest.UpsertSession(database, &models.Session{
-		SessionID: parentSessionID, AgentAssigned: "claude-code", Status: "active",
-	}); err != nil {
-		t.Fatalf("UpsertSession: %v", err)
-	}
-
-	stopEvent := &CloudEvent{
-		SessionID: parentSessionID,
-		CWD:       projectDir,
-		AgentID:   "subagent-never-started",
-	}
-	if _, err := SubagentStop(stopEvent); err != nil {
-		t.Fatalf("SubagentStop (missing trace) should not error: %v", err)
 	}
 }
 

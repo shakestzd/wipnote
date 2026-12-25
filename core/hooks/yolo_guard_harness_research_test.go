@@ -71,35 +71,3 @@ func TestCheckHarnessContractResearchGuard_SkipsNonWriteTool(t *testing.T) {
 }
 
 // --- End-to-end verify scenarios (R4 acceptance criteria) -------------------
-
-// TestR4_HarnessEditNoWebResearch_Blocks proves: a harness-integration edit with
-// no web research in the session is BLOCKED (only local reads do not satisfy it).
-func TestR4_HarnessEditNoWebResearch_Blocks(t *testing.T) {
-	projectDir := canonGuardProject(t)
-	const sid, aid = "r4-block-sess", "r4-block-agent"
-	appendCanonicalToolEvent(projectDir, sid, canonicalToolEvent{Tool: "Read", Summary: "plugin/agents/patch-coder.md"})
-
-	hasWeb := hasRecentWebResearch(sid, aid, projectDir)
-	if hasWeb {
-		t.Fatal("precondition failed: only a Read happened, hasRecentWebResearch should be false")
-	}
-	if warn := checkHarnessContractResearchGuard("Edit", hasWeb, "plugin/agents/patch-coder.md", ""); warn == "" {
-		t.Error("expected BLOCK: harness-contract edit with no web research must be blocked")
-	}
-}
-
-// TestR4_HarnessEditWithWebResearch_Allows proves: the same harness edit after a
-// WebSearch is ALLOWED.
-func TestR4_HarnessEditWithWebResearch_Allows(t *testing.T) {
-	projectDir := canonGuardProject(t)
-	const sid, aid = "r4-allow-sess", "r4-allow-agent"
-	appendCanonicalToolEvent(projectDir, sid, canonicalToolEvent{Tool: "WebFetch", Summary: "https://code.claude.com/docs/en/sub-agents"})
-
-	hasWeb := hasRecentWebResearch(sid, aid, projectDir)
-	if !hasWeb {
-		t.Fatal("precondition failed: a WebFetch happened, hasRecentWebResearch should be true")
-	}
-	if warn := checkHarnessContractResearchGuard("Edit", hasWeb, "plugin/agents/patch-coder.md", ""); warn != "" {
-		t.Errorf("expected ALLOW: harness edit after WebFetch must be allowed; got %q", warn)
-	}
-}

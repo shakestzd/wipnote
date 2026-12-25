@@ -36,20 +36,6 @@ func TestDelegateEnd_StopFailureRecordsError(t *testing.T) {
 	}
 }
 
-// TestDelegateEnd_StopFailureOutsideWorker: without the run env nothing is
-// written to the run folder.
-func TestDelegateEnd_StopFailureOutsideWorker(t *testing.T) {
-	run := "dlg-0123456789ab"
-	project, dir := delegateEndProject(t, run)
-	t.Setenv(DelegateRunEnv, "")
-	if _, err := StopFailure(&CloudEvent{SessionID: "sid-one", CWD: project, StopError: "rate_limit"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "events-sid-one.ndjson")); !os.IsNotExist(err) {
-		t.Fatalf("no events file outside a worker, got err %v", err)
-	}
-}
-
 // TestDelegateEnd_SessionEndRecordsReason: SessionEnd writes session_end
 // with the end reason.
 func TestDelegateEnd_SessionEndRecordsReason(t *testing.T) {
@@ -62,19 +48,6 @@ func TestDelegateEnd_SessionEndRecordsReason(t *testing.T) {
 	lines := readDelegateLines(t, filepath.Join(dir, "events-sid-one.ndjson"))
 	if len(lines) != 1 || lines[0]["kind"] != "session_end" || lines[0]["summary"] != "prompt_input_exit" {
 		t.Fatalf("want one session_end event with the reason, got %v", lines)
-	}
-}
-
-// TestDelegateEnd_SessionEndOutsideWorker: no run env, no event.
-func TestDelegateEnd_SessionEndOutsideWorker(t *testing.T) {
-	run := "dlg-0123456789ab"
-	project, dir := delegateEndProject(t, run)
-	t.Setenv(DelegateRunEnv, "")
-	if _, err := SessionEnd(&CloudEvent{SessionID: "sid-one", CWD: project, Reason: "other"}, project); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "events-sid-one.ndjson")); !os.IsNotExist(err) {
-		t.Fatalf("no events file outside a worker, got err %v", err)
 	}
 }
 

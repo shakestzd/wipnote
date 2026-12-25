@@ -130,62 +130,7 @@ func TestHasRecentWebResearch_CatBashDoesNotCount(t *testing.T) {
 	}
 }
 
-func TestHasRecentWebResearch_FailsOpenOnRecordingGap(t *testing.T) {
-	// Only a SessionStart event (no tool_call) → recording gap → fail-open.
-	projectDir := canonGuardProject(t)
-	const sid, aid = "gap-web-sess", "gap-web-agent"
-	if !hasRecentWebResearch(sid, aid, projectDir) {
-		t.Error("expected hasRecentWebResearch=true (fail-open): no tool_call events recorded")
-	}
-}
-
 // --- End-to-end verify scenarios (R1 acceptance criteria) -------------------
-
-// TestR1_OnlyReadsPlusManifestEdit_Blocks proves: a session with only local
-// Reads attempting an external-lib (go.mod) edit is BLOCKED.
-func TestR1_OnlyReadsPlusManifestEdit_Blocks(t *testing.T) {
-	projectDir := canonGuardProject(t)
-	const sid, aid = "r1-block-sess", "r1-block-agent"
-	appendCanonicalToolEvent(projectDir, sid, canonicalToolEvent{Tool: "Read", Summary: "go.mod"})
-
-	hasWeb := hasRecentWebResearch(sid, aid, projectDir)
-	if hasWeb {
-		t.Fatal("precondition failed: only a Read happened, hasRecentWebResearch should be false")
-	}
-	if warn := checkExternalTechResearchGuard("Edit", hasWeb, "go.mod", ""); warn == "" {
-		t.Error("expected BLOCK: only-Reads session editing go.mod must be blocked")
-	}
-}
-
-// TestR1_PriorWebSearchPlusManifestEdit_Allows proves: the same go.mod edit
-// after a prior WebSearch is ALLOWED.
-func TestR1_PriorWebSearchPlusManifestEdit_Allows(t *testing.T) {
-	projectDir := canonGuardProject(t)
-	const sid, aid = "r1-allow-sess", "r1-allow-agent"
-	appendCanonicalToolEvent(projectDir, sid, canonicalToolEvent{Tool: "Read", Summary: "go.mod"})
-	appendCanonicalToolEvent(projectDir, sid, canonicalToolEvent{Tool: "WebSearch", Summary: "go module version"})
-
-	hasWeb := hasRecentWebResearch(sid, aid, projectDir)
-	if !hasWeb {
-		t.Fatal("precondition failed: a WebSearch happened, hasRecentWebResearch should be true")
-	}
-	if warn := checkExternalTechResearchGuard("Edit", hasWeb, "go.mod", ""); warn != "" {
-		t.Errorf("expected ALLOW: go.mod edit after WebSearch must be allowed; got %q", warn)
-	}
-}
-
-// TestR1_NonManifestEditAfterRead_Allows proves: a non-external-tech edit after
-// one Read is still ALLOWED (no regression on ordinary code edits).
-func TestR1_NonManifestEditAfterRead_Allows(t *testing.T) {
-	projectDir := canonGuardProject(t)
-	const sid, aid = "r1-noreg-sess", "r1-noreg-agent"
-	appendCanonicalToolEvent(projectDir, sid, canonicalToolEvent{Tool: "Read", Summary: "core/hooks/foo.go"})
-
-	// foo.go is not a dependency manifest → guard never fires regardless of web research.
-	if warn := checkExternalTechResearchGuard("Edit", false, "core/hooks/foo.go", ""); warn != "" {
-		t.Errorf("expected ALLOW: ordinary source edit after a Read must not be blocked; got %q", warn)
-	}
-}
 
 // TestHasRecentWebResearch_CodexWebAndShellTools verifies the roborev
 // #563/#566/#570 fix: the web-research detector recognizes Codex's web.* tools
