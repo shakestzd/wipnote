@@ -11,7 +11,7 @@ import (
 )
 
 // initMainRepo creates a git repository checked out on `main` with one commit,
-// so resolveCommitBranch reports a protected branch.
+// so a commit in it lands on a protected branch.
 func initMainRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
