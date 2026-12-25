@@ -263,8 +263,11 @@ func launchClaude(opts LaunchOpts) error {
 		systemPromptFile = path
 		defer os.Remove(path) //nolint:errcheck
 	}
-	// The one place the default --autocompact reaches every interactive Claude
-	// launch (claude, yolo, dev, delegate spawn workers): feat-3fcabee6.
+	// The one place launch.claude.startup and the default --autocompact
+	// (feat-3fcabee6) reach every Claude launch: claude, yolo, dev and
+	// delegate workers.
+	holdConnectors := holdsConnectors(opts.ExtraArgs, os.Getenv, paths.UserConfigPath())
+	opts.ExtraArgs = withStartupLoad(opts.ExtraArgs, os.Getenv, paths.UserConfigPath(), os.Stderr)
 	opts.ExtraArgs = withAutoCompact(opts.ExtraArgs, os.Getenv, paths.UserConfigPath(), os.Stderr)
 	claudeArgs := buildClaudeArgs(opts, systemPromptFile)
 
@@ -322,6 +325,12 @@ func launchClaude(opts LaunchOpts) error {
 	// OTEL_* always wins).
 	c.Env = buildClaudeLaunchEnv(claudeEnvProjectDir(opts), &envOverrides)
 	c.Env = launcher.AppendOrReplaceEnv(c.Env, append([]string{launchNameEnv(opts.Name)}, opts.ExtraEnv...)...)
+	// It covers this launch only, not a wipnote launch made inside the session.
+	c.Env = removeEnv(c.Env, fullStartupEnv)
+	c.Env = removeEnv(c.Env, holdConnectorsEnv)
+	if holdConnectors {
+		c.Env = append(c.Env, holdConnectorsEnv+"=1")
+	}
 
 	// Publish the work-item daemon's socket into the session (feat-f6759e37)
 	// if the ensure started above is done. markerRoot is the same root the
