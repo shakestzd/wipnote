@@ -3,6 +3,7 @@ package paths_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/shakestzd/wipnote/core/paths"
@@ -161,11 +162,15 @@ func TestStoreContent_StrayFolderDoesNotAnchorNormalize(t *testing.T) {
 	bare := newRepo(t, filepath.Join(base, "bare"))
 	stray := newRepo(t, filepath.Join(base, "stray"))
 	writeUnder(t, stray, "logs/", "sessions/")
-	want := paths.NormalizeProjectDir(bare)
-	if want != "unresolved:"+bare {
-		t.Fatalf("repo with no store normalizes to %q", want)
+	// What an unanchored path becomes depends on where the temp folder is: only a
+	// path HostPathPattern matches gets "unresolved:", and /tmp is not one. So
+	// compare the two repos instead of naming the value.
+	bareGot := paths.NormalizeProjectDir(bare)
+	if bareGot == "." {
+		t.Fatal("repo with no store normalizes to \".\", so it was anchored")
 	}
-	if got := paths.NormalizeProjectDir(stray); got != "unresolved:"+stray {
-		t.Fatalf("NormalizeProjectDir = %q, want %q", got, "unresolved:"+stray)
+	want := strings.Replace(bareGot, bare, stray, 1)
+	if got := paths.NormalizeProjectDir(stray); got != want {
+		t.Fatalf("NormalizeProjectDir = %q, want %q as for a repo with no .wipnote/", got, want)
 	}
 }
