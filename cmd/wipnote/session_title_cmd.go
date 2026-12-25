@@ -88,7 +88,7 @@ func haikuTitle(ctx context.Context, system, input string) (string, error) {
 var defaultLaunchName = regexp.MustCompile(`^([a-z0-9][a-z0-9-]*-)?\d{8}-\d{2}\.\d{2}\.\d{2}$`)
 
 // launchNameEnv tells the session's hooks its launch name when it is the
-// item-less default, so a generated title can follow it. Any other name (an
+// item-less default, so a generated title can replace it. Any other name (an
 // explicit --name, an item name, none on resume) sets it empty, which also
 // clears one inherited from an outer launch.
 func launchNameEnv(name string) string {

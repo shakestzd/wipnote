@@ -36,27 +36,30 @@ func writeProjectConfig(t *testing.T, projectDir, body string) {
 	}
 }
 
-// TestComposeSessionName_KeepsLaunchPrefix: the launch name is kept whole on
-// every rename; only the title part is cut, on a word boundary.
-func TestComposeSessionName_KeepsLaunchPrefix(t *testing.T) {
-	got := ComposeSessionName(testLaunchName, "fix delegate stop drafts", sessionTitleWidth)
-	if got != testLaunchName+" · fix delegate stop drafts" {
-		t.Fatalf("compose = %q", got)
-	}
-	long := strings.Repeat("word ", 30)
-	got = ComposeSessionName(testLaunchName, long, 12)
-	if !strings.HasPrefix(got, testLaunchName+" · ") {
-		t.Fatalf("prefix lost: %q", got)
-	}
-	if title := strings.TrimPrefix(got, testLaunchName+" · "); title != "word word" {
-		t.Fatalf("title part = %q, want cut to whole words within 12 runes", title)
-	}
-	longPrefix := strings.Repeat("p", 60)
-	if got := ComposeSessionName(longPrefix, "short title", 10); !strings.HasPrefix(got, longPrefix+" · ") {
-		t.Fatalf("a long prefix was cut: %q", got)
-	}
-	if ComposeSessionName("", "title", 48) != "" || ComposeSessionName(testLaunchName, " \n", 48) != "" {
-		t.Fatal("no launch name or no title must compose nothing")
+// TestPromptTitleOf: the first prompt's opening words name the session, cut on
+// a word boundary; a prompt that says nothing about the work names nothing.
+func TestPromptTitleOf(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"Fix the export button on Safari.\nIt does nothing.", "Fix the export button on Safari"},
+		{strings.Repeat("abcdefghij ", 10), "abcdefghij abcdefghij abcdefghij abcdefghij"},
+		{"hi", ""},
+		{"carry on", ""},
+		{"/deploy the new version", ""},
+		{"<task-notification> a worker is done", ""},
+		{"My password is hunter2 please fix login", ""},
+		{"Call the API with sk-abcdefgh12345678 now", ""},
+		{"Fix the login page\nPASSWORD=hunter2", ""},
+		{"Log in with password hunter2 and test it", ""},
+		{"The passwords are hunter2 and hunter3 today", ""},
+		{"Use API key abcd1234efgh for the call", ""},
+		{"Test postgres://u:hunter2@localhost/db connection", ""},
+		{"Read https://example.com/docs and summarise", "Read https://example.com/docs and summarise"},
+		{"Fix the keyboard shortcuts page", "Fix the keyboard shortcuts page"},
+		{"", ""},
+	} {
+		if got := promptTitleOf(tc.in); got != tc.want {
+			t.Errorf("promptTitleOf(%q) = %q, want %q", tc.in, got, tc.want)
+		}
 	}
 }
 
@@ -82,16 +85,17 @@ func TestSanitizeGeneratedTitle(t *testing.T) {
 }
 
 // TestUserPrompt_GeneratedTitleHandoff: the first prompt records the launch
-// name and starts one prompt run; a title the generator writes is applied
-// by the next prompt as "<launch> · <title>", once.
+// name, names the session from its own words and starts one prompt run; a title
+// the generator writes replaces that name on the next prompt, once, and the
+// launch name's date and time never show again.
 func TestUserPrompt_GeneratedTitleHandoff(t *testing.T) {
 	const sid = "aaaa4444-bbbb-cccc-dddd-eeee0000a001"
 	projectDir := taskClaimProject(t, sid, false)
 	t.Setenv(LaunchNameEnv, testLaunchName)
 	jobs := recordTitleJobs(t)
 
-	if got := promptTitle(t, projectDir, sid); got != "" {
-		t.Fatalf("first prompt renamed before any title was ready: %q", got)
+	if got := promptTitle(t, projectDir, sid); got != "carry on with the work" {
+		t.Fatalf("first prompt named the session %q", got)
 	}
 	if len(*jobs) != 1 || (*jobs)[0].Source != TitleFromPrompt || (*jobs)[0].SessionID != sid {
 		t.Fatalf("jobs = %+v, want one prompt run", *jobs)
@@ -102,8 +106,7 @@ func TestUserPrompt_GeneratedTitleHandoff(t *testing.T) {
 	if err := WritePendingGeneratedTitle(projectDir, sid, "\"Carry on the work.\""); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(LaunchNameEnv, "other-launch") // a later env never replaces the recorded prefix
-	if got := promptTitle(t, projectDir, sid); got != testLaunchName+" · Carry on the work" {
+	if got := promptTitle(t, projectDir, sid); got != "Carry on the work" {
 		t.Fatalf("sessionTitle = %q", got)
 	}
 	if got := promptTitle(t, projectDir, sid); got != "" {
