@@ -135,15 +135,7 @@ func writeCommitEdge(col edgeCollection, node *models.Node, itemID, repoRoot, sh
 // commitHash. This is what makes the command idempotent — AddEdge appends
 // unconditionally, so re-running it would otherwise stack duplicate edges.
 func hasCommitEdge(node *models.Node, commitHash string) bool {
-	if node == nil {
-		return false
-	}
-	for _, e := range node.Edges[string(RelCommittedIn)] {
-		if e.TargetID == commitHash {
-			return true
-		}
-	}
-	return false
+	return node != nil && hasEdgeTo(node, string(RelCommittedIn), commitHash)
 }
 
 // resolveCommitFromRepo resolves a short or full commit SHA in the given repo

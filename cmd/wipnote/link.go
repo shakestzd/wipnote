@@ -28,6 +28,7 @@ Examples:
 	cmd.AddCommand(linkAddCmd())
 	cmd.AddCommand(linkRemoveCmd())
 	cmd.AddCommand(linkListCmd())
+	cmd.AddCommand(linkCommitsCmd())
 	return cmd
 }
 

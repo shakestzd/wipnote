@@ -106,8 +106,11 @@ func postToolUseRespond(event *CloudEvent, ctx *toolUseContext) *HookResult {
 	}
 
 	// Auto-complete work items referenced in commit messages.
+	if isShellTool(event.ToolName) && isSuccess(event.ToolResult) {
+		linkCommitsAfter(event, ctx)
+	}
 	if event.ToolName == "Bash" && isSuccess(event.ToolResult) {
-		if cmd := extractBashCommand(event.ToolInput); looksLikeGitCommit(cmd) {
+		if cmd := shellCommand(event.ToolInput); looksLikeGitCommit(cmd) {
 			if _, msg := parseGitCommitOutput(summarizeToolOutput(event.ToolResult)); msg != "" {
 				if completed := autoCompleteFromCommit(msg, ctx); len(completed) > 0 {
 					notice := fmt.Sprintf("Auto-completed: %s", strings.Join(completed, ", "))
@@ -123,7 +126,7 @@ func postToolUseRespond(event *CloudEvent, ctx *toolUseContext) *HookResult {
 		// Auto-complete work items when a branch merge completes.
 		// "git merge trk-xxxxx" or "git merge feat-xxxxx" should close
 		// all in-progress items on that track/feature.
-		if cmd := extractBashCommand(event.ToolInput); looksLikeGitMerge(cmd) {
+		if cmd := shellCommand(event.ToolInput); looksLikeGitMerge(cmd) {
 			if branch := extractMergeBranch(cmd); branch != "" {
 				if completed := autoCompleteByBranch(ctx.ProjectDir, branch); len(completed) > 0 {
 					notice := fmt.Sprintf("Auto-completed (merge): %s", strings.Join(completed, ", "))
@@ -138,15 +141,4 @@ func postToolUseRespond(event *CloudEvent, ctx *toolUseContext) *HookResult {
 	}
 
 	return result
-}
-
-// extractBashCommand extracts the "command" field from a Bash tool_input map.
-func extractBashCommand(input map[string]any) string {
-	if input == nil {
-		return ""
-	}
-	if v, ok := input["command"].(string); ok {
-		return v
-	}
-	return ""
 }
