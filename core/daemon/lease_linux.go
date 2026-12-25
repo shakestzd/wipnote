@@ -32,16 +32,17 @@ func localNamespace() (bootID, pidNS string) {
 
 // legacyWriterAlive reports whether the live pid runs a wipnote writer
 // (`_serve-child` in its argv). It guards a legacy writer.pid against pid
-// reuse: an unrelated process that inherited the pid is not an owner.
-func legacyWriterAlive(pid int) bool {
+// reuse: an unrelated process that inherited the pid is not an owner. An error
+// means the argv could not be read, as with a /proc mounted hidepid.
+func legacyWriterAlive(pid int) (bool, error) {
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
 	if err != nil {
-		return false
+		return false, err
 	}
 	for _, arg := range strings.Split(string(raw), "\x00") {
 		if arg == "_serve-child" {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
 }

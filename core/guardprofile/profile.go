@@ -80,9 +80,19 @@ func Load(repoRoot string) (*Profile, error) {
 		}
 		return nil, fmt.Errorf("read guard profile: %w", err)
 	}
+	p, err := Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("parse guard profile %s: %w", path, err)
+	}
+	return p, nil
+}
+
+// Parse reads a profile from the bytes of its file. A caller that keeps the
+// bytes then knows that they are the ones it checked.
+func Parse(data []byte) (*Profile, error) {
 	var p Profile
 	if err := yaml.Unmarshal(data, &p); err != nil {
-		return nil, fmt.Errorf("parse guard profile %s: %w", path, err)
+		return nil, err
 	}
 	return &p, nil
 }

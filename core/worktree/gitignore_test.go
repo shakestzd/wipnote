@@ -288,3 +288,27 @@ func TestGitignore_IgnoresScratch(t *testing.T) {
 		}
 	}
 }
+
+func TestIsRuntimeArtifact(t *testing.T) {
+	for _, tc := range []struct {
+		rel   string
+		isDir bool
+		want  bool
+	}{
+		{"logs", true, true},
+		{"logs", false, false}, // the pattern names a folder
+		{"index.db-wal", false, true},
+		{"writer.lease.pid", false, true},
+		{"sessions/s1/.collector-pid", false, true},
+		{"migrations/001.done", false, true},
+		{"other/001.done", false, false},
+		{"features", true, false},
+		{"notes.txt", false, false},
+		{"scratch", true, false}, // ignored, yet a person's own
+		{"config.local.json", false, false},
+	} {
+		if got := worktree.IsRuntimeArtifact(tc.rel, tc.isDir); got != tc.want {
+			t.Errorf("IsRuntimeArtifact(%q, dir=%v) = %v, want %v", tc.rel, tc.isDir, got, tc.want)
+		}
+	}
+}

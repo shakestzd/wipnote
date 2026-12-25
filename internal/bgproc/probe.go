@@ -4,68 +4,75 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
+	"syscall"
 
 	"github.com/shakestzd/wipnote/core/daemon"
 	"github.com/shakestzd/wipnote/observe/otel/collector"
 )
 
 // candidates lists every pid a wipnote lease or PID file names for root,
-// one entry per pid (the first file to name it wins).
-func candidates(root string) []Proc {
+// one entry per pid (the first file to name it wins). The error joins every
+// file that exists but could not be read. The list holds the others.
+func candidates(root string) ([]Proc, error) {
 	var out []Proc
+	var errs []error
 	seen := map[int]bool{}
-	add := func(p Proc) {
+	add := func(p Proc, err error) {
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				errs = append(errs, fmt.Errorf("%s: %w", p.Source, err))
+			}
+			return
+		}
 		if p.PID > 0 && !seen[p.PID] {
 			seen[p.PID] = true
 			out = append(out, p)
 		}
 	}
-	if rec, ok := readWriterLease(root); ok {
-		add(Proc{Kind: KindWriter, PID: rec.PID, Source: daemon.LeasePath(root)})
+	writer, err := readWriterLease(root)
+	add(Proc{Kind: KindWriter, PID: writer.PID, Source: daemon.LeasePath(root)}, err)
+	shared, err := collector.ReadSharedRecord(root)
+	add(Proc{Kind: KindSharedCollector, PID: shared.PID, Port: shared.Port, Source: collector.SharedLeasePath(root)}, err)
+
+	// ReadDir and not Glob: root may hold characters that a pattern reads
+	// as syntax, such as the brackets in "project[1]".
+	sessions := filepath.Join(root, ".wipnote", "sessions")
+	dirs, err := os.ReadDir(sessions)
+	add(Proc{Source: sessions}, err)
+	for _, d := range dirs {
+		f := filepath.Join(sessions, d.Name(), ".collector-pid")
+		pid, _, _, err := collector.ReadCollectorPIDFile(f)
+		if errors.Is(err, syscall.ENOTDIR) {
+			continue // a file beside the session folders
+		}
+		add(Proc{
+			Kind: KindSessionCollector, PID: pid, Port: collector.ReadCollectorPort(f),
+			Session: d.Name(), Source: f,
+		}, err)
 	}
-	if rec, err := collector.ReadSharedRecord(root); err == nil {
-		add(Proc{Kind: KindSharedCollector, PID: rec.PID, Port: rec.Port, Source: collector.SharedLeasePath(root)})
-	}
-	for _, p := range sessionCollectors(root) {
-		add(p)
-	}
-	return out
+	return out, errors.Join(errs...)
 }
 
 // readWriterLease reads the writer lease record whether or not its heartbeat
 // is fresh: a stale heartbeat on a live process is itself a symptom.
-func readWriterLease(root string) (daemon.LeaseRecord, bool) {
+func readWriterLease(root string) (daemon.LeaseRecord, error) {
+	var rec daemon.LeaseRecord
 	data, err := os.ReadFile(daemon.LeasePath(root))
 	if err != nil {
-		return daemon.LeaseRecord{}, false
+		return rec, err
 	}
-	var rec daemon.LeaseRecord
-	if json.Unmarshal(data, &rec) != nil || rec.PID <= 0 {
-		return daemon.LeaseRecord{}, false
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return rec, err
 	}
-	return rec, true
-}
-
-// sessionCollectors reads every session's .collector-pid.
-func sessionCollectors(root string) []Proc {
-	files, _ := filepath.Glob(filepath.Join(root, ".wipnote", "sessions", "*", ".collector-pid"))
-	sort.Strings(files)
-	var out []Proc
-	for _, f := range files {
-		pid, _, _, err := collector.ReadCollectorPIDFile(f)
-		if err != nil {
-			continue
-		}
-		out = append(out, Proc{
-			Kind: KindSessionCollector, PID: pid, Port: collector.ReadCollectorPort(f),
-			Session: filepath.Base(filepath.Dir(f)), Source: f,
-		})
+	if rec.PID <= 0 {
+		return rec, errors.New("the lease has no pid")
 	}
-	return out
+	return rec, nil
 }
 
 // probeWriter pings the writer's read socket. Three tries spread over the

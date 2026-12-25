@@ -122,6 +122,7 @@ Commands for data import, export, and index maintenance.
 | `ingest` | `wipnote ingest` | Ingest Claude Code session transcripts (JSONL) |
 | `backfill` | `wipnote backfill [feature-files\|tool-calls-feature]` | Rebuild derived tables |
 | `reindex` | `wipnote reindex` | Sync HTML work items to SQLite index |
+| `store remove-stray` | `wipnote store remove-stray [folder] [--apply]` | Remove a stray `.wipnote/` from a repo that an app-owned store serves. It lists what it found. `--apply` moves the folder to the store's archive when it holds only runtime files or a guard profile. The folder stays when a check cannot be made. The checks run again after the move, and the folder goes back when one fails. A process that starts after the last check is not seen |
 
 ---
 

@@ -8,4 +8,4 @@ func localNamespace() (bootID, pidNS string) { return "", "" }
 
 // legacyWriterAlive trusts the kill(pid, 0) check that ran before it. There
 // is no /proc to confirm the process is a writer.
-func legacyWriterAlive(pid int) bool { return true }
+func legacyWriterAlive(pid int) (bool, error) { return true, nil }
