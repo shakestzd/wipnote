@@ -148,6 +148,8 @@ wipnote feature complete <feat-id>
 wipnote lineage <feat-id>             # why this code exists
 ```
 
+In a repository you share with people who do not use wipnote, the store stays outside it and agents keep work item ids out of git: see [Shared repositories](docs/guides/shared-repos.md).
+
 ## What It Does
 
 **Causal lineage** — Trace the full causal chain for any work item, commit, session, or file. Three commands cover the common queries:
