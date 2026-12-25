@@ -34,8 +34,13 @@ type Entry struct {
 	WorkItem   string `json:"work_item,omitempty"`
 	Removable  bool   `json:"removable"`
 	keep       string // why a merged branch must stay anyway (protectReason)
+	held       string // why a worker or a work item still needs it (Guards)
+	hidden     bool   // Tracked only because of edits git status leaves out
 	Reason     string `json:"reason"`
 	Action     string `json:"action,omitempty"`
+	// RemovableUnknown is set when the guards could not be read, so
+	// Removable and Reason say nothing.
+	RemovableUnknown bool `json:"removable_unknown,omitempty"`
 }
 
 // ghMergedPR reports a merged PR for branch whose head equals tip. A var so
@@ -117,7 +122,7 @@ func defaultGhMergedPR(repoRoot, branch, tip string) (int, bool) {
 }
 
 // ListWorktrees returns every worktree of the repo; cwd marks the current one.
-func ListWorktrees(repoRoot, cwd string) ([]Entry, error) {
+func ListWorktrees(repoRoot, cwd string, guards Guards) ([]Entry, error) {
 	out, err := git(repoRoot, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, fmt.Errorf("git worktree list: %w: %s", err, out)
@@ -133,7 +138,8 @@ func ListWorktrees(repoRoot, cwd string) ([]Entry, error) {
 		e.Main = i == 0
 		e.Current = realPath(e.Path) == current
 		e.RelPath = relTo(repoRoot, e.Path)
-		e.WorkItem = workItemRe.FindString(e.Branch + " " + filepath.Base(e.Path))
+		e.WorkItem = guards.workItem(e)
+		e.held = guards.held(e)
 		inspectEntry(repoRoot, defaultRef, e)
 	}
 	return entries, nil
@@ -150,18 +156,12 @@ func inspectEntry(repoRoot, defaultRef string, e *Entry) {
 		e.Reason = "directory missing (run git worktree prune)"
 		return
 	}
-	status, err := git(e.Path, "status", "--porcelain", "--untracked-files=all")
+	work, err := UncommittedWork(e.Path)
 	if err != nil {
-		e.Reason = "git status failed"
+		e.Reason = "cannot check for uncommitted work: " + firstLine(err.Error())
 		return
 	}
-	for line := range strings.SplitSeq(status, "\n") {
-		if strings.HasPrefix(line, "?? ") {
-			e.Untracked = true
-		} else if strings.TrimSpace(line) != "" {
-			e.Tracked = true
-		}
-	}
+	e.Tracked, e.Untracked, e.hidden = work.Tracked, work.Untracked, work.Hidden
 	e.Reason = keepReason(e)
 	e.Removable = e.Reason == ""
 	if e.Removable {
@@ -175,8 +175,12 @@ func keepReason(e *Entry) string {
 		return "main checkout"
 	case e.Current:
 		return "current worktree"
+	case e.held != "":
+		return e.held
 	case e.Locked:
 		return "locked"
+	case e.hidden:
+		return "edits hidden by assume-unchanged or skip-worktree"
 	case e.Tracked:
 		return "tracked changes"
 	case e.Untracked:
@@ -215,9 +219,14 @@ func protectReason(repoRoot, defaultRef string, e *Entry) string {
 
 // CleanWorktrees lists worktrees and, when apply is set, removes each
 // removable one and its local branch, then prunes. Never forces, never
-// touches remotes.
-func CleanWorktrees(repoRoot, cwd string, apply bool) ([]Entry, error) {
-	entries, err := ListWorktrees(repoRoot, cwd)
+// touches remotes. load reads the guards: once for the list, and again before
+// each removal, so work that starts meanwhile is kept.
+func CleanWorktrees(repoRoot, cwd string, apply bool, load func() (Guards, error)) ([]Entry, error) {
+	guards, err := load()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := ListWorktrees(repoRoot, cwd, guards)
 	if err != nil {
 		return nil, err
 	}
@@ -225,22 +234,31 @@ func CleanWorktrees(repoRoot, cwd string, apply bool) ([]Entry, error) {
 		return entries, nil
 	}
 	for i := range entries {
-		e := &entries[i]
-		if !e.Removable {
-			continue
-		}
-		if err := RemoveManagedWorktree(repoRoot, e.Path); err != nil {
-			e.Removable, e.Reason, e.Action = false, "remove failed: "+firstLine(err.Error()), "kept"
-			continue
-		}
-		e.Action = "removed"
-		// -D is safe only because the merged check passed above.
-		if _, err := git(repoRoot, "branch", "-D", e.Branch); err != nil {
-			e.Action = "removed (branch kept: delete failed)"
+		if entries[i].Removable {
+			removeEntry(repoRoot, &entries[i], load)
 		}
 	}
 	_, _ = git(repoRoot, "worktree", "prune")
 	return entries, nil
+}
+
+// beforeRemoval is a test seam: it runs after the last check.
+var beforeRemoval = func() {}
+
+func removeEntry(repoRoot string, e *Entry, load func() (Guards, error)) {
+	if why := recheck(e, load); why != "" {
+		e.Removable, e.Reason = false, why
+		return
+	}
+	beforeRemoval()
+	if err := RemoveManagedWorktree(repoRoot, e.Path); err != nil {
+		e.Removable, e.Reason, e.Action = false, "remove failed: "+firstLine(err.Error()), "kept"
+		return
+	}
+	e.Action = "removed"
+	if why := deleteBranch(repoRoot, e.Branch, e.Head); why != "" {
+		e.Action = "removed (branch kept: " + why + ")"
+	}
 }
 
 func parseWorktreeList(out string) []Entry {

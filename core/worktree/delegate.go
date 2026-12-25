@@ -50,14 +50,14 @@ func parentOf(path string) string {
 // has no changes, no untracked files, its HEAD still at baseSHA and the branch
 // no commit beyond baseSHA. Otherwise it removes nothing and returns kept with the reason.
 // It never forces: git worktree remove without --force refuses a dirty
-// tree, and the branch is deleted with a compare against its own tip.
+// tree, and deleteBranch keeps a branch that moved or is checked out elsewhere.
 // A worktree folder that is already gone is not kept.
 func RemoveIfClean(repoRoot, path, branch, baseSHA string) (kept bool, why string) {
 	if _, err := os.Stat(path); err != nil {
 		_ = exec.Command("git", "-C", repoRoot, "worktree", "prune").Run()
 		return false, ""
 	}
-	if out, err := git(path, "status", "--porcelain", "--untracked-files=all"); err != nil || out != "" {
+	if work, err := UncommittedWork(path); err != nil || work.Any() {
 		return true, "the worktree has changes or untracked files"
 	}
 	tip, err := git(repoRoot, "rev-parse", "--verify", "-q", "refs/heads/"+branch)
@@ -69,11 +69,11 @@ func RemoveIfClean(repoRoot, path, branch, baseSHA string) (kept bool, why strin
 	if head, err := git(path, "rev-parse", "HEAD"); err != nil || head != baseSHA {
 		return true, "the worktree's HEAD has moved from its base"
 	}
-	if out, err := git(repoRoot, "worktree", "remove", path); err != nil {
-		return true, "git would not remove the worktree: " + out
+	if err := RemoveManagedWorktree(repoRoot, path); err != nil {
+		return true, "git would not remove the worktree: " + err.Error()
 	}
-	if out, err := git(repoRoot, "update-ref", "-d", "refs/heads/"+branch, tip); err != nil {
-		return true, "the worktree was removed but git would not delete the branch: " + out
+	if why := deleteBranch(repoRoot, branch, tip); why != "" {
+		return true, "the worktree was removed but the branch stays: " + why
 	}
 	return false, ""
 }

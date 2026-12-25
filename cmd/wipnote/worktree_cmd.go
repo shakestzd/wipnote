@@ -2,9 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/shakestzd/wipnote/core/paths"
@@ -32,6 +35,66 @@ func worktreeRoots() (root, cwd string, err error) {
 	return root, cwd, nil
 }
 
+// worktreeContext is the repo and caller folder a worktree command acts on,
+// with the loader of the lookups that keep live work.
+func worktreeContext() (root, cwd string, load func() (worktree.Guards, error), err error) {
+	if root, cwd, err = worktreeRoots(); err != nil {
+		return "", "", nil, err
+	}
+	return root, cwd, func() (worktree.Guards, error) {
+		wipnoteDir, err := cleanupStore(root)
+		if err != nil || wipnoteDir == "" {
+			return worktree.Guards{}, err
+		}
+		return worktreeGuards(wipnoteDir)
+	}, nil
+}
+
+// cleanupStore is the store that knows the live work of the repo at root: the
+// one that serves its main checkout. It is "" when the repo has none. A store
+// that cannot be read is an error, never none. A flag or an inherited
+// WIPNOTE_PROJECT_DIR can name another store, and that is an error too. It may
+// be another project's, or a linked worktree's older copy.
+func cleanupStore(root string) (string, error) {
+	owner, err := paths.StoreOwnerStrict(root)
+	if err != nil {
+		return "", fmt.Errorf("cannot tell which work is live: %w", err)
+	}
+	named, err := findExistingWipnoteDir()
+	switch {
+	case errors.Is(err, paths.ErrNoStore) && owner == "":
+		return "", nil // no store, so no items or workers
+	case err != nil && !errors.Is(err, paths.ErrNoStore):
+		return "", err
+	case owner == "":
+		return "", fmt.Errorf("the store %s does not serve the main checkout %s", named, root)
+	}
+	wipnoteDir := filepath.Join(owner, ".wipnote")
+	if err == nil && !sameDir(named, wipnoteDir) {
+		return "", fmt.Errorf("the store %s is not %s, which serves the main checkout %s", named, wipnoteDir, root)
+	}
+	return wipnoteDir, nil
+}
+
+// listWorktrees lists every worktree even when the guards cannot be read; it
+// then warns and marks removability unknown. Only clean refuses.
+func listWorktrees(warn io.Writer) ([]worktree.Entry, error) {
+	root, cwd, load, err := worktreeContext()
+	if err != nil {
+		return nil, err
+	}
+	guards, guardErr := load()
+	entries, err := worktree.ListWorktrees(root, cwd, guards)
+	if err != nil || guardErr == nil {
+		return entries, err
+	}
+	fmt.Fprintf(warn, "Warning: cannot tell what is removable: %v\n", guardErr)
+	for i := range entries {
+		entries[i].Removable, entries[i].RemovableUnknown, entries[i].Reason = false, true, "unknown"
+	}
+	return entries, nil
+}
+
 func worktreeListCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{
@@ -39,11 +102,7 @@ func worktreeListCmd() *cobra.Command {
 		Short: "Show every worktree with its branch, dirty state and merged state",
 		Args:  cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			root, cwd, err := worktreeRoots()
-			if err != nil {
-				return err
-			}
-			entries, err := worktree.ListWorktrees(root, cwd)
+			entries, err := listWorktrees(c.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -65,15 +124,20 @@ func worktreeCleanCmd() *cobra.Command {
 		Short: "Remove clean, merged worktrees and their local branches (dry run unless --yes)",
 		Long: `Remove worktrees whose branch is merged upstream (ancestor of the default
 branch, squash-merged, or a merged GitHub PR with the same head) and that have
-no tracked changes or untracked files. The main checkout, the current worktree
-and locked worktrees are kept. Remote branches are never deleted.`,
+no tracked changes or untracked files. Edits hidden by git's assume-unchanged or
+skip-worktree flags count as tracked changes. The main checkout, the current
+worktree, locked worktrees and the worktrees of unfinished work items and open
+delegate runs are kept. A store, item, branch record, run or ledger that cannot
+be read stops the command before it removes anything. Each is read again before
+every removal, and a worktree it can no longer check is kept. A branch that
+gained a commit meanwhile is kept. Remote branches are never deleted.`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
-			root, cwd, err := worktreeRoots()
+			root, cwd, load, err := worktreeContext()
 			if err != nil {
 				return err
 			}
-			entries, err := worktree.CleanWorktrees(root, cwd, yes)
+			entries, err := worktree.CleanWorktrees(root, cwd, yes, load)
 			if err != nil {
 				return err
 			}
@@ -97,10 +161,10 @@ func writeWorktreeJSON(w io.Writer, entries []worktree.Entry) error {
 
 func printWorktreeTable(w io.Writer, entries []worktree.Entry) {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "PATH\tBRANCH\tDIRTY\tLOCKED\tMERGED\tWORK ITEM\tMARK")
+	fmt.Fprintln(tw, "PATH\tBRANCH\tDIRTY\tLOCKED\tMERGED\tWORK ITEM\tREMOVABLE\tMARK")
 	for _, e := range entries {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e.RelPath, orDash(e.Branch),
-			dirtyLabel(e), yesNo(e.Locked), e.Merged, orDash(e.WorkItem), markLabel(e))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", e.RelPath, orDash(e.Branch),
+			dirtyLabel(e), yesNo(e.Locked), e.Merged, orDash(e.WorkItem), removableLabel(e), markLabel(e))
 	}
 	tw.Flush()
 }
@@ -112,19 +176,27 @@ func printCleanReport(w io.Writer, entries []worktree.Entry, applied bool) {
 	}
 	removable := 0
 	for _, e := range entries {
-		if e.Removable || e.Action == "removed" || e.Action == "removed (branch kept: delete failed)" {
+		if e.Removable || strings.HasPrefix(e.Action, "removed") {
 			removable++
-			fmt.Fprintf(w, "%s: %s (%s) - %s\n", verb, e.RelPath, orDash(e.Branch), e.Reason)
+			note := strings.TrimPrefix(e.Action, "removed") // why the branch stayed
+			fmt.Fprintf(w, "%s: %s (%s) - %s%s\n", verb, e.RelPath, orDash(e.Branch), e.Reason, note)
 		}
 	}
 	for _, e := range entries {
-		if !e.Removable && e.Action == "" {
+		if !e.Removable && (e.Action == "" || e.Action == "kept") {
 			fmt.Fprintf(w, "Kept: %s (%s) - %s\n", e.RelPath, orDash(e.Branch), e.Reason)
 		}
 	}
 	if !applied && removable > 0 {
 		fmt.Fprintln(w, "\nDry run. Re-run with --yes to remove.")
 	}
+}
+
+func removableLabel(e worktree.Entry) string {
+	if e.RemovableUnknown {
+		return "unknown"
+	}
+	return yesNo(e.Removable)
 }
 
 func dirtyLabel(e worktree.Entry) string {

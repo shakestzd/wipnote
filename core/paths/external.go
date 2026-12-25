@@ -88,25 +88,36 @@ func encodeProjectPath(realPath string) string {
 // over maxShadowName is cut and gets the same suffix.
 func ShadowRootFor(root string) string {
 	real := realDir(root)
-	sum := sha256.Sum256([]byte(real))
-	suffix := "-" + hex.EncodeToString(sum[:4])
-	name := encodeProjectPath(real)
-	if len(name) > maxShadowName {
-		return filepath.Join(ProjectsDir(), name[:maxShadowName-len(suffix)]+suffix)
+	names := shadowCandidates(real)
+	if len(names) == 1 {
+		return names[0]
 	}
-	primary := filepath.Join(ProjectsDir(), name)
+	primary, suffixed := names[0], names[1]
 	pf, ok := readProjectFile(primary)
 	switch {
 	case ok && realDir(pf.CodeRoot) == real:
 		return primary
 	case ok || isDir(primary): // another project's, or unusable: either way taken
-		return primary + suffix
+		return suffixed
 	}
 	// The other project may have been removed since this one took the suffix.
-	if pf, ok := readProjectFile(primary + suffix); ok && realDir(pf.CodeRoot) == real {
-		return primary + suffix
+	if pf, ok := readProjectFile(suffixed); ok && realDir(pf.CodeRoot) == real {
+		return suffixed
 	}
 	return primary
+}
+
+// shadowCandidates is every folder that can be the shadow root of the project
+// at the real path real, by the naming rule of ShadowRootFor.
+func shadowCandidates(real string) []string {
+	sum := sha256.Sum256([]byte(real))
+	suffix := "-" + hex.EncodeToString(sum[:4])
+	name := encodeProjectPath(real)
+	if len(name) > maxShadowName {
+		return []string{filepath.Join(ProjectsDir(), name[:maxShadowName-len(suffix)]+suffix)}
+	}
+	primary := filepath.Join(ProjectsDir(), name)
+	return []string{primary, primary + suffix}
 }
 
 // CodeRoot is the source repo of the store owner: code_root from a shadow

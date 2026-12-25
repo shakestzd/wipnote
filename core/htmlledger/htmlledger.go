@@ -79,13 +79,29 @@ func Attr(sel *goquery.Selection, name string) string {
 // ReadRows parses the ledger at path and calls each for every record row in
 // document order. A missing file reports os.IsNotExist.
 func (f Format) ReadRows(path string, each func(row *goquery.Selection)) error {
-	file, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	return f.parseRows(path, data, each)
+}
 
-	doc, err := goquery.NewDocumentFromReader(file)
+// ReadCompleteRows is ReadRows for a caller that acts on what the ledger does
+// not hold. A file that does not end with Footer was cut off, so rows may be
+// missing, and that is an error.
+func (f Format) ReadCompleteRows(path string, each func(row *goquery.Selection)) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.HasSuffix(bytes.TrimSpace(data), bytes.TrimSpace([]byte(f.Footer))) {
+		return fmt.Errorf("%s: %s is not complete: its end is missing", f.Name, path)
+	}
+	return f.parseRows(path, data, each)
+}
+
+func (f Format) parseRows(path string, data []byte, each func(row *goquery.Selection)) error {
+	doc, err := goquery.NewDocumentFromReader(bytes.NewReader(data))
 	if err != nil {
 		return fmt.Errorf("%s: parse %s: %w", f.Name, path, err)
 	}

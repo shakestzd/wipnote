@@ -142,9 +142,3 @@ func TestDelegateSpawn_ResumeFlag(t *testing.T) {
 		t.Fatalf("boot ran in %s, want the recorded cwd %s", wd, dir)
 	}
 }
-
-func sameDir(a, b string) bool {
-	ra, _ := filepath.EvalSymlinks(a)
-	rb, _ := filepath.EvalSymlinks(b)
-	return ra == rb
-}

@@ -1,7 +1,6 @@
 package worktree
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
@@ -86,24 +85,11 @@ func InspectCleanupState(repoRoot, worktreePath string) (CleanupState, error) {
 		state.HeadSHA = strings.TrimSpace(headSHA)
 	}
 
-	status, err := gitOutput(worktreePath, "status", "--porcelain", "--untracked-files=all")
+	work, err := UncommittedWork(worktreePath)
 	if err != nil {
-		return state, fmt.Errorf("inspect cleanup state: git status: %w", err)
+		return state, fmt.Errorf("inspect cleanup state: %w", err)
 	}
-	scanner := bufio.NewScanner(strings.NewReader(status))
-	for scanner.Scan() {
-		line := scanner.Text()
-		if strings.HasPrefix(line, "?? ") {
-			state.HasUntrackedFiles = true
-			continue
-		}
-		if strings.TrimSpace(line) != "" {
-			state.HasTrackedChanges = true
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return state, fmt.Errorf("inspect cleanup state: parse git status: %w", err)
-	}
+	state.HasTrackedChanges, state.HasUntrackedFiles = work.Tracked, work.Untracked
 
 	locked, reason, err := worktreeLockStatus(worktreePath)
 	if err != nil {
@@ -195,9 +181,22 @@ func SnapshotPreservedWorktree(repoRoot, worktreePath, workItemID string, state 
 	return state, nil
 }
 
+// RemoveManagedWorktree removes a worktree without force. Git refuses one with
+// changes it can see, and this refuses one with edits git leaves out.
 func RemoveManagedWorktree(repoRoot, worktreePath string) error {
 	if repoRoot == "" || worktreePath == "" {
 		return fmt.Errorf("remove managed worktree: repoRoot and worktreePath are required")
+	}
+	// Git also removes the record of a worktree whose folder is gone.
+	if _, err := os.Lstat(worktreePath); err == nil {
+		hidden, err := HiddenEdits(worktreePath)
+		if err != nil {
+			return fmt.Errorf("remove managed worktree %s: %w", worktreePath, err)
+		}
+		if len(hidden) > 0 {
+			return fmt.Errorf("remove managed worktree %s: git status hides edits to %s (assume-unchanged or skip-worktree)",
+				worktreePath, strings.Join(hidden, ", "))
+		}
 	}
 	cmd := exec.Command("git", "-C", repoRoot, "worktree", "remove", worktreePath)
 	if out, err := cmd.CombinedOutput(); err != nil {
