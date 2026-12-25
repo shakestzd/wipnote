@@ -34,7 +34,12 @@ func TestParseShellCommands(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := fmt.Sprintf("%q", parseShellCommands(c.src)); got != c.want {
+			type written struct{ words, writes []string }
+			var cmds []written
+			for _, cmd := range parseShellCommands(c.src) {
+				cmds = append(cmds, written{cmd.words, cmd.writes})
+			}
+			if got := fmt.Sprintf("%q", cmds); got != c.want {
 				t.Errorf("parseShellCommands(%q)\n got %s\nwant %s", c.src, got, c.want)
 			}
 		})

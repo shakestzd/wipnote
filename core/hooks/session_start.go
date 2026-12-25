@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shakestzd/wipnote/core/agent"
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/worktree"
@@ -68,6 +69,9 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 	wireSessionFamily(projectDir, sessionID, s.AgentAssigned)
 	clearAnnouncedItem(projectDir, sessionID)
 	res := sessionStartResultForSource(event.Source, projectDir, sessionID)
+	if rules := gitlink.RulesFor(projectDir); rules != "" {
+		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, rules)
+	}
 	if extra := usageSessionStart(event, projectDir, sessionID); extra != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, extra)
 	}
