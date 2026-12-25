@@ -2,11 +2,15 @@ package slug
 
 import "strings"
 
+// TitleWidth is the most runes a session title or pane label keeps.
+const TitleWidth = 48
+
 // NameWidth is the most characters a worker or session name keeps, so a
 // pane list or session list shows it whole (plan-28b4a7f6 slice 15).
 const NameWidth = 32
 
-// WorkerName is the harness name for a session that works on a work item:
+// WorkerName is a worker's address (its mailbox and herdr agent name), not
+// what a person reads in a session list, which is WorkTitle:
 // "<item-id>-<slug of title>", lowercased and cut to NameWidth on a word
 // boundary. A title with no slug gives the id alone; no id gives "", so a
 // caller keeps whatever name it would have used without a work item.
@@ -25,17 +29,15 @@ func WorkerName(id, title string) string {
 	return id
 }
 
-// WorkTitle is "<id><sep><title>" with the title's whitespace collapsed, cut
-// to width runes (the last one an ellipsis when cut). An empty title gives
-// the id alone and an empty id gives "". It is the one rule behind herdr
-// pane labels and Claude session titles.
-func WorkTitle(id, sep, title string, width int) string {
-	label := strings.TrimSpace(id)
+// WorkTitle is what a person sees a session or pane called: the work item's
+// title with its whitespace collapsed, cut to width runes (the last one an
+// ellipsis when cut). The id says nothing about the work, so it appears only
+// when there is no title. It is the rule behind Claude launch names and
+// session titles, and the title part of herdr pane labels.
+func WorkTitle(id, title string, width int) string {
+	label := strings.Join(strings.Fields(title), " ")
 	if label == "" {
-		return ""
-	}
-	if t := strings.Join(strings.Fields(title), " "); t != "" {
-		label += sep + t
+		label = strings.TrimSpace(id)
 	}
 	if width > 0 {
 		label = Truncate(label, width)

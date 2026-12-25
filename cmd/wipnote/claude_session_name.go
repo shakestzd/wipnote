@@ -16,8 +16,8 @@ import (
 //     implicit resume.
 //  3. When resumeID is non-empty the caller is resuming a specific session by ID;
 //     synthesizing a name would rename or conflict with the existing session.
-//  4. A fresh launch for a work item is named <item-id>-<slug>, cut to 32
-//     (plan-28b4a7f6 slice 15), with the title read from the project's .wipnote/.
+//  4. A fresh launch for a work item is named after that item's title,
+//     cut to slug.TitleWidth, with the title read from the project's .wipnote/.
 //  5. Otherwise (fresh launch, no item) a default name is synthesized via
 //     defaultSessionName.
 func resolveSessionName(sessionName, resumeID string, continue_ bool, projectRoot, workItem string) string {
@@ -33,7 +33,7 @@ func resolveSessionName(sessionName, resumeID string, continue_ bool, projectRoo
 	return defaultSessionName(projectRoot)
 }
 
-// workItemSessionName is <item-id>-<slug> for a launch's work item, or ""
+// workItemSessionName is the item's title for a launch's work item, or ""
 // with no item. The title comes from the canonical root's .wipnote/ (the main
 // repo when projectRoot is a linked worktree). An item that cannot be read is
 // named by its id alone.
@@ -49,7 +49,7 @@ func workItemSessionName(projectRoot, workItem string) string {
 	if root != "" {
 		id, title = workItemTitle(filepath.Join(root, ".wipnote"), workItem)
 	}
-	return slug.WorkerName(id, title)
+	return slug.WorkTitle(id, title, slug.TitleWidth)
 }
 
 // defaultSessionName builds a default session label: <project-slug>-<timestamp>.

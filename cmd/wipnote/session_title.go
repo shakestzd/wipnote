@@ -10,7 +10,7 @@ import (
 )
 
 // markSessionTitle asks the next UserPromptSubmit hook to rename the claiming
-// session "<item-id> <title>" (plan-28b4a7f6 slice 15). Only a root Claude
+// session after the item's title (plan-28b4a7f6 slice 15). Only a root Claude
 // session is renamed: a subagent's claim belongs to its parent, a Codex
 // session has no documented title output, and a delegate worker keeps the
 // name its mailbox and herdr agent use. Best effort: a failed mark never

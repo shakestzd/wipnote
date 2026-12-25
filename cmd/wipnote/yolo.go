@@ -84,7 +84,8 @@ YOLO mode avoids permission prompts but enforces code quality at every step:
   - Budget limits to keep features focused
   - Worktree-per-feature isolation
 
-Each session is auto-named with a timestamp for easy identification.
+Without --name, a --feature session is named after the feature. Any other gets
+a name with a timestamp, which its first prompt replaces.
 
 Requires --track or --feature to identify the work item for attribution.
 Without either flag, launches in planning mode to help you create one first.`
@@ -135,15 +136,19 @@ func registerYoloFlags(cmd *cobra.Command, f *yoloFlags) {
 	cmd.Flags().StringVar(&f.trackID, "track", "", "Track ID to work on (e.g., trk-3719d8f3)")
 	cmd.Flags().StringVar(&f.featureID, "feature", "", "Feature ID to work on (e.g., feat-15c458aa)")
 	cmd.Flags().StringVar(&f.resumeID, "resume", "", "Resume a specific Claude Code session by ID")
-	cmd.Flags().StringVar(&f.name, "name", "", "Session label shown in Claude TUI (default: <track-title>-yolo-<timestamp>)")
+	cmd.Flags().StringVar(&f.name, "name", "", "Session label shown in Claude TUI (default: the feature's title, or <track-title>-yolo-<timestamp>)")
 }
 
 // yoloDefaultName builds the default session label for YOLO mode.
-// When a trackID or featureID is provided, it resolves the track title and
-// builds "<track-slug>-yolo-<timestamp>". Falls back to "<project-slug>-yolo-<timestamp>".
+// A feature launch is named after the feature. A track holds many sessions, so
+// a track launch gets "<track-slug>-yolo-<timestamp>" until its first prompt
+// renames it. Falls back to "<project-slug>-yolo-<timestamp>".
 func yoloDefaultName(trackID, featureID, projectRoot string) string {
+	if name := workItemSessionName(projectRoot, featureID); name != "" {
+		return name
+	}
 	ts := time.Now().Format("20060102-15.04.05")
-	trackTitle := resolveTrackTitle(trackID, featureID, projectRoot)
+	trackTitle := resolveTrackTitle(trackID, "", projectRoot)
 	if trackTitle != "" {
 		s := slug.Make(trackTitle, 30)
 		if s != "" {

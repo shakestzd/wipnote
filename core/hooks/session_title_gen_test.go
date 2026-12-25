@@ -134,7 +134,7 @@ func TestUserPrompt_ItemTitleBeatsGenerated(t *testing.T) {
 	if err := MarkSessionTitlePending(projectDir, sid, "spk-0a0b0c0d"); err != nil {
 		t.Fatal(err)
 	}
-	if got := promptTitle(t, projectDir, sid); got != "spk-0a0b0c0d Research caching" {
+	if got := promptTitle(t, projectDir, sid); got != "Research caching" {
 		t.Fatalf("sessionTitle = %q, want the item title", got)
 	}
 	if got := promptTitle(t, projectDir, sid); got != "" {

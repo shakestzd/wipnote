@@ -33,20 +33,20 @@ func TestWorkerName(t *testing.T) {
 	}
 }
 
-// TestWorkTitle is the shared "<id><sep><title>" rule behind herdr pane
-// labels and Claude session titles.
+// TestWorkTitle is the shared rule behind Claude session titles and herdr pane
+// labels: the title alone, and the id only when there is no title.
 func TestWorkTitle(t *testing.T) {
-	if got := slug.WorkTitle("feat-1", " ", "  spread\n over\tlines ", 48); got != "feat-1 spread over lines" {
+	if got := slug.WorkTitle("feat-1", "  spread\n over\tlines ", 48); got != "spread over lines" {
 		t.Fatalf("WorkTitle = %q", got)
 	}
-	if got := slug.WorkTitle("feat-1", ": ", "", 48); got != "feat-1" {
+	if got := slug.WorkTitle(" feat-1 ", " \n", 48); got != "feat-1" {
 		t.Fatalf("no title = %q", got)
 	}
-	long := slug.WorkTitle("feat-8d3d6bdd", " ", strings.Repeat("é long ", 20), 48)
-	if utf8.RuneCountInString(long) != 48 || !strings.HasSuffix(long, "…") || !strings.HasPrefix(long, "feat-8d3d6bdd é") {
+	long := slug.WorkTitle("feat-8d3d6bdd", strings.Repeat("é long ", 20), 48)
+	if utf8.RuneCountInString(long) != 48 || !strings.HasSuffix(long, "…") || !strings.HasPrefix(long, "é long") {
 		t.Fatalf("long = %q", long)
 	}
-	if got := slug.WorkTitle("", " ", "x", 48); got != "" {
-		t.Fatalf("no id = %q, want empty", got)
+	if got := slug.WorkTitle("", "", 48); got != "" {
+		t.Fatalf("nothing to name = %q, want empty", got)
 	}
 }
