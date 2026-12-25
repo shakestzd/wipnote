@@ -1,10 +1,11 @@
 package hooks
 
 // Generated session titles (feat-00e8112d). A session launched with no work
-// item keeps its launch name ("<project>-<date-time>") as a prefix and gets
-// " · <title>" appended, where the title is a few words a small model writes
-// from the first prompt and, later, from the session's commits and changed
-// files. Hooks never wait on the model: they start a detached `wipnote`
+// item starts under its launch name ("<project>-<date-time>"), which says
+// nothing about the work. The first prompt renames it to that prompt's opening
+// words. A small model then writes a few words from the first prompt and,
+// later, from the session's commits and changed files, and that title replaces
+// the name. Hooks never wait on the model: they start a detached `wipnote`
 // child (spawnTitleGenerator) that writes the ready title to a pending file,
 // and the next UserPromptSubmit applies it through sessionTitle. An active
 // work item's title always wins (session_title.go).
@@ -12,10 +13,12 @@ package hooks
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode"
 
 	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/core/secretscan"
 )
 
 // LaunchNameEnv carries the launch name the launcher passed as --name. It is
@@ -34,8 +37,9 @@ const (
 	titlePromptFile    = ".title-prompt"
 	pendingGenTitle    = ".pending-generated-title"
 	titleSeededFile    = ".title-seeded"
-	titleSeparator     = " · "
 	titlePromptMaxRune = 2000
+	// promptTitleMinWords: a shorter prompt ("hi", "continue") names no work.
+	promptTitleMinWords = 3
 )
 
 // TitleJob is one background title run.
@@ -99,12 +103,13 @@ func recordLaunchName(projectDir, sessionID string) string {
 	return name
 }
 
-// seedTitleFromPrompt starts the first-prompt title run once per session.
-func seedTitleFromPrompt(event *CloudEvent, projectDir, sessionID, prompt string) {
+// seedTitleFromPrompt starts the first-prompt title run once per session, and
+// reports whether this prompt was the first.
+func seedTitleFromPrompt(event *CloudEvent, projectDir, sessionID, prompt string) bool {
 	dir := sessionStateDir(projectDir, sessionID)
 	seeded, err := os.OpenFile(filepath.Join(dir, titleSeededFile), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
-		return
+		return false
 	}
 	_ = seeded.Close()
 	r := []rune(prompt)
@@ -112,29 +117,59 @@ func seedTitleFromPrompt(event *CloudEvent, projectDir, sessionID, prompt string
 		r = r[:titlePromptMaxRune]
 	}
 	if os.WriteFile(filepath.Join(dir, titlePromptFile), []byte(string(r)), 0o600) != nil {
-		return
+		return true
 	}
 	spawnTitleGenerator(TitleJob{ProjectDir: projectDir, RepoDir: event.CWD, SessionID: sessionID, Source: TitleFromPrompt})
+	return true
+}
+
+// secretWord finds a prompt that talks about a credential. One told in plain
+// words ("log in with password x") has no shape that secretscan could know, so
+// the word alone is enough. Skipping a harmless prompt costs little: the
+// launch name stays until the generated title arrives.
+var secretWord = regexp.MustCompile(`(?i)(?:\b|_)(?:passw(?:or)?ds?|pwds?|passphrases?|passcodes?|pins?|secrets?|tokens?|keys?|credentials?|creds?)(?:\b|_)`)
+
+// urlLogin finds a URL that carries a login ("postgres://user:x@host/db").
+var urlLogin = regexp.MustCompile(`://\S*@`)
+
+// promptTitleOf is the name a session carries until the model's title is
+// ready: its first prompt's opening words. A slash command, markup or a very
+// short prompt gives "", because none of them says what the work is. So does a
+// prompt that may hold a credential: a session name is shown in many places.
+func promptTitleOf(prompt string) string {
+	prompt = strings.TrimSpace(prompt)
+	if strings.HasPrefix(prompt, "/") || strings.HasPrefix(prompt, "<") {
+		return ""
+	}
+	if secretWord.MatchString(prompt) || urlLogin.MatchString(prompt) || secretscan.Match([]byte(prompt)) {
+		return ""
+	}
+	title := SanitizeGeneratedTitle(prompt, sessionTitleWidth)
+	if len(strings.Fields(title)) < promptTitleMinWords {
+		return ""
+	}
+	return title
 }
 
 // generatedTitleOnPrompt runs in UserPromptSubmit when no item title is due.
 // With an active item it drops any ready title (the item name stands);
 // otherwise it applies a ready title and, on the session's first prompt,
-// starts the prompt-based run.
+// starts the prompt-based run and names the session from that prompt.
 func generatedTitleOnPrompt(event *CloudEvent, projectDir, sessionID, activeItem, prompt string) string {
 	if !titleGenerationApplies(event, projectDir) {
 		return ""
 	}
-	launch := recordLaunchName(projectDir, sessionID)
-	if launch == "" {
+	if recordLaunchName(projectDir, sessionID) == "" {
 		return ""
 	}
 	title := takePendingGeneratedTitle(projectDir, sessionID)
 	if activeItem != "" {
 		return ""
 	}
-	seedTitleFromPrompt(event, projectDir, sessionID, prompt)
-	return ComposeSessionName(launch, title, sessionTitleWidth)
+	if seedTitleFromPrompt(event, projectDir, sessionID, prompt) && title == "" {
+		title = promptTitleOf(prompt)
+	}
+	return title
 }
 
 // refreshTitleOnStop starts the work-based run at the end of an item-less
@@ -181,18 +216,6 @@ func takePendingGeneratedTitle(projectDir, sessionID string) string {
 		return ""
 	}
 	return SanitizeGeneratedTitle(string(data), sessionTitleWidth)
-}
-
-// ComposeSessionName is "<launch> · <title>". The launch prefix is kept
-// whole; only the title is cut, to width runes on a word boundary. With no
-// launch name or no title it returns "".
-func ComposeSessionName(launch, title string, width int) string {
-	launch = strings.TrimSpace(launch)
-	title = SanitizeGeneratedTitle(title, width)
-	if launch == "" || title == "" {
-		return ""
-	}
-	return launch + titleSeparator + title
 }
 
 // SanitizeGeneratedTitle makes model output a title: the first non-empty
