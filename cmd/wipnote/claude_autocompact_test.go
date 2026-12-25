@@ -42,7 +42,7 @@ func countFlag(args []string) int {
 func TestAutoCompactDefaultAddsFlagOnce(t *testing.T) {
 	var warn bytes.Buffer
 	got := withAutoCompact([]string{"--x"}, noEnv, "", &warn)
-	if !slices.Equal(got, []string{"--autocompact", "300k", "--x"}) {
+	if !slices.Equal(got, []string{"--autocompact", "400k", "--x"}) {
 		t.Fatalf("got %v", got)
 	}
 	if countFlag(got) != 1 || warn.Len() != 0 {
@@ -52,8 +52,8 @@ func TestAutoCompactDefaultAddsFlagOnce(t *testing.T) {
 
 func TestAutoCompactConfigOverrides(t *testing.T) {
 	for body, want := range map[string]string{
-		`{"launch":{"claude":{"autoCompactWindow":"400k"}}}`: "400k",
-		`{"launch":{"claude":{"autoCompactWindow":400000}}}`: "400000",
+		`{"launch":{"claude":{"autoCompactWindow":"300k"}}}`: "300k",
+		`{"launch":{"claude":{"autoCompactWindow":300000}}}`: "300000",
 		`{"launch":{"claude":{"autoCompactWindow":"1m"}}}`:   "1m",
 	} {
 		var warn bytes.Buffer
@@ -83,7 +83,7 @@ func TestAutoCompactInvalidFallsBackAndWarnsOnce(t *testing.T) {
 		var warn bytes.Buffer
 		cfg := writeCfg(t, `{"launch":{"claude":{"autoCompactWindow":`+v+`}}}`)
 		got := withAutoCompact(nil, noEnv, cfg, &warn)
-		if !slices.Equal(got, []string{"--autocompact", "300k"}) {
+		if !slices.Equal(got, []string{"--autocompact", "400k"}) {
 			t.Errorf("%s: got %v", v, got)
 		}
 		if strings.Count(warn.String(), "\n") != 1 || !strings.Contains(warn.String(), "autoCompactWindow") {
@@ -96,7 +96,7 @@ func TestAutoCompactMissingOrMalformedConfigUsesDefault(t *testing.T) {
 	for _, cfg := range []string{"", filepath.Join(t.TempDir(), "nope.json"), writeCfg(t, "{not json")} {
 		var warn bytes.Buffer
 		got := withAutoCompact(nil, noEnv, cfg, &warn)
-		if !slices.Equal(got, []string{"--autocompact", "300k"}) || warn.Len() != 0 {
+		if !slices.Equal(got, []string{"--autocompact", "400k"}) || warn.Len() != 0 {
 			t.Errorf("cfg %q: got %v warn %q", cfg, got, warn.String())
 		}
 	}
@@ -130,7 +130,7 @@ func TestAutoCompactReachesResumeAndContinueArgv(t *testing.T) {
 	for _, opts := range []LaunchOpts{{ResumeID: "sid"}, {Resume: true}, {}} {
 		opts.ExtraArgs = withAutoCompact(opts.ExtraArgs, noEnv, "", &bytes.Buffer{})
 		args := buildClaudeArgs(opts, "")
-		if countFlag(args) != 1 || !slices.Contains(args, "300k") {
+		if countFlag(args) != 1 || !slices.Contains(args, "400k") {
 			t.Errorf("opts %+v: argv %v", opts, args)
 		}
 	}
