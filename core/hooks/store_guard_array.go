@@ -7,7 +7,7 @@ import "strings"
 // with every array as a group, so malformed input is read twice at most.
 func (s *shellScanner) scanArray(b *shellCommandBuilder) {
 	if s.unclosedArray {
-		s.finish(b)
+		s.finish(b, "(")
 		s.scanGroup()
 		return
 	}

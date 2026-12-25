@@ -28,7 +28,7 @@ func TestShellCalls(t *testing.T) {
 	for _, c := range cases {
 		got := shellCalls(c.cmd, "/r")
 		for i := range got {
-			got[i].line, got[i].shellDir = "", ""
+			got[i].sources = nil
 		}
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s:\n got %+v\nwant %+v", c.cmd, got, c.want)
