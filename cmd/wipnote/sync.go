@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/spf13/cobra"
 )
 
@@ -65,6 +66,7 @@ var syncAllowedRootFiles = map[string]bool{
 	"architecture.html":  true,
 	"guard-profile.yaml": true,
 	"agents.json":        true,
+	gitlink.FileName:     true,
 	".gitignore":         true,
 }
 

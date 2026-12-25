@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/worktree"
 )
 
@@ -76,6 +77,12 @@ func createWorktree(d Deps, o *SpawnOptions) error {
 	}
 	code := paths.CodeRoot(o.Root) // the checkout belongs to the source repo, the run to the store
 	path, branch := WorktreePath(code, o.Name), WorktreeBranch(o.Name)
+	if o.WorkItem != "" && !gitlink.IDsAllowed(o.Root) { // the worker's name holds the item id
+		var err error
+		if branch, err = gitlink.NewBranch(o.Root, o.WorkItem, "delegate", base); err != nil {
+			return refuseWorktree("%v", err)
+		}
+	}
 	sha, err := worktree.CreateOnNewBranch(code, path, branch, base, io.Discard)
 	if err != nil {
 		return refuseWorktree("%v", err)

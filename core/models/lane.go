@@ -103,7 +103,8 @@ func (l *Lane) Item(itemID string) *LaneItem {
 	return nil
 }
 
-// ItemBranch is the branch name every item gets: <kind>/<item-id>.
+// ItemBranch is an item's branch name where ids may appear in git:
+// <kind>/<item-id>. gitlink.BranchName picks the name where they may not.
 func ItemBranch(kind, itemID string) string { return kind + "/" + itemID }
 
 // Validate rejects a lane that would put a host path in the store or that

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/worktree"
 )
@@ -234,10 +235,14 @@ func newEntry(repoRoot string, req OpenRequest) (models.LaneItem, error) {
 	if err != nil {
 		return models.LaneItem{}, fmt.Errorf("lane open %s: %w", req.ItemID, err)
 	}
+	branch, err := gitlink.BranchName(repoRoot, req.ItemID, req.Kind, models.ItemBranch(req.Kind, req.ItemID), sha)
+	if err != nil {
+		return models.LaneItem{}, fmt.Errorf("lane open %s: %w", req.ItemID, err)
+	}
 	return models.LaneItem{
 		ItemID:    req.ItemID,
 		Kind:      req.Kind,
-		Branch:    models.ItemBranch(req.Kind, req.ItemID),
+		Branch:    branch,
 		Worktree:  WorktreeRel(req.LaneID, req.ItemID),
 		BaseRef:   baseRef,
 		BaseSHA:   sha,

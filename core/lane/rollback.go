@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/worktree"
 )
 
@@ -178,7 +180,10 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 	if worktreeLeft || branchLeft() || checkedOut {
 		return true, r.keptErr(entry, r.newWorktree && !worktreeLeft, errors.Join(errs...))
 	}
-	return false, errors.Join(errs...)
+	if err := errors.Join(errs...); err != nil || r.createdBranch == "" {
+		return false, err
+	}
+	return false, gitlink.Forget(paths.StoreOwnerFor(r.repoRoot), r.createdBranch)
 }
 
 // deleteIfFree deletes the created branch when no worktree has it checked
