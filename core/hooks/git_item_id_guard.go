@@ -133,24 +133,30 @@ var fileReaders = []string{"cat", "head", "tail", "sed"}
 // running the line would show. It leaves out wipnote commands and the paths of
 // worktrees, whose folders wipnote names after an item.
 func (c shellCall) raw() string {
-	line := wipnoteRe.ReplaceAllString(c.line, "")
-	var files []string
-	for _, simple := range parseShellCommands(c.line) {
-		name, args := resolveShellCommand(simple.words)
-		files = append(files, simple.reads...)
-		if slices.Contains(fileReaders, name) {
-			files = append(files, args...)
-		}
-		if name == "echo" || name == "printf" {
-			continue // their arguments are text, not paths
-		}
-		for _, arg := range slices.Concat(args, simple.reads) {
-			if strings.Contains(arg, ".claude/worktrees/") {
-				line = strings.Replace(line, arg, "", 1)
+	text := ""
+	for _, source := range c.sources {
+		line, read := wipnoteRe.ReplaceAllString(source.line, ""), ""
+		for _, simple := range parseShellCommands(source.line, source.dirs...) {
+			name, args := resolveShellCommand(simple.words)
+			files := simple.reads
+			if slices.Contains(fileReaders, name) {
+				files = slices.Concat(files, args)
+			}
+			for _, dir := range simple.dirs {
+				read += readAll(dir, files)
+			}
+			if name == "echo" || name == "printf" {
+				continue // their arguments are text, not paths
+			}
+			for _, arg := range slices.Concat(args, simple.reads) {
+				if strings.Contains(arg, ".claude/worktrees/") {
+					line = strings.Replace(line, arg, "", 1)
+				}
 			}
 		}
+		text += "\n" + line + read
 	}
-	return "\n" + line + readAll(c.shellDir, files)
+	return text
 }
 
 // substituted adds the raw line to text that holds a command's output, such as

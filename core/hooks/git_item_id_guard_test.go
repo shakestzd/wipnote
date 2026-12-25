@@ -241,3 +241,87 @@ func TestGitItemIDGuard_FollowsTheHomeFolder(t *testing.T) {
 		t.Errorf("with no HOME, ~/notes.md is not the repo's notes.md, got %q", got)
 	}
 }
+
+// Two repos and a worktree folder named after an item: the guard must judge the
+// repo each commit runs in, however the shell got there, and no other.
+func TestGitItemIDGuard_JudgesTheRepoTheShellIsIn(t *testing.T) {
+	repo, owner := quietProject(t)
+	home := filepath.Dir(repo)
+	t.Setenv("HOME", home)
+	other := filepath.Join(home, "other")
+	worktree := filepath.Join(repo, ".claude", "worktrees", guardItem)
+	quietGit(t, home, "init", "-q", "-b", "main", other)
+	quietGit(t, other, "commit", "-q", "--allow-empty", "-m", "first")
+	quietGit(t, repo, "worktree", "add", "-q", "-b", "login", worktree)
+	for path, text := range map[string]string{
+		repo + "/a.go":                     "// see " + guardItem + "\n",
+		repo + "/sub/keep":                 "",
+		other + "/new.go":                  "// see " + guardItem + "\n",
+		worktree + "/ok.go":                "// plain\n",
+		worktree + "/" + guardItem + ".md": "plain\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quietGit(t, repo, "add", "a.go") // repo is dirty from here on, other is clean
+	commit := " && git commit -m ok"
+	cases := []struct {
+		dir, cmd string
+		block    bool
+	}{
+		{other, "cd -- ../repo" + commit, true},
+		{other, "cd -P ../repo" + commit, true},
+		{other, "pushd ../repo" + commit, true},
+		{other, "pushd ../repo && pushd ../other && popd" + commit, true},
+		{other, "cd ../repo && cd /tmp && cd -" + commit, true},
+		{home, "cd other && cd && cd repo" + commit, true},
+		{repo, "(cd ../other && git status)" + commit, true},
+		{repo, "cd ../other | cat; git commit -m ok", true},
+		{repo, "cd ../other && git status & git commit -m ok", true},
+		{repo, "cd ../other &&\n git status |& cat; git commit -m ok", false},
+		{repo, "pushd ../other" + commit, false},
+		{other, "(cd ../repo && git status)" + commit, false},
+		{other, "x=$(cd ../repo && git status)" + commit, false},
+
+		// A move that may not happen leaves two folders to judge.
+		{repo, "true || pushd ../other; git commit -m ok", true},
+		{repo, "if false; then cd ../other; fi; git commit -m ok", true},
+		{repo, "if false; then cd ../other; else git commit -m ok; fi", true},
+		{repo, "f() { cd ../other; }; git commit -m ok", true},
+		{repo, "f()\n{\n cd ../other\n}\ngit commit -m ok", true},
+		{repo, "function f { cd ../other; }; git commit -m ok", true},
+		{repo, "{ cd ../other; true; } & git commit -m ok", true},
+		{repo, "case x in y) cd ../other;; x) git commit -m ok;; esac", true},
+		{repo, "for d in; do cd ../other; done; git commit -m ok", true},
+		{repo, "! cd ../other || git commit -m ok", false},
+		{repo, "cd ../missing; git commit -m ok", true},
+		{repo, "cd ../missing || git commit -m ok", true},
+		{repo, "cd ../missing" + commit, false},
+		{repo, "cd ../other || exit 1\ngit commit -m ok", false},
+		{repo, "cd ../other || { echo no; exit 1; }; git commit -m ok", false},
+		{repo, "{ cd ../other; }" + commit, false},
+		{repo, "if false; then cd ../other; else cd /; fi; git commit -m ok", false},
+		{other, "if true; then cd ../repo; else cd /; fi; git commit -m ok", true},
+		{repo, "cd a; cd b; cd c; cd d; git commit -m ok", true}, // more places than are followed
+		{repo, "mkdir ../new; cd ../new" + commit, false},
+		{repo, "git worktree add ../wt nosuchref; cd ../wt; git commit -m ok", true},
+		{repo, "cd \"$DIR\"; git commit -m ok", false},
+		{repo, "pushd ../other; popd +1; cd -; git commit -m ok", true},
+		{other, "true | cd ../repo; git commit -m ok", true}, // zsh
+		{other, "cd ../repo && git status | cat && cd ../other" + commit, false},
+		{repo, "pushd ../other; pushd /; popd -n; popd; git commit -m ok", true},
+		{other, "pushd -n ../repo; popd" + commit, true},
+		{repo, "pushd ../other && pushd / && pushd +1 && popd" + commit, true},
+		{repo, "pushd ../other; echo `popd; git commit -m ok`", true},
+		{other, "cd ../repo; cd ../other; cd ~-" + commit, true},
+	}
+	for _, c := range cases {
+		if got := checkGitItemIDGuard(shellEvent(c.dir, c.cmd), owner); (got != "") != c.block {
+			t.Errorf("in %s: %s: blocked=%v (%q), want %v", filepath.Base(c.dir), c.cmd, got != "", got, c.block)
+		}
+	}
+}
