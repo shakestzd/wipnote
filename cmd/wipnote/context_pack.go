@@ -70,7 +70,7 @@ func runContextPack(ctx context.Context, rawID string) error {
 	var commits []models.GitCommit
 	if node.TrackID != "" {
 		var files []blame.FileEntry
-		commits, files = trackGitHistory(paths.CodeRoot(filepath.Dir(dir)), trackFeatureIDs(proj, node.TrackID), contextPackHistoryScan)
+		commits, files = trackHistory(dir, trackFeatureIDs(proj, node.TrackID), contextPackHistoryScan)
 		if len(files) > 0 {
 			trackArea = &blame.TrackArea{TrackID: node.TrackID, TrackTitle: trackTitle(proj, node.TrackID), Files: files}
 		}

@@ -21,6 +21,7 @@ func runLineageCommit(w io.Writer, db *sql.DB, sha string, opts lineageOpts) err
 	if err != nil {
 		return fmt.Errorf("trace commit: %w", err)
 	}
+	commits = withStoreLinks(commits, sha)
 	if opts.jsonOut {
 		out := struct {
 			Root    string              `json:"root"`
@@ -34,7 +35,11 @@ func runLineageCommit(w io.Writer, db *sql.DB, sha string, opts lineageOpts) err
 	fmt.Fprintf(w, "  Lineage: %s  [commit]\n", slug.Truncate(sha, 10))
 	fmt.Fprintln(w, sep)
 	if len(commits) == 0 {
-		fmt.Fprintln(w, "  (no matching commit — run 'wipnote ingest commits')")
+		hint := "run 'wipnote ingest commits'"
+		if quietStore() != "" {
+			hint = "link it with 'wipnote feature link-commit <id> <sha>'"
+		}
+		fmt.Fprintf(w, "  (no matching commit — %s)\n", hint)
 		return nil
 	}
 	for _, c := range commits {

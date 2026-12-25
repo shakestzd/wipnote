@@ -2,12 +2,16 @@ package main
 
 import (
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/shakestzd/wipnote/internal/blame"
 )
@@ -40,6 +44,17 @@ func hasEdgeTo(n *models.Node, rel, target string) bool {
 	return false
 }
 
+// trackHistory returns the features' newest commits and the files they touched,
+// from the commit messages or, where ids stay out of git, from the store.
+func trackHistory(wipnoteDir string, featureIDs []string, limit int) ([]models.GitCommit, []blame.FileEntry) {
+	owner := filepath.Dir(wipnoteDir)
+	repoRoot := paths.CodeRoot(owner)
+	if gitlink.IDsAllowed(owner) {
+		return trackGitHistory(repoRoot, featureIDs, limit)
+	}
+	return trackStoreHistory(repoRoot, wipnoteDir, featureIDs, limit)
+}
+
 // trackGitHistory reads, in one git call, the newest commits whose message
 // names one of featureIDs, and the files those commits touched. Commits come
 // back newest first; files sort by touches, then path. Paths under .wipnote/
@@ -62,6 +77,33 @@ func trackGitHistory(repoRoot string, featureIDs []string, limit int) ([]models.
 		want[id] = true
 	}
 	return parseLinkedHistory(string(out), func(_, message string) string { return firstLinkedID(message, want) })
+}
+
+// trackStoreHistory is trackGitHistory for a project that keeps ids out of git:
+// the links in the store at wipnoteDir say which commits are the features'.
+func trackStoreHistory(repoRoot, wipnoteDir string, featureIDs []string, limit int) ([]models.GitCommit, []blame.FileEntry) {
+	itemOf := map[string]string{}
+	var shas []string
+	for sha, items := range itemsByCommit(wipnoteDir) {
+		for _, id := range items {
+			if slices.Contains(featureIDs, id) {
+				itemOf[sha] = id
+				shas = append(shas, sha)
+				break
+			}
+		}
+	}
+	if len(shas) == 0 {
+		return nil, nil
+	}
+	cmd := exec.Command("git", "-C", repoRoot, "log", "--no-walk=sorted", "--ignore-missing", "--stdin", "--name-only",
+		"--max-count="+strconv.Itoa(limit), "--format=%x1e%H%x1f%ct%x1f%s%x1f%b%x1d")
+	cmd.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, nil
+	}
+	return parseLinkedHistory(string(out), func(sha, _ string) string { return itemOf[sha] })
 }
 
 // fileTally counts how often a path was touched and by which features.
