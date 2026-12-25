@@ -74,7 +74,7 @@ func TestReconcileCmd_ReportsOrphanProcessWithStopHint(t *testing.T) {
 			t.Fatalf("orphan line missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "4343") || strings.Contains(out, "4444") {
+	if strings.Contains(out, "process 4343") || strings.Contains(out, "process 4444") {
 		t.Fatalf("default reconcile reports only orphans:\n%s", out)
 	}
 	if strings.Contains(out, "nothing to reconcile") {
@@ -90,7 +90,7 @@ func TestReconcileCmd_ProcessesListsLiveAndOrphan(t *testing.T) {
 			t.Fatalf("--processes output missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "4444") {
+	if strings.Contains(out, "\n4444 ") { // a row starts with its pid; a folder name can hold the digits
 		t.Fatalf("a process without a session id must not be listed:\n%s", out)
 	}
 }
