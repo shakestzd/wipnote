@@ -81,20 +81,39 @@ const ensureDialInterval = 25 * time.Millisecond
 // the session under the unguaranteed contract and SAY SO, rather than
 // publishing a socket path that hooks would trust.
 func EnsureDaemon(ctx context.Context, projectRoot, selfExe string, attachPID int) (string, error) {
+	res, err := EnsureDaemonWith(ctx, projectRoot, selfExe, attachPID, EnsureOptions{})
+	return res.Socket, err
+}
+
+// EnsureDaemonWith is EnsureDaemon that may replace an older daemon no
+// launcher holds (see ensure_replace.go), and reports what it did.
+func EnsureDaemonWith(ctx context.Context, projectRoot, selfExe string, attachPID int, opts EnsureOptions) (EnsureResult, error) {
 	client := NewReadClient(projectRoot)
 
 	// Fast path: a daemon is already up. Attach and we are done — this is the
-	// "attach if one is already running" half of the ownership rule.
-	if _, err := client.Ping(ctx); err == nil {
-		return attachAndReturn(ctx, client, attachPID)
+	// "attach if one is already running" half of the ownership rule. An older
+	// daemon that no launcher holds is replaced first.
+	ping, err := client.Ping(ctx)
+	if err == nil {
+		if old := olderOwner(InspectLease(projectRoot), ping, opts.SelfVersion); old != nil {
+			return replaceAndAttach(ctx, client, projectRoot, selfExe, attachPID, old, ping.AttachedPIDs, opts)
+		}
+		socket, err := attachAndReturn(ctx, client, attachPID)
+		return EnsureResult{Socket: socket}, err
 	} else if errors.Is(err, ErrReadUnsupported) {
-		return "", ErrDaemonReadUnsupported
+		return EnsureResult{}, ErrDaemonReadUnsupported
 	}
 
 	if os.Getenv("WIPNOTE_NO_AUTO_WRITER") != "" {
-		return "", fmt.Errorf("daemon: auto-start disabled by WIPNOTE_NO_AUTO_WRITER")
+		return EnsureResult{}, fmt.Errorf("daemon: auto-start disabled by WIPNOTE_NO_AUTO_WRITER")
 	}
+	socket, err := startAndAttach(ctx, client, projectRoot, selfExe, attachPID)
+	return EnsureResult{Socket: socket}, err
+}
 
+// startAndAttach starts a writer unless the lease is held, waits for its
+// socket, proves it speaks the read protocol and attaches attachPID.
+func startAndAttach(ctx context.Context, client *ReadClient, projectRoot, selfExe string, attachPID int) (string, error) {
 	if err := startWriterUnlessHeld(projectRoot, selfExe); err != nil {
 		return "", err
 	}
