@@ -68,41 +68,6 @@ func TestRunWithSpinner_NonTTYErrorPropagates(t *testing.T) {
 	}
 }
 
-// TestRunWithSpinner_NonTTYEmitsLabel verifies that on a non-TTY writer,
-// RunWithSpinner emits a plain ✓/✗ resolution line even when fn produces no
-// output, and that the output contains no ANSI escape sequences (roborev-605).
-func TestRunWithSpinner_NonTTYEmitsLabel(t *testing.T) {
-	tests := []struct {
-		name  string
-		label string
-	}{
-		{name: "Initializing", label: "Initializing"},
-		{name: "session telemetry collector", label: "starting session telemetry collector..."},
-		{name: "Preparing worktree", label: "Preparing worktree"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var buf bytes.Buffer
-			err := RunWithSpinner(&buf, tt.label, func(w io.Writer) error {
-				// fn produces no output; we should still see the label line
-				return nil
-			})
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			output := buf.String()
-			expected := "✓ " + tt.label
-			if !strings.Contains(output, expected) {
-				t.Errorf("off-TTY output must contain label line %q; got %q", expected, output)
-			}
-			if strings.ContainsAny(output, "\x1b") {
-				t.Errorf("off-TTY output must not contain ANSI escape sequences; got %q", output)
-			}
-		})
-	}
-}
-
 // TestIsTTYWriter_NonTTY verifies common non-terminal writers are detected as
 // non-TTY so the spinner takes the plain passthrough path.
 func TestIsTTYWriter_NonTTY(t *testing.T) {

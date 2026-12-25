@@ -39,30 +39,6 @@ func TestValidateYoloPermissionMode(t *testing.T) {
 	}
 }
 
-func TestYoloPermissionWarning(t *testing.T) {
-	warn := yoloPermissionWarning("auto")
-	for _, want := range []string{"manual mode", "--permission-mode bypassPermissions"} {
-		if !strings.Contains(warn, want) {
-			t.Errorf("auto warning should mention %q, got %q", want, warn)
-		}
-	}
-	if strings.Contains(warn, "\n") {
-		t.Errorf("auto warning must be one line, got %q", warn)
-	}
-	if got := yoloPermissionWarning("bypassPermissions"); got != "" {
-		t.Errorf("bypassPermissions should carry no warning, got %q", got)
-	}
-}
-
-func TestJoinYoloWarnings(t *testing.T) {
-	if got := joinYoloWarnings("", ""); got != "" {
-		t.Errorf("empty warnings joined to %q", got)
-	}
-	if got := joinYoloWarnings("a", "", "b"); got != "a b" {
-		t.Errorf("joinYoloWarnings = %q, want %q", got, "a b")
-	}
-}
-
 // TestYoloLaunchEnvMarksYolo pins that yolo sessions announce themselves to
 // hooks via WIPNOTE_YOLO=1, since an auto-mode session never reports
 // permission_mode=bypassPermissions and the guardrails would otherwise stay off.

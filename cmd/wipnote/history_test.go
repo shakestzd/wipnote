@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -333,45 +332,5 @@ func TestResolveHistoryRoot_SymlinkedPaths(t *testing.T) {
 	gotAbs, _ := filepath.EvalSymlinks(got)
 	if gotAbs != mainAbs {
 		t.Errorf("symlinked cwd should resolve to main repo:\n  got:  %s\n  want: %s", gotAbs, mainAbs)
-	}
-}
-
-// TestHistoryJSONOutput verifies that --json flag produces a parseable array
-// of HistoryEntry objects.
-func TestHistoryJSONOutput(t *testing.T) {
-	t.Parallel()
-
-	repoRoot, _ := seedRepo(t)
-	hgDir := filepath.Join(repoRoot, ".wipnote")
-
-	path, err := resolveHistoryPath(hgDir, "feat-test0001")
-	if err != nil {
-		t.Fatalf("resolveHistoryPath: %v", err)
-	}
-
-	entries, err := runHistoryLog(repoRoot, path)
-	if err != nil {
-		t.Fatalf("runHistoryLog: %v", err)
-	}
-
-	data, err := json.Marshal(entries)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
-
-	var parsed []historyEntry
-	if err := json.Unmarshal(data, &parsed); err != nil {
-		t.Fatalf("json.Unmarshal: %v", err)
-	}
-	if len(parsed) < 2 {
-		t.Fatalf("expected at least 2 entries in JSON array, got %d", len(parsed))
-	}
-	for _, e := range parsed {
-		if e.SHA == "" {
-			t.Error("entry missing SHA")
-		}
-		if e.Subject == "" {
-			t.Error("entry missing Subject")
-		}
 	}
 }

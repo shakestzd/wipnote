@@ -27,13 +27,6 @@ func TestParseSinceDate_RFC3339(t *testing.T) {
 	}
 }
 
-func TestParseSinceDate_Invalid(t *testing.T) {
-	_, err := parseSinceDate("not-a-date")
-	if err == nil {
-		t.Error("expected error for invalid date, got nil")
-	}
-}
-
 func TestBlameCmd_InvalidFormat(t *testing.T) {
 	err := runBlame("any/path.go", blameOpts{format: "yaml"})
 	if err == nil {

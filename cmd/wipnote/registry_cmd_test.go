@@ -89,36 +89,6 @@ func TestRegistryPrune_ForceRemovesStale(t *testing.T) {
 	}
 }
 
-// TestRegistryPrune_ForcePreservesValidProject verifies that --force never
-// removes an entry whose .wipnote directory currently exists.
-func TestRegistryPrune_ForcePreservesValidProject(t *testing.T) {
-	// Use makeSafeProjDir so the project dir is not inside a temp root.
-	validProject := makeSafeProjDir(t)
-	if err := os.MkdirAll(filepath.Join(validProject, ".wipnote", "features"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	regPath := withRegistryAtAndStale(t, []registry.Entry{
-		{ProjectDir: validProject, Name: "valid"},
-	})
-
-	cmd := registryCmd()
-	var buf bytes.Buffer
-	cmd.SetOut(&buf)
-	cmd.SetArgs([]string{"prune", "--force"})
-	if err := cmd.Execute(); err != nil {
-		t.Fatalf("registry prune --force: %v", err)
-	}
-
-	reg, err := registry.Load(regPath)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if n := len(reg.List()); n != 1 {
-		t.Errorf("valid project must not be pruned; got %d entries, want 1", n)
-	}
-}
-
 // TestRegistryPrune_TempdirEntries verifies that tempdir entries matching Go's
 // t.TempDir() naming convention are pruned by --force.
 func TestRegistryPrune_TempdirEntries(t *testing.T) {

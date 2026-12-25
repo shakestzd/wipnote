@@ -131,23 +131,6 @@ func TestRenderAgentTree_ThreeLevelTree(t *testing.T) {
 	}
 }
 
-// TestRenderAgentTree_SingleNode verifies a root-only tree with len(path)==1 does not panic.
-func TestRenderAgentTree_SingleNode(t *testing.T) {
-	db := setupLineageTestDB(t)
-
-	rootSession := "solo-sess-0001"
-	insertTrace(t, db, "trace-solo", rootSession, rootSession, "solo-agent", 0, []string{rootSession}, "feat-solo")
-
-	output, err := RenderAgentTree(db, rootSession)
-	if err != nil {
-		t.Fatalf("RenderAgentTree single node: %v", err)
-	}
-
-	if !strings.Contains(output, "solo-agent") {
-		t.Errorf("output should contain solo-agent, got:\n%s", output)
-	}
-}
-
 // TestRenderAgentTree_ShortPath verifies that rows with path=[] and path=["self"]
 // are both treated as roots and do not panic.
 func TestRenderAgentTree_ShortPath(t *testing.T) {

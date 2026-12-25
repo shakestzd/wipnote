@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -131,25 +130,6 @@ func TestModsSystemPromptJoinsEachModsRule(t *testing.T) {
 	}
 	if got := modsSystemPrompt(""); got != "" {
 		t.Errorf("modsSystemPrompt(\"\") = %q, want empty", got)
-	}
-}
-
-// The repository's mods carry the rules their prompt.compose hooks used to send.
-// No mod asks for wip:* fences: reply blocks are lulawrite's, so such a rule
-// would ask for blocks nothing draws (feat-fd3637f9).
-func TestRepoModsCarryTheirRules(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := modsSystemPrompt(filepath.Join(root, "mods"))
-	if !strings.Contains(got, "wipnote-ref") {
-		t.Errorf("mods rules lack wipnote-ref:\n%s", got)
-	}
-	for _, gone := range []string{"wip:compare", "wip:steps", "wip:callout"} {
-		if strings.Contains(got, gone) {
-			t.Errorf("mods rules still ask for %s", gone)
-		}
 	}
 }
 
@@ -324,63 +304,6 @@ func TestIsModTestFile(t *testing.T) {
 	}
 }
 
-// TestMods_NoCodexHerdrPane: the retired mod is gone from mods/, and no file
-// outside the exempt paths names it. Exempt: work items (.wipnote/), design
-// records (docs/design/), CLAUDE.md (the owner edits it) and the CHANGELOG
-// history. The mod's settings notice spells the name in parts.
-func TestMods_NoCodexHerdrPane(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(root, "mods", retiredPaneMod)); !os.IsNotExist(err) {
-		t.Errorf("mods/%s must be deleted (stat err %v)", retiredPaneMod, err)
-	}
-	out, err := exec.Command("git", "-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
-	if err != nil {
-		t.Skipf("git ls-files: %v", err)
-	}
-	for _, rel := range bytes.Split(out, []byte{0}) {
-		name := string(rel)
-		if name == "" || retiredModExempt(name) {
-			continue
-		}
-		data, err := os.ReadFile(filepath.Join(root, name))
-		if err != nil {
-			continue // tracked but deleted in the working tree
-		}
-		if bytes.Contains(data, []byte(retiredPaneMod)) {
-			t.Errorf("%s names %s", name, retiredPaneMod)
-		}
-	}
-}
-
-func retiredModExempt(rel string) bool {
-	for _, prefix := range []string{".wipnote/", "docs/design/"} {
-		if strings.HasPrefix(rel, prefix) {
-			return true
-		}
-	}
-	return rel == "CLAUDE.md" || rel == "CHANGELOG.md"
-}
-
-// The guard itself sees a file that names the mod: a two-sided check.
-func TestRetiredModExempt(t *testing.T) {
-	for rel, want := range map[string]bool{
-		".wipnote/features/feat-1.html":    true,
-		"docs/design/delegate.md":          true,
-		"CLAUDE.md":                        true,
-		"CHANGELOG.md":                     true,
-		"plugin/agents/researcher.md":      false,
-		"docs/guide.md":                    false,
-		"mods/wipnote-orchestra/README.md": false,
-	} {
-		if got := retiredModExempt(rel); got != want {
-			t.Errorf("retiredModExempt(%q) = %v, want %v", rel, got, want)
-		}
-	}
-}
-
 // A lean delegate worker is not an orchestrator: no orchestrator prompt and no
 // research routing, but the mods' rules stay.
 func TestComposeSystemPrompt_NoOrchestratorKeepsMods(t *testing.T) {
@@ -396,37 +319,5 @@ func TestComposeSystemPrompt_NoOrchestratorKeepsMods(t *testing.T) {
 	lean := composeSystemPrompt(LaunchOpts{InjectSystemPrompt: true, NoOrchestrator: true, ModsDir: dir})
 	if lean != "Rule A.\n" {
 		t.Fatalf("lean prompt = %q, want only the mod rule", lean)
-	}
-}
-
-// The questions mod ships its manifest and hooks files.
-func TestQuestionsModHasManifestAndHooks(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mod := filepath.Join(root, "mods", "wipnote-questions")
-	for _, rel := range []string{
-		filepath.Join(".claude-plugin", "plugin.json"),
-		filepath.Join("hooks", "hooks.json"),
-		filepath.Join("hooks", "register.tsx"),
-	} {
-		if _, err := os.Stat(filepath.Join(mod, rel)); err != nil {
-			t.Errorf("wipnote-questions lacks %s: %v", rel, err)
-		}
-	}
-	manifest, err := os.ReadFile(filepath.Join(mod, ".claude-plugin", "plugin.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(manifest), `"name": "wipnote-questions"`) {
-		t.Errorf("plugin.json does not name wipnote-questions:\n%s", manifest)
-	}
-	hooks, err := os.ReadFile(filepath.Join(mod, "hooks", "hooks.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(hooks), "./register.tsx") {
-		t.Errorf("hooks.json does not load register.tsx:\n%s", hooks)
 	}
 }

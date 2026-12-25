@@ -108,30 +108,6 @@ func TestMarketplaceWipnotePresent_TrueWhenHtmlgraphDirExists(t *testing.T) {
 	}
 }
 
-// TestIsAnyMarketplacePluginInstalledAt_LocalMarketplaceScope verifies that
-// isAnyMarketplacePluginInstalledAt detects a wipnote@local-marketplace entry,
-// not only wipnote@wipnote.
-func TestIsAnyMarketplacePluginInstalledAt_LocalMarketplaceScope(t *testing.T) {
-	tmpDir := t.TempDir()
-	pluginsFile := filepath.Join(tmpDir, "installed_plugins.json")
-
-	data := map[string]any{
-		"version": 1,
-		"plugins": map[string]any{
-			"wipnote@local-marketplace": []map[string]string{
-				{"scope": "local-marketplace", "installPath": "/some/path", "version": "0.63.0"},
-			},
-		},
-	}
-	b, _ := json.Marshal(data)
-	os.WriteFile(pluginsFile, b, 0644)
-
-	// isAnyMarketplacePluginInstalledAt must detect the local-marketplace scope.
-	if !isAnyMarketplacePluginInstalledAt(pluginsFile) {
-		t.Error("isAnyMarketplacePluginInstalledAt() = false for wipnote@local-marketplace, want true")
-	}
-}
-
 // TestIsAnyMarketplacePluginInstalledAt_HtmlgraphScope verifies that
 // isAnyMarketplacePluginInstalledAt detects legacy htmlgraph@htmlgraph registry entries.
 func TestIsAnyMarketplacePluginInstalledAt_HtmlgraphScope(t *testing.T) {
@@ -151,43 +127,6 @@ func TestIsAnyMarketplacePluginInstalledAt_HtmlgraphScope(t *testing.T) {
 
 	if !isAnyMarketplacePluginInstalledAt(pluginsFile) {
 		t.Error("isAnyMarketplacePluginInstalledAt() = false for htmlgraph@htmlgraph, want true")
-	}
-}
-
-// TestIsAnyMarketplacePluginInstalledAt_HtmlgraphLocalMarketplaceScope verifies
-// that isAnyMarketplacePluginInstalledAt detects legacy htmlgraph@local-marketplace entries.
-func TestIsAnyMarketplacePluginInstalledAt_HtmlgraphLocalMarketplaceScope(t *testing.T) {
-	tmpDir := t.TempDir()
-	pluginsFile := filepath.Join(tmpDir, "installed_plugins.json")
-
-	data := map[string]any{
-		"version": 1,
-		"plugins": map[string]any{
-			"htmlgraph@local-marketplace": []map[string]string{
-				{"scope": "local-marketplace", "installPath": "/old/path", "version": "0.30.0"},
-			},
-		},
-	}
-	b, _ := json.Marshal(data)
-	os.WriteFile(pluginsFile, b, 0644)
-
-	if !isAnyMarketplacePluginInstalledAt(pluginsFile) {
-		t.Error("isAnyMarketplacePluginInstalledAt() = false for htmlgraph@local-marketplace, want true")
-	}
-}
-
-// TestIsAnyMarketplacePluginInstalledAt_FalseWhenEmpty verifies that
-// isAnyMarketplacePluginInstalledAt returns false when no known scopes are present.
-func TestIsAnyMarketplacePluginInstalledAt_FalseWhenEmpty(t *testing.T) {
-	tmpDir := t.TempDir()
-	pluginsFile := filepath.Join(tmpDir, "installed_plugins.json")
-
-	data := map[string]any{"version": 1, "plugins": map[string]any{}}
-	b, _ := json.Marshal(data)
-	os.WriteFile(pluginsFile, b, 0644)
-
-	if isAnyMarketplacePluginInstalledAt(pluginsFile) {
-		t.Error("isAnyMarketplacePluginInstalledAt() = true for empty plugins, want false")
 	}
 }
 

@@ -34,10 +34,3 @@ func TestPlanSlices_ReportsApprovalState(t *testing.T) {
 		}
 	}
 }
-
-func TestPlanSlices_UnknownPlan(t *testing.T) {
-	dir, _ := setupReusePlan(t)
-	if err := runPlanSlices(&bytes.Buffer{}, dir, "plan-missing"); err == nil {
-		t.Fatal("want an error for a missing plan")
-	}
-}

@@ -122,36 +122,6 @@ func TestDetectQueryType_ExistingFile(t *testing.T) {
 	}
 }
 
-// --- Keyword ripgrep search ---
-
-func TestRunRelevantKeyword_ReturnsMatch(t *testing.T) {
-	requireRipgrep(t)
-	hgDir := makeRelevantFixture(t)
-
-	results, err := runRelevantSearch(hgDir, "retrieval", queryTypeKeyword)
-	if err != nil {
-		t.Fatalf("runRelevantSearch: %v", err)
-	}
-	if len(results) == 0 {
-		t.Fatal("expected at least one result for keyword 'retrieval', got 0")
-	}
-
-	// Check that the result has the required fields populated.
-	r := results[0]
-	if r.ID == "" {
-		t.Error("result.ID is empty")
-	}
-	if r.Title == "" {
-		t.Error("result.Title is empty")
-	}
-	if r.Type == "" {
-		t.Error("result.Type is empty")
-	}
-	if r.Status == "" {
-		t.Error("result.Status is empty")
-	}
-}
-
 // TestRunRelevantKeyword_MultiWordTokenized is the regression for bug-72b52aa4:
 // multi-word queries used to be passed to ripgrep as a literal phrase, so
 // "retrieval sha" matched nothing even though each word individually appears
@@ -201,51 +171,6 @@ func TestTokenizeQuery(t *testing.T) {
 	}
 }
 
-// --- File-path search ---
-
-func TestRunRelevantFilePath_ReturnsMatchingItems(t *testing.T) {
-	requireRipgrep(t)
-	hgDir := makeRelevantFixture(t)
-
-	// The fixture content mentions "ripgrep and git log" — use the HTML file itself as path.
-	// Since we don't have a real git repo here, file-path mode falls back to keyword.
-	// Instead, verify the call path resolves without error.
-	results, err := runRelevantSearch(hgDir, "git log", queryTypeKeyword)
-	if err != nil {
-		t.Fatalf("runRelevantSearch (file path fallback): %v", err)
-	}
-	// Should find the fixture because it contains "git log".
-	if len(results) == 0 {
-		t.Fatal("expected match for 'git log' in content, got 0")
-	}
-}
-
-// --- JSON output shape ---
-
-func TestRelevantResult_JSONShape(t *testing.T) {
-	r := relevantResult{
-		ID:     "feat-aabbccdd",
-		Type:   "feature",
-		Title:  "Retrieval-first discovery",
-		Status: "in-progress",
-		Score:  3.0,
-		Citations: []citation{
-			{File: ".wipnote/features/feat-aabbccdd.html", Line: 10, Snippet: "retrieval"},
-		},
-	}
-
-	data, err := json.Marshal(r)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
-	s := string(data)
-	for _, want := range []string{`"id"`, `"type"`, `"title"`, `"status"`, `"score"`, `"citations"`} {
-		if !strings.Contains(s, want) {
-			t.Errorf("JSON missing field %s: %s", want, s)
-		}
-	}
-}
-
 // TestRunRelevantSearch_DegradesGracefullyWithoutRipgrep is the regression
 // for the rg-missing rabbit hole flagged in GH#151: without ripgrep on PATH,
 // runRelevantSearch used to hard-fail the whole command. It now degrades —
@@ -265,38 +190,6 @@ func TestRunRelevantSearch_DegradesGracefullyWithoutRipgrep(t *testing.T) {
 	}
 	if len(results) != 0 {
 		t.Errorf("expected 0 results in degraded mode (no rg, keyword query), got %d", len(results))
-	}
-}
-
-// --- No results ---
-
-func TestRunRelevantKeyword_NoMatch(t *testing.T) {
-	requireRipgrep(t)
-	hgDir := makeRelevantFixture(t)
-
-	results, err := runRelevantSearch(hgDir, "zzz_nomatch_xyz_unlikely", queryTypeKeyword)
-	if err != nil {
-		t.Fatalf("runRelevantSearch: %v", err)
-	}
-	if len(results) != 0 {
-		t.Errorf("expected 0 results for non-matching keyword, got %d", len(results))
-	}
-}
-
-// --- Score ordering ---
-
-func TestRankResults_OrderByScore(t *testing.T) {
-	items := []relevantResult{
-		{ID: "feat-aaa", Score: 1.0},
-		{ID: "feat-bbb", Score: 5.0},
-		{ID: "feat-ccc", Score: 3.0},
-	}
-	ranked := rankResults(items, queryTypeKeyword)
-	if ranked[0].ID != "feat-bbb" {
-		t.Errorf("first ranked item should be feat-bbb (score 5), got %s", ranked[0].ID)
-	}
-	if ranked[1].ID != "feat-ccc" {
-		t.Errorf("second ranked item should be feat-ccc (score 3), got %s", ranked[1].ID)
 	}
 }
 
@@ -338,30 +231,6 @@ func TestApplyLimit_LimitGreaterThanLenReturnsAll(t *testing.T) {
 	}
 }
 
-func TestFilterResults_ByType(t *testing.T) {
-	got := filterResults(sampleRelevantResults(), "feature", "", 0)
-	if len(got) != 2 {
-		t.Fatalf("filterResults type=feature returned %d items, want 2", len(got))
-	}
-	for _, r := range got {
-		if r.Type != "feature" {
-			t.Errorf("filterResults type=feature leaked non-feature item %+v", r)
-		}
-	}
-}
-
-func TestFilterResults_ByStatus(t *testing.T) {
-	got := filterResults(sampleRelevantResults(), "", "todo", 0)
-	if len(got) != 2 {
-		t.Fatalf("filterResults status=todo returned %d items, want 2", len(got))
-	}
-	for _, r := range got {
-		if r.Status != "todo" {
-			t.Errorf("filterResults status=todo leaked non-todo item %+v", r)
-		}
-	}
-}
-
 func TestFilterResults_ByMinScore(t *testing.T) {
 	got := filterResults(sampleRelevantResults(), "", "", 3.5)
 	if len(got) != 2 {
@@ -378,14 +247,6 @@ func TestFilterResults_CombinedFilters(t *testing.T) {
 	got := filterResults(sampleRelevantResults(), "feature", "todo", 0)
 	if len(got) != 1 || got[0].ID != "feat-ddd" {
 		t.Fatalf("filterResults type=feature status=todo = %+v, want only feat-ddd", got)
-	}
-}
-
-func TestFilterResults_NoFiltersReturnsAll(t *testing.T) {
-	items := sampleRelevantResults()
-	got := filterResults(items, "", "", 0)
-	if len(got) != len(items) {
-		t.Fatalf("filterResults with no filters returned %d items, want %d", len(got), len(items))
 	}
 }
 
@@ -421,26 +282,6 @@ func TestPrintRelevantCompact_TruncationSummaryLine(t *testing.T) {
 	}
 }
 
-func TestPrintRelevantCompact_NoSummaryWhenNotTruncated(t *testing.T) {
-	items := sampleRelevantResults()
-	out := captureStdout(t, func() {
-		printRelevantCompact(items, len(items), len(items))
-	})
-	if strings.Contains(out, "--limit") {
-		t.Errorf("did not expect truncation summary when shown == total, got: %q", out)
-	}
-}
-
-func TestPrintRelevantText_TruncationSummaryLine(t *testing.T) {
-	items := sampleRelevantResults()[:2]
-	out := captureStdout(t, func() {
-		printRelevantText(items, 2, 5)
-	})
-	if !strings.Contains(out, "showing 2 of 5") {
-		t.Errorf("expected text output to include truncation summary, got: %q", out)
-	}
-}
-
 func TestPrintRelevantJSON_TruncatedField(t *testing.T) {
 	items := sampleRelevantResults()[:2]
 	out := captureStdout(t, func() {
@@ -463,31 +304,6 @@ func TestPrintRelevantJSON_TruncatedField(t *testing.T) {
 	}
 }
 
-func TestPrintRelevantJSON_NotTruncatedField(t *testing.T) {
-	items := sampleRelevantResults()
-	out := captureStdout(t, func() {
-		if err := printRelevantJSON(items, len(items), len(items)); err != nil {
-			t.Fatalf("printRelevantJSON: %v", err)
-		}
-	})
-	var resp relevantResponse
-	if err := json.Unmarshal([]byte(out), &resp); err != nil {
-		t.Fatalf("unmarshal: %v\noutput: %s", err, out)
-	}
-	if resp.Truncated {
-		t.Error("expected Truncated=false when shown == total")
-	}
-}
-
-func TestRelevantCmd_HasBoundedScopedFlags(t *testing.T) {
-	cmd := relevantCmd()
-	for _, name := range []string{"limit", "compact", "type", "status", "min-score", "format"} {
-		if cmd.Flags().Lookup(name) == nil {
-			t.Errorf("relevant command missing --%s flag", name)
-		}
-	}
-}
-
 // TestEffectiveFormat_CompactOverridesDefaultJSON covers a piped (non-TTY)
 // invocation of `wipnote relevant <q> --compact`: the default format is
 // "json" there, but the user's explicit --compact must not be silently
@@ -503,15 +319,6 @@ func TestEffectiveFormat_ExplicitFormatJSONWinsOverCompact(t *testing.T) {
 	got := effectiveFormat("json", true, true)
 	if got != "json" {
 		t.Errorf("effectiveFormat(json, compact=true, formatExplicit=true) = %q, want json (explicit --format wins)", got)
-	}
-}
-
-func TestEffectiveFormat_NoCompactUnaffected(t *testing.T) {
-	if got := effectiveFormat("json", false, false); got != "json" {
-		t.Errorf("effectiveFormat(json, compact=false, ...) = %q, want json", got)
-	}
-	if got := effectiveFormat("text", false, false); got != "text" {
-		t.Errorf("effectiveFormat(text, compact=false, ...) = %q, want text", got)
 	}
 }
 

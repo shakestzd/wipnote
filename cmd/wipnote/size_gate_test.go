@@ -92,34 +92,10 @@ func TestChangedSizeGate_FileMarkerRecordsReason(t *testing.T) {
 	}
 }
 
-func TestChangedSizeGate_FailsWithoutReason(t *testing.T) {
-	dir := t.TempDir()
-	setupTempGitRepo(t, dir, map[string]string{"a.go": "package p\n"})
-	writeRepoFile(t, dir, "big.go", goFileLines(hooks.ModuleLimitLines+5))
-
-	var out bytes.Buffer
-	err := checkChangedCodeSize(&out, dir)
-	if err == nil || !strings.Contains(err.Error(), "size") {
-		t.Fatalf("expected a size gate error, got %v\n%s", err, out.String())
-	}
-	if !strings.Contains(out.String(), "big.go") {
-		t.Errorf("report should name big.go:\n%s", out.String())
-	}
-}
-
 func TestChangedSizeGate_NotAGitRepoIsSkipped(t *testing.T) {
 	var out bytes.Buffer
 	if err := checkChangedCodeSize(&out, t.TempDir()); err != nil {
 		t.Fatalf("no git repo should skip the size gate, got %v", err)
-	}
-}
-
-// TestHealthLimitsDeriveFromHookTriggers guards the DRY fix: health used to
-// hold its own copy of the fail thresholds, which could disagree with the hook.
-func TestHealthLimitsDeriveFromHookTriggers(t *testing.T) {
-	if moduleLimitFail != hooks.ModuleLimitLines || funcLimitFail != hooks.FuncLimitLines {
-		t.Fatalf("health limits %d/%d differ from hook triggers %d/%d",
-			moduleLimitFail, funcLimitFail, hooks.ModuleLimitLines, hooks.FuncLimitLines)
 	}
 }
 

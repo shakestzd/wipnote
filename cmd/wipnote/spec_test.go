@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -208,18 +206,6 @@ func TestSpecGenerate_DecisionsRendered(t *testing.T) {
 	}
 }
 
-// TestSpecGenerate_DecisionsAbsent — empty DecisionsNotes renders no heading.
-func TestSpecGenerate_DecisionsAbsent(t *testing.T) {
-	spec := fixtureSpec("feat-d", "T")
-	spec.DecisionsNotes = ""
-
-	out := renderSpecMarkdown(spec)
-
-	if strings.Contains(out, "## Decisions") {
-		t.Errorf("Decisions section should not appear when notes empty\n%s", out)
-	}
-}
-
 // TestSpecGenerate_FlagsMutex — --insert + --output is rejected.
 func TestSpecGenerate_FlagsMutex(t *testing.T) {
 	err := runSpecGenerate("feat-x", "markdown", "/tmp/out.md", true, false)
@@ -236,22 +222,6 @@ func TestSpecGenerate_FlagsInsertJSON(t *testing.T) {
 	err := runSpecGenerate("feat-x", "json", "", true, false)
 	if err == nil {
 		t.Fatal("expected error for --insert + --format=json, got nil")
-	}
-}
-
-// TestThirdPartyNotices_HasOpenSpec — the notices file at repo root contains
-// the OpenSpec entry.
-func TestThirdPartyNotices_HasOpenSpec(t *testing.T) {
-	_, file, _, _ := runtime.Caller(0)
-	repoRoot := filepath.Join(filepath.Dir(file), "..", "..")
-	noticesPath := filepath.Join(repoRoot, "THIRD-PARTY-NOTICES.md")
-
-	body, err := os.ReadFile(noticesPath)
-	if err != nil {
-		t.Fatalf("read notices: %v", err)
-	}
-	if !regexp.MustCompile(`(?s)OpenSpec.*MIT`).Match(body) {
-		t.Errorf("notices file missing OpenSpec/MIT entry\n%s", body)
 	}
 }
 

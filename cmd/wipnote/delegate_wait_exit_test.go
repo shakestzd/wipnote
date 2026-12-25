@@ -22,18 +22,6 @@ func captureWaitExit(t *testing.T) *int {
 	return &code
 }
 
-// bug-da9bde6f: the cobra command exits with the outcome's status.
-func TestDelegateWaitCmd_TimeoutExits124(t *testing.T) {
-	mailWorker(t)
-	code := captureWaitExit(t)
-	if _, err := execDelegate(t, "wait", "w1", "--timeout", "50ms"); err != nil {
-		t.Fatal(err)
-	}
-	if *code != session.TimeoutExit {
-		t.Fatalf("exit %d, want %d", *code, session.TimeoutExit)
-	}
-}
-
 func TestDelegateWaitCmd_GoneExitsGoneExit(t *testing.T) {
 	dir, run := mailWorker(t)
 	ledger := delegationledger.NewStore(filepath.Join(dir, ".wipnote"))

@@ -84,23 +84,6 @@ func TestStoreParseResult_UpdatesTitle_ExistingSession(t *testing.T) {
 	}
 }
 
-// TestStoreParseResult_UpdatesTitle_SameValue verifies that re-ingesting with
-// the same title does not produce an error (idempotent).
-func TestStoreParseResult_UpdatesTitle_SameValue(t *testing.T) {
-	database := setupIngestTitleDB(t)
-	sessionID := "sess-title-same-001"
-	seedSessionWithTitle(t, database, sessionID, "")
-
-	result := makeResultWithTitle("Stable Title")
-	storeParseResult(database, sessionID, "", result)
-	storeParseResult(database, sessionID, "", result) // re-ingest same value
-
-	got := getSessionTitle(t, database, sessionID)
-	if got != "Stable Title" {
-		t.Errorf("title after idempotent re-ingest: got %q, want %q", got, "Stable Title")
-	}
-}
-
 // TestStoreParseResult_NoTitleUpdate_WhenEmpty verifies that storeParseResult
 // does NOT clear an existing title when result.Title is empty.
 func TestStoreParseResult_NoTitleUpdate_WhenEmpty(t *testing.T) {

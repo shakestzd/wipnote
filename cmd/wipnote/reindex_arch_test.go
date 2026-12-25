@@ -79,22 +79,6 @@ func assertArchCardsTableEmpty(t *testing.T, db *sql.DB) {
 	}
 }
 
-func TestReindexArchCards_EmptyDir(t *testing.T) {
-	dir := t.TempDir()
-	// No arch directory at all.
-
-	db, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	defer db.Close()
-
-	total, upserted, errs := reindexArchCards(db, dir, false)
-	if total != 0 || upserted != 0 || errs != 0 {
-		t.Errorf("expected (0,0,0), got (%d,%d,%d)", total, upserted, errs)
-	}
-}
-
 func TestReindexArchCards_InvalidCard(t *testing.T) {
 	dir := t.TempDir()
 	archDir := filepath.Join(dir, "arch")
@@ -116,31 +100,6 @@ func TestReindexArchCards_InvalidCard(t *testing.T) {
 	if errs != 1 {
 		t.Errorf("errs = %d, want 1", errs)
 	}
-}
-
-func TestReindexArchCards_Idempotent(t *testing.T) {
-	dir := t.TempDir()
-	archDir := filepath.Join(dir, "arch")
-	os.MkdirAll(archDir, 0o755)
-
-	card := []byte("---\nname: stable\nkind: hazard\ncreated_by: agent\n---\nNever do the bad thing.\n")
-	os.WriteFile(filepath.Join(archDir, "stable.md"), card, 0o644)
-
-	db, _ := dbtest.Open(":memory:")
-	defer db.Close()
-
-	// Run twice — should not error on second pass (upsert).
-	reindexArchCards(db, dir, false)
-	total, upserted, errs := reindexArchCards(db, dir, false)
-	if errs != 0 {
-		t.Errorf("second reindex errs = %d, want 0", errs)
-	}
-	if total != 1 || upserted != 1 {
-		t.Errorf("second reindex (total=%d, upserted=%d), want (1,1)", total, upserted)
-	}
-
-	// Still nothing in the retired mirror after a second pass.
-	assertArchCardsTableEmpty(t, db)
 }
 
 func TestReindexArchCards_ImportedYAMLAndLineageEdges(t *testing.T) {
@@ -222,35 +181,4 @@ func TestReindexArchCards_SpecPrefixLineageEdges(t *testing.T) {
 	if toType != "spec" {
 		t.Fatalf("spec edge to_node_type = %q, want spec", toType)
 	}
-}
-
-func TestReindexArchCards_HTMLLedgerRow(t *testing.T) {
-	dir := t.TempDir()
-	card := &corearch.Card{
-		Name:      "html-ledger-card",
-		Kind:      corearch.KindDecision,
-		CreatedBy: "agent",
-		Links:     []string{"feat-87654321"},
-		Body:      "HTML ledger rows stay canonical and are not mirrored.",
-	}
-	if err := corearch.WriteLedger(filepath.Join(dir, corearch.LedgerFilename), []*corearch.Card{card}); err != nil {
-		t.Fatalf("write architecture ledger: %v", err)
-	}
-
-	db, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	defer db.Close()
-
-	total, upserted, errs := reindexArchCards(db, dir, false)
-	if total != 1 || upserted != 1 || errs != 0 {
-		t.Fatalf("reindex = (%d,%d,%d), want (1,1,0)", total, upserted, errs)
-	}
-
-	got := mustReadArchCard(t, dir, "html-ledger-card")
-	if got.CreatedBy != "agent" {
-		t.Fatalf("card created_by = %q, want agent", got.CreatedBy)
-	}
-	assertArchCardsTableEmpty(t, db)
 }

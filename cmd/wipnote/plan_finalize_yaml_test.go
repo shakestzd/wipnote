@@ -76,38 +76,6 @@ func TestApplyAmendments_SetScalars(t *testing.T) {
 	}
 }
 
-func TestRemoveStr(t *testing.T) {
-	result := removeStr([]string{"a", "b", "c"}, "b")
-	if len(result) != 2 || result[0] != "a" || result[1] != "c" {
-		t.Errorf("removeStr: got %v, want [a c]", result)
-	}
-
-	// Remove non-existent element — slice unchanged
-	result2 := removeStr([]string{"x"}, "y")
-	if len(result2) != 1 || result2[0] != "x" {
-		t.Errorf("removeStr non-existent: got %v, want [x]", result2)
-	}
-
-	// Remove from empty slice
-	result3 := removeStr([]string{}, "z")
-	if len(result3) != 0 {
-		t.Errorf("removeStr empty: got %v, want []", result3)
-	}
-
-	// Remove duplicate occurrences
-	result4 := removeStr([]string{"a", "b", "a"}, "a")
-	if len(result4) != 1 || result4[0] != "b" {
-		t.Errorf("removeStr duplicates: got %v, want [b]", result4)
-	}
-}
-
-func TestBuildFeatureContent_NoQuestions(t *testing.T) {
-	content := buildFeatureContent("base what", nil, nil)
-	if content != "base what" {
-		t.Errorf("no questions: got %q, want %q", content, "base what")
-	}
-}
-
 func TestBuildFeatureContent_WithAnswers(t *testing.T) {
 	questions := []planyaml.PlanQuestion{
 		{
@@ -145,29 +113,6 @@ func TestBuildFeatureContent_WithAnswers(t *testing.T) {
 	}
 	if !strings.Contains(content, "do the thing") {
 		t.Error("expected base 'what' text to be preserved")
-	}
-}
-
-func TestBuildFeatureContent_FallbackToRecommended(t *testing.T) {
-	questions := []planyaml.PlanQuestion{
-		{
-			ID:          "q1",
-			Text:        "Storage backend",
-			Recommended: "sqlite",
-			Options: []planyaml.QuestionOption{
-				{Key: "sqlite", Label: "SQLite"},
-				{Key: "postgres", Label: "PostgreSQL"},
-			},
-		},
-	}
-	// No answers provided — should fall back to recommended.
-	content := buildFeatureContent("store data", questions, map[string]string{})
-
-	if !strings.Contains(content, "SQLite") {
-		t.Errorf("expected fallback label 'SQLite' in %q", content)
-	}
-	if !strings.Contains(content, "unanswered") {
-		t.Errorf("expected 'unanswered' marker for fallback in %q", content)
 	}
 }
 

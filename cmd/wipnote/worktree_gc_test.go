@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,14 +66,6 @@ func createGCWorktree(t *testing.T, repoRoot, worktreePath, branch string) {
 	}
 }
 
-func lockGCWorktree(t *testing.T, repoRoot, worktreePath string) {
-	t.Helper()
-	cmd := exec.Command("git", "-C", repoRoot, "worktree", "lock", "--reason", "test-live", worktreePath)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git worktree lock: %v\n%s", err, out)
-	}
-}
-
 func commitGCWorktreeFile(t *testing.T, worktreePath, path string) {
 	t.Helper()
 	cmd := exec.Command("git", "-C", worktreePath, "add", path)
@@ -84,16 +75,5 @@ func commitGCWorktreeFile(t *testing.T, worktreePath, path string) {
 	cmd = exec.Command("git", "-C", worktreePath, "commit", "-m", "seed tracked file")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git commit tracked file: %v\n%s", err, out)
-	}
-}
-
-func assertFeatureStatus(t *testing.T, database *sql.DB, id, want string) {
-	t.Helper()
-	var got string
-	if err := database.QueryRow(`SELECT status FROM features WHERE id = ?`, id).Scan(&got); err != nil {
-		t.Fatalf("feature status %s: %v", id, err)
-	}
-	if got != want {
-		t.Fatalf("feature %s status = %q, want %q", id, got, want)
 	}
 }

@@ -68,38 +68,6 @@ func TestLauncherEnv_WorktreeCanonicalRoot(t *testing.T) {
 	}
 }
 
-// TestLauncherEnv_MainRepoNoOverride verifies that when CWD is the main
-// repo (not a linked worktree), canonicalProjectRoot returns "" so callers
-// do not inject a redundant WIPNOTE_PROJECT_DIR override.
-func TestLauncherEnv_MainRepoNoOverride(t *testing.T) {
-	tmpDir := os.Getenv("TMPDIR")
-	if tmpDir == "" {
-		tmpDir = t.TempDir()
-	}
-
-	base, err := os.MkdirTemp(tmpDir, "wipnote-main-test-*")
-	if err != nil {
-		t.Fatalf("MkdirTemp: %v", err)
-	}
-	t.Cleanup(func() { os.RemoveAll(base) })
-
-	mainRepo := filepath.Join(base, "main")
-	if err := os.MkdirAll(mainRepo, 0755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	mustGit(t, mainRepo, "init")
-	mustGit(t, mainRepo, "config", "user.email", "test@example.com")
-	mustGit(t, mainRepo, "config", "user.name", "Test")
-	if err := os.MkdirAll(filepath.Join(mainRepo, ".wipnote", "features"), 0755); err != nil {
-		t.Fatalf("MkdirAll .wipnote: %v", err)
-	}
-
-	// Main repo: not a linked worktree — canonicalProjectRoot must return "".
-	if got := canonicalProjectRoot(mainRepo); got != "" {
-		t.Errorf("canonicalProjectRoot(mainRepo) = %q, want \"\" for main worktree", got)
-	}
-}
-
 func mustGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

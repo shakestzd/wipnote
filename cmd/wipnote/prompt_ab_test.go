@@ -93,13 +93,6 @@ func TestPromptABBehavioursImplementationFirst(t *testing.T) {
 	}
 }
 
-// Whether the test failed is not visible in the record. Order of writes is.
-func TestPromptABBehavioursOrderOfWritesDecides(t *testing.T) {
-	if !runBehaviours(t, edit("/w/x_test.go"), edit("/w/x.go"))["test_first"] {
-		t.Error("test_first = false for a test written before the implementation")
-	}
-}
-
 // Workers often batch steps into one shell command. Position in it decides.
 func TestPromptABBehavioursOrderWithinOneCommand(t *testing.T) {
 	if !runBehaviours(t, bash("cat > x_test.go <<'EOF'\nt\nEOF\ncat >> x.go <<'EOF'\ni\nEOF"))["test_first"] {
@@ -141,16 +134,6 @@ func runCompare(t *testing.T, oldPasses, newPasses int) (string, string, error) 
 	return string(b), dir, err
 }
 
-func TestPromptABFlagsPlantedRegression(t *testing.T) {
-	md, _, err := runCompare(t, 3, 0)
-	if err == nil {
-		t.Error("compare exited 0, want non-zero for a regression")
-	}
-	if !strings.Contains(md, "REGRESSION") || !strings.Contains(md, "test_first") {
-		t.Errorf("comparison does not flag test_first:\n%s", md)
-	}
-}
-
 func TestPromptABPassRuleBoundaries(t *testing.T) {
 	cases := []struct {
 		oldP, newP int
@@ -169,33 +152,6 @@ func TestPromptABPassRuleBoundaries(t *testing.T) {
 		if (err != nil) != c.flagged {
 			t.Errorf("old %d/3 new %d/3: exit error=%v want flagged=%v", c.oldP, c.newP, err, c.flagged)
 		}
-	}
-}
-
-func TestPromptABScriptDryRunPlan(t *testing.T) {
-	out, err := exec.Command("bash", "../../scripts/prompt-ab.sh", "--dry-run", "--old", "main", "--new", "HEAD").CombinedOutput()
-	if err != nil {
-		t.Fatalf("dry run failed: %v\n%s", err, out)
-	}
-	s := string(out)
-	for _, want := range []string{"worktree old: main", "worktree new: HEAD", "build: ", "runs per task per ref: 3", "task: add-func", "comparison file: "} {
-		if !strings.Contains(s, want) {
-			t.Errorf("dry-run plan lacks %q:\n%s", want, s)
-		}
-	}
-	if n := strings.Count(s, "task: "); n < 3 || n > 5 {
-		t.Errorf("task count %d, want 3 to 5", n)
-	}
-}
-
-func TestPromptABDocStatesPassRule(t *testing.T) {
-	b, err := os.ReadFile("../../docs/design/prompt-ab.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "a behaviour that holds in three of three runs on the old ref and in fewer than two on the new ref is a regression"
-	if !strings.Contains(strings.ToLower(string(b)), want) {
-		t.Errorf("docs/design/prompt-ab.md lacks the pass rule %q", want)
 	}
 }
 

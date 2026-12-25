@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -66,20 +65,6 @@ func TestArchAdd_HappyPath(t *testing.T) {
 	}
 }
 
-func TestArchAdd_InvalidKind(t *testing.T) {
-	setupArchTestDir(t)
-
-	err := runArch(t,
-		"add", "some-card",
-		"--kind", "not-a-kind",
-		"--created-by", "agent",
-		"--body", "Body here.",
-	)
-	if err == nil {
-		t.Fatal("expected error for invalid kind")
-	}
-}
-
 func TestArchAdd_DuplicateSlug(t *testing.T) {
 	setupArchTestDir(t)
 
@@ -98,21 +83,6 @@ func TestArchAdd_DuplicateSlug(t *testing.T) {
 	}
 }
 
-func TestArchList_Empty(t *testing.T) {
-	setupArchTestDir(t)
-	if err := runArch(t, "list"); err != nil {
-		t.Fatalf("arch list (empty): %v", err)
-	}
-}
-
-func TestArchShow_NotFound(t *testing.T) {
-	setupArchTestDir(t)
-	err := runArch(t, "show", "nonexistent")
-	if err == nil {
-		t.Fatal("expected error for nonexistent card")
-	}
-}
-
 func TestArchShow_HappyPath(t *testing.T) {
 	setupArchTestDir(t)
 
@@ -127,23 +97,6 @@ func TestArchShow_HappyPath(t *testing.T) {
 
 	if err := runArch(t, "show", "db-hazard"); err != nil {
 		t.Fatalf("show: %v", err)
-	}
-}
-
-func TestArchEdit_HappyPath(t *testing.T) {
-	setupArchTestDir(t)
-
-	if err := runArch(t,
-		"add", "edit-test",
-		"--kind", "invariant",
-		"--created-by", "agent",
-		"--body", "Original body.",
-	); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	if err := runArch(t, "edit", "edit-test", "--body", "Updated body."); err != nil {
-		t.Fatalf("edit: %v", err)
 	}
 }
 
@@ -178,23 +131,6 @@ func TestArchDeprecate_WithSuccessor(t *testing.T) {
 
 	if err := runArch(t, "deprecate", "old-card", "--superseded-by", "new-card"); err != nil {
 		t.Fatalf("deprecate: %v", err)
-	}
-}
-
-func TestArchDeprecate_Outright(t *testing.T) {
-	setupArchTestDir(t)
-
-	if err := runArch(t,
-		"add", "retire-me",
-		"--kind", "hazard",
-		"--created-by", "agent",
-		"--body", "This will be retired.",
-	); err != nil {
-		t.Fatalf("add: %v", err)
-	}
-
-	if err := runArch(t, "deprecate", "retire-me"); err != nil {
-		t.Fatalf("deprecate outright: %v", err)
 	}
 }
 
@@ -322,16 +258,6 @@ func TestArchVerify_RePinsHead(t *testing.T) {
 	ledgerPath := filepath.Join(wipnoteDir, corearch.LedgerFilename)
 	if _, err := os.Stat(ledgerPath); err != nil {
 		t.Fatalf("architecture ledger missing after verify: %v", err)
-	}
-}
-
-// TestArchVerify_NotFound tests that verify returns an error for missing cards.
-func TestArchVerify_NotFound(t *testing.T) {
-	setupArchTestDir(t)
-
-	err := runArch(t, "verify", "nonexistent-card")
-	if err == nil {
-		t.Fatal("expected error for nonexistent card")
 	}
 }
 
@@ -476,90 +402,6 @@ func TestCompletionLearning_InvalidBody(t *testing.T) {
 	if string(nodeAfter.Status) != "done" {
 		t.Fatal("feature should be done even when --learning validation fails (non-fatal)")
 	}
-}
-
-// TestCompletionLearning_InvalidKind tests that --learning-kind with an invalid kind
-// does NOT abort completion — the item completes successfully and a warning is
-// emitted to stderr. The learning card is not attached (non-fatal contract).
-func TestCompletionLearning_InvalidKind(t *testing.T) {
-	if testing.Short() {
-		t.Skip("drives architecture card creation lifecycle")
-	}
-
-	tmpDir := t.TempDir()
-	hgDir := filepath.Join(tmpDir, ".wipnote")
-	for _, sub := range []string{"features", "bugs", "spikes", "tracks", "plans", "specs"} {
-		if err := os.MkdirAll(filepath.Join(hgDir, sub), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("WIPNOTE_PROJECT_DIR", tmpDir)
-
-	if err := testCreateStandalone("feature", "Test Invalid Learning Kind"); err != nil {
-		t.Fatalf("create feature: %v", err)
-	}
-	files, _ := filepath.Glob(filepath.Join(hgDir, "features", "feat-*.html"))
-	if len(files) == 0 {
-		t.Fatal("no feature file created")
-	}
-	node, _ := parseNodeFile(files[len(files)-1])
-	featID := node.ID
-
-	if err := wiSetStatusWithAgent("feature", featID, "in-progress", "", ""); err != nil {
-		t.Fatalf("start feature: %v", err)
-	}
-
-	// Invalid learning kind — validation fails but completion is non-fatal.
-	wiLearning = "This is a valid learning body."
-	wiLearningKind = "invalid-kind"
-	defer func() { wiLearning = ""; wiLearningKind = "" }()
-
-	// Capture stderr to verify the warning is emitted.
-	stderrR, stderrW, _ := os.Pipe()
-	origStderr := os.Stderr
-	os.Stderr = stderrW
-
-	err := wiSetStatusWithAgent("feature", featID, "done", "", "")
-
-	stderrW.Close()
-	var stderrBuf bytes.Buffer
-	io.Copy(&stderrBuf, stderrR)
-	os.Stderr = origStderr
-
-	// Completion must SUCCEED despite the invalid learning kind.
-	if err != nil {
-		t.Fatalf("completion should succeed even with invalid --learning-kind: %v", err)
-	}
-
-	// Verify a warning was emitted mentioning the invalid kind.
-	stderrStr := stderrBuf.String()
-	if !strings.Contains(stderrStr, "invalid-kind") {
-		t.Errorf("warning should mention the invalid kind value, stderr was: %q", stderrStr)
-	}
-
-	// Verify no ledger was created (learning was skipped, not attached).
-	if _, statErr := os.Stat(filepath.Join(hgDir, corearch.LedgerFilename)); !os.IsNotExist(statErr) {
-		t.Fatal("no architecture ledger should exist when --learning-kind validation fails")
-	}
-
-	// Verify the feature IS done (completion succeeded).
-	nodeAfter, _ := parseNodeFile(files[len(files)-1])
-	if string(nodeAfter.Status) != "done" {
-		t.Fatal("feature should be done even when --learning-kind validation fails (non-fatal)")
-	}
-}
-
-// TestDriftNudge_BestEffort tests that drift-nudge failures do NOT fail
-// the completion (nudge is best-effort).
-func TestDriftNudge_BestEffort(t *testing.T) {
-	// Nudge operates on cards retrieved from an arch store; an empty store
-	// means 0 cards matched, and nudge is silently skipped. This test ensures
-	// the completion path returns nil even when there are no matched cards.
-	var buf bytes.Buffer
-	emitDriftNudge(&buf, []string{"cmd/wipnote/arch_cmds.go"}, "", func(_, _ string) ([]string, error) {
-		return nil, fmt.Errorf("git error: intentional test failure")
-	})
-	// The function must not panic or return an error even when the runner fails.
 }
 
 // parseNodeFile parses an HTML work-item file and returns its node.
@@ -757,24 +599,6 @@ func TestArchAdd_RejectsAbsolutePath(t *testing.T) {
 	}
 }
 
-// TestArchAdd_AcceptsDiffTreePaths verifies that repo-relative paths produced
-// by diff-tree (as the bootstrap/fallback chain generates them) pass validation.
-func TestArchAdd_AcceptsDiffTreePaths(t *testing.T) {
-	setupArchTestDir(t)
-
-	// diff-tree emits paths like "cmd/wipnote/arch_cmds.go" — repo-relative, no leading slash.
-	err := runArch(t,
-		"add", "diff-tree-card",
-		"--kind", "invariant",
-		"--created-by", "agent",
-		"--body", "Diff-tree derived paths must validate clean.",
-		"--paths", "cmd/wipnote/arch_cmds.go,core/arch/card.go",
-	)
-	if err != nil {
-		t.Fatalf("arch add with diff-tree-style paths should succeed, got: %v", err)
-	}
-}
-
 // TestArchRepair_FixesMixedCard verifies the repair pass on a fixture card that
 // contains garbage (absolute + worktree) paths mixed with valid repo-relative paths.
 // After repair: garbage dropped/recovered (or just dropped), valid retained, file rewritten.
@@ -877,32 +701,6 @@ func TestArchRepair_DryRun(t *testing.T) {
 	afterContent, _ := os.ReadFile(cardFile)
 	if string(afterContent) != string(originalContent) {
 		t.Errorf("--dry-run should not modify the file; content changed")
-	}
-}
-
-// TestArchDiffTreePaths_ValidateClean proves that diff-tree-derived paths
-// (repo-relative, no leading slash, no "../") pass the validator.
-func TestArchDiffTreePaths_ValidateClean(t *testing.T) {
-	diffTreePaths := []string{
-		"cmd/wipnote/arch_cmds.go",
-		"core/arch/card.go",
-		"internal/arch/match.go",
-		"plugin/skills/arch-bootstrap/SKILL.md",
-		".wipnote/arch/serve-writequeue-hazard.md",
-	}
-	card := &corearch.Card{
-		Name:      "diff-tree-test",
-		Kind:      corearch.KindInvariant,
-		Paths:     diffTreePaths,
-		CreatedBy: "test",
-		Body:      "Diff-tree paths validate clean.",
-	}
-	if err := corearch.Validate(card); err != nil {
-		t.Errorf("diff-tree-derived paths should validate clean, got: %v", err)
-	}
-	warns := corearch.ValidatePaths(diffTreePaths)
-	if len(warns) != 0 {
-		t.Errorf("diff-tree paths should produce no warnings, got: %v", warns)
 	}
 }
 

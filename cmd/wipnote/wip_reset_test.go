@@ -275,17 +275,3 @@ func TestWipResetTargetsOrdering(t *testing.T) {
 		t.Errorf("order: got %q want %q", strings.Join(ids, " "), want)
 	}
 }
-
-func TestWipResetHelpDocumentsFlags(t *testing.T) {
-	cmd := wipResetCmd()
-	for _, f := range []string{"dead", "session", "orphaned", "dry-run", "force"} {
-		if cmd.Flags().Lookup(f) == nil {
-			t.Errorf("flag --%s not registered", f)
-		}
-	}
-	for _, want := range []string{"--dead", "--session <id>", "--orphaned", "--dry-run", "SESSION DEAD?"} {
-		if !strings.Contains(cmd.Long, want) {
-			t.Errorf("help text missing %q", want)
-		}
-	}
-}

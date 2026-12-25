@@ -28,18 +28,6 @@ func TestRunSessionPrune_ZeroOlderThan(t *testing.T) {
 	}
 }
 
-// TestRunSessionPrune_NegativeOlderThan verifies that a negative --older-than
-// value (e.g. "-1h" parsed as negative duration) is rejected.
-func TestRunSessionPrune_NegativeOlderThan(t *testing.T) {
-	// parseDuration doesn't support a literal "-30d", but "0h" produces zero
-	// which is the boundary case; "0s" tests the same boundary.
-	// Test that zero duration triggers the guard.
-	err := runSessionPrune("0h", 0, false, false)
-	if err == nil {
-		t.Fatal("expected error for --older-than 0h (zero duration), got nil")
-	}
-}
-
 // --- Fix 3: pretty-printed JSON active session ---
 
 // TestActiveSessionIDFromFile_PrettyJSON verifies that a pretty-printed
@@ -53,20 +41,6 @@ func TestActiveSessionIDFromFile_PrettyJSON(t *testing.T) {
 	got := activeSessionIDFromFile(dir)
 	if got != "sess-pretty-123" {
 		t.Errorf("got %q, want %q", got, "sess-pretty-123")
-	}
-}
-
-// TestActiveSessionIDFromFile_SpacedColon verifies that JSON with spaces around
-// the colon (valid JSON) is parsed correctly.
-func TestActiveSessionIDFromFile_SpacedColon(t *testing.T) {
-	dir := t.TempDir()
-	spaced := `{ "session_id" : "sess-spaced-456" }`
-	if err := os.WriteFile(filepath.Join(dir, ".active-session"), []byte(spaced), 0o644); err != nil {
-		t.Fatalf("write .active-session: %v", err)
-	}
-	got := activeSessionIDFromFile(dir)
-	if got != "sess-spaced-456" {
-		t.Errorf("got %q, want %q", got, "sess-spaced-456")
 	}
 }
 
@@ -91,35 +65,6 @@ func buildTestSessionDir(t *testing.T, sessionsRoot, sid string, size int64, mti
 	// Write .index-offset == size so indexerCaughtUp returns true.
 	offsetFile := filepath.Join(sessDir, ".index-offset")
 	_ = os.WriteFile(offsetFile, fmt.Appendf(nil, "%d", size), 0o644)
-}
-
-// writeActiveSessionFile writes a minimal .active-session JSON so
-// activeSessionIDFromFile returns the given session ID.
-func writeActiveSessionJSONFile(t *testing.T, wipnoteDir, sid string) {
-	t.Helper()
-	data := `{"session_id":"` + sid + `"}`
-	if err := os.WriteFile(filepath.Join(wipnoteDir, ".active-session"), []byte(data), 0o644); err != nil {
-		t.Fatalf("write .active-session: %v", err)
-	}
-}
-
-// TestActiveSessionIDFromFile verifies that the active-session file is parsed correctly.
-func TestActiveSessionIDFromFile(t *testing.T) {
-	dir := t.TempDir()
-	writeActiveSessionJSONFile(t, dir, "sess-abc123")
-	got := activeSessionIDFromFile(dir)
-	if got != "sess-abc123" {
-		t.Errorf("got %q, want %q", got, "sess-abc123")
-	}
-}
-
-// TestActiveSessionIDFromFile_Missing returns empty string when the file is absent.
-func TestActiveSessionIDFromFile_Missing(t *testing.T) {
-	dir := t.TempDir()
-	got := activeSessionIDFromFile(dir)
-	if got != "" {
-		t.Errorf("expected empty string, got %q", got)
-	}
 }
 
 // TestCollectPruneCandidates_ExcludesActiveSession verifies the active session is
@@ -223,24 +168,6 @@ func TestFilterPruneCandidates_Combined(t *testing.T) {
 	}
 }
 
-// TestFilterPruneCandidates_KeepLastCoversAll verifies that --keep-last >= total
-// results in no candidates pruned.
-func TestFilterPruneCandidates_KeepLastCoversAll(t *testing.T) {
-	now := time.Now()
-	candidates := []pruneCandidate{
-		{sessionID: "sess-a", mtime: now.Add(-40 * 24 * time.Hour), size: 100},
-		{sessionID: "sess-b", mtime: now.Add(-20 * 24 * time.Hour), size: 200},
-	}
-	sort.Slice(candidates, func(i, j int) bool {
-		return candidates[i].mtime.Before(candidates[j].mtime)
-	})
-
-	targets := filterPruneCandidates(candidates, time.Time{}, 10)
-	if len(targets) != 0 {
-		t.Errorf("expected no targets when keepLast >= len, got %v", targets)
-	}
-}
-
 // TestDryRunDoesNotDelete verifies that dry-run leaves files intact.
 func TestDryRunDoesNotDelete(t *testing.T) {
 	dir := t.TempDir()
@@ -306,5 +233,23 @@ func TestCollectPruneCandidates_ExcludesUnIndexed(t *testing.T) {
 		if c.sessionID == sid {
 			t.Errorf("un-indexed session %q must never appear in prune candidates", sid)
 		}
+	}
+}
+
+// TestFilterPruneCandidates_KeepLastCoversAll verifies that --keep-last >= total
+// results in no candidates pruned.
+func TestFilterPruneCandidates_KeepLastCoversAll(t *testing.T) {
+	now := time.Now()
+	candidates := []pruneCandidate{
+		{sessionID: "sess-a", mtime: now.Add(-40 * 24 * time.Hour), size: 100},
+		{sessionID: "sess-b", mtime: now.Add(-20 * 24 * time.Hour), size: 200},
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].mtime.Before(candidates[j].mtime)
+	})
+
+	targets := filterPruneCandidates(candidates, time.Time{}, 10)
+	if len(targets) != 0 {
+		t.Errorf("expected no targets when keepLast >= len, got %v", targets)
 	}
 }

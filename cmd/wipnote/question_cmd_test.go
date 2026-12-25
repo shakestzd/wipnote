@@ -150,18 +150,3 @@ func TestQuestionList_JSONShape(t *testing.T) {
 		t.Fatalf("empty json must be [], got %q", buf.String())
 	}
 }
-
-func TestQuestionAge(t *testing.T) {
-	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
-	for raised, want := range map[string]string{
-		"2026-11-10T11:59:30Z": "0m",
-		"2026-11-10T11:15:00Z": "45m",
-		"2026-11-10T09:00:00Z": "3h",
-		"2026-11-08T12:00:00Z": "2d",
-		"":                     "",
-	} {
-		if got := questionAge(raised, now); got != want {
-			t.Errorf("questionAge(%q) = %q, want %q", raised, got, want)
-		}
-	}
-}

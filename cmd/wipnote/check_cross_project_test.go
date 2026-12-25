@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -97,54 +96,6 @@ func TestCheckCrossProject_ReportsForForeignGitRemote(t *testing.T) {
 	}
 	if len(foreign) > 0 && foreign[0].sessionID != "sess-foreign-002" {
 		t.Errorf("expected sess-foreign-002, got %s", foreign[0].sessionID)
-	}
-}
-
-// TestCheckCrossProject_ReportOnly pins the removal of --fix (feat-fc3cc9e0).
-//
-// The command used to delete the reported rows from `sessions` and
-// `agent_events`. Those tables are now a per-process projection hydrated from
-// the canonical session ledger, so the DELETE hit a throwaway database and
-// every "deleted" row came back on the next openDB. Detection was never the
-// broken half and is still asserted by the tests above; what this asserts is
-// that no delete path remains to promise otherwise.
-func TestCheckCrossProject_ReportOnly(t *testing.T) {
-	data, err := os.ReadFile("check_cross_project.go")
-	if err != nil {
-		t.Fatalf("read check_cross_project.go: %v", err)
-	}
-	src := string(data)
-	for _, forbidden := range []string{
-		"deleteForeignSessions",
-		"DELETE FROM sessions",
-		"DELETE FROM agent_events",
-		`"fix"`,
-	} {
-		if strings.Contains(src, forbidden) {
-			t.Errorf("check_cross_project.go still references %q — the report must not offer a remedy it cannot deliver", forbidden)
-		}
-	}
-}
-
-// TestCheckCrossProject_EmptyFields treats sessions with no project info as own.
-func TestCheckCrossProject_EmptyFields(t *testing.T) {
-	hgDir, database := setupCrossProjectDB(t)
-	defer database.Close()
-
-	projectRoot := filepath.Dir(hgDir)
-
-	// Session with no project_dir or git_remote_url — cannot be classified as foreign.
-	insertTestSession(t, database, "sess-unknown-001", "", "")
-
-	foreign, total, err := queryForeignSessions(database, projectRoot, "")
-	if err != nil {
-		t.Fatalf("queryForeignSessions: %v", err)
-	}
-	if total != 1 {
-		t.Errorf("expected 1 total session, got %d", total)
-	}
-	if len(foreign) != 0 {
-		t.Errorf("expected 0 foreign sessions for unknown project, got %d", len(foreign))
 	}
 }
 

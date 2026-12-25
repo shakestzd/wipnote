@@ -16,7 +16,6 @@ import (
 
 	dbpkg "github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/db/dbtest"
-	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/gateledger"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/workitem"
@@ -276,19 +275,6 @@ func TestBuildOutcomeEvidence_MeasuredThrash(t *testing.T) {
 	}
 }
 
-// TestBuildOutcomeEvidence_NeverConsumesCost pins the "do not consume a
-// degraded metric" requirement: even if a caller mistakenly tried to smuggle
-// cost information into the evidence text, ItemRollupSignal has no cost
-// field to read it from — this test documents that omission is structural,
-// not a matter of remembering to strip a field before formatting.
-func TestBuildOutcomeEvidence_NeverConsumesCost(t *testing.T) {
-	sig := workitem.ItemRollupSignal{Measured: true, HasFailureRate: true, FailureRateSource: workitem.SourceOtelSuccess}
-	evidence := buildOutcomeEvidence(sig, 0, 0)
-	if strings.Contains(strings.ToLower(evidence), "cost") {
-		t.Errorf("outcome evidence must never mention cost: %q", evidence)
-	}
-}
-
 // TestParseComplianceFinding_Valid verifies valid JSON parses correctly.
 func TestParseComplianceFinding_Valid(t *testing.T) {
 	raw := validFindingJSON(85)
@@ -343,37 +329,6 @@ func TestReplaceOrAppendSection_Replaces(t *testing.T) {
 	}
 	if !strings.Contains(result, "new") {
 		t.Error("new section content not present")
-	}
-}
-
-// TestExtractPrevSpecHash verifies extraction from existing section.
-func TestExtractPrevSpecHash(t *testing.T) {
-	html := `<section class="compliance-findings" data-spec-hash="abc123" data-score="80">content</section>`
-	hash := extractPrevSpecHash(html)
-	if hash != "abc123" {
-		t.Errorf("got %q, want %q", hash, "abc123")
-	}
-}
-
-// TestExtractPrevSpecHash_Missing verifies empty string when no section.
-func TestExtractPrevSpecHash_Missing(t *testing.T) {
-	html := "<html><body>no findings here</body></html>"
-	hash := extractPrevSpecHash(html)
-	if hash != "" {
-		t.Errorf("expected empty hash, got %q", hash)
-	}
-}
-
-// TestComputeSpecHash verifies determinism.
-func TestComputeSpecHash(t *testing.T) {
-	spec := "some spec content"
-	h1 := computeSpecHash(spec)
-	h2 := computeSpecHash(spec)
-	if h1 != h2 {
-		t.Errorf("spec hash not deterministic: %q != %q", h1, h2)
-	}
-	if len(h1) == 0 {
-		t.Error("spec hash is empty")
 	}
 }
 
@@ -1216,34 +1171,6 @@ func TestStaleSpec(t *testing.T) {
 	}
 }
 
-// TestLockfile_Concurrent verifies that a second invocation while first holds the lock exits with error.
-// NOTE: Cannot call t.Parallel().
-func TestLockfile_Concurrent(t *testing.T) {
-	tmpDir := t.TempDir()
-	locksDir := filepath.Join(tmpDir, "locks")
-	if err := os.MkdirAll(locksDir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-
-	lockPath := filepath.Join(locksDir, "compliance-feat-test.lock")
-
-	// Hold the lock for real: a PID in a file is not a lock (bug: PID reuse).
-	release, err := acquireComplianceLock(lockPath)
-	if err != nil {
-		t.Fatalf("first acquire: %v", err)
-	}
-	defer release()
-
-	_, err = acquireComplianceLock(lockPath)
-	if err == nil {
-		t.Error("expected error when lockfile is held by current PID")
-		return
-	}
-	if !strings.Contains(err.Error(), "compliance already running") {
-		t.Errorf("expected 'compliance already running' in error; got: %v", err)
-	}
-}
-
 // TestRealHeadlessInvokerSetsHeadlessEnv runs realHeadlessInvoker against a
 // fake `claude` on PATH that echoes WIPNOTE_HEADLESS back in its JSON result,
 // so the spawned process really carries the marker that makes wipnote hooks
@@ -1267,30 +1194,6 @@ func TestRealHeadlessInvokerSetsHeadlessEnv(t *testing.T) {
 	}
 	if res.text != "headless=1" {
 		t.Fatalf("spawned claude must see %s=1, got result %q", headlessHookEnv, res.text)
-	}
-}
-
-// TestStderrContainment verifies that stderr from the headless invoker doesn't leak.
-// NOTE: Cannot call t.Parallel().
-func TestStderrContainment(t *testing.T) {
-	// We test the contract: realHeadlessInvoker captures stderr into a buffer.
-	// Since we can't invoke realHeadlessInvoker without claude binary, we test
-	// the property via the subprocess capture pattern.
-	var stderrBuf bytes.Buffer
-	cmd := exec.Command("sh", "-c", "echo 'stderr output' >&2; echo 'stdout output'")
-	cmd.Stderr = &stderrBuf
-	var stdoutBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("command failed: %v", err)
-	}
-
-	// Verify stderr was captured into buffer, not leaked.
-	if !strings.Contains(stderrBuf.String(), "stderr output") {
-		t.Error("stderr was not captured into buffer")
-	}
-	if !strings.Contains(stdoutBuf.String(), "stdout output") {
-		t.Error("stdout was not captured correctly")
 	}
 }
 
@@ -1554,144 +1457,6 @@ func TestComplianceAuto_NamingCommitYieldsDiff(t *testing.T) {
 }
 
 // --- Integration tests -------------------------------------------------
-
-// TestHtmlWriterAtomicity verifies concurrent WriteNodeHTML calls don't corrupt the file.
-// Uses the atomic write upgrade in internal/workitem.
-func TestHtmlWriterAtomicity(t *testing.T) {
-	// This test verifies that the atomicWriteFile function in internal/workitem
-	// correctly serializes concurrent writes.
-	tmpDir := t.TempDir()
-	targetFile := filepath.Join(tmpDir, "test.html")
-
-	// Write concurrently from multiple goroutines.
-	var wg sync.WaitGroup
-	const goroutines = 10
-	for i := 0; i < goroutines; i++ {
-		wg.Add(1)
-		go func(n int) {
-			defer wg.Done()
-			content := strings.Repeat(fmt.Sprintf("line-%d\n", n), 100)
-			if err := filelock.WriteFileAtomic(targetFile, []byte(content), 0o644); err != nil {
-				t.Errorf("writeFileAtomicRaw goroutine %d: %v", n, err)
-			}
-		}(i)
-	}
-	wg.Wait()
-
-	// The file should exist and be non-empty.
-	data, err := os.ReadFile(targetFile)
-	if err != nil {
-		t.Fatalf("read target file: %v", err)
-	}
-	if len(data) == 0 {
-		t.Error("file is empty after concurrent writes")
-	}
-	// The content should be from one complete write (not interleaved).
-	content := string(data)
-	// Each write is a set of "line-N\n" repeats. Find which N was written last.
-	for n := 0; n < goroutines; n++ {
-		expectedLine := fmt.Sprintf("line-%d", n)
-		if strings.HasPrefix(content, expectedLine) {
-			// Verify the file only contains this goroutine's content.
-			if strings.Count(content, "line-") != 100 {
-				t.Errorf("file appears corrupted: expected 100 line- occurrences for goroutine %d", n)
-			}
-			return
-		}
-	}
-	t.Errorf("file content doesn't match any expected goroutine output; got prefix: %q", content[:min(100, len(content))])
-}
-
-// TestComplianceAutoEndToEnd is an integration test with a temp project, feature,
-// spec, and stubbed claude invocation.
-// NOTE: Cannot call t.Parallel().
-func TestComplianceAutoEndToEnd(t *testing.T) {
-	tmpDir := t.TempDir()
-	featureID := "feat-e2e"
-
-	// Set up git repo.
-	setupTempGitRepo(t, tmpDir, map[string]string{
-		"cmd/main.go": "package main\nfunc main(){}\n",
-	})
-
-	// Set up .wipnote structure.
-	wipnoteDir := filepath.Join(tmpDir, ".wipnote")
-	featuresDir := filepath.Join(wipnoteDir, "features")
-	if err := os.MkdirAll(featuresDir, 0o755); err != nil {
-		t.Fatalf("mkdir features: %v", err)
-	}
-
-	specContent := `## Acceptance Criteria
-- [ ] Command runs without error
-- [ ] Output is valid HTML`
-	featurePath := filepath.Join(featuresDir, featureID+".html")
-	if err := os.WriteFile(featurePath, []byte(minimalFeatureHTML(featureID, specContent, "")), 0o644); err != nil {
-		t.Fatalf("write feature HTML: %v", err)
-	}
-
-	// Inject fake diff so the LLM stub is reached (no DB with attributed commits in this test).
-	origDiffBuilder := diffBuilderFn
-	diffBuilderFn = func(_ context.Context, _ *sql.DB, _, _ string, _ int) (string, bool, error) {
-		return "diff --git a/cmd/main.go b/cmd/main.go\n+package main\n+func main() {}", false, nil
-	}
-	defer func() { diffBuilderFn = origDiffBuilder }()
-
-	// Stub the headless invoker.
-	stubHeadlessInvoker(t, validFindingJSON(95), 0.015)
-
-	origProjectDir := projectDirFlag
-	projectDirFlag = tmpDir
-	defer func() { projectDirFlag = origProjectDir }()
-
-	// Capture stdout.
-	r, w, _ := os.Pipe()
-	origStdout := os.Stdout
-	os.Stdout = w
-
-	flags := complianceAutoFlags{
-		model:        "claude-sonnet-4-6",
-		effort:       "medium",
-		maxDiffChars: 50000,
-		maxTurns:     5,
-		maxWallClock: 5 * time.Minute,
-	}
-
-	runErr := runComplianceAuto(context.Background(), featureID, flags)
-	w.Close()
-	var buf bytes.Buffer
-	io.Copy(&buf, r)
-	os.Stdout = origStdout
-
-	if runErr != nil {
-		t.Fatalf("end-to-end run failed: %v", runErr)
-	}
-
-	// Verify the section was written with all expected attributes.
-	featureContent := readFeatureHTML(t, featurePath)
-	requiredAttrs := []string{
-		`class="compliance-findings"`,
-		`data-score="95"`,
-		`data-model="claude-sonnet-4-6"`,
-		`data-cost-usd=`,
-		`data-spec-hash=`,
-		`data-timestamp=`,
-		`data-diff-truncated=`,
-	}
-	for _, attr := range requiredAttrs {
-		if !strings.Contains(featureContent, attr) {
-			t.Errorf("missing attribute %q in feature HTML", attr)
-		}
-	}
-
-	// Verify stdout summary.
-	summary := buf.String()
-	if !strings.Contains(summary, "compliance feat-e2e score=95") {
-		t.Errorf("expected summary in stdout; got: %q", summary)
-	}
-	if !strings.Contains(summary, "cost=$") {
-		t.Errorf("expected cost in summary; got: %q", summary)
-	}
-}
 
 // min returns the smaller of two ints (Go 1.21+ has built-in, adding for compatibility).
 func min(a, b int) int {

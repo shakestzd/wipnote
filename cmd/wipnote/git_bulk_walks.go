@@ -167,7 +167,7 @@ func parseNameOnlyWalk(out string) map[string]time.Time {
 // --follow reports C058 from feat-d2754049 and returns feat-d2754049's creation
 // time (11:42:27). An earlier note here read that as a hidden rename; it is a
 // different work item. So where the two disagree, the old value is the wrong
-// one. TestRealCorpusFirstAdded classifies every disagreement on a real repo.
+// one.
 //
 // A nil map means the walk failed.
 func bulkFirstAdded(projectDir string) map[string]time.Time {

@@ -812,28 +812,6 @@ func TestTransactionalComplete_DeferQueuesIntentAndWarns(t *testing.T) {
 	}
 }
 
-// TestActionFromStatus verifies the status→action verb mapping used to compose
-// auto-commit messages. "in-progress" maps to "start" (the human-readable
-// transition verb), "done" maps to "complete", everything else passes through.
-func TestActionFromStatus(t *testing.T) {
-	cases := []struct {
-		status string
-		want   string
-	}{
-		{"in-progress", "start"},
-		{"done", "complete"},
-		{"todo", "todo"},
-		{"blocked", "blocked"},
-		{"", ""},
-		{"reopen", "reopen"},
-	}
-	for _, c := range cases {
-		if got := actionFromStatus(c.status); got != c.want {
-			t.Errorf("actionFromStatus(%q) = %q, want %q", c.status, got, c.want)
-		}
-	}
-}
-
 // TestCommitMessageReflectsAction verifies commitWipnoteArtifact embeds the
 // action verb into the commit subject. This is the per-transition trail that
 // gives `git log` a clean view of work-item lifecycle events.
@@ -983,4 +961,26 @@ func gitCommitCount(t *testing.T, dir string) int {
 		t.Fatalf("parse count: %v", err)
 	}
 	return count
+}
+
+// TestActionFromStatus verifies the status→action verb mapping used to compose
+// auto-commit messages. "in-progress" maps to "start" (the human-readable
+// transition verb), "done" maps to "complete", everything else passes through.
+func TestActionFromStatus(t *testing.T) {
+	cases := []struct {
+		status string
+		want   string
+	}{
+		{"in-progress", "start"},
+		{"done", "complete"},
+		{"todo", "todo"},
+		{"blocked", "blocked"},
+		{"", ""},
+		{"reopen", "reopen"},
+	}
+	for _, c := range cases {
+		if got := actionFromStatus(c.status); got != c.want {
+			t.Errorf("actionFromStatus(%q) = %q, want %q", c.status, got, c.want)
+		}
+	}
 }

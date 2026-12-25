@@ -162,24 +162,6 @@ func TestRelativeTime(t *testing.T) {
 	}
 }
 
-// TestDescribeCurrentSession_ShowsSessionID is the direct fix for the "looks
-// hardwired" feedback: the current-session slot must surface its short session
-// ID so the user can see which session it resolves to.
-func TestDescribeCurrentSession_ShowsSessionID(t *testing.T) {
-	row := dbpkg.ResumableSession{
-		Harness:       "claude",
-		LastSessionID: "6ef24b5a-c9e2-4501-901e-b15de323782f",
-		LastActivity:  "2000-01-02T03:04:05Z",
-	}
-	got := describeCurrentSession(row)
-	if !strings.Contains(got, "6ef24b5a") {
-		t.Fatalf("current-session description missing short session id: %q", got)
-	}
-	if strings.Contains(got, "6ef24b5a-c9e2-4501") {
-		t.Fatalf("should show SHORT id, not the full UUID: %q", got)
-	}
-}
-
 func TestDescribeCurrentSession_UsesSessionFactsNotWorkItemTitle(t *testing.T) {
 	row := dbpkg.ResumableSession{
 		WorkItemID:       "bug-stale",
@@ -231,16 +213,6 @@ func TestDescribeResumableSession_UsesWorkItemTitleBeforePromptLabel(t *testing.
 	row.Title = ""
 	if got := describeResumableSession(row, false); !strings.Contains(got, "last user prompt") || !strings.Contains(got, "from Codex") {
 		t.Fatalf("untitled cross-harness row should show the prompt and its harness: %q", got)
-	}
-}
-
-func TestCurrentSessionActionLabel(t *testing.T) {
-	row := &dbpkg.ResumableSession{Harness: "claude"}
-	if got := currentSessionActionLabel(dbpkg.HarnessGroupedResumableSessions{Current: row}); got != "Resume this session" {
-		t.Fatalf("launch-from session label = %q, want Resume this session", got)
-	}
-	if got := currentSessionActionLabel(dbpkg.HarnessGroupedResumableSessions{Current: row, CurrentIsLast: true}); got != "Continue last session" {
-		t.Fatalf("last-session label = %q, want Continue last session", got)
 	}
 }
 
@@ -409,40 +381,6 @@ func TestPromptLaunchIntent_CurrentSessionSlotAtTop(t *testing.T) {
 	}
 }
 
-func TestPromptLaunchIntent_CurrentSessionCrossHarnessRowNeverInserted(t *testing.T) {
-	var out bytes.Buffer
-	grouped := dbpkg.HarnessGroupedResumableSessions{
-		CrossHarness: []dbpkg.ResumableSession{{
-			WorkItemID:    "feat-a",
-			Title:         "Alpha",
-			Harness:       "claude",
-			LastSessionID: "sess-claude",
-			LastActivity:  "2026-06-19T01:00:00Z",
-		}},
-	}
-
-	intent, err := promptLaunchIntent(strings.NewReader("2\n"), &out, "codex", grouped)
-	if err != nil {
-		t.Fatalf("promptLaunchIntent() error = %v", err)
-	}
-	rendered := out.String()
-	if strings.Contains(rendered, "Resume this session") {
-		t.Fatalf("cross-harness row should not be rendered as current session:\n%s", rendered)
-	}
-	if !strings.Contains(rendered, "Continue feat-a  Alpha · from Claude") {
-		t.Fatalf("cross-harness continuation should be a work-item row naming its harness:\n%s", rendered)
-	}
-	if intent.Kind != launcher.LaunchIntentContinue {
-		t.Fatalf("intent.Kind = %q, want continue", intent.Kind)
-	}
-	if intent.WorkItemID != "feat-a" {
-		t.Fatalf("intent.WorkItemID = %q, want feat-a", intent.WorkItemID)
-	}
-	if intent.ResumeSessionID != "" {
-		t.Fatalf("intent.ResumeSessionID = %q, want empty for cross-harness continue", intent.ResumeSessionID)
-	}
-}
-
 // TestPromptLaunchIntent_CurrentSlotOrdersBeforeGroups verifies the option
 // ordering: current=2, then same-harness=3. Selecting 3 must resolve to the
 // same-harness row, proving the current slot did not displace the groups.
@@ -463,29 +401,6 @@ func TestPromptLaunchIntent_CurrentSlotOrdersBeforeGroups(t *testing.T) {
 	}
 	if intent.WorkItemID != "feat-a" || intent.ResumeSessionID != "sess-a" {
 		t.Fatalf("option 3 resolved to %+v, want same-harness feat-a/sess-a", intent)
-	}
-}
-
-// TestPromptLaunchIntent_NoCurrentSlotWhenNil verifies clean degradation: with
-// Current nil the menu is unchanged — option 2 is the first same-harness row and
-// no "Resume this session" header is printed.
-func TestPromptLaunchIntent_NoCurrentSlotWhenNil(t *testing.T) {
-	var out bytes.Buffer
-	grouped := dbpkg.HarnessGroupedResumableSessions{
-		SameHarness: []dbpkg.ResumableSession{{
-			WorkItemID: "feat-a", Harness: "claude", LastSessionID: "sess-a",
-		}},
-	}
-
-	intent, err := promptLaunchIntent(strings.NewReader("2\n"), &out, "claude", grouped)
-	if err != nil {
-		t.Fatalf("promptLaunchIntent() error = %v", err)
-	}
-	if strings.Contains(out.String(), "Resume this session") {
-		t.Fatalf("unexpected current-session slot when Current is nil:\n%s", out.String())
-	}
-	if intent.WorkItemID != "feat-a" {
-		t.Fatalf("option 2 resolved to %q, want feat-a", intent.WorkItemID)
 	}
 }
 

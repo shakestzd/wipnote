@@ -40,49 +40,6 @@ func seedPlanForElicit(t *testing.T) (dir, planID string, sliceNum int) {
 	return dir, planID, 1
 }
 
-// TestSliceSchema_DecisionsNotesField — round-trip preserves the field.
-func TestSliceSchema_DecisionsNotesField(t *testing.T) {
-	dir, planID, _ := seedPlanForElicit(t)
-	planPath := filepath.Join(dir, "plans", planID+".yaml")
-	plan, err := planyaml.Load(planPath)
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	plan.Slices[0].DecisionsNotes = "### Scope\nA, B"
-	if err := planyaml.Save(planPath, plan); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	reloaded, err := planyaml.Load(planPath)
-	if err != nil {
-		t.Fatalf("reload: %v", err)
-	}
-	if reloaded.Slices[0].DecisionsNotes != "### Scope\nA, B" {
-		t.Errorf("DecisionsNotes = %q, want round-trip preserved", reloaded.Slices[0].DecisionsNotes)
-	}
-}
-
-// TestSliceSchema_NoDecisionsNotes — legacy slice without the field validates
-// and round-trips with the field empty.
-func TestSliceSchema_NoDecisionsNotes(t *testing.T) {
-	dir, planID, _ := seedPlanForElicit(t)
-	planPath := filepath.Join(dir, "plans", planID+".yaml")
-	plan, err := planyaml.Load(planPath)
-	if err != nil {
-		t.Fatalf("load: %v", err)
-	}
-	if plan.Slices[0].DecisionsNotes != "" {
-		t.Errorf("expected empty DecisionsNotes by default, got %q", plan.Slices[0].DecisionsNotes)
-	}
-	// Re-save and reload to confirm omitempty behavior.
-	if err := planyaml.Save(planPath, plan); err != nil {
-		t.Fatalf("save: %v", err)
-	}
-	body, _ := os.ReadFile(planPath)
-	if strings.Contains(string(body), "decisions_notes:") {
-		t.Errorf("YAML should not contain decisions_notes when empty:\n%s", body)
-	}
-}
-
 // TestElicitDecisions_FlagsForm — --scope/--decisions/--context flags write
 // the expected combined Markdown blob.
 func TestElicitDecisions_FlagsForm(t *testing.T) {

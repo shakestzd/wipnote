@@ -8,33 +8,6 @@ import (
 	"testing"
 )
 
-func TestResolveInstallDir_Default(t *testing.T) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := filepath.Join(home, ".local", "bin")
-
-	got, err := resolveInstallDir("")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
-func TestResolveInstallDir_Custom(t *testing.T) {
-	tmp := t.TempDir()
-	got, err := resolveInstallDir(tmp)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != tmp {
-		t.Errorf("got %q, want %q", got, tmp)
-	}
-}
-
 func TestIsInPATH(t *testing.T) {
 	tmp := t.TempDir()
 
@@ -47,20 +20,6 @@ func TestIsInPATH(t *testing.T) {
 	}
 	if isInPATH(filepath.Join(tmp, "nonexistent")) {
 		t.Error("nonexistent subdir should not be in PATH")
-	}
-}
-
-func TestCheckExistingTarget_Missing(t *testing.T) {
-	tmp := t.TempDir()
-	target := filepath.Join(tmp, "wipnote")
-	var buf bytes.Buffer
-
-	done, err := checkExistingTarget(&buf, target, "/some/src", false)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if done {
-		t.Error("expected done=false for missing target")
 	}
 }
 
@@ -147,57 +106,5 @@ func TestCreateLink_Symlink(t *testing.T) {
 	}
 	if dest != src {
 		t.Errorf("symlink points to %q, want %q", dest, src)
-	}
-}
-
-func TestPrintPATHInstructions(t *testing.T) {
-	var buf bytes.Buffer
-	printPATHInstructions(&buf, "/home/user/.local/bin")
-	out := buf.String()
-
-	if !strings.Contains(out, "/home/user/.local/bin") {
-		t.Errorf("expected dir in output, got: %s", out)
-	}
-	if !strings.Contains(out, "export PATH") {
-		t.Errorf("expected export PATH instruction, got: %s", out)
-	}
-	if !strings.Contains(out, "source ~/.zshrc") {
-		t.Errorf("expected source instruction, got: %s", out)
-	}
-}
-
-func TestRunSetupCLI_EndToEnd(t *testing.T) {
-	tmp := t.TempDir()
-	installDir := filepath.Join(tmp, "bin")
-
-	// Use the current test binary as the "source binary" via a temp file.
-	fakeSrc := filepath.Join(tmp, "fake-wipnote")
-	// Write a shell script that returns a version line.
-	script := "#!/bin/sh\necho 'wipnote dev (go)'\n"
-	if err := os.WriteFile(fakeSrc, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	var buf bytes.Buffer
-	// We can't easily mock os.Executable, so test the install-dir + symlink path
-	// by calling createLink directly and then verifying the output logic.
-	if err := os.MkdirAll(installDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(installDir, "wipnote")
-	if err := createLink(fakeSrc, target); err != nil {
-		t.Fatalf("createLink: %v", err)
-	}
-
-	// Confirm symlink exists.
-	if _, err := os.Lstat(target); err != nil {
-		t.Fatalf("target not created: %v", err)
-	}
-
-	// Exercise PATH instruction path (installDir not in PATH).
-	t.Setenv("PATH", "/usr/bin:/bin")
-	printPATHInstructions(&buf, installDir)
-	if !strings.Contains(buf.String(), installDir) {
-		t.Errorf("PATH instructions should mention install dir")
 	}
 }

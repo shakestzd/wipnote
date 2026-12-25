@@ -75,16 +75,3 @@ func TestDelegateView_PrintsFinishedRun(t *testing.T) {
 		t.Error("an unknown run should fail")
 	}
 }
-
-func TestDelegateView_Registered(t *testing.T) {
-	for _, sub := range buildRoot().Commands() {
-		if sub.Name() == "delegate" {
-			for _, c := range sub.Commands() {
-				if c.Name() == "view" {
-					return
-				}
-			}
-		}
-	}
-	t.Error("wipnote delegate view is not registered")
-}

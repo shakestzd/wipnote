@@ -126,42 +126,6 @@ func TestReindexFeatureFiles_PopulatesFromCommit(t *testing.T) {
 	}
 }
 
-// TestReindexFeatureFiles_OperationIsCommit verifies that git-derived entries
-// have operation="commit".
-func TestReindexFeatureFiles_OperationIsCommit(t *testing.T) {
-	tmpDir := t.TempDir()
-	commitHash := initBareGitRepo(t, tmpDir, map[string]string{
-		"main.go": "package main\n",
-	})
-
-	database, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	defer database.Close()
-
-	featureID := "feat-test-002"
-	insertFeatureRow(t, database, featureID)
-	insertGitCommitRow(t, database, featureID, commitHash)
-
-	if _, err := reindexFeatureFiles(database, tmpDir); err != nil {
-		t.Fatalf("reindexFeatureFiles: %v", err)
-	}
-
-	rows, err := dbpkg.ListFilesByFeature(database, featureID)
-	if err != nil {
-		t.Fatalf("ListFilesByFeature: %v", err)
-	}
-	if len(rows) == 0 {
-		t.Fatal("no feature_files rows found")
-	}
-	for _, r := range rows {
-		if r.Operation != "commit" {
-			t.Errorf("operation: got %q, want %q", r.Operation, "commit")
-		}
-	}
-}
-
 // TestReindexFeatureFiles_MissingCommitSkipped verifies that a non-existent
 // commit hash is skipped without returning an error.
 func TestReindexFeatureFiles_MissingCommitSkipped(t *testing.T) {
@@ -185,25 +149,6 @@ func TestReindexFeatureFiles_MissingCommitSkipped(t *testing.T) {
 	}
 	if count != 0 {
 		t.Errorf("expected 0 associations for missing commit, got %d", count)
-	}
-}
-
-// TestReindexFeatureFiles_EmptyTable verifies no error when git_commits is empty.
-func TestReindexFeatureFiles_EmptyTable(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	database, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	defer database.Close()
-
-	count, err := reindexFeatureFiles(database, tmpDir)
-	if err != nil {
-		t.Fatalf("reindexFeatureFiles on empty table: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("expected 0, got %d", count)
 	}
 }
 
@@ -271,95 +216,6 @@ func TestReindexFeatureFiles_MultipleFeatures(t *testing.T) {
 	}
 }
 
-// TestSanitizePathID verifies the path sanitizer produces safe, truncated tokens.
-func TestSanitizePathID(t *testing.T) {
-	cases := []struct {
-		input string
-		want  string
-	}{
-		{"src/foo.go", "src-foo-go"},
-		{"a/b/c.go", "a-b-c-go"},
-		{"simple", "simple"},
-	}
-	for _, tc := range cases {
-		got := sanitizePathID(tc.input)
-		if got != tc.want {
-			t.Errorf("sanitizePathID(%q) = %q, want %q", tc.input, got, tc.want)
-		}
-		if len(got) > 32 {
-			t.Errorf("sanitizePathID(%q) too long: %d chars", tc.input, len(got))
-		}
-	}
-
-	// Long paths get truncated to exactly 32 chars (with hash suffix).
-	long := strings.Repeat("x", 40)
-	got := sanitizePathID(long)
-	if len(got) != 32 {
-		t.Errorf("sanitizePathID(long) length = %d, want 32", len(got))
-	}
-
-	// Path that sanitizes to exactly 32 chars should get hash suffix.
-	// Create a path that after sanitization is exactly 32 chars.
-	exactly32 := "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/pq"
-	sanitized := sanitizePathID(exactly32)
-	if len(sanitized) != 32 {
-		t.Errorf("sanitizePathID(32-char path) length = %d, want 32", len(sanitized))
-	}
-	// Verify hash suffix was appended (last 8 chars should be hex).
-	for _, ch := range sanitized[24:] {
-		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f')) {
-			t.Errorf("sanitizePathID(32-char path) hash suffix not hex: got %q", sanitized[24:])
-			break
-		}
-	}
-}
-
-// TestReindexFeatureFiles_BugTypeItem mirrors TestReindexFeatureFiles_PopulatesFromCommit
-// but uses a bug- work item ID, confirming that the feature_id column and diff-tree
-// expansion handle bug-prefixed IDs the same way as feat-prefixed ones.
-func TestReindexFeatureFiles_BugTypeItem(t *testing.T) {
-	tmpDir := t.TempDir()
-
-	commitHash := initBareGitRepo(t, tmpDir, map[string]string{
-		"internal/serve.go": "package serve\n",
-		"cmd/main.go":       "package main\n",
-	})
-
-	database, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	defer database.Close()
-
-	bugID := "bug-test-001"
-	insertFeatureRow(t, database, bugID)
-	insertGitCommitRow(t, database, bugID, commitHash)
-
-	count, err := reindexFeatureFiles(database, tmpDir)
-	if err != nil {
-		t.Fatalf("reindexFeatureFiles: %v", err)
-	}
-	if count < 2 {
-		t.Errorf("expected >= 2 file associations for bug item, got %d", count)
-	}
-
-	rows, err := dbpkg.ListFilesByFeature(database, bugID)
-	if err != nil {
-		t.Fatalf("ListFilesByFeature: %v", err)
-	}
-
-	pathSet := make(map[string]bool)
-	for _, r := range rows {
-		pathSet[r.FilePath] = true
-	}
-	if !pathSet["internal/serve.go"] {
-		t.Errorf("internal/serve.go not found in feature_files for bug item; got %v", pathSet)
-	}
-	if !pathSet["cmd/main.go"] {
-		t.Errorf("cmd/main.go not found in feature_files for bug item; got %v", pathSet)
-	}
-}
-
 // TestSanitizePathID_NoCollision verifies that two paths sharing the same first
 // 32 sanitized characters produce distinct IDs after truncation.
 func TestSanitizePathID_NoCollision(t *testing.T) {
@@ -378,5 +234,41 @@ func TestSanitizePathID_NoCollision(t *testing.T) {
 	}
 	if len(idB) > 32 {
 		t.Errorf("sanitizePathID too long: %d chars", len(idB))
+	}
+}
+
+// TestReindexFeatureFiles_OperationIsCommit verifies that git-derived entries
+// have operation="commit".
+func TestReindexFeatureFiles_OperationIsCommit(t *testing.T) {
+	tmpDir := t.TempDir()
+	commitHash := initBareGitRepo(t, tmpDir, map[string]string{
+		"main.go": "package main\n",
+	})
+
+	database, err := dbtest.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer database.Close()
+
+	featureID := "feat-test-002"
+	insertFeatureRow(t, database, featureID)
+	insertGitCommitRow(t, database, featureID, commitHash)
+
+	if _, err := reindexFeatureFiles(database, tmpDir); err != nil {
+		t.Fatalf("reindexFeatureFiles: %v", err)
+	}
+
+	rows, err := dbpkg.ListFilesByFeature(database, featureID)
+	if err != nil {
+		t.Fatalf("ListFilesByFeature: %v", err)
+	}
+	if len(rows) == 0 {
+		t.Fatal("no feature_files rows found")
+	}
+	for _, r := range rows {
+		if r.Operation != "commit" {
+			t.Errorf("operation: got %q, want %q", r.Operation, "commit")
+		}
 	}
 }

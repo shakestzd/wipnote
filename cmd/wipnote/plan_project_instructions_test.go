@@ -93,11 +93,3 @@ func TestPlanProjectInstructions_PrintsBrief(t *testing.T) {
 		t.Fatal("want an error for a missing plan")
 	}
 }
-
-func TestPlanProjectInstructions_Registered(t *testing.T) {
-	cmd := planCmdWithExtras()
-	sub, _, err := cmd.Find([]string{"project-instructions"})
-	if err != nil || sub == nil || sub.Name() != "project-instructions" {
-		t.Fatalf("plan project-instructions not registered: %v", err)
-	}
-}

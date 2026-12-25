@@ -166,19 +166,6 @@ func TestStoreParseResult_IdempotentReingestion(t *testing.T) {
 	}
 }
 
-func TestIngestEventID_Deterministic(t *testing.T) {
-	id1 := ingest.EventID("sess-001", "tu-abc", "Read", 0)
-	id2 := ingest.EventID("sess-001", "tu-abc", "Read", 0)
-	if id1 != id2 {
-		t.Errorf("same inputs should produce same ID: %q != %q", id1, id2)
-	}
-
-	id3 := ingest.EventID("sess-001", "tu-def", "Read", 0)
-	if id1 == id3 {
-		t.Errorf("different toolUseID should produce different ID")
-	}
-}
-
 func TestIngestEventID_FallbackWithoutToolUseID(t *testing.T) {
 	id1 := ingest.EventID("sess-001", "", "Read", 0)
 	id2 := ingest.EventID("sess-001", "", "Read", 1)

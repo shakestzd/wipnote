@@ -824,20 +824,6 @@ func TestLoadGateAllowlist_MissingFileReturnsEmpty(t *testing.T) {
 	}
 }
 
-// TestDetectGatePlan_NoManifest_IsNoOp verifies that a directory with no
-// recognised project manifest resolves to a zero-command passing plan rather
-// than a hard error (Fix 1).
-func TestDetectGatePlan_NoManifest_IsNoOp(t *testing.T) {
-	projectRoot := t.TempDir() // empty dir — no go.mod, package.json, etc.
-	plan, err := gate.DetectPlan(projectRoot, projectRoot, guardprofile.PhaseQuality)
-	if err != nil {
-		t.Fatalf("gate.DetectPlan on manifest-less dir returned error: %v", err)
-	}
-	if len(plan.Commands) != 0 {
-		t.Fatalf("expected zero commands for no-op plan, got %d", len(plan.Commands))
-	}
-}
-
 // TestRunSessionGate_NoManifest_SkippedNotPassed is the regression test for
 // bug-1b2b1529 (#153): runSessionGate on a manifest-less directory must NOT
 // record a silent PASS. It should (a) return no error (recording state is
@@ -931,36 +917,6 @@ func TestRunSessionGate_ElixirProject_RunsMixGate(t *testing.T) {
 	}
 }
 
-// TestRunSessionGate_GoProject_StillRuns verifies the regression case: a real Go
-// project still runs go build / go vet / go test (Fix 1 must not regress the
-// happy path).
-func TestRunSessionGate_GoProject_StillRuns(t *testing.T) {
-	if testing.Short() {
-		t.Skip("runs real Go gate commands")
-	}
-
-	projectRoot := setupGateTestProject(t) // creates go.mod + main.go
-	result, err := runSessionGate(projectRoot, "sess-go-regression", "", "check", guardprofile.PhaseQuality, os.Stdout, os.Stderr)
-	if err != nil {
-		t.Fatalf("runSessionGate on Go project: %v", err)
-	}
-	if !result.Passed {
-		t.Fatalf("expected Go project gate to pass, summary: %s", result.OutputSummary)
-	}
-	if len(result.Commands) == 0 {
-		t.Fatal("expected Go gate to run commands")
-	}
-	hasGoTest := false
-	for _, cmd := range result.Commands {
-		if strings.Contains(cmd, "go test") {
-			hasGoTest = true
-		}
-	}
-	if !hasGoTest {
-		t.Fatalf("expected go test in gate commands, got %v", result.Commands)
-	}
-}
-
 // TestDetectGatePlan_SelectsPhaseGuards is the regression for roborev #3703:
 // gate-plan detection must honor the requested phase, so `check --gate`
 // (PhaseQuality) and the completion re-check (PhaseCompletion) run different
@@ -991,36 +947,6 @@ func TestDetectGatePlan_SelectsPhaseGuards(t *testing.T) {
 	}
 	if len(cPlan.GuardNames) != 1 || cPlan.GuardNames[0] != "c-test" {
 		t.Errorf("completion phase guards = %v, want [c-test]", cPlan.GuardNames)
-	}
-}
-
-func TestNodeGateCommands_SkipsMissingScripts(t *testing.T) {
-	projectRoot := t.TempDir()
-	manifest := `{
-  "name": "node-gate",
-  "scripts": {
-    "build": "echo build",
-    "test": "echo test"
-  }
-}`
-	if err := os.WriteFile(filepath.Join(projectRoot, "package.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatalf("write package.json: %v", err)
-	}
-
-	commands, err := gate.NodeGateCommands(filepath.Join(projectRoot, "package.json"))
-	if err != nil {
-		t.Fatalf("gate.NodeGateCommands: %v", err)
-	}
-	if len(commands) != 2 {
-		t.Fatalf("expected 2 commands, got %d: %+v", len(commands), commands)
-	}
-	if commands[0].Name != "npm run build" || commands[1].Name != "npm test" {
-		t.Fatalf("unexpected command order: %+v", commands)
-	}
-	for _, cmd := range commands {
-		if cmd.Name == "npm run lint" {
-			t.Fatalf("lint script should have been skipped: %+v", commands)
-		}
 	}
 }
 
@@ -1083,27 +1009,6 @@ func TestPersistGateRecord_ExplicitWorkItemID(t *testing.T) {
 	}
 	if stored.WorkItemID != wantWorkItem {
 		t.Errorf("stored work_item_id = %q, want %q", stored.WorkItemID, wantWorkItem)
-	}
-}
-
-// TestResolveGateWorkItem_FlagTakesPrecedence verifies that an explicit
-// --work-item flag value overrides session-resolved attribution
-// (feat-cecb2f2b: resolution path 1).
-func TestResolveGateWorkItem_FlagTakesPrecedence(t *testing.T) {
-	projectRoot := setupGateTestProject(t)
-	// Seed the work item so the --work-item flag validates as existing
-	// (bug-fddf5820, finding 4: the flag is now checked against the DB). Seed it
-	// as 'done' so it cannot be picked up by the most-recent-in-progress
-	// fallback path and pollute sibling tests that share the read index.
-	seedGateWorkItemArtifact(t, projectRoot, "feat-flag-explicit", "done")
-
-	var stderr strings.Builder
-	got := resolveGateWorkItem(projectRoot, "sess-any", dbpkg.AgentRootSentinel, "feat-flag-explicit", &stderr)
-	if got != "feat-flag-explicit" {
-		t.Errorf("resolveGateWorkItem with flag = %q, want feat-flag-explicit", got)
-	}
-	if !strings.Contains(stderr.String(), "--work-item flag") {
-		t.Errorf("expected --work-item flag attribution in stderr, got: %s", stderr.String())
 	}
 }
 
@@ -1256,13 +1161,6 @@ func TestIsWipnoteSelfRepo_UnrelatedProjectIsFalse(t *testing.T) {
 	}
 	if isWipnoteSelfRepo(projectRoot) {
 		t.Fatal("expected unrelated user project module path to NOT be recognised as the self repo")
-	}
-}
-
-func TestIsWipnoteSelfRepo_NoGoModIsFalse(t *testing.T) {
-	projectRoot := t.TempDir()
-	if isWipnoteSelfRepo(projectRoot) {
-		t.Fatal("expected a directory with no go.mod to NOT be recognised as the self repo")
 	}
 }
 

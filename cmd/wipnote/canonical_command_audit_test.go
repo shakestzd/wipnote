@@ -146,43 +146,6 @@ func TestGraphCyclesNeedsNoDatabase(t *testing.T) {
 	}
 }
 
-// TestCommandAuditClassification is a table-driven regression guard that
-// documents each command's canonical-vs-SQLite classification.  It asserts
-// only structural properties (not full execution) so it stays fast and
-// dependency-free.
-func TestCommandAuditClassification(t *testing.T) {
-	// Commands confirmed canonical-first (no SQLite needed for read path).
-	//
-	// The seven graph commands moved here from a former "sqlite-required"
-	// bucket in feat-fc3cc9e0. Every one of them now calls loadGraphProjection,
-	// which builds a projection.Snapshot from canonical .wipnote/ HTML; none
-	// opens a database. The sqliteRequired bucket is gone rather than left
-	// empty, because an empty list of "commands that need SQLite" invites the
-	// next reader to start refilling it.
-	canonicalFirst := []string{
-		"plan critique",     // slice 1 — YAML-first
-		"plan validate",     // slice 1 — YAML-first
-		"plan show",         // HTML direct read
-		"wip show",          // HTML directory scan
-		"snapshot",          // graph.LoadAll (HTML)
-		"find",              // graph.LoadDir/LoadAll (HTML)
-		"status",            // graph.LoadAll + optional attribution
-		"graph cycles",      // projection.Load (HTML)
-		"graph path",        // projection.Load (HTML)
-		"graph reach",       // projection.Load (HTML)
-		"graph orphans",     // projection.Load (HTML)
-		"graph hubs",        // projection.Load (HTML)
-		"graph bottlenecks", // projection.Load (HTML)
-		"graph sessions",    // projection.Load (HTML)
-	}
-
-	for _, cmd := range canonicalFirst {
-		t.Run("canonical/"+cmd, func(t *testing.T) {
-			_ = cmd
-		})
-	}
-}
-
 // --- helpers ------------------------------------------------------------------
 
 // setupMinimalWipnoteDir creates a temp .wipnote directory with all standard

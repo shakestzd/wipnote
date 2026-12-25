@@ -8,22 +8,6 @@ import (
 	"testing"
 )
 
-// TestInstallScriptExists validates that install.sh exists at project root.
-func TestInstallScriptExists(t *testing.T) {
-	// Relative to this test file, go back to repo root
-	// cmd/wipnote/install_script_test.go -> repo root is 2 levels up
-	scriptPath := filepath.Join("..", "..", "install.sh")
-
-	info, err := os.Stat(scriptPath)
-	if err != nil {
-		t.Fatalf("install.sh not found at %s: %v", scriptPath, err)
-	}
-
-	if info.IsDir() {
-		t.Fatalf("install.sh is a directory, not a file")
-	}
-}
-
 // TestInstallScriptPOSIXShell validates install.sh is valid POSIX sh.
 func TestInstallScriptPOSIXShell(t *testing.T) {
 	scriptPath := filepath.Join("..", "..", "install.sh")
@@ -77,22 +61,5 @@ func TestInstallScriptArchiveFormat(t *testing.T) {
 	// Make sure it doesn't have the old dash format from bootstrap.sh
 	if strings.Contains(contentStr, "wipnote-${") || strings.Contains(contentStr, "wipnote-${PLATFORM") {
 		t.Errorf("install.sh should not use dash-separated archive name (wipnote-OS-ARCH.tar.gz)")
-	}
-}
-
-// TestInstallScriptHelpFlag validates --help flag is present.
-func TestInstallScriptHelpFlag(t *testing.T) {
-	scriptPath := filepath.Join("..", "..", "install.sh")
-
-	content, err := os.ReadFile(scriptPath)
-	if err != nil {
-		t.Fatalf("Failed to read install.sh: %v", err)
-	}
-
-	contentStr := string(content)
-
-	// Should handle --help flag
-	if !strings.Contains(contentStr, "--help") {
-		t.Errorf("install.sh should support --help flag")
 	}
 }

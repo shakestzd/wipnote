@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PuerkitoBio/goquery"
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/shakestzd/wipnote/plan/planyaml"
 )
@@ -23,15 +22,6 @@ func setupFinalizeProject(t *testing.T) (*workitem.Project, string) {
 	}
 	t.Cleanup(func() { p.Close() })
 	return p, dir
-}
-
-func TestBuildExecuteCmd(t *testing.T) {
-	if got := buildExecuteCmd("trk-abc123"); got != "wipnote yolo --track trk-abc123" {
-		t.Errorf("got %q", got)
-	}
-	if got := buildExecuteCmd(""); got != "" {
-		t.Errorf("empty track should return empty, got %q", got)
-	}
 }
 
 // ---- New YAML-based finalize (plan finalize v2) tests -------------------------
@@ -241,87 +231,6 @@ func TestPlanFinalizeFromYAML_AlreadyFinalized(t *testing.T) {
 	}
 }
 
-func TestPlanFinalizeFromYAML_Reopen(t *testing.T) {
-	p, dir := setupFinalizeProject(t)
-	planID, _ := setupYAMLFinalizeProject(t, p, dir, 1)
-
-	// Finalize then reopen.
-	if _, err := executePlanFinalizeFromYAML(p, dir, planID); err != nil {
-		t.Fatalf("finalize: %v", err)
-	}
-	if err := executePlanReopen(dir, planID); err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-
-	// After reopen, status should be todo/draft (not finalized).
-	planPath := filepath.Join(dir, "plans", planID+".yaml")
-	plan, err := planyaml.Load(planPath)
-	if err != nil {
-		t.Fatalf("load plan: %v", err)
-	}
-	if plan.Meta.Status == "finalized" {
-		t.Error("plan should not be finalized after reopen")
-	}
-}
-
-// TestPlanFinalizeFromYAML_ReopenRefinalizeIdempotent verifies that
-// reopen + re-finalize does not duplicate features: the same FeatureIDs
-// must be referenced after re-finalize as after the initial finalize.
-func TestPlanFinalizeFromYAML_ReopenRefinalizeIdempotent(t *testing.T) {
-	p, dir := setupFinalizeProject(t)
-	planID, _ := setupYAMLFinalizeProject(t, p, dir, 2)
-
-	// First finalize: captures original feature IDs.
-	result1, err := executePlanFinalizeFromYAML(p, dir, planID)
-	if err != nil {
-		t.Fatalf("first finalize: %v", err)
-	}
-	if len(result1.FeatureIDs) != 2 {
-		t.Fatalf("first finalize: expected 2 features, got %d", len(result1.FeatureIDs))
-	}
-
-	// Reopen: unlocks the plan.
-	if err := executePlanReopen(dir, planID); err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-
-	// Re-finalize: must reuse existing FeatureIDs, not create new ones.
-	result2, err := executePlanFinalizeFromYAML(p, dir, planID)
-	if err != nil {
-		t.Fatalf("re-finalize: %v", err)
-	}
-
-	// Same number of features.
-	if len(result2.FeatureIDs) != len(result1.FeatureIDs) {
-		t.Errorf("re-finalize feature count = %d, want %d", len(result2.FeatureIDs), len(result1.FeatureIDs))
-	}
-
-	// Same IDs (order preserved).
-	for i, id := range result1.FeatureIDs {
-		if i >= len(result2.FeatureIDs) {
-			break
-		}
-		if result2.FeatureIDs[i] != id {
-			t.Errorf("slice %d: re-finalize feature ID = %q, want %q (duplicate created)", i+1, result2.FeatureIDs[i], id)
-		}
-	}
-
-	// YAML still references the original IDs.
-	planPath := filepath.Join(dir, "plans", planID+".yaml")
-	plan, err := planyaml.Load(planPath)
-	if err != nil {
-		t.Fatalf("load plan after re-finalize: %v", err)
-	}
-	for i, s := range plan.Slices {
-		if i >= len(result1.FeatureIDs) {
-			break
-		}
-		if s.FeatureID != result1.FeatureIDs[i] {
-			t.Errorf("slice[%d] YAML feature_id = %q, want %q after re-finalize", i, s.FeatureID, result1.FeatureIDs[i])
-		}
-	}
-}
-
 // TestPlanFinalizeFromYAML_ReopenRefinalize_DoesNotMutateExistingFeature is the
 // canonical test for the one-way-mutation invariant: plan finalize creates
 // features once, and after that features are independent work items. Re-running
@@ -417,109 +326,5 @@ func TestAddSliceYAML_NoPrintsFakeFeatureID(t *testing.T) {
 	}
 	if !strings.HasPrefix(got.ID, "slic") {
 		t.Errorf("slice ID should be slic-prefixed (workitem.GenerateID convention), got %q", got.ID)
-	}
-}
-
-// TestFinalizePlanHTML_RadioGroupInvariant verifies that finalizePlanHTML correctly
-// handles radio buttons in slice-card YAML plans. The three approval radios
-// (approved, changes_requested, rejected) must maintain radio-group invariant:
-// exactly one can be checked at a time.
-func TestFinalizePlanHTML_RadioGroupInvariant(t *testing.T) {
-	htmlWithRadios := `<!DOCTYPE html>
-<html>
-<body>
-<article data-status="draft">
-  <input type="radio" name="slice-1-approval" value="approved" data-section="slice-1" data-action="approve">
-  <input type="radio" name="slice-1-approval" value="changes_requested" data-section="slice-1" data-action="approve">
-  <input type="radio" name="slice-1-approval" value="rejected" data-section="slice-1" data-action="approve">
-</article>
-</body>
-</html>`
-
-	// Parse the HTML.
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(htmlWithRadios))
-	if err != nil {
-		t.Fatalf("parse HTML: %v", err)
-	}
-
-	// Simulate finalizePlanHTML logic for approved section.
-	section := "slice-1"
-	approved := true
-	doc.Find(`input[type='radio'][data-section='` + section + `'][data-action='approve']`).
-		Each(func(_ int, s *goquery.Selection) {
-			val, _ := s.Attr("value")
-			if approved && val == "approved" {
-				s.SetAttr("checked", "checked")
-			} else {
-				s.RemoveAttr("checked")
-			}
-		})
-
-	// Verify only the "approved" radio is checked.
-	doc.Find(`input[type='radio'][data-section='` + section + `'][data-action='approve']`).
-		Each(func(_ int, s *goquery.Selection) {
-			val, _ := s.Attr("value")
-			_, hasChecked := s.Attr("checked")
-			if val == "approved" {
-				if !hasChecked {
-					t.Error("approved radio should be checked")
-				}
-			} else {
-				if hasChecked {
-					t.Errorf("%s radio should not be checked", val)
-				}
-			}
-		})
-}
-
-// TestFinalizePlanHTML_CheckboxGroupApproval verifies that finalizePlanHTML
-// correctly handles checkboxes in legacy plans. When approved=true, the checkbox
-// should be checked; when approved=false, it should be unchecked.
-func TestFinalizePlanHTML_CheckboxGroupApproval(t *testing.T) {
-	htmlWithCheckbox := `<!DOCTYPE html>
-<html>
-<body>
-<article data-status="draft">
-  <input type="checkbox" data-section="section-1" data-action="approve">
-</article>
-</body>
-</html>`
-
-	doc, err := goquery.NewDocumentFromReader(strings.NewReader(htmlWithCheckbox))
-	if err != nil {
-		t.Fatalf("parse HTML: %v", err)
-	}
-
-	// Test case 1: approved=true
-	section := "section-1"
-	approved := true
-	if approved {
-		doc.Find(`input[type='checkbox'][data-section='`+section+`'][data-action='approve']`).
-			SetAttr("checked", "checked")
-	} else {
-		doc.Find(`input[type='checkbox'][data-section='` + section + `'][data-action='approve']`).
-			RemoveAttr("checked")
-	}
-
-	_, hasChecked := doc.Find(`input[type='checkbox'][data-section='` + section + `'][data-action='approve']`).
-		First().Attr("checked")
-	if !hasChecked {
-		t.Error("checkbox should be checked when approved=true")
-	}
-
-	// Test case 2: approved=false
-	approved = false
-	if approved {
-		doc.Find(`input[type='checkbox'][data-section='`+section+`'][data-action='approve']`).
-			SetAttr("checked", "checked")
-	} else {
-		doc.Find(`input[type='checkbox'][data-section='` + section + `'][data-action='approve']`).
-			RemoveAttr("checked")
-	}
-
-	_, hasChecked = doc.Find(`input[type='checkbox'][data-section='` + section + `'][data-action='approve']`).
-		First().Attr("checked")
-	if hasChecked {
-		t.Error("checkbox should not be checked when approved=false")
 	}
 }

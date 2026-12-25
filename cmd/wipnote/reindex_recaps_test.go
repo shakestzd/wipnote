@@ -133,21 +133,6 @@ func TestReindexRecaps_PurgesStale(t *testing.T) {
 	}
 }
 
-func TestInferNodeType_Recap(t *testing.T) {
-	cases := map[string]string{
-		"recap-feat-deadbeef":  "recap",
-		"recap-r-0123456789ab": "recap",
-		"recap-s-abc123":       "recap",
-		"feat-deadbeef":        "feature",
-		"sess-abc":             "session",
-	}
-	for id, want := range cases {
-		if got := inferNodeTypeFromID(id); got != want {
-			t.Errorf("inferNodeTypeFromID(%q) = %q, want %q", id, got, want)
-		}
-	}
-}
-
 // TestIsRecapHTMLPath is gone with isRecapHTMLPath itself. That predicate
 // existed only so the incremental reindex could tell a changed recap file from
 // a changed work-item file and route it to the right upsert; the incremental

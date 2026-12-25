@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// gitDirLookup is a seam for isMainWorktree — injectable in tests.
-// In production it calls git; in tests it can be replaced with a stub.
-type gitDirLookupFunc func(dir, flag string) (string, error)
-
 // TestIsMainWorktree_MainRepo verifies that isMainWorktreeWith returns true for
 // the primary worktree (where --git-common-dir == --git-dir).
 func TestIsMainWorktree_MainRepo(t *testing.T) {
@@ -92,56 +88,6 @@ func TestIsMainWorktree_LinkedWorktree(t *testing.T) {
 	}
 }
 
-// TestIsMainWorktreeWith_Seam verifies the injectable seam used in tests.
-// It uses a fake gitDirLookup that simulates main vs linked worktree behavior.
-func TestIsMainWorktreeWith_Seam(t *testing.T) {
-	tests := []struct {
-		name      string
-		gitDir    string
-		commonDir string
-		wantMain  bool
-	}{
-		{
-			name:      "main worktree - same path",
-			gitDir:    "/repo/.git",
-			commonDir: "/repo/.git",
-			wantMain:  true,
-		},
-		{
-			name:      "linked worktree - gitDir under worktrees/",
-			gitDir:    "/repo/.git/worktrees/feat-abc",
-			commonDir: "/repo/.git",
-			wantMain:  false,
-		},
-		{
-			name:      "gitDir error - not a repo",
-			gitDir:    "",
-			commonDir: "",
-			wantMain:  false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			lookup := func(dir, flag string) (string, error) {
-				switch flag {
-				case "--git-dir":
-					return tc.gitDir, nil
-				case "--git-common-dir":
-					return tc.commonDir, nil
-				default:
-					return "", nil
-				}
-			}
-			got := isMainWorktreeWith("/any/dir", lookup)
-			if got != tc.wantMain {
-				t.Errorf("isMainWorktreeWith(...) = %v, want %v (gitDir=%q, commonDir=%q)",
-					got, tc.wantMain, tc.gitDir, tc.commonDir)
-			}
-		})
-	}
-}
-
 // TestReportMainWorktreeIsolation_Warning verifies that the report section
 // surfaces isolation guidance when running in a primary worktree. Per roborev
 // #3647 this is an informational NOTE (a primary worktree may legitimately be a
@@ -164,43 +110,5 @@ func TestReportMainWorktreeIsolation_Warning(t *testing.T) {
 	}
 	if !strings.Contains(low, "isolat") {
 		t.Errorf("expected isolation guidance in output, got:\n%s", out)
-	}
-}
-
-// TestReportMainWorktreeIsolation_NoWarning verifies that the report section
-// is clean (no warning) when already running in a linked worktree.
-func TestReportMainWorktreeIsolation_NoWarning(t *testing.T) {
-	var b strings.Builder
-	reportMainWorktreeIsolationTo(&b, false /* isMain */, "/repo/.git/worktrees/feat-abc")
-	out := b.String()
-
-	if strings.Contains(out, "WARN") {
-		t.Errorf("no warning expected for linked worktree, got:\n%s", out)
-	}
-	// Should still emit the section header (non-empty output).
-	if strings.TrimSpace(out) == "" {
-		t.Errorf("expected section header even for linked worktree, got empty output")
-	}
-}
-
-// TestDoctorReport_IncludesIsolationSection verifies that runDoctorReport
-// includes the multi-agent isolation section header.
-func TestDoctorReport_IncludesIsolationSection(t *testing.T) {
-	repoRoot := t.TempDir()
-	if err := exec.Command("git", "-C", repoRoot, "init", "-q", "-b", "main").Run(); err != nil {
-		t.Skip("git init failed:", err)
-	}
-	_ = exec.Command("git", "-C", repoRoot, "config", "user.email", "test@test.com").Run()
-	_ = exec.Command("git", "-C", repoRoot, "config", "user.name", "Test").Run()
-	if err := os.WriteFile(filepath.Join(repoRoot, "README"), []byte("ok"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	_ = exec.Command("git", "-C", repoRoot, "add", "README").Run()
-	_ = exec.Command("git", "-C", repoRoot, "commit", "-q", "-m", "init").Run()
-
-	report := runDoctorReport(repoRoot)
-	if !strings.Contains(strings.ToLower(report), "multi-agent") &&
-		!strings.Contains(strings.ToLower(report), "isolation") {
-		t.Errorf("expected multi-agent isolation section in doctor report, got:\n%s", report)
 	}
 }

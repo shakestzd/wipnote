@@ -116,6 +116,13 @@ func TestPromoteSlice_Approved_CreatesFeature(t *testing.T) {
 	if reloaded.Slices[0].FeatureID != featID {
 		t.Errorf("slice feature_id = %q, want %q", reloaded.Slices[0].FeatureID, featID)
 	}
+	if got := reloaded.Slices[0].ExecutionStatus; got != "promoted" {
+		t.Errorf("slice execution_status = %q, want promoted", got)
+	}
+	// Promoting one slice must not change the plan's own status.
+	if reloaded.Meta.Status != "active" {
+		t.Errorf("plan status = %q after promote, want active", reloaded.Meta.Status)
+	}
 }
 
 func TestPromoteSlice_NotApproved_Refuses(t *testing.T) {
@@ -302,90 +309,6 @@ func TestPromoteSlice_Idempotent(t *testing.T) {
 	}
 }
 
-func TestPromoteSlice_SetsExecutionStatusPromoted(t *testing.T) {
-	dir := t.TempDir()
-	for _, sub := range []string{"plans", "features", "tracks"} {
-		os.MkdirAll(filepath.Join(dir, sub), 0o755)
-	}
-
-	p, _ := workitem.Open(dir, "test-agent")
-	defer p.Close()
-	track, _ := p.Tracks.Create("Track")
-
-	pID := workitem.GenerateID("plan", "exec status test")
-	plan := planyaml.NewPlan(pID, "ExecStatus Test", "")
-	plan.Meta.TrackID = track.ID
-	plan.Meta.Status = "active"
-	plan.Slices = append(plan.Slices, planyaml.PlanSlice{
-		ID: workitem.GenerateID("slice", "s"), Num: 1, Title: "S", What: "w",
-	})
-	planPath := filepath.Join(dir, "plans", pID+".yaml")
-	planyaml.Save(planPath, plan)
-	os.WriteFile(filepath.Join(dir, "plans", pID+".html"), []byte("<html></html>"), 0o644)
-
-	if err := storePlanFeedback(dir, pID, "slice-1", "approve", "true", ""); err != nil {
-		t.Fatalf("store approval: %v", err)
-	}
-
-	if _, err := promoteSliceFromYAML(dir, pID, 1, false, false); err != nil {
-		t.Fatalf("promote: %v", err)
-	}
-
-	// GetSliceApprovals reflects execution_status='promoted'.
-	db2, _ := openPlanDB(dir)
-	defer db2.Close()
-	statuses, err := getSliceExecutionStatuses(db2, pID)
-	if err != nil {
-		t.Fatalf("getSliceExecutionStatuses: %v", err)
-	}
-	if statuses["slice-1"] != "promoted" {
-		t.Errorf("execution_status = %q, want 'promoted'", statuses["slice-1"])
-	}
-
-	// Also verify YAML execution_status field.
-	reloaded, _ := planyaml.Load(planPath)
-	if reloaded.Slices[0].ExecutionStatus != "promoted" {
-		t.Errorf("YAML execution_status = %q, want 'promoted'", reloaded.Slices[0].ExecutionStatus)
-	}
-}
-
-func TestPromoteSlice_PlanRemainsActive(t *testing.T) {
-	dir := t.TempDir()
-	for _, sub := range []string{"plans", "features", "tracks"} {
-		os.MkdirAll(filepath.Join(dir, sub), 0o755)
-	}
-
-	p, _ := workitem.Open(dir, "test-agent")
-	defer p.Close()
-	track, _ := p.Tracks.Create("Track")
-
-	pID := workitem.GenerateID("plan", "status test")
-	plan := planyaml.NewPlan(pID, "Status Test", "")
-	plan.Meta.TrackID = track.ID
-	plan.Meta.Status = "active"
-	plan.Slices = []planyaml.PlanSlice{
-		{ID: workitem.GenerateID("slice", "s1"), Num: 1, Title: "S1", What: "w"},
-		{ID: workitem.GenerateID("slice", "s2"), Num: 2, Title: "S2", What: "w"},
-	}
-	planPath := filepath.Join(dir, "plans", pID+".yaml")
-	planyaml.Save(planPath, plan)
-	os.WriteFile(filepath.Join(dir, "plans", pID+".html"), []byte("<html></html>"), 0o644)
-
-	if err := storePlanFeedback(dir, pID, "slice-1", "approve", "true", ""); err != nil {
-		t.Fatalf("store approval: %v", err)
-	}
-
-	if _, err := promoteSliceFromYAML(dir, pID, 1, false, false); err != nil {
-		t.Fatalf("promote: %v", err)
-	}
-
-	// Plan meta.status must not change.
-	reloaded, _ := planyaml.Load(planPath)
-	if reloaded.Meta.Status != "active" {
-		t.Errorf("plan status = %q after promote, want 'active' (unchanged)", reloaded.Meta.Status)
-	}
-}
-
 func TestExecutePreview_IncludesPromotedSliceFeatures(t *testing.T) {
 	dir := t.TempDir()
 	hgDir := filepath.Join(dir, ".wipnote")
@@ -519,19 +442,6 @@ func writeSpecEnforcementConfig(t *testing.T, hgDir string, promoteSlice, featur
 		promoteSlice, featureComplete)
 	if err := os.WriteFile(filepath.Join(hgDir, "config.json"), []byte(body), 0o644); err != nil {
 		t.Fatalf("write config: %v", err)
-	}
-}
-
-// TestPromoteSliceGate_Disabled — default config, no DecisionsNotes; succeeds.
-func TestPromoteSliceGate_Disabled(t *testing.T) {
-	dir, pID := seedPromoteFixture(t, "")
-
-	featID, err := promoteSliceFromYAML(dir, pID, 1, false, false)
-	if err != nil {
-		t.Fatalf("expected success with gate disabled, got error: %v", err)
-	}
-	if !strings.HasPrefix(featID, "feat-") {
-		t.Errorf("featID = %q", featID)
 	}
 }
 

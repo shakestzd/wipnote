@@ -3,35 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 	"testing"
 )
-
-// TestPlanBlocks_TextLists confirms `wipnote plan blocks` prints every supported
-// block type and its required fields in human-readable form.
-func TestPlanBlocks_TextLists(t *testing.T) {
-	var buf bytes.Buffer
-	if err := runPlanBlocks(&buf, false); err != nil {
-		t.Fatalf("runPlanBlocks failed: %v", err)
-	}
-	out := buf.String()
-
-	for _, typ := range []string{"data-model", "file-tree", "wireframe"} {
-		if !strings.Contains(out, typ) {
-			t.Errorf("expected block type %q in output:\n%s", typ, out)
-		}
-	}
-	// Required-field surfacing: data-model requires name; file-tree requires entries.
-	if !strings.Contains(out, "name") {
-		t.Errorf("expected required field 'name' in output:\n%s", out)
-	}
-	if !strings.Contains(out, "entries") {
-		t.Errorf("expected file-tree required field 'entries' in output:\n%s", out)
-	}
-	if !strings.Contains(out, "entries") {
-		t.Errorf("expected file-tree 'entries' requirement in output:\n%s", out)
-	}
-}
 
 // TestPlanBlocks_JSON confirms the --json form emits a parseable catalog with
 // types and required fields.

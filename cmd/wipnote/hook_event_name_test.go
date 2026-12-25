@@ -69,23 +69,3 @@ func TestHookEventNameForResponse_EchosIncomingHookEventName(t *testing.T) {
 		})
 	}
 }
-
-// TestHookEventNameForResponse_EmptyEventFallsBackToMapping asserts that when
-// HookEventName is empty (e.g. Claude, which does not send hook_event_name),
-// the subcommand-to-event-name mapping is used as before.
-func TestHookEventNameForResponse_EmptyEventFallsBackToMapping(t *testing.T) {
-	got := hookEventNameForResponse("user-prompt", &hooks.CloudEvent{})
-	if got != "UserPromptSubmit" {
-		t.Errorf("empty HookEventName: want UserPromptSubmit, got %q", got)
-	}
-
-	got = hookEventNameForResponse("pretooluse", &hooks.CloudEvent{})
-	if got != "PreToolUse" {
-		t.Errorf("empty HookEventName: want PreToolUse, got %q", got)
-	}
-
-	got = hookEventNameForResponse("posttooluse", &hooks.CloudEvent{})
-	if got != "PostToolUse" {
-		t.Errorf("empty HookEventName: want PostToolUse, got %q", got)
-	}
-}

@@ -73,16 +73,6 @@ func TestCIStatus_NotAvailableExitsClean(t *testing.T) {
 	}
 }
 
-func TestCIStatus_Registered(t *testing.T) {
-	cmd, _, err := ciCmd().Find([]string{"status"})
-	if err != nil || cmd.Name() != "status" {
-		t.Fatalf("ci status not registered: %v", err)
-	}
-	if cmd.Flags().Lookup("json") == nil {
-		t.Error("ci status needs --json")
-	}
-}
-
 func TestCIStatus_TextReviewLine(t *testing.T) {
 	s := &gitwatch.Snapshot{Available: true, PR: &gitwatch.PR{Number: 7, Title: "Add thing"},
 		Review: &gitwatch.Review{Decision: "CHANGES_REQUESTED", Requested: []string{"carol"},

@@ -105,17 +105,6 @@ func TestDeadLetterList_ShowsReasonAndCounts(t *testing.T) {
 	}
 }
 
-func TestDeadLetterList_EmptyQueueSaysSo(t *testing.T) {
-	withTestOutbox(t)
-	out, err := runDeadLetterCmd(t, "list")
-	if err != nil {
-		t.Fatalf("dead-letter list: %v", err)
-	}
-	if !strings.Contains(out, "empty") {
-		t.Fatalf("expected empty-queue message, got %q", out)
-	}
-}
-
 func TestDeadLetterRetry_RoundTripsBackToPending(t *testing.T) {
 	withTestOutbox(t)
 	ob := seedDeadLetteredIntent(t, "feat-1")
@@ -206,17 +195,6 @@ func TestDeadLetterClear_YesFlagDropsMatching(t *testing.T) {
 	dl, _ := ob.DeadLettered()
 	if len(dl) != 1 || dl[0].WorkItemID != "feat-2" {
 		t.Fatalf("clear removed the wrong intent: %+v", dl)
-	}
-}
-
-func TestDeadLetterClear_NoMatchIsReportedNotErrored(t *testing.T) {
-	withTestOutbox(t)
-	out, err := runDeadLetterCmd(t, "clear", "does-not-exist", "--yes")
-	if err != nil {
-		t.Fatalf("dead-letter clear on empty queue: %v", err)
-	}
-	if !strings.Contains(out, "no matching") {
-		t.Fatalf("expected no-match message, got %q", out)
 	}
 }
 

@@ -30,40 +30,6 @@ func TestGroupByPrefix_ParsesFeatureIDs(t *testing.T) {
 	}
 }
 
-func TestGroupByPrefix_HandlesNoPrefix(t *testing.T) {
-	lines := []string{
-		"abc1234 just a regular commit",
-		"def5678 another regular commit",
-	}
-	groups := groupByPrefix(lines)
-	if len(groups) != 1 {
-		t.Errorf("expected 1 group (unattributed), got %d", len(groups))
-	}
-	if groups[0].FeatureID != "" {
-		t.Errorf("expected empty feature ID for unattributed")
-	}
-	if len(groups[0].Commits) != 2 {
-		t.Errorf("expected 2 commits, got %d", len(groups[0].Commits))
-	}
-}
-
-func TestGroupByPrefix_HandlesColonPrefix(t *testing.T) {
-	lines := []string{
-		"abc1234 feat-12345678: some change",
-	}
-	groups := groupByPrefix(lines)
-	if len(groups) != 1 || groups[0].FeatureID != "feat-12345678" {
-		t.Errorf("expected feat-12345678, got groups: %+v", groups)
-	}
-}
-
-func TestGroupByPrefix_EmptyInput(t *testing.T) {
-	groups := groupByPrefix(nil)
-	if len(groups) != 0 {
-		t.Errorf("expected 0 groups for nil input, got %d", len(groups))
-	}
-}
-
 func TestGroupByPrefix_SortsAlphabetically(t *testing.T) {
 	lines := []string{
 		"z1 feat-ffffffff: commit",

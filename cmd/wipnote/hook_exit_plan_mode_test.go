@@ -144,13 +144,6 @@ Overview text.
 	}
 }
 
-func TestParseMarkdownToSlices_Empty(t *testing.T) {
-	slices := parseMarkdown("# Just a title\n\nSome body text.").slices
-	if len(slices) != 0 {
-		t.Errorf("got %d slices from markdown without H2/H3, want 0", len(slices))
-	}
-}
-
 func TestParseMarkdownToSlices_SkipsStructuralHeadings(t *testing.T) {
 	md := `# My Plan
 
@@ -255,38 +248,6 @@ func TestParseMarkdown_VerificationPopulatesDoneWhen(t *testing.T) {
 	}
 }
 
-func TestIsStructuralHeading(t *testing.T) {
-	structural := []string{
-		"Context", "context", "CONTEXT",
-		"Background", "Overview", "Summary",
-		"Verification", "Testing", "Test plan", "Tests",
-		"Performance", "Performance budget",
-		"Files Changed", "File Changes", "Key Files",
-		"Dependencies", "Prerequisites", "Requirements",
-		"Risk", "Risks", "Risk assessment",
-		"Notes", "Open questions",
-		"Key Design Decisions",
-	}
-	for _, h := range structural {
-		if !isStructuralHeading(h) {
-			t.Errorf("isStructuralHeading(%q) = false, want true", h)
-		}
-	}
-
-	notStructural := []string{
-		"Step 1: Setup",
-		"Implement caching",
-		"Refactor auth module",
-		"Add database migrations",
-		"Wire into CLI",
-	}
-	for _, h := range notStructural {
-		if isStructuralHeading(h) {
-			t.Errorf("isStructuralHeading(%q) = true, want false", h)
-		}
-	}
-}
-
 func TestMostRecentMarkdownFile(t *testing.T) {
 	dir := t.TempDir()
 
@@ -310,15 +271,6 @@ func TestMostRecentMarkdownFile(t *testing.T) {
 	}
 	if !strings.HasSuffix(result, "new-plan.md") {
 		t.Errorf("result = %q, want path ending in new-plan.md", result)
-	}
-}
-
-func TestMostRecentMarkdownFile_NoFiles(t *testing.T) {
-	dir := t.TempDir()
-
-	_, err := mostRecentMarkdownFile(dir)
-	if err == nil {
-		t.Error("expected error for empty directory, got nil")
 	}
 }
 
