@@ -44,7 +44,7 @@ func find(t *testing.T, entries []Entry, path string) Entry {
 func noGH(t *testing.T) {
 	t.Helper()
 	old := ghMergedPR
-	ghMergedPR = func(string, string, string) (int, bool) { return 0, false }
+	ghMergedPR = func(string, string, string) (int, bool, error) { return 0, false, nil }
 	t.Cleanup(func() { ghMergedPR = old })
 }
 
@@ -121,12 +121,13 @@ func TestClean_Matrix(t *testing.T) {
 		}
 	}
 	branches := gitRun(t, repo, "branch", "--format=%(refname:short)")
-	for _, b := range []string{ancBranch, sqBranch} {
+	for _, b := range []string{ancBranch} {
 		if strings.Contains(branches, b) {
 			t.Errorf("branch %s should be deleted", b)
 		}
 	}
-	for _, b := range []string{exBranch, curBranch, "main"} {
+	// The squashed branch holds commits that are neither pushed nor in main.
+	for _, b := range []string{sqBranch, exBranch, curBranch, "main"} {
 		if !strings.Contains(branches, b) {
 			t.Errorf("branch %s should remain", b)
 		}
@@ -143,11 +144,11 @@ func TestMergedState_GhRule(t *testing.T) {
 
 	old := ghMergedPR
 	t.Cleanup(func() { ghMergedPR = old })
-	ghMergedPR = func(_, b, sha string) (int, bool) { return 42, b == branch && sha == tip }
+	ghMergedPR = func(_, b, sha string) (int, bool, error) { return 42, b == branch && sha == tip, nil }
 	if got := MergedState(repo, "main", branch, tip); got != "merged (PR #42)" {
 		t.Errorf("got %q", got)
 	}
-	ghMergedPR = func(string, string, string) (int, bool) { return 0, false }
+	ghMergedPR = func(string, string, string) (int, bool, error) { return 0, false, nil }
 	if got := MergedState(repo, "main", branch, tip); got != MergedNot {
 		t.Errorf("got %q", got)
 	}

@@ -129,8 +129,20 @@ skip-worktree flags count as tracked changes. The main checkout, the current
 worktree, locked worktrees and the worktrees of unfinished work items and open
 delegate runs are kept. A store, item, branch record, run or ledger that cannot
 be read stops the command before it removes anything. Each is read again before
-every removal, and a worktree it can no longer check is kept. A branch that
-gained a commit meanwhile is kept. Remote branches are never deleted.`,
+every removal, and a worktree it can no longer check is kept.
+
+Gitignored files and folders are first archived to archive/worktrees in the
+store. More than 200 MB of them keeps the worktree, and so does a store that
+cannot take the archive. The archive holds content, modes and links. It does not
+hold extended attributes or macOS resource forks. Clean moves the worktree aside
+and compares its files with the archive just before it removes it. A program
+with its working directory or an open file there keeps the worktree, unless it
+belongs to another user and the system hides it. An archive that something
+deletes during the removal is written again.
+
+A branch is deleted only when its commits are pushed, in the default branch or
+the head of a merged PR, and it gained none meanwhile. Remote branches are never
+deleted.`,
 		Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			root, cwd, load, err := worktreeContext()
@@ -180,11 +192,17 @@ func printCleanReport(w io.Writer, entries []worktree.Entry, applied bool) {
 			removable++
 			note := strings.TrimPrefix(e.Action, "removed") // why the branch stayed
 			fmt.Fprintf(w, "%s: %s (%s) - %s%s\n", verb, e.RelPath, orDash(e.Branch), e.Reason, note)
+			if e.Archive != "" {
+				fmt.Fprintf(w, "  Ignored files archived to %s\n", e.Archive)
+			}
 		}
 	}
 	for _, e := range entries {
 		if !e.Removable && (e.Action == "" || e.Action == "kept") {
 			fmt.Fprintf(w, "Kept: %s (%s) - %s\n", e.RelPath, orDash(e.Branch), e.Reason)
+			if e.Archive != "" {
+				fmt.Fprintf(w, "  Ignored files archived to %s\n", e.Archive)
+			}
 		}
 	}
 	if !applied && removable > 0 {

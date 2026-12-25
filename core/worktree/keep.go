@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -17,6 +18,9 @@ type Guards struct {
 	// WorkerHolding names the live delegate worker using the worktree at path,
 	// or returns "".
 	WorkerHolding func(path string) string
+	// StoreDir is the wipnote store. A worktree's ignored files are archived
+	// under it before removal. Empty keeps every worktree that holds them.
+	StoreDir string
 }
 
 // held says why the guards keep the worktree, or "".
@@ -82,12 +86,47 @@ func recheck(e *Entry, load func() (Guards, error)) string {
 	if why := guards.held(e); why != "" {
 		return why
 	}
-	branch, branchErr := git(e.Path, "symbolic-ref", "-q", "HEAD")
-	head, headErr := git(e.Path, "rev-parse", "HEAD")
+	return movedSince(e, e.Path)
+}
+
+// movedSince says that the checkout, now at path, left the listed branch or
+// commit, or returns "".
+func movedSince(e *Entry, path string) string {
+	branch, branchErr := git(path, "symbolic-ref", "-q", "HEAD")
+	head, headErr := git(path, "rev-parse", "HEAD")
 	if branchErr != nil || headErr != nil || branch != "refs/heads/"+e.Branch || head != e.Head {
 		return "its branch or commit changed since the listing"
 	}
 	return ""
+}
+
+// branchKeepReason says why deleting branch at tip could lose commits, or "". They
+// are safe when the tip is in the default branch, on a remote-tracking ref, or
+// the head of a merged PR for this branch, which outlives a deleted remote
+// branch. A matching tree is not enough.
+func branchKeepReason(repoRoot, defaultRef, branch, tip string, lookup prLookup) string {
+	if defaultRef != "" {
+		if _, err := git(repoRoot, "merge-base", "--is-ancestor", tip, defaultRef); err == nil {
+			return ""
+		}
+	}
+	// Stdout alone: a warning is not a remote branch.
+	remote, err := exec.Command("git", "-C", repoRoot, "for-each-ref", "--contains", tip, "--count=1", "refs/remotes").Output()
+	if err == nil && len(remote) > 0 {
+		return ""
+	}
+	const unsafe = "commits not pushed or in the default branch"
+	switch _, merged, err := lookup(repoRoot, branch, tip); {
+	case err != nil:
+		return prFailed(err)
+	case merged:
+		return ""
+	}
+	return unsafe
+}
+
+func prFailed(err error) string {
+	return "cannot check for a merged pull request: " + firstLine(err.Error())
 }
 
 // deleteBranch deletes branch only while it is still at tip and no worktree
