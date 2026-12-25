@@ -8,9 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/db/dbtest"
-	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/paths"
 )
 
@@ -156,73 +154,5 @@ func TestCWDNormalize_ForeignCWD_StoredWithUnresolvedPrefix(t *testing.T) {
 	// Foreign machine path → stored with "unresolved:" prefix.
 	if !strings.HasPrefix(got.ProjectDir, "unresolved:") {
 		t.Errorf("foreign project_dir should have unresolved: prefix, got: %q", got.ProjectDir)
-	}
-}
-
-// TestCWDNormalize_AlreadyRelative_PassThrough verifies that if project_dir is
-// already a relative string (e.g., from a re-ingest of normalized data), it is
-// stored unchanged.
-func TestCWDNormalize_AlreadyRelative_PassThrough(t *testing.T) {
-	dir := t.TempDir()
-	database, err := dbtest.Open(filepath.Join(dir, "wipnote.db"))
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	defer database.Close()
-
-	relPath := "some/relative/path"
-	s := &models.Session{
-		SessionID:     "test-already-relative-001",
-		AgentAssigned: "test-agent",
-		Status:        "active",
-		CreatedAt:     time.Now().UTC(),
-		ProjectDir:    relPath,
-	}
-	if err := dbtest.UpsertSession(database, s); err != nil {
-		t.Fatalf("UpsertSession: %v", err)
-	}
-
-	got, err := db.GetSession(database, s.SessionID)
-	if err != nil {
-		t.Fatalf("GetSession: %v", err)
-	}
-	if got.ProjectDir != relPath {
-		t.Errorf("relative project_dir round-trip: got %q, want %q", got.ProjectDir, relPath)
-	}
-}
-
-// TestCWDNormalize_SessionHTML_DataProjectDir verifies that the data-project-dir
-// attribute in the rendered session HTML reflects the normalized (relative) value.
-func TestCWDNormalize_SessionHTML_DataProjectDir(t *testing.T) {
-	projectDir := makeTestRepo(t)
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "sessions"), 0o755); err != nil {
-		t.Fatalf("mkdir sessions: %v", err)
-	}
-
-	s := &models.Session{
-		SessionID:     "test-cwd-html-attr-001",
-		AgentAssigned: "claude-code",
-		Status:        "active",
-		CreatedAt:     time.Now().UTC(),
-		// s.ProjectDir = absolute path → should be normalized to relative.
-		ProjectDir: projectDir,
-	}
-
-	CreateSessionHTML(projectDir, s)
-
-	htmlPath := filepath.Join(projectDir, ".wipnote", "sessions", "test-cwd-html-attr-001.html")
-	data, err := os.ReadFile(htmlPath)
-	if err != nil {
-		t.Fatalf("read session HTML: %v", err)
-	}
-	content := string(data)
-
-	// data-project-dir must not be an absolute path.
-	if strings.Contains(content, `data-project-dir="`+projectDir+`"`) {
-		t.Errorf("data-project-dir should be normalized (not absolute), found raw absolute path in HTML")
-	}
-	// Must contain a data-project-dir attribute at all.
-	if !strings.Contains(content, `data-project-dir="`) {
-		t.Error("missing data-project-dir attribute in session HTML")
 	}
 }

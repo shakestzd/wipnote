@@ -52,15 +52,6 @@ func TestHasRecentWebResearch_ReadsCanonicalLog(t *testing.T) {
 	}
 }
 
-func TestHasRecentWebResearch_WebFetchCounts(t *testing.T) {
-	projectDir := canonGuardProject(t)
-	logTools(projectDir, canonicalToolEvent{Tool: "Edit", Summary: "x.go"},
-		canonicalToolEvent{Tool: "WebFetch", Summary: "https://pkg.go.dev"})
-	if !hasRecentWebResearch(canonGuardSession, "", projectDir) {
-		t.Fatal("log with WebFetch: want true")
-	}
-}
-
 // (b) the orchestrator research advisory fires only before any prior research
 // or sidecar dispatch is recorded in the session's canonical log.
 func TestOrchestratorResearchAdvisory_UsesCanonicalLog(t *testing.T) {

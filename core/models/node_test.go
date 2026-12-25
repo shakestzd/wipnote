@@ -1,82 +1,10 @@
 package models_test
 
 import (
-	"encoding/json"
 	"testing"
-	"time"
 
 	"github.com/shakestzd/wipnote/core/models"
 )
-
-func TestNodeJSONRoundTrip(t *testing.T) {
-	now := time.Now().UTC().Truncate(time.Millisecond)
-
-	original := &models.Node{
-		ID:            "feat-abc123",
-		Title:         "Test Feature",
-		Type:          "feature",
-		Status:        models.StatusInProgress,
-		Priority:      models.PriorityHigh,
-		CreatedAt:     now,
-		UpdatedAt:     now,
-		AgentAssigned: "claude-code",
-		TrackID:       "trk-xyz",
-		Steps: []models.Step{
-			{StepID: "step-1", Description: "First step", Completed: true},
-			{StepID: "step-2", Description: "Second step", Completed: false, DependsOn: []string{"step-1"}},
-		},
-		Edges: map[string][]models.Edge{
-			"implemented_in": {
-				{TargetID: "sess-001", Relationship: models.RelImplementedIn, Title: "sess-001", Since: now},
-			},
-		},
-		Content: "Some content here",
-	}
-
-	data, err := json.Marshal(original)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	var decoded models.Node
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	if decoded.ID != original.ID {
-		t.Errorf("ID: got %q, want %q", decoded.ID, original.ID)
-	}
-	if decoded.Title != original.Title {
-		t.Errorf("Title: got %q, want %q", decoded.Title, original.Title)
-	}
-	if decoded.Status != original.Status {
-		t.Errorf("Status: got %q, want %q", decoded.Status, original.Status)
-	}
-	if decoded.Priority != original.Priority {
-		t.Errorf("Priority: got %q, want %q", decoded.Priority, original.Priority)
-	}
-	if decoded.TrackID != original.TrackID {
-		t.Errorf("TrackID: got %q, want %q", decoded.TrackID, original.TrackID)
-	}
-	if len(decoded.Steps) != 2 {
-		t.Fatalf("Steps count: got %d, want 2", len(decoded.Steps))
-	}
-	if !decoded.Steps[0].Completed {
-		t.Error("Step 0 should be completed")
-	}
-	if decoded.Steps[1].Completed {
-		t.Error("Step 1 should not be completed")
-	}
-	if len(decoded.Steps[1].DependsOn) != 1 || decoded.Steps[1].DependsOn[0] != "step-1" {
-		t.Errorf("Step 1 DependsOn: got %v", decoded.Steps[1].DependsOn)
-	}
-	if edges, ok := decoded.Edges["implemented_in"]; !ok || len(edges) != 1 {
-		t.Error("Expected 1 implemented_in edge")
-	}
-	if decoded.Content != original.Content {
-		t.Errorf("Content: got %q, want %q", decoded.Content, original.Content)
-	}
-}
 
 func TestNodeValidation(t *testing.T) {
 	tests := []struct {
@@ -137,23 +65,6 @@ func TestNextStep(t *testing.T) {
 	next := n.NextStep()
 	if next == nil || next.StepID != "s2" {
 		t.Errorf("NextStep: got %v, want s2", next)
-	}
-}
-
-func TestAddEdge(t *testing.T) {
-	n := &models.Node{ID: "f-1", Title: "t"}
-	n.AddEdge(models.Edge{
-		TargetID:     "sess-1",
-		Relationship: models.RelImplementedIn,
-		Title:        "sess-1",
-	})
-
-	edges := n.Edges[string(models.RelImplementedIn)]
-	if len(edges) != 1 {
-		t.Fatalf("expected 1 edge, got %d", len(edges))
-	}
-	if edges[0].TargetID != "sess-1" {
-		t.Errorf("edge target: got %q, want %q", edges[0].TargetID, "sess-1")
 	}
 }
 

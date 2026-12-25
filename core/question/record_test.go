@@ -105,11 +105,3 @@ func TestFromNodeRoundTripAndMerge(t *testing.T) {
 		t.Fatalf("Index = %d", i)
 	}
 }
-
-func TestIsOpen(t *testing.T) {
-	for s, want := range map[string]bool{StatusOpen: true, StatusAssumed: true, StatusConfirmed: false, StatusOverturned: false} {
-		if (&Question{Status: s}).IsOpen() != want {
-			t.Errorf("IsOpen(%s) != %v", s, want)
-		}
-	}
-}

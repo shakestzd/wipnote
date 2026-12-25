@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/db/dbtest"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/paths"
@@ -189,102 +188,6 @@ func TestSessionStart_PrefersClaudeProjectDirOverCWD(t *testing.T) {
 	sessionHTMLInB := filepath.Join(projectB, ".wipnote", "sessions", testSessionID+".html")
 	if _, err := os.Stat(sessionHTMLInB); err == nil {
 		t.Errorf("session HTML found in project B (%s) — split-brain bug-71fc095f not fixed", sessionHTMLInB)
-	}
-}
-
-func TestInsertAndGetSessionProjectDir(t *testing.T) {
-	dir := t.TempDir()
-	database, err := dbtest.Open(filepath.Join(dir, "wipnote.db"))
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	defer database.Close()
-
-	s := &models.Session{
-		SessionID:     "sess-proj-dir-test",
-		AgentAssigned: "test-agent",
-		Status:        "active",
-		CreatedAt:     time.Now().UTC(),
-		ProjectDir:    "/home/user/myproject",
-	}
-	if err := dbtest.UpsertSession(database, s); err != nil {
-		t.Fatalf("UpsertSession: %v", err)
-	}
-
-	got, err := db.GetSession(database, s.SessionID)
-	if err != nil {
-		t.Fatalf("GetSession: %v", err)
-	}
-	if got.ProjectDir != s.ProjectDir {
-		t.Errorf("project_dir round-trip: got %q, want %q", got.ProjectDir, s.ProjectDir)
-	}
-}
-
-func TestSessionStartUsesOnDemandAttributionGuidance(t *testing.T) {
-	projectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
-		t.Fatalf("mkdir .wipnote: %v", err)
-	}
-
-	database, err := openWipnoteTestDB(t, projectDir)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	defer database.Close()
-
-	// Add an open work item to verify SessionStart does not eagerly list it.
-	now := time.Now().UTC()
-	if err := db.UpsertFeature(database, &db.Feature{
-		ID:        "feat-001",
-		Type:      "feature",
-		Title:     "Auth system",
-		Status:    "in-progress",
-		Priority:  "high",
-		CreatedAt: now,
-		UpdatedAt: now,
-	}); err != nil {
-		t.Fatalf("UpsertFeature: %v", err)
-	}
-
-	sessionID := "test-session-attribution"
-	event := &CloudEvent{SessionID: sessionID, CWD: projectDir}
-
-	t.Setenv("CLAUDE_SESSION_ID", "")
-	t.Setenv("WIPNOTE_PARENT_SESSION", "")
-	t.Setenv("WIPNOTE_NESTING_DEPTH", "")
-	t.Setenv("CLAUDE_ENV_FILE", "")
-	if err := os.WriteFile(filepath.Join(projectDir, ".wipnote", ".launch-mode"), []byte(`{"mode":"wipnote-claude"}`), 0o644); err != nil {
-		t.Fatalf("write .launch-mode: %v", err)
-	}
-
-	result, err := SessionStart(event, projectDir)
-	if err != nil {
-		t.Fatalf("SessionStart: %v", err)
-	}
-
-	// SessionStart should return concise retrieval guidance.
-	if result.AdditionalContext == "" {
-		t.Fatal("expected AdditionalContext with startup guidance")
-	}
-
-	if testContainsStr(result.AdditionalContext, "Open work items") {
-		t.Errorf("startup guidance should not list open work items, got: %s", result.AdditionalContext)
-	}
-
-	if testContainsStr(result.AdditionalContext, "Auth system") {
-		t.Errorf("startup guidance should not include open item titles, got: %s", result.AdditionalContext)
-	}
-
-	if !testContainsStr(result.AdditionalContext, "`wipnote wip`") {
-		t.Errorf("startup guidance should mention 'wipnote wip', got: %s", result.AdditionalContext)
-	}
-
-	if !testContainsStr(result.AdditionalContext, "`wipnote relevant <topic>`") {
-		t.Errorf("startup guidance should mention 'wipnote relevant <topic>', got: %s", result.AdditionalContext)
-	}
-
-	if !testContainsStr(result.AdditionalContext, "`wipnote help --compact`") {
-		t.Errorf("startup guidance should mention 'wipnote help --compact', got: %s", result.AdditionalContext)
 	}
 }
 

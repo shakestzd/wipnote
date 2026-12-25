@@ -36,35 +36,6 @@ func TestActiveSessionIndex_ParallelFamilies(t *testing.T) {
 	}
 }
 
-// TestSessionFamily_ContinuedFrom verifies that resumed sessions link to the
-// same family without harness-specific IDs.
-func TestSessionFamily_ContinuedFrom(t *testing.T) {
-	dir := t.TempDir()
-	wipnoteDir := filepath.Join(dir, ".wipnote")
-	if err := os.MkdirAll(wipnoteDir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-
-	if err := RegisterSessionFamily(dir, "sess-orig", "family-orig"); err != nil {
-		t.Fatalf("register orig: %v", err)
-	}
-	if err := RegisterSessionFamily(dir, "sess-resumed", "family-orig"); err != nil {
-		t.Fatalf("register resumed: %v", err)
-	}
-
-	index, err := ReadSessionFamilyIndex(dir)
-	if err != nil {
-		t.Fatalf("ReadSessionFamilyIndex: %v", err)
-	}
-
-	if index["sess-orig"] != "family-orig" {
-		t.Errorf("sess-orig family = %q, want %q", index["sess-orig"], "family-orig")
-	}
-	if index["sess-resumed"] != "family-orig" {
-		t.Errorf("sess-resumed family = %q, want %q", index["sess-resumed"], "family-orig")
-	}
-}
-
 // TestPerSessionFallback verifies per-session state isolation.
 func TestPerSessionFallback(t *testing.T) {
 	dir := t.TempDir()

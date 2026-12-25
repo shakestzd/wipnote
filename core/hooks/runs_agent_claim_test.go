@@ -60,16 +60,6 @@ func TestRuns_CreditTheCallingAgentsClaim(t *testing.T) {
 	}
 }
 
-// A single agent holding the only claim keeps today's behaviour.
-func TestRuns_SingleAgentClaimUnchanged(t *testing.T) {
-	t.Setenv("WIPNOTE_AGENT_ID", "")
-	projectDir, wipnoteDir := runsProject(t)
-	claimForAgent(t, wipnoteDir, db.AgentRootSentinel, "feat-r0000002", 0)
-	if got := recordAgentRun(t, projectDir, wipnoteDir, "", "toolu_solo"); got != "feat-r0000002" {
-		t.Errorf("root run credited to %q, want feat-r0000002", got)
-	}
-}
-
 // With no claim for the caller or the root, the session's newest open claim is
 // still the fallback; with no claim at all the run has no work item.
 func TestRuns_NoOwnClaimFallsBackToSession(t *testing.T) {

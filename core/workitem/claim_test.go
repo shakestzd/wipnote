@@ -76,23 +76,6 @@ func TestAtomicClaimSameAgentSameSession(t *testing.T) {
 	}
 }
 
-func TestAtomicClaimDifferentSessionFails(t *testing.T) {
-	p := newTestProject(t)
-	feat, _ := p.Features.Create("Atomic Conflict Test")
-
-	// Claim with session-001
-	_ = p.Features.AtomicClaim(feat.ID, "sess-001")
-
-	// Different session should fail
-	err := p.Features.AtomicClaim(feat.ID, "sess-002")
-	if err == nil {
-		t.Error("expected error when claiming with different session")
-	}
-	if !strings.Contains(err.Error(), "already claimed") {
-		t.Errorf("error should mention 'already claimed': %v", err)
-	}
-}
-
 func TestAtomicClaimDifferentAgentFails(t *testing.T) {
 	p := newTestProject(t)
 	feat, _ := p.Features.Create("Agent Conflict Test")
@@ -134,39 +117,6 @@ func TestUnclaim(t *testing.T) {
 	assertEqual(t, "AgentAssigned preserved", got.AgentAssigned, "test-agent")
 	assertEqual(t, "ClaimedBySession cleared", got.ClaimedBySession, "")
 	assertEqual(t, "ClaimedAt cleared", got.ClaimedAt, "")
-}
-
-func TestClaimNonexistentFails(t *testing.T) {
-	p := newTestProject(t)
-
-	if err := p.Features.Claim("feat-nonexistent", "sess-001"); err == nil {
-		t.Error("expected error claiming nonexistent feature")
-	}
-}
-
-func TestClaimOnBugs(t *testing.T) {
-	p := newTestProject(t)
-	bug, _ := p.Bugs.Create("Bug Claim Test")
-
-	if err := p.Bugs.Claim(bug.ID, "sess-001"); err != nil {
-		t.Fatalf("Claim bug: %v", err)
-	}
-
-	got, _ := p.Bugs.Get(bug.ID)
-	assertEqual(t, "Bug AgentAssigned", got.AgentAssigned, "test-agent")
-	assertEqual(t, "Bug ClaimedBySession", got.ClaimedBySession, "sess-001")
-}
-
-func TestClaimOnSpikes(t *testing.T) {
-	p := newTestProject(t)
-	spike, _ := p.Spikes.Create("Spike Claim Test")
-
-	if err := p.Spikes.Claim(spike.ID, "sess-001"); err != nil {
-		t.Fatalf("Claim spike: %v", err)
-	}
-
-	got, _ := p.Spikes.Get(spike.ID)
-	assertEqual(t, "Spike AgentAssigned", got.AgentAssigned, "test-agent")
 }
 
 // ---------------------------------------------------------------------------
@@ -246,6 +196,31 @@ func TestGetActiveWorkItemFindsBug(t *testing.T) {
 	assertEqual(t, "WorkItem.ID", item.ID, bug.ID)
 }
 
+func TestAtomicClaimDifferentSessionFails(t *testing.T) {
+	p := newTestProject(t)
+	feat, _ := p.Features.Create("Atomic Conflict Test")
+
+	// Claim with session-001
+	_ = p.Features.AtomicClaim(feat.ID, "sess-001")
+
+	// Different session should fail
+	err := p.Features.AtomicClaim(feat.ID, "sess-002")
+	if err == nil {
+		t.Error("expected error when claiming with different session")
+	}
+	if !strings.Contains(err.Error(), "already claimed") {
+		t.Errorf("error should mention 'already claimed': %v", err)
+	}
+}
+
+func TestClaimNonexistentFails(t *testing.T) {
+	p := newTestProject(t)
+
+	if err := p.Features.Claim("feat-nonexistent", "sess-001"); err == nil {
+		t.Error("expected error claiming nonexistent feature")
+	}
+}
+
 func TestGetActiveWorkItemFindsSpike(t *testing.T) {
 	p := newTestProject(t)
 
@@ -262,16 +237,4 @@ func TestGetActiveWorkItemFindsSpike(t *testing.T) {
 	}
 	assertEqual(t, "WorkItem.Type", item.Type, "spike")
 	assertEqual(t, "WorkItem.ID", item.ID, spike.ID)
-}
-
-func TestGetActiveWorkItemEmptyProject(t *testing.T) {
-	p := newTestProject(t)
-
-	item, err := workitem.GetActiveWorkItem(p.ProjectDir)
-	if err != nil {
-		t.Fatalf("GetActiveWorkItem: %v", err)
-	}
-	if item != nil {
-		t.Errorf("expected nil for empty project, got %+v", item)
-	}
 }

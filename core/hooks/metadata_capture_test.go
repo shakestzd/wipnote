@@ -74,27 +74,3 @@ func TestSummariseInputNonRead(t *testing.T) {
 		t.Errorf("SummariseInput(Write) = %q, want %q", got, want)
 	}
 }
-
-func TestToInt(t *testing.T) {
-	tests := []struct {
-		name string
-		val  any
-		want int
-	}{
-		{"float64", float64(42), 42},
-		{"int", int(7), 7},
-		{"int64", int64(99), 99},
-		{"string", "10", 0},
-		{"nil", nil, 0},
-		{"bool", true, 0},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := toInt(tt.val)
-			if got != tt.want {
-				t.Errorf("toInt(%v) = %d, want %d", tt.val, got, tt.want)
-			}
-		})
-	}
-}

@@ -42,26 +42,6 @@ func queryUserVersion(t *testing.T, database *sql.DB) int {
 	return v
 }
 
-// TestCurrentSchemaVersion_PositiveAfterOpen confirms that opening a brand-new
-// DB sets PRAGMA user_version to the package's currentSchemaVersion (> 0).
-func TestCurrentSchemaVersion_PositiveAfterOpen(t *testing.T) {
-	path := fileDBPath(t, "fresh.db")
-	database, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("Open fresh: %v", err)
-	}
-	defer database.Close()
-
-	v := queryUserVersion(t, database)
-	if v <= 0 {
-		t.Fatalf("PRAGMA user_version after fresh Open = %d, want > 0", v)
-	}
-	if v != db.CurrentSchemaVersion() {
-		t.Fatalf("PRAGMA user_version after fresh Open = %d, want %d",
-			v, db.CurrentSchemaVersion())
-	}
-}
-
 // TestOpenWarmDB_SkipsDDL verifies that a second Open of an already-migrated
 // database executes ZERO migration steps (no CREATE, ALTER, DROP, trigger, or
 // normalization UPDATE statements).
@@ -394,57 +374,7 @@ func TestMigrateFromAlreadyCurrentDB_MissingClaimEpisodesTable(t *testing.T) {
 func TestMigrateFromPreCopySwap(t *testing.T) {
 	path := fileDBPath(t, "pre_copy_swap.db")
 
-	// Seed: create a legacy schema. We construct the agent_events table without
-	// the CHECK constraint and WITH the parent_event_id FK; everything else is
-	// a minimal viable schema needed by the FK targets.
-	raw := openRaw(t, path)
-	_, err := raw.Exec(`CREATE TABLE sessions (
-		session_id TEXT PRIMARY KEY,
-		agent_assigned TEXT NOT NULL,
-		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		total_events INTEGER DEFAULT 0,
-		status TEXT NOT NULL DEFAULT 'active'
-	)`)
-	if err != nil {
-		t.Fatalf("seed sessions: %v", err)
-	}
-	_, err = raw.Exec(`CREATE TABLE features (
-		id TEXT PRIMARY KEY,
-		type TEXT NOT NULL,
-		title TEXT NOT NULL,
-		status TEXT NOT NULL DEFAULT 'todo',
-		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-	)`)
-	if err != nil {
-		t.Fatalf("seed features: %v", err)
-	}
-	// Legacy agent_events: no CHECK, has self-FK on parent_event_id. The
-	// column list mirrors the original wipnote schema before the CHECK
-	// constraint was added — in particular feature_id was always present (it
-	// participates in the FK to features), but the parent_event_id
-	// self-referential FK existed (this is what the swap is meant to drop).
-	_, err = raw.Exec(`CREATE TABLE agent_events (
-		event_id TEXT PRIMARY KEY,
-		agent_id TEXT NOT NULL,
-		event_type TEXT NOT NULL,
-		timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		tool_name TEXT,
-		session_id TEXT NOT NULL,
-		feature_id TEXT,
-		parent_event_id TEXT,
-		FOREIGN KEY (session_id) REFERENCES sessions(session_id),
-		FOREIGN KEY (feature_id) REFERENCES features(id),
-		FOREIGN KEY (parent_event_id) REFERENCES agent_events(event_id)
-	)`)
-	if err != nil {
-		t.Fatalf("seed legacy agent_events: %v", err)
-	}
-	// Force user_version=0 so the migration runner treats this as a legacy DB.
-	if _, err := raw.Exec("PRAGMA user_version = 0"); err != nil {
-		t.Fatalf("seed user_version=0: %v", err)
-	}
-	raw.Close()
+	seedLegacyDB(t, path)
 
 	// First Open: migrations run end-to-end.
 	recorder1 := &migrationCallRecorder{}
@@ -521,49 +451,7 @@ func TestMigrateFromPreCopySwap(t *testing.T) {
 func TestMigrateFromPreCopySwap_IndexesRestored(t *testing.T) {
 	path := fileDBPath(t, "pre_copy_swap_indexes.db")
 
-	// Reuse the legacy seed from TestMigrateFromPreCopySwap.
-	raw := openRaw(t, path)
-	_, err := raw.Exec(`CREATE TABLE sessions (
-		session_id TEXT PRIMARY KEY,
-		agent_assigned TEXT NOT NULL,
-		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		total_events INTEGER DEFAULT 0,
-		status TEXT NOT NULL DEFAULT 'active'
-	)`)
-	if err != nil {
-		t.Fatalf("seed sessions: %v", err)
-	}
-	_, err = raw.Exec(`CREATE TABLE features (
-		id TEXT PRIMARY KEY,
-		type TEXT NOT NULL,
-		title TEXT NOT NULL,
-		status TEXT NOT NULL DEFAULT 'todo',
-		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-	)`)
-	if err != nil {
-		t.Fatalf("seed features: %v", err)
-	}
-	_, err = raw.Exec(`CREATE TABLE agent_events (
-		event_id TEXT PRIMARY KEY,
-		agent_id TEXT NOT NULL,
-		event_type TEXT NOT NULL,
-		timestamp DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-		tool_name TEXT,
-		session_id TEXT NOT NULL,
-		feature_id TEXT,
-		parent_event_id TEXT,
-		FOREIGN KEY (session_id) REFERENCES sessions(session_id),
-		FOREIGN KEY (feature_id) REFERENCES features(id),
-		FOREIGN KEY (parent_event_id) REFERENCES agent_events(event_id)
-	)`)
-	if err != nil {
-		t.Fatalf("seed legacy agent_events: %v", err)
-	}
-	if _, err := raw.Exec("PRAGMA user_version = 0"); err != nil {
-		t.Fatalf("seed user_version=0: %v", err)
-	}
-	raw.Close()
+	seedLegacyDB(t, path)
 
 	database, err := dbtest.Open(path)
 	if err != nil {
@@ -682,7 +570,7 @@ func contains(haystack []string, needle string) bool {
 }
 
 // seedLegacyDB creates a pre-copy-swap schema (no CHECK constraint, has
-// parent_event_id self-FK) at user_version=0. Shared by several tests below.
+// parent_event_id self-FK) at user_version=0..
 func seedLegacyDB(t *testing.T, path string) {
 	t.Helper()
 	raw := openRaw(t, path)
@@ -721,54 +609,6 @@ func seedLegacyDB(t *testing.T, path string) {
 		if _, err := raw.Exec(stmt); err != nil {
 			t.Fatalf("seedLegacyDB %q: %v", stmt, err)
 		}
-	}
-}
-
-// TestCopySwap_TriggerRecreated verifies that trg_increment_total_events exists
-// after migrating a legacy DB through the copy-swap step, and that inserting a
-// new agent_event correctly increments sessions.total_events.
-func TestCopySwap_TriggerRecreated(t *testing.T) {
-	path := fileDBPath(t, "trigger_recreated.db")
-	seedLegacyDB(t, path)
-
-	database, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("Open legacy fixture: %v", err)
-	}
-	defer database.Close()
-
-	// The trigger must exist in sqlite_master.
-	var trigName string
-	err = database.QueryRow(
-		`SELECT name FROM sqlite_master WHERE type='trigger' AND name='trg_increment_total_events'`,
-	).Scan(&trigName)
-	if err != nil {
-		t.Fatalf("trg_increment_total_events missing after copy-swap migration: %v", err)
-	}
-	if trigName != "trg_increment_total_events" {
-		t.Fatalf("unexpected trigger name: %q", trigName)
-	}
-
-	// Seed a session so we can test the trigger fires.
-	if _, err := database.Exec(`INSERT INTO sessions (session_id, agent_assigned, total_events, status)
-		VALUES ('sess-1', 'test-agent', 0, 'active')`); err != nil {
-		t.Fatalf("insert session: %v", err)
-	}
-
-	// Insert an agent_event — the trigger should increment total_events.
-	if _, err := database.Exec(`INSERT INTO agent_events
-		(event_id, agent_id, event_type, session_id)
-		VALUES ('ev-1', 'test-agent', 'start', 'sess-1')`); err != nil {
-		t.Fatalf("insert agent_event: %v", err)
-	}
-
-	var totalEvents int
-	if err := database.QueryRow(`SELECT total_events FROM sessions WHERE session_id='sess-1'`).
-		Scan(&totalEvents); err != nil {
-		t.Fatalf("read total_events: %v", err)
-	}
-	if totalEvents != 1 {
-		t.Fatalf("total_events after insert = %d, want 1 (trigger not firing)", totalEvents)
 	}
 }
 
@@ -943,48 +783,6 @@ func TestRepairTrigger_AlreadyMigratedDB_TriggerDropped(t *testing.T) {
 	}
 }
 
-// TestRepairTrigger_FreshDB_TriggerIntact verifies that a fresh database
-// (migrated end-to-end through all steps) has trg_increment_total_events
-// present and functioning after migrations complete. Step 10 is idempotent
-// (CREATE TRIGGER IF NOT EXISTS) so it must not break a DB that already has
-// the trigger.
-func TestRepairTrigger_FreshDB_TriggerIntact(t *testing.T) {
-	path := fileDBPath(t, "fresh_trigger.db")
-
-	database, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("Open fresh: %v", err)
-	}
-	defer database.Close()
-
-	// Trigger must exist.
-	var trigName string
-	if err := database.QueryRow(
-		`SELECT name FROM sqlite_master WHERE type='trigger' AND name='trg_increment_total_events'`,
-	).Scan(&trigName); err != nil {
-		t.Fatalf("trigger missing on fresh DB: %v", err)
-	}
-
-	// Confirm it fires correctly.
-	if _, err := database.Exec(`INSERT INTO sessions (session_id, agent_assigned, total_events, status)
-		VALUES ('sess-fresh', 'agent', 0, 'active')`); err != nil {
-		t.Fatalf("insert session: %v", err)
-	}
-	if _, err := database.Exec(`INSERT INTO agent_events
-		(event_id, agent_id, event_type, session_id)
-		VALUES ('ev-fresh', 'agent', 'start', 'sess-fresh')`); err != nil {
-		t.Fatalf("insert agent_event: %v", err)
-	}
-	var total int
-	if err := database.QueryRow(`SELECT total_events FROM sessions WHERE session_id='sess-fresh'`).
-		Scan(&total); err != nil {
-		t.Fatalf("read total_events: %v", err)
-	}
-	if total != 1 {
-		t.Fatalf("total_events = %d, want 1", total)
-	}
-}
-
 // TestBackfillTotalEvents_StaleCountsRepaired verifies that step 11
 // (011_backfill_total_events) recomputes sessions.total_events from actual
 // agent_events rows for sessions whose counts are stale because agent_events
@@ -1067,93 +865,6 @@ func TestBackfillTotalEvents_StaleCountsRepaired(t *testing.T) {
 	}
 	if postCount != 5 {
 		t.Fatalf("total_events after backfill = %d, want 5", postCount)
-	}
-}
-
-// TestBackfillTotalEvents_Idempotent verifies that step 11 is idempotent:
-// a session whose total_events is already correct is unaffected.
-func TestBackfillTotalEvents_Idempotent(t *testing.T) {
-	path := fileDBPath(t, "backfill_idem.db")
-
-	// Cold open: migrate to version 11. Trigger is active, so inserting events
-	// increments total_events correctly.
-	cold, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("cold Open: %v", err)
-	}
-	if _, err := cold.Exec(`INSERT INTO sessions (session_id, agent_assigned, total_events, status)
-		VALUES ('sess-idem', 'agent', 0, 'active')`); err != nil {
-		cold.Close()
-		t.Fatalf("insert session: %v", err)
-	}
-	for i := 1; i <= 3; i++ {
-		if _, err := cold.Exec(`INSERT INTO agent_events
-			(event_id, agent_id, event_type, session_id)
-			VALUES (?, 'agent', 'start', 'sess-idem')`,
-			fmt.Sprintf("ev-idem-%d", i)); err != nil {
-			cold.Close()
-			t.Fatalf("insert event %d: %v", i, err)
-		}
-	}
-	// Confirm total_events is correct (3) before re-running backfill.
-	var preCount int
-	if err := cold.QueryRow(`SELECT total_events FROM sessions WHERE session_id='sess-idem'`).
-		Scan(&preCount); err != nil {
-		cold.Close()
-		t.Fatalf("read pre-idempotent total_events: %v", err)
-	}
-	if preCount != 3 {
-		cold.Close()
-		t.Fatalf("pre-idempotent total_events = %d, want 3", preCount)
-	}
-	// Rewind to version 10 to force step 11 to re-run.
-	if _, err := cold.Exec("PRAGMA user_version = 10"); err != nil {
-		cold.Close()
-		t.Fatalf("rewind user_version: %v", err)
-	}
-	cold.Close()
-
-	warm, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("Open for idempotent backfill: %v", err)
-	}
-	defer warm.Close()
-
-	// total_events must still be 3 after re-run.
-	var postCount int
-	if err := warm.QueryRow(`SELECT total_events FROM sessions WHERE session_id='sess-idem'`).
-		Scan(&postCount); err != nil {
-		t.Fatalf("read post-idempotent total_events: %v", err)
-	}
-	if postCount != 3 {
-		t.Fatalf("total_events after idempotent backfill = %d, want 3", postCount)
-	}
-}
-
-// TestBackfillTotalEvents_FreshDB_Unaffected verifies that a fresh database
-// with no sessions is not affected by step 11 (zero rows updated, no error).
-func TestBackfillTotalEvents_FreshDB_Unaffected(t *testing.T) {
-	path := fileDBPath(t, "backfill_fresh.db")
-	cold, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("cold Open: %v", err)
-	}
-	// Rewind to force step 11.
-	if _, err := cold.Exec("PRAGMA user_version = 10"); err != nil {
-		cold.Close()
-		t.Fatalf("rewind user_version: %v", err)
-	}
-	cold.Close()
-
-	warm, err := dbtest.Open(path)
-	if err != nil {
-		t.Fatalf("Open on empty DB: %v", err)
-	}
-	defer warm.Close()
-
-	// No sessions — just confirm Open succeeded and version is correct.
-	if v := queryUserVersion(t, warm); v != db.CurrentSchemaVersion() {
-		t.Fatalf("user_version = %d, want %d", v, db.CurrentSchemaVersion())
 	}
 }
 

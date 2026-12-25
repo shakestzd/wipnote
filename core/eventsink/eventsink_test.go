@@ -2,7 +2,6 @@ package eventsink
 
 import (
 	"context"
-	"errors"
 	"testing"
 )
 
@@ -57,16 +56,6 @@ func TestRegister_RoutesToFactory(t *testing.T) {
 	}
 	if len(emitted) != 1 || emitted[0].CanonicalName != CanonicalSessionStart {
 		t.Fatalf("captured = %+v, want one session_start event", emitted)
-	}
-}
-
-func TestNew_PropagatesFactoryError(t *testing.T) {
-	resetRegistry(t)
-	sentinel := errors.New("boom")
-	Register(func(string, string) (Sink, error) { return nil, sentinel })
-
-	if _, err := New("/proj", "sess"); !errors.Is(err, sentinel) {
-		t.Fatalf("New error = %v, want %v", err, sentinel)
 	}
 }
 

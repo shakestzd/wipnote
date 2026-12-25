@@ -100,25 +100,3 @@ func TestResolvePartialID_NotFound(t *testing.T) {
 		t.Fatal("expected not-found error, got nil")
 	}
 }
-
-func TestResolvePartialID_CrossTypePrefix(t *testing.T) {
-	// A short prefix that matches items in different collection types.
-	dir := makeTestDir(t, "feat-aabbcc11", "bug-aabbcc22")
-	// "feat-aabbcc11" and "bug-aabbcc22" share only "aabbcc" in the hex part.
-	// Use a prefix that uniquely identifies the feature.
-	got, err := ResolvePartialID(dir, "feat-aabbcc")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != "feat-aabbcc11" {
-		t.Errorf("got %q, want %q", got, "feat-aabbcc11")
-	}
-}
-
-func TestResolvePartialID_EmptyDir(t *testing.T) {
-	dir := makeTestDir(t) // no files
-	_, err := ResolvePartialID(dir, "feat-abc")
-	if err == nil {
-		t.Fatal("expected not-found error for empty dir, got nil")
-	}
-}

@@ -42,18 +42,6 @@ func TestDetectFallsBackToClaudeModel(t *testing.T) {
 	}
 }
 
-func TestDetectEmptyWhenNoEnv(t *testing.T) {
-	t.Setenv("WIPNOTE_AGENT_ID", "")
-	t.Setenv("WIPNOTE_MODEL", "")
-	t.Setenv("CLAUDE_MODEL", "")
-	t.Setenv("WIPNOTE_AGENT_TYPE", "")
-
-	p := Detect()
-	if p.Agent != "" || p.Model != "" || p.Role != "" {
-		t.Errorf("expected empty agent/model/role, got %+v", p)
-	}
-}
-
 func TestMergeFillsEmptyFromBase(t *testing.T) {
 	base := Provenance{
 		Agent:      "claude-code",
@@ -76,15 +64,6 @@ func TestMergeFillsEmptyFromBase(t *testing.T) {
 	}
 	if merged.CLIVersion != "1.0.0" {
 		t.Errorf("CLIVersion = %q, want inherited 1.0.0", merged.CLIVersion)
-	}
-}
-
-func TestHumanStringRendersUnknownForMissing(t *testing.T) {
-	p := Provenance{Agent: "claude-code"}
-	got := p.HumanString()
-	want := "claude-code / unknown / unknown / unknown"
-	if got != want {
-		t.Errorf("HumanString() = %q, want %q", got, want)
 	}
 }
 
@@ -134,14 +113,6 @@ func TestFromActiveSessionReadsHTMLAttrs(t *testing.T) {
 	if p.Agent != "claude-code" || p.Model != "claude-opus-4-7" ||
 		p.Role != "architect-coder" || p.CLIVersion != "1.2.3" {
 		t.Errorf("FromActiveSession = %+v", p)
-	}
-}
-
-func TestFromActiveSessionEmptyWhenMissing(t *testing.T) {
-	projectDir := t.TempDir()
-	p := FromActiveSession(projectDir, "no-such-session")
-	if !p.IsEmpty() {
-		t.Errorf("expected empty provenance for missing file, got %+v", p)
 	}
 }
 

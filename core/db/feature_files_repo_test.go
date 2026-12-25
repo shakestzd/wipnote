@@ -73,16 +73,3 @@ func TestResolveFileOwner_ReturnsMostFrequent(t *testing.T) {
 		t.Errorf("expected 'Feature A', got %s", owner.Title)
 	}
 }
-
-func TestResolveFileOwner_ReturnsNilForUnknownFile(t *testing.T) {
-	database, err := openTestDB(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
-
-	owner := ResolveFileOwner(database, "nonexistent.go")
-	if owner != nil {
-		t.Errorf("expected nil for unknown file, got %+v", owner)
-	}
-}

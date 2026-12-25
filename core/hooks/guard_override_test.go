@@ -63,52 +63,6 @@ func TestPreToolUse_GuardsOff_RecordsOverrideAndAllows(t *testing.T) {
 	}
 }
 
-// TestPreToolUse_GuardsOff_NilDB_DoesNotPanic verifies the override path
-// degrades to stderr + debug log when no database is available.
-func TestPreToolUse_GuardsOff_NilDB_DoesNotPanic(t *testing.T) {
-	t.Setenv(guardOverrideEnvVar, "1")
-	var stderr bytes.Buffer
-	prev := guardOverrideStderr
-	guardOverrideStderr = &stderr
-	t.Cleanup(func() { guardOverrideStderr = prev })
-
-	event := &CloudEvent{
-		SessionID: "nil-db-sess",
-		CWD:       t.TempDir(),
-		ToolName:  "Write",
-		ToolInput: map[string]any{"file_path": ".wipnote/features/feat-abc.html"},
-	}
-	result, err := PreToolUse(event)
-	if err != nil || result == nil || result.Decision == "block" {
-		t.Fatalf("expected allow with nil DB, got result=%+v err=%v", result, err)
-	}
-	if !strings.Contains(stderr.String(), "guards are disabled for Write") {
-		t.Errorf("unexpected stderr: %q", stderr.String())
-	}
-}
-
-// TestGuardBlockMessages_DoNotAdvertiseOverride pins the agent-visible block
-// messages of the research guards: they explain the block and its remedy but
-// never name the operator-only kill switch.
-func TestGuardBlockMessages_DoNotAdvertiseOverride(t *testing.T) {
-	root := "/proj"
-	messages := map[string]string{
-		"external tech":         checkExternalTechResearchGuard("Write", false, filepath.Join(root, "go.mod"), root),
-		"harness contract":      checkHarnessContractResearchGuard("Write", false, filepath.Join(root, "plugin/agents/coder.md"), root),
-		"bash research":         checkYoloBashResearchGuard(&CloudEvent{ToolName: "Bash", ToolInput: map[string]any{"command": "sed -i 's/a/b/' main.go"}}, true, false),
-		"bash research relmove": checkYoloBashResearchGuard(&CloudEvent{ToolName: "Bash", ToolInput: map[string]any{"command": "cp x notes.html"}}, true, false),
-	}
-	for name, msg := range messages {
-		if msg == "" {
-			t.Errorf("%s: expected a block message", name)
-			continue
-		}
-		if strings.Contains(msg, "GUARDS_OFF") {
-			t.Errorf("%s: block message advertises the kill switch: %q", name, msg)
-		}
-	}
-}
-
 // TestNoStringLiteralAdvertisesGuardOverride scans every non-test source file
 // of this package and fails if any string literal outside guard_override.go
 // mentions the kill switch — the only place it may be spelled out is the

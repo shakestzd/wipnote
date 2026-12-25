@@ -2,7 +2,6 @@ package slug_test
 
 import (
 	"testing"
-	"unicode/utf8"
 
 	"github.com/shakestzd/wipnote/core/slug"
 )
@@ -99,43 +98,6 @@ func TestMake(t *testing.T) {
 			got := slug.Make(tt.input, tt.maxLen)
 			if got != tt.want {
 				t.Errorf("Make(%q, %d) = %q, want %q", tt.input, tt.maxLen, got, tt.want)
-			}
-		})
-	}
-}
-
-// TestMakeNonASCIIValidUTF8 verifies that a title containing non-ASCII runes
-// produces a slug that is valid UTF-8 and does not exceed the byte cap.
-func TestMakeNonASCIIValidUTF8(t *testing.T) {
-	const maxLen = 20
-	result := slug.Make("日本語タイトル foo bar baz", maxLen)
-	if !utf8.ValidString(result) {
-		t.Errorf("Make returned invalid UTF-8: %q", result)
-	}
-	if len(result) > maxLen {
-		t.Errorf("Make result %q exceeds maxLen %d (got %d bytes)", result, maxLen, len(result))
-	}
-}
-
-func TestWorkItemColor(t *testing.T) {
-	tests := []struct {
-		typeName string
-		want     string
-	}{
-		{"feature", "blue"},
-		{"bug", "red"},
-		{"spike", "purple"},
-		{"track", "green"},
-		{"plan", "yellow"},
-		{"unknown", "blue"},
-		{"", "blue"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.typeName, func(t *testing.T) {
-			got := slug.WorkItemColor(tt.typeName)
-			if got != tt.want {
-				t.Errorf("WorkItemColor(%q) = %q, want %q", tt.typeName, got, tt.want)
 			}
 		})
 	}

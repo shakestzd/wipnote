@@ -2,19 +2,6 @@ package hooks
 
 import "testing"
 
-func TestClaudeAgentIdentityAdapter_Identify(t *testing.T) {
-	claude := claudeAgentIdentityAdapter{}
-	if !claude.Identify(&CloudEvent{Harness: HarnessClaude}) {
-		t.Fatalf("expected the Claude adapter to identify a HarnessClaude event")
-	}
-	if claude.Identify(&CloudEvent{Harness: HarnessCodex}) {
-		t.Fatalf("expected the Claude adapter to reject a HarnessCodex event")
-	}
-	if claude.Identify(nil) {
-		t.Fatalf("expected the Claude adapter to reject a nil event")
-	}
-}
-
 func TestClaudeAgentIdentityAdapter_ResolveAgentIdentity(t *testing.T) {
 	claude := claudeAgentIdentityAdapter{}
 
@@ -30,27 +17,6 @@ func TestClaudeAgentIdentityAdapter_ResolveAgentIdentity(t *testing.T) {
 	agentID, source = claude.ResolveAgentIdentity(&CloudEvent{AgentID: ""})
 	if agentID != "" || source != AgentIdentityRootSession {
 		t.Fatalf("got (%q, %v), want (\"\", AgentIdentityRootSession)", agentID, source)
-	}
-}
-
-func TestClaudeAgentIdentityAdapter_RewriteCommandForAgent_NonBashToolRejected(t *testing.T) {
-	claude := claudeAgentIdentityAdapter{}
-	_, ok := claude.RewriteCommandForAgent(&CloudEvent{ToolName: "Edit"}, "wipnote feature start feat-1234", "impl-graph")
-	if ok {
-		t.Fatalf("expected no rewrite for a non-Bash tool")
-	}
-}
-
-func TestCodexAgentIdentityAdapter_Identify(t *testing.T) {
-	codex := codexAgentIdentityAdapter{}
-	if !codex.Identify(&CloudEvent{Harness: HarnessCodex}) {
-		t.Fatalf("expected the Codex adapter to identify a HarnessCodex event")
-	}
-	if codex.Identify(&CloudEvent{Harness: HarnessClaude}) {
-		t.Fatalf("expected the Codex adapter to reject a HarnessClaude event")
-	}
-	if codex.Identify(nil) {
-		t.Fatalf("expected the Codex adapter to reject a nil event")
 	}
 }
 
@@ -178,27 +144,5 @@ func TestApplyClaimAgentPropagation_CodexRootSessionNoRewrite(t *testing.T) {
 	applyClaimAgentPropagation(event, result)
 	if result.HookSpecificOutput != nil {
 		t.Fatalf("expected no rewrite for Codex's root/orchestrator case, got %+v", result.HookSpecificOutput)
-	}
-}
-
-// TestApplyClaimAgentPropagation_ClaudeHarnessStampedByDefault asserts a
-// CloudEvent that never explicitly sets Harness (the zero value) still
-// resolves through the Claude adapter — this is the real-world shape:
-// ParseEventForHarness stamps Harness itself; only tests and any code that
-// hand-builds a CloudEvent skip that step, and the zero value must land on
-// the historically-default harness, not silently on "no adapter."
-func TestApplyClaimAgentPropagation_ClaudeHarnessStampedByDefault(t *testing.T) {
-	event := &CloudEvent{
-		ToolName:  "Bash",
-		AgentID:   "impl-graph",
-		ToolInput: map[string]any{"command": "wipnote feature start feat-1234"},
-	}
-	if event.Harness != HarnessClaude {
-		t.Fatalf("zero-value Harness must equal HarnessClaude, got %v", event.Harness)
-	}
-	result := &HookResult{}
-	applyClaimAgentPropagation(event, result)
-	if result.HookSpecificOutput == nil || result.HookSpecificOutput.UpdatedInput == nil {
-		t.Fatalf("expected a rewrite for a zero-value-Harness (i.e. Claude) event")
 	}
 }

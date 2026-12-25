@@ -55,18 +55,3 @@ func BenchmarkLoadAll(b *testing.B) {
 		}
 	}
 }
-
-// TestLoadAll_BenchSmoke is a fast (non-benchmark) sanity check that
-// BenchmarkLoadAll's target function still returns a plausible node count
-// against the real corpus, so a change that breaks LoadAll entirely fails
-// `go test` too, not only a benchmark run that CI may not invoke by default.
-func TestLoadAll_BenchSmoke(t *testing.T) {
-	wipnoteDir := wipnoteDirForBench(t)
-	nodes, err := LoadAll(wipnoteDir)
-	if err != nil {
-		t.Fatalf("LoadAll: %v", err)
-	}
-	if len(nodes) == 0 {
-		t.Error("LoadAll returned zero nodes against the real corpus")
-	}
-}

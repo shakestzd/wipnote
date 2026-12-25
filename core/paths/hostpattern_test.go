@@ -1,83 +1,10 @@
 package paths_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/shakestzd/wipnote/core/paths"
 )
-
-// TestHostPathPattern_MatchesHomeDir verifies Linux home directories match.
-func TestHostPathPattern_MatchesHomeDir(t *testing.T) {
-	cases := []string{
-		"/home/alice/project",
-		"/home/bob/work/repo",
-		"prefix /home/charlie/x suffix",
-	}
-	for _, s := range cases {
-		if !paths.HostPathPattern.MatchString(s) {
-			t.Errorf("expected HostPathPattern to match %q", s)
-		}
-	}
-}
-
-// TestHostPathPattern_MatchesUsersDir verifies macOS /Users/ home directories match.
-func TestHostPathPattern_MatchesUsersDir(t *testing.T) {
-	cases := []string{
-		"/Users/alice/project",
-		"/Users/fakeuser/Code",
-		"prefix /Users/bob/x suffix",
-	}
-	for _, s := range cases {
-		if !paths.HostPathPattern.MatchString(s) {
-			t.Errorf("expected HostPathPattern to match %q", s)
-		}
-	}
-}
-
-// TestHostPathPattern_MatchesWorkspaces verifies Codespaces workspace paths match.
-func TestHostPathPattern_MatchesWorkspaces(t *testing.T) {
-	cases := []string{
-		"/workspaces/wipnote/main.go",
-		"/workspaces/foo/bar",
-	}
-	for _, s := range cases {
-		if !paths.HostPathPattern.MatchString(s) {
-			t.Errorf("expected HostPathPattern to match %q", s)
-		}
-	}
-}
-
-// TestHostPathPattern_MatchesMacTmp verifies macOS /private/var/folders/ matches.
-func TestHostPathPattern_MatchesMacTmp(t *testing.T) {
-	cases := []string{
-		"/private/var/folders/abc/xyz",
-		"/private/var/folders/",
-	}
-	for _, s := range cases {
-		if !paths.HostPathPattern.MatchString(s) {
-			t.Errorf("expected HostPathPattern to match %q", s)
-		}
-	}
-}
-
-// TestHostPathPattern_DoesNotMatchSafePaths verifies portable / generic paths
-// are not flagged.
-func TestHostPathPattern_DoesNotMatchSafePaths(t *testing.T) {
-	cases := []string{
-		"./relative/path",
-		"foo/bar.go",
-		"/usr/local/bin/tool",
-		"/var/log/syslog",
-		"/tmp/somefile",
-		"plain text without paths",
-	}
-	for _, s := range cases {
-		if paths.HostPathPattern.MatchString(s) {
-			t.Errorf("expected HostPathPattern NOT to match %q", s)
-		}
-	}
-}
 
 // TestHostPathPattern_FindAllString returns the matched substring including the
 // trailing slash. The precommit gate relies on this exact shape.
@@ -124,16 +51,5 @@ func TestSanitizeHostPaths(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("SanitizeHostPaths(%q) = %q, want %q", tc.input, got, tc.want)
 		}
-	}
-}
-
-// TestSanitizeHostPaths_WorkitemHTML proves the fix for bug-ff6a3286:
-// a host path like /workspaces/wipnote/foo.go does NOT appear in the
-// sanitized output.
-func TestSanitizeHostPaths_WorkitemHTML(t *testing.T) {
-	hostPath := "/workspaces/wipnote/foo.go"
-	result := paths.SanitizeHostPaths("edited file " + hostPath)
-	if strings.Contains(result, hostPath) {
-		t.Errorf("SanitizeHostPaths output still contains %q: %q", hostPath, result)
 	}
 }

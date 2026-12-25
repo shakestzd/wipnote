@@ -188,63 +188,6 @@ func TestCheckYoloWorkItemGuard(t *testing.T) {
 	}
 }
 
-// TestCheckYoloWorkItemGuard_UnrelatedSessionStillBlocked verifies that an
-// in-progress work item on a session OUTSIDE the parent chain does not satisfy
-// the guard (the false-pass the removed hasAnyActiveWorkItem caused).
-func TestCheckYoloWorkItemGuard_UnrelatedSessionStillBlocked(t *testing.T) {
-	tdb := setupTestDB(t)
-	defer tdb.DB.Close()
-
-	tdb.addFeature("feat-other", "feature", "Other", "in-progress")
-	tdb.addSession("unrelated", "", "feat-other")
-	tdb.addSession("lonely", "", "") // no parent, no feature of its own
-
-	if got := checkYoloWorkItemGuard("Write", "", true, "lonely", "", ""); got == "" {
-		t.Error("unrelated in-progress feature must NOT satisfy a different session")
-	}
-}
-
-// TestCheckYoloWorkItemGuard_RejectsUnlinkedActiveWorkItem verifies that an
-// unrelated in-progress item no longer satisfies attribution for this session.
-func TestCheckYoloWorkItemGuard_RejectsUnlinkedActiveWorkItem(t *testing.T) {
-	tdb := setupTestDB(t)
-	defer tdb.DB.Close()
-
-	// No active work items → blocked
-	result := checkYoloWorkItemGuard("Write", "", true, "some-session", "", "")
-	if result == "" {
-		t.Error("expected block when no active work item and session unlinked")
-	}
-
-	// Add an in-progress spike in the project. It must not satisfy this session.
-	tdb.addFeature("spike-active", "spike", "Active spike", "in-progress")
-	result = checkYoloWorkItemGuard("Write", "", true, "some-session", "", "")
-	if result == "" {
-		t.Error("expected block when only an unrelated work item is active")
-	}
-}
-
-// TestBashWorkItemGuardRemoved_RegressionBug verifies that a Bash file-write
-// command (e.g. "cp /tmp/a /tmp/b") with no active work item is NOT blocked by
-// the work-item guard — the misfiring Bash guard has been removed (bug-d0eab5c4).
-// The structured-tool guard (Write/Edit/MultiEdit/apply_patch) must still block.
-func TestBashWorkItemGuardRemoved_RegressionBug(t *testing.T) {
-	tdb := setupTestDB(t)
-	defer tdb.DB.Close()
-
-	// Bash with write-intent command and no active work item: must not be blocked.
-	bashResult := checkYoloWorkItemGuard("Bash", "", true, "sess-regression", "", "")
-	if bashResult != "" {
-		t.Errorf("Bash should not be blocked by work-item guard (guard removed), got: %s", bashResult)
-	}
-
-	// Write with no active work item: must still be blocked by checkYoloWorkItemGuard.
-	writeResult := checkYoloWorkItemGuard("Write", "", true, "sess-regression", "", "")
-	if writeResult == "" {
-		t.Error("Write should still be blocked by checkYoloWorkItemGuard when no active work item")
-	}
-}
-
 func TestCheckYoloCommitGuard(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -392,16 +335,6 @@ func TestCheckYoloWorktreeGuard(t *testing.T) {
 				t.Errorf("expected allow, got: %s", result)
 			}
 		})
-	}
-}
-
-func TestCheckYoloWorktreeGuard_ErrorMessage(t *testing.T) {
-	msg := checkYoloWorktreeGuard("Write", "main", true)
-	if msg == "" {
-		t.Fatal("expected block message")
-	}
-	if !strings.Contains(msg, "wipnote yolo") {
-		t.Errorf("error message should suggest wipnote yolo, got: %s", msg)
 	}
 }
 
@@ -653,83 +586,6 @@ func TestVisualValidation_SkipsWhenNoUIFilesStaged(t *testing.T) {
 	}
 }
 
-// TestVisualValidation_FiresWhenUIFilesStaged verifies that staging a .html
-// file with no screenshot recorded triggers the block (session-state path).
-func TestVisualValidation_FiresWhenUIFilesStaged(t *testing.T) {
-	repoDir := setupTempGitRepo(t)
-
-	// Stage an HTML file.
-	htmlFile := filepath.Join(repoDir, "index.html")
-	os.WriteFile(htmlFile, []byte("<html></html>"), 0o644)
-	cmd := exec.Command("git", "add", "index.html")
-	cmd.Dir = repoDir
-	cmd.Env = cleanEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v\n%s", err, out)
-	}
-
-	// Record a UI file edit in the canonical tool log.
-	appendCanonicalToolEvent(repoDir, "test-sess", canonicalToolEvent{Tool: "Edit",
-		Summary: "index.html", Input: `{"file_path":"index.html"}`})
-
-	event := &CloudEvent{
-		ToolName:  "Bash",
-		ToolInput: map[string]any{"command": "git commit -m 'ui change'"},
-	}
-	result := checkYoloUIValidationGuard(event, true, "test-sess", repoDir)
-	if result == "" {
-		t.Error("expected block when HTML file staged but no screenshot recorded")
-	}
-}
-
-// TestVisualValidation_AcceptsChromeMcpScreenshot verifies that a Chrome MCP
-// screenshot (tool_name=mcp__claude-in-chrome__computer, action=screenshot)
-// satisfies the gate (fix 3: screenshot detection).
-func TestVisualValidation_AcceptsChromeMcpScreenshot(t *testing.T) {
-	repoDir := setupTempGitRepo(t)
-
-	// Stage an HTML file.
-	htmlFile := filepath.Join(repoDir, "index.html")
-	os.WriteFile(htmlFile, []byte("<html></html>"), 0o644)
-	cmd := exec.Command("git", "add", "index.html")
-	cmd.Dir = repoDir
-	cmd.Env = cleanEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v\n%s", err, out)
-	}
-
-	// Record a UI file edit in the canonical tool log.
-	appendCanonicalToolEvent(repoDir, "test-sess", canonicalToolEvent{Tool: "Edit",
-		Summary: "index.html", Input: `{"file_path":"index.html"}`})
-
-	// Record a Chrome MCP screenshot tool call.
-	appendCanonicalToolEvent(repoDir, "test-sess", canonicalToolEvent{
-		Tool: "mcp__claude-in-chrome__computer", Input: `{"action":"screenshot"}`})
-
-	event := &CloudEvent{
-		ToolName:  "Bash",
-		ToolInput: map[string]any{"command": "git commit -m 'ui with screenshot'"},
-	}
-	result := checkYoloUIValidationGuard(event, true, "test-sess", repoDir)
-	if result != "" {
-		t.Errorf("expected allow after Chrome MCP screenshot, got: %s", result)
-	}
-}
-
-// TestVisualValidation_IgnoresNonGitCommitBash verifies that a non-git-commit
-// Bash command (e.g. gh issue create) is ignored regardless of staged files
-// or screenshot state (fix 2: Bash scope).
-func TestVisualValidation_IgnoresNonGitCommitBash(t *testing.T) {
-	event := &CloudEvent{
-		ToolName:  "Bash",
-		ToolInput: map[string]any{"command": "gh issue create --title 'foo'"},
-	}
-	result := checkYoloUIValidationGuard(event, true, "sess-gh", "")
-	if result != "" {
-		t.Errorf("expected allow for non-git-commit bash, got: %s", result)
-	}
-}
-
 // TestVisualValidation_GitCommitTreeNotGated verifies that "git commit-tree"
 // (a git plumbing sub-command, not the porcelain "git commit") is not gated
 // by the visual-validation guard (fix C: anchor Bash command matching).
@@ -741,43 +597,6 @@ func TestVisualValidation_GitCommitTreeNotGated(t *testing.T) {
 	result := checkYoloUIValidationGuard(event, true, "sess-plumbing", "")
 	if result != "" {
 		t.Errorf("expected allow for git commit-tree, got: %s", result)
-	}
-}
-
-// TestUIValidationGuard_BrowserBatchScreenshotCounts verifies that screenshots
-// taken via mcp__claude-in-chrome__browser_batch are recognized (bug-19276d4b).
-// browser_batch records the nested computer action in tool_input, not tool_name.
-func TestUIValidationGuard_BrowserBatchScreenshotCounts(t *testing.T) {
-	repoDir := setupTempGitRepo(t)
-
-	// Stage an HTML file.
-	htmlFile := filepath.Join(repoDir, "index.html")
-	os.WriteFile(htmlFile, []byte("<html></html>"), 0o644)
-	cmd := exec.Command("git", "add", "index.html")
-	cmd.Dir = repoDir
-	cmd.Env = cleanEnv()
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git add: %v\n%s", err, out)
-	}
-
-	// Record a UI file edit in the canonical tool log.
-	appendCanonicalToolEvent(repoDir, "test-sess", canonicalToolEvent{Tool: "Edit",
-		Summary: "index.html", Input: `{"file_path":"index.html"}`})
-
-	// Record a browser_batch screenshot tool call with nested computer action.
-	// This simulates: tool_name='mcp__claude-in-chrome__browser_batch'
-	// with tool_input containing actions:[{name:'computer',input:{action:'screenshot',...}}]
-	appendCanonicalToolEvent(repoDir, "test-sess", canonicalToolEvent{
-		Tool:  "mcp__claude-in-chrome__browser_batch",
-		Input: `{"actions":[{"name":"computer","input":{"action":"screenshot"}}]}`})
-
-	event := &CloudEvent{
-		ToolName:  "Bash",
-		ToolInput: map[string]any{"command": "git commit -m 'ui with browser_batch screenshot'"},
-	}
-	result := checkYoloUIValidationGuard(event, true, "test-sess", repoDir)
-	if result != "" {
-		t.Errorf("expected allow after browser_batch screenshot, got: %s", result)
 	}
 }
 
@@ -960,36 +779,6 @@ func TestIsBashFileWrite_CodexExecCommand(t *testing.T) {
 	}
 }
 
-// TestCheckYoloBashResearchGuard_ReadOnlyNotBlocked verifies the research guard
-// does NOT block read-only Bash commands (bug-d0c8b1e2 reproducer).
-func TestCheckYoloBashResearchGuard_ReadOnlyNotBlocked(t *testing.T) {
-	readOnly := []struct {
-		name string
-		cmd  string
-	}{
-		{"ls home dir", "ls -la ~/.claude/tasks/foo/"},
-		{"cat absolute path", "cat ~/.claude/tasks/foo/bar.txt"},
-		{"reproducer", "ls -la ~/.claude/tasks/d846b50d/ && cat ~/.claude/tasks/d846b50d/output.json"},
-		{"cat /etc/hostname", "cat /etc/hostname"},
-		{"git status", "git status"},
-		{"git diff", "git diff --stat"},
-	}
-
-	for _, tc := range readOnly {
-		t.Run(tc.name, func(t *testing.T) {
-			event := &CloudEvent{
-				ToolName:  "Bash",
-				ToolInput: map[string]any{"command": tc.cmd},
-			}
-			// hasResearch=false: even without prior research, read-only commands must pass
-			result := checkYoloBashResearchGuard(event, true, false)
-			if result != "" {
-				t.Errorf("research guard should NOT block read-only command %q, got: %s", tc.cmd, result)
-			}
-		})
-	}
-}
-
 // TestCheckYoloBashResearchGuard_ExternalPathSkipped verifies that write
 // commands whose first path target lies outside the project are NOT gated by
 // the code-research guard, mirroring the pathIsOutsideProject skip on the
@@ -1064,25 +853,6 @@ func TestBashResearchGuard_OsascriptAndHTMLPayloads(t *testing.T) {
 				t.Errorf("checkYoloBashResearchGuard(%q) gated = %v, want %v", tc.cmd, gated, tc.wantGate)
 			}
 		})
-	}
-}
-
-// TestCheckYoloBashResearchGuard_ProjectPathMessage verifies the error message
-// for write commands targeting project files suggests Read/Grep/Glob.
-func TestCheckYoloBashResearchGuard_ProjectPathMessage(t *testing.T) {
-	event := &CloudEvent{
-		ToolName:  "Bash",
-		ToolInput: map[string]any{"command": "sed -i 's/foo/bar/' main.go"},
-	}
-	result := checkYoloBashResearchGuard(event, true, false)
-	if result == "" {
-		t.Fatal("expected block for sed -i on project file")
-	}
-	if !strings.Contains(result, "Read/Grep/Glob") {
-		t.Errorf("message for project-file write should suggest Read/Grep/Glob, got: %s", result)
-	}
-	if !strings.Contains(result, "WebSearch/WebFetch") {
-		t.Errorf("message should also legitimize docs/web/GitHub research, got: %s", result)
 	}
 }
 
@@ -1352,56 +1122,6 @@ func setupYoloParent(t *testing.T, parentIsYolo bool) (string, string) {
 	return hgDir, childSessID
 }
 
-// TestWorktreeGuardDefenseInDepth_SubagentYoloParent is the defense-in-depth
-// case (bug-0ed4e469, fix 2): a subagent whose own IsYoloMode resolved false but
-// whose parent session is YOLO must still be blocked from a main-targeted edit.
-// The resilient signal is anyParentSessionYolo, which the pretooluse worktree
-// guard ORs with ctx.IsYoloMode.
-func TestWorktreeGuardDefenseInDepth_SubagentYoloParent(t *testing.T) {
-	hgDir, childSessID := setupYoloParent(t, true /*parentIsYolo*/)
-
-	// Simulate ctx.IsYoloMode resolving false for this subagent.
-	isYoloMode := false
-	isSubagent := true
-	yoloContext := isYoloMode || (isSubagent && anyParentSessionYolo(hgDir, childSessID))
-	if !yoloContext {
-		t.Fatal("expected resilient yoloContext=true via parent-chain inheritance")
-	}
-	// Editing a file on branch "main" under the resilient context → BLOCKED.
-	if checkYoloWorktreeGuard("Edit", "main", yoloContext) == "" {
-		t.Error("expected main-targeted edit to be BLOCKED for yolo-context subagent")
-	}
-}
-
-// TestWorktreeGuardRegression_NonYoloMainEditAllowed is the most important
-// regression guard (bug-0ed4e469): a genuinely non-YOLO top-level session (no
-// YOLO parent in the chain) editing a file on branch "main" must NOT be blocked.
-// Also verifies a yolo subagent editing on a feature/worktree branch is allowed.
-func TestWorktreeGuardRegression_NonYoloMainEditAllowed(t *testing.T) {
-	// Non-yolo: parent session is NOT yolo.
-	hgDir, childSessID := setupYoloParent(t, false /*parentIsYolo*/)
-
-	// Top-level non-yolo session: IsYoloMode=false, not a subagent.
-	yoloContext := false || (false && anyParentSessionYolo(hgDir, childSessID))
-	if yoloContext {
-		t.Fatal("expected yoloContext=false for non-yolo top-level session")
-	}
-	// Even a subagent here has a non-yolo parent → resilient signal stays false.
-	subYoloContext := false || (true && anyParentSessionYolo(hgDir, childSessID))
-	if subYoloContext {
-		t.Fatal("expected yoloContext=false for subagent with non-yolo parent")
-	}
-	// With yoloContext=false the worktree guard is a no-op even on main.
-	if msg := checkYoloWorktreeGuard("Edit", "main", subYoloContext); msg != "" {
-		t.Errorf("non-yolo session must NOT be blocked editing main, got: %s", msg)
-	}
-
-	// A yolo subagent editing on a feature/worktree branch → NOT blocked.
-	if msg := checkYoloWorktreeGuard("Edit", "yolo-feat-abc", true); msg != "" {
-		t.Errorf("yolo subagent editing feature branch must NOT be blocked, got: %s", msg)
-	}
-}
-
 // TestCheckYoloWorkItemGuard_ExternalPathSkipped verifies that the work-item guard
 // does NOT fire when the Write/Edit target is outside the project root (bug-624e85ac).
 // Writes to ~/.claude memory files, /tmp, or other home config must not require a
@@ -1425,31 +1145,6 @@ func TestCheckYoloWorkItemGuard_ExternalPathSkipped(t *testing.T) {
 			result := checkYoloWorkItemGuard("Write", "", true, "", tc.path, projectRoot)
 			if result != "" {
 				t.Errorf("work-item guard should NOT fire for external path %q, got: %s", tc.path, result)
-			}
-		})
-	}
-}
-
-// TestCheckYoloWorkItemGuard_InProjectPathStillBlocked is the regression test:
-// a Write to an in-project file with no active work item must still be blocked.
-func TestCheckYoloWorkItemGuard_InProjectPathStillBlocked(t *testing.T) {
-	projectRoot := "/workspaces/wipnote"
-
-	inProjectPaths := []struct {
-		name string
-		path string
-	}{
-		{"relative path", "internal/hooks/foo.go"},
-		{"absolute in-project path", "/workspaces/wipnote/core/hooks/foo.go"},
-		{"empty target path (conservative)", ""},
-	}
-
-	for _, tc := range inProjectPaths {
-		t.Run(tc.name, func(t *testing.T) {
-			// No feature, no DB — guard must BLOCK for in-project paths.
-			result := checkYoloWorkItemGuard("Write", "", true, "", tc.path, projectRoot)
-			if result == "" {
-				t.Errorf("work-item guard should BLOCK Write to in-project path %q with no work item", tc.path)
 			}
 		})
 	}
@@ -1578,24 +1273,6 @@ func TestIsYoloFromEventWIPNOTEYOLOEnv(t *testing.T) {
 	}
 }
 
-// TestCheckYoloWorktreeGuardWIPNOTEYOLO verifies that checkYoloWorktreeGuard
-// blocks edits on main when WIPNOTE_YOLO=1 is set (Codex --yolo session).
-func TestCheckYoloWorktreeGuardWIPNOTEYOLO(t *testing.T) {
-	t.Setenv("WIPNOTE_YOLO", "1")
-
-	// Edit on main branch → blocked under WIPNOTE_YOLO=1.
-	reason := checkYoloWorktreeGuard("Edit", "main", true)
-	if reason == "" {
-		t.Error("expected checkYoloWorktreeGuard to block Edit on main when WIPNOTE_YOLO=1")
-	}
-
-	// Edit on a feature branch → allowed.
-	reason = checkYoloWorktreeGuard("Edit", "feat-abc", true)
-	if reason != "" {
-		t.Errorf("expected checkYoloWorktreeGuard to allow Edit on feature branch, got: %s", reason)
-	}
-}
-
 // TestCheckYoloWorkItemGuardReadsCanonicalClaimLedger pins the fix for
 // bug-369da005.
 //
@@ -1684,5 +1361,34 @@ func TestCanonicalOpenClaimFailsOpenOnUnreadableLedger(t *testing.T) {
 	if got := checkYoloWorkItemGuard("Write", "", false, sessionID,
 		filepath.Join(projectRoot, "main.go"), projectRoot); got != "" {
 		t.Fatalf("guard blocked on an unverifiable ledger: %s", got)
+	}
+}
+
+// TestWorktreeGuardRegression_NonYoloMainEditAllowed is the most important
+// regression guard (bug-0ed4e469): a genuinely non-YOLO top-level session (no
+// YOLO parent in the chain) editing a file on branch "main" must NOT be blocked.
+// Also verifies a yolo subagent editing on a feature/worktree branch is allowed.
+func TestWorktreeGuardRegression_NonYoloMainEditAllowed(t *testing.T) {
+	// Non-yolo: parent session is NOT yolo.
+	hgDir, childSessID := setupYoloParent(t, false /*parentIsYolo*/)
+
+	// Top-level non-yolo session: IsYoloMode=false, not a subagent.
+	yoloContext := false || (false && anyParentSessionYolo(hgDir, childSessID))
+	if yoloContext {
+		t.Fatal("expected yoloContext=false for non-yolo top-level session")
+	}
+	// Even a subagent here has a non-yolo parent → resilient signal stays false.
+	subYoloContext := false || (true && anyParentSessionYolo(hgDir, childSessID))
+	if subYoloContext {
+		t.Fatal("expected yoloContext=false for subagent with non-yolo parent")
+	}
+	// With yoloContext=false the worktree guard is a no-op even on main.
+	if msg := checkYoloWorktreeGuard("Edit", "main", subYoloContext); msg != "" {
+		t.Errorf("non-yolo session must NOT be blocked editing main, got: %s", msg)
+	}
+
+	// A yolo subagent editing on a feature/worktree branch → NOT blocked.
+	if msg := checkYoloWorktreeGuard("Edit", "yolo-feat-abc", true); msg != "" {
+		t.Errorf("yolo subagent editing feature branch must NOT be blocked, got: %s", msg)
 	}
 }

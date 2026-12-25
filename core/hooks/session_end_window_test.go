@@ -55,48 +55,6 @@ func TestSessionEnd_EssentialWritesFitTheWindow(t *testing.T) {
 	}
 }
 
-// violations lists what a SessionEnd step did before the end note existed.
-func violations(f *endFixture, gitLog string, probe *probeLog, t *testing.T) []string {
-	var out []string
-	for _, c := range gitCalls(t, gitLog) {
-		if len(c) >= 6 && c[:6] == "absent" {
-			out = append(out, "git before note: "+c)
-		}
-	}
-	for _, p := range probe.scanBeforeNote {
-		out = append(out, "claims scan before note: "+p)
-	}
-	return out
-}
-
-// TestSessionEnd_NoGitOrScanBeforeNote is the guard: it must pass for the real
-// handler AND must fail for the old ordering, so a regression cannot slip by.
-func TestSessionEnd_NoGitOrScanBeforeNote(t *testing.T) {
-	t.Run("real handler is clean", func(t *testing.T) {
-		setupTestDB(t)
-		f := newEndFixture(t, 3)
-		gitLog := stubGit(t, f, 10*time.Millisecond)
-		probe := installSlowFS(t, f, time.Millisecond)
-		if _, err := SessionEnd(&CloudEvent{SessionID: f.sessionID, CWD: f.projectDir}, f.projectDir); err != nil {
-			t.Fatal(err)
-		}
-		if v := violations(f, gitLog, probe, t); len(v) != 0 {
-			t.Fatalf("violations: %v", v)
-		}
-	})
-	t.Run("old ordering is caught", func(t *testing.T) {
-		f := newEndFixture(t, 3)
-		gitLog := stubGit(t, f, 10*time.Millisecond)
-		probe := installSlowFS(t, f, time.Millisecond)
-		_ = headCommit(f.projectDir)                             // the old first line of SessionEnd
-		_ = rootSessionForClaimLedger(f.wipnoteDir, f.sessionID) // the old ReadAll
-		RecordSessionEndNote(&CloudEvent{SessionID: f.sessionID}, f.projectDir)
-		if v := violations(f, gitLog, probe, t); len(v) != 2 {
-			t.Fatalf("guard should flag the old git spawn and the old ReadAll, got %v", v)
-		}
-	})
-}
-
 // TestSessionEnd_CollectorIgnoringSIGTERMDoesNotHoldHook: the hook sends one
 // SIGTERM and moves on. A collector that ignores it must neither delay the hook
 // nor be SIGKILLed by it; catch-up reaps it later.

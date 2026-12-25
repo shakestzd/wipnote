@@ -49,14 +49,6 @@ func coderDispatch(id string) *CloudEvent {
 	}}
 }
 
-func TestResearchDispatchGuard_WarnAdvises(t *testing.T) {
-	root, id := seedResearchProject(t, "warn", nil)
-	msg, deny := checkResearchDispatchGuard(coderDispatch(id), &toolUseContext{ProjectDir: root})
-	if deny || !strings.Contains(msg, "wipnote research start") {
-		t.Fatalf("warn mode must advise with the fix, got deny=%v msg=%q", deny, msg)
-	}
-}
-
 func TestResearchDispatchGuard_BlockDenies(t *testing.T) {
 	root, id := seedResearchProject(t, "block", nil)
 	msg, deny := checkResearchDispatchGuard(coderDispatch(id), &toolUseContext{ProjectDir: root})

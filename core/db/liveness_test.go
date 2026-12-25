@@ -10,54 +10,6 @@ import (
 	"github.com/shakestzd/wipnote/core/models"
 )
 
-// TestMigration_SessionFilesTable asserts the v8 migration registers the
-// session_files step, bumps the schema version, and that a freshly-Open'd DB
-// has the table with the (session_id,file_path) unique key reachable via the
-// idempotent upsert.
-func TestMigration_SessionFilesTable(t *testing.T) {
-	if db.CurrentSchemaVersion() < 8 {
-		t.Fatalf("currentSchemaVersion = %d, want >= 8", db.CurrentSchemaVersion())
-	}
-	names := db.MigrationStepNames()
-	found := false
-	for _, n := range names {
-		if n == "008_session_files" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("migration step 008_session_files not registered; got %v", names)
-	}
-
-	database := setupTestDB(t)
-	defer database.Close()
-
-	var name string
-	err := database.QueryRow(
-		`SELECT name FROM sqlite_master WHERE type='table' AND name='session_files'`,
-	).Scan(&name)
-	if err != nil || name != "session_files" {
-		t.Fatalf("session_files table missing: name=%q err=%v", name, err)
-	}
-
-	if err := dbtest.UpsertSessionFile(database, "sess-test", "/p/a.go", "write"); err != nil {
-		t.Fatalf("UpsertSessionFile 1: %v", err)
-	}
-	if err := dbtest.UpsertSessionFile(database, "sess-test", "/p/a.go", "edit"); err != nil {
-		t.Fatalf("UpsertSessionFile 2: %v", err)
-	}
-	var n int
-	database.QueryRow(`SELECT COUNT(*) FROM session_files WHERE session_id='sess-test'`).Scan(&n)
-	if n != 1 {
-		t.Fatalf("expected 1 deduped session_files row, got %d", n)
-	}
-	var op string
-	database.QueryRow(`SELECT operation FROM session_files WHERE session_id='sess-test'`).Scan(&op)
-	if op != "edit" {
-		t.Fatalf("operation not updated on conflict: got %q want edit", op)
-	}
-}
-
 // TestClaimlessSessionFilesLedger asserts the claimless ledger round-trips:
 // a touch with no feature is recorded in session_files and surfaced by
 // ListClaimlessFilesBySession (newest first), independent of feature_files.

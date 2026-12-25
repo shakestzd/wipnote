@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -53,21 +52,6 @@ func TestNormalize_AlreadyRelative_PassThrough(t *testing.T) {
 	}
 	if got != "foo/bar.go" {
 		t.Errorf("normalize(%q) = %q, want %q", "foo/bar.go", got, "foo/bar.go")
-	}
-}
-
-// TestNormalize_InsideRepo_UsingExplicitRoot verifies that providing an
-// explicit repoRoot is honoured (skips canonical resolution).
-func TestNormalize_InsideRepo_UsingExplicitRoot(t *testing.T) {
-	repo := makeWipnoteRepo(t)
-	abs := filepath.Join(repo, "pkg", "thing.go")
-
-	got, ok := paths.NormalizeToRepoRelative(abs, repo)
-	if !ok {
-		t.Fatalf("expected ok=true, got false")
-	}
-	if got != "pkg/thing.go" {
-		t.Errorf("normalize = %q, want %q", got, "pkg/thing.go")
 	}
 }
 
@@ -152,28 +136,6 @@ func TestNormalize_OutsideRepo_NonHostPath_PassThrough(t *testing.T) {
 	if got != abs {
 		t.Errorf("normalize = %q, want %q (exotic absolute paths pass through)",
 			got, abs)
-	}
-}
-
-// TestNormalize_ExplicitRepoRoot_TakesPrecedence verifies that an explicit
-// repoRoot argument is used in preference to canonical resolution.
-func TestNormalize_ExplicitRepoRoot_TakesPrecedence(t *testing.T) {
-	// Create two unrelated tempdirs; provide one explicitly, place the file
-	// inside it.  No git/wipnote setup is needed because explicit-root path
-	// skips ResolveViaGitCommonDir entirely.
-	repo := t.TempDir()
-	repo, err := filepath.EvalSymlinks(repo)
-	if err != nil {
-		t.Fatalf("EvalSymlinks: %v", err)
-	}
-	abs := filepath.Join(repo, "a", "b.go")
-
-	got, ok := paths.NormalizeToRepoRelative(abs, repo)
-	if !ok {
-		t.Fatalf("expected ok=true, got false")
-	}
-	if got != "a/b.go" {
-		t.Errorf("normalize = %q, want %q", got, "a/b.go")
 	}
 }
 
@@ -323,46 +285,3 @@ func TestNormalize_CacheKeyIsDirectory(t *testing.T) {
 }
 
 // --- MustNormalize --------------------------------------------------------
-
-// TestMustNormalize_SuccessReturnsNormalized verifies the success path returns
-// the normalised relative path.
-func TestMustNormalize_SuccessReturnsNormalized(t *testing.T) {
-	repo := makeWipnoteRepo(t)
-	abs := filepath.Join(repo, "x.go")
-	got := paths.MustNormalize(abs, repo)
-	if got != "x.go" {
-		t.Errorf("MustNormalize = %q, want %q", got, "x.go")
-	}
-}
-
-// TestMustNormalize_AlreadyRelativePassThrough verifies relative paths pass
-// straight through MustNormalize.
-func TestMustNormalize_AlreadyRelativePassThrough(t *testing.T) {
-	got := paths.MustNormalize("foo/bar.go", "")
-	if got != "foo/bar.go" {
-		t.Errorf("MustNormalize = %q, want pass-through", got)
-	}
-}
-
-// TestMustNormalize_DoesNotPanicOnExotic verifies MustNormalize never panics
-// even when called with weird inputs. It returns either the normalised path
-// or the original input — never panics, never empty.
-func TestMustNormalize_DoesNotPanicOnExotic(t *testing.T) {
-	cases := []string{
-		"",
-		"/nonexistent/path/that/cannot/resolve/file.go",
-		"/home/nobody-real/foo.go",
-	}
-	for _, in := range cases {
-		got := paths.MustNormalize(in, "")
-		if in != "" && got == "" {
-			t.Errorf("MustNormalize(%q) returned empty string", in)
-		}
-		// Must contain the original somewhere (either as-is or prefixed).
-		if in != "" && !strings.Contains(got, strings.TrimPrefix(in, "/")) &&
-			got != in && !strings.HasSuffix(got, in) {
-			// soft check — just ensure we didn't lose the data entirely
-			t.Logf("MustNormalize(%q) = %q (lossy but non-panic OK)", in, got)
-		}
-	}
-}

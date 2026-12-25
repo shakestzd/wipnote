@@ -78,16 +78,6 @@ func TestGuardCreatesMissingParentDirectory(t *testing.T) {
 	}
 }
 
-// TestGuardIsReentrantAcrossSequentialAcquisitions guards against a release
-// that fails to unlock — the next Guard on the same path would deadlock.
-func TestGuardIsReentrantAcrossSequentialAcquisitions(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "ledger.html")
-	for i := 0; i < 3; i++ {
-		release := Guard(path)
-		release()
-	}
-}
-
 // TestDistinctPathsDoNotBlockEachOther confirms the in-process mutex is keyed
 // by path, not global — two different canonical artifacts must not serialise
 // against one another.

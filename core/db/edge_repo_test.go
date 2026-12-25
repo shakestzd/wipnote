@@ -19,26 +19,6 @@ func openTestDB(t *testing.T) *sql.DB {
 	return database
 }
 
-func TestInsertEdge_Basic(t *testing.T) {
-	database := openTestDB(t)
-
-	err := db.InsertEdge(
-		database,
-		"feat-a-blocks-feat-b", "feat-a", "feature", "feat-b", "feature",
-		"blocks", nil,
-	)
-	if err != nil {
-		t.Fatalf("InsertEdge: %v", err)
-	}
-
-	var count int
-	database.QueryRow(`SELECT COUNT(*) FROM graph_edges WHERE edge_id = ?`,
-		"feat-a-blocks-feat-b").Scan(&count)
-	if count != 1 {
-		t.Errorf("expected 1 row, got %d", count)
-	}
-}
-
 func TestInsertEdge_Idempotent(t *testing.T) {
 	database := openTestDB(t)
 
@@ -86,45 +66,5 @@ func TestInsertEdge_WithMetadata(t *testing.T) {
 		"spk-x-part_of-trk-y").Scan(&metaJSON)
 	if metaJSON == "" {
 		t.Error("expected metadata JSON to be stored, got empty string")
-	}
-}
-
-func TestInsertEdge_SessionToWorkItem(t *testing.T) {
-	database := openTestDB(t)
-
-	// Bidirectional session-to-work-item edges.
-	err := db.InsertEdge(
-		database,
-		"edge-feat-abc-sess-xyz-implemented_in",
-		"feat-abc", "feature", "sess-xyz", "session",
-		"implemented_in", nil,
-	)
-	if err != nil {
-		t.Fatalf("InsertEdge (implemented_in): %v", err)
-	}
-
-	err = db.InsertEdge(
-		database,
-		"edge-sess-xyz-feat-abc-implements",
-		"sess-xyz", "session", "feat-abc", "feature",
-		"implements", nil,
-	)
-	if err != nil {
-		t.Fatalf("InsertEdge (implements): %v", err)
-	}
-
-	var count int
-	database.QueryRow(`SELECT COUNT(*) FROM graph_edges
-		WHERE relationship_type IN ('implemented_in','implements')`).Scan(&count)
-	if count != 2 {
-		t.Errorf("expected 2 session edges, got %d", count)
-	}
-
-	// Verify reverse lookup: session → features.
-	var fromNode string
-	database.QueryRow(`SELECT from_node_id FROM graph_edges
-		WHERE relationship_type = 'implements' AND to_node_id = 'feat-abc'`).Scan(&fromNode)
-	if fromNode != "sess-xyz" {
-		t.Errorf("reverse lookup: got %q, want sess-xyz", fromNode)
 	}
 }

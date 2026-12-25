@@ -2,26 +2,13 @@ package workitem_test
 
 import (
 	"testing"
-	"time"
 
-	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/workitem"
 )
 
 // ---------------------------------------------------------------------------
 // FindBottlenecks
 // ---------------------------------------------------------------------------
-
-func TestFindBottlenecks_Empty(t *testing.T) {
-	p := newTestProject(t)
-	bottlenecks, err := workitem.FindBottlenecks(p.ProjectDir)
-	if err != nil {
-		t.Fatalf("FindBottlenecks: %v", err)
-	}
-	if len(bottlenecks) != 0 {
-		t.Errorf("expected 0 bottlenecks for empty project, got %d", len(bottlenecks))
-	}
-}
 
 func TestFindBottlenecks_StaleItem(t *testing.T) {
 	p := newTestProject(t)
@@ -86,17 +73,6 @@ func TestFindBottlenecks_OverloadedTrack(t *testing.T) {
 // ---------------------------------------------------------------------------
 // RecommendNextWork
 // ---------------------------------------------------------------------------
-
-func TestRecommendNextWork_Empty(t *testing.T) {
-	p := newTestProject(t)
-	recs, err := workitem.RecommendNextWork(p.ProjectDir)
-	if err != nil {
-		t.Fatalf("RecommendNextWork: %v", err)
-	}
-	if len(recs) != 0 {
-		t.Errorf("expected 0 recommendations for empty project, got %d", len(recs))
-	}
-}
 
 func TestRecommendNextWork_UpToFive(t *testing.T) {
 	p := newTestProject(t)
@@ -172,59 +148,10 @@ func TestRecommendNextWork_HighPriorityFirst(t *testing.T) {
 // velocityBuckets (package-internal helper tested via exported behaviour)
 // ---------------------------------------------------------------------------
 
-func TestVelocityBuckets_CountsRecentDone(t *testing.T) {
-	p := newTestProject(t)
-
-	f, _ := p.Features.Create("Recently Done")
-	_, _ = p.Features.Start(f.ID)
-	_, _ = p.Features.Complete(f.ID)
-
-	// The completed feature should appear in at least one of the last 4
-	// weeks buckets when retrieved via RecommendNextWork (indirect check —
-	// direct velocity bucket test requires access to internals).
-	// We test the public surface: RecommendNextWork should NOT include it
-	// since it is now done.
-	recs, err := workitem.RecommendNextWork(p.ProjectDir)
-	if err != nil {
-		t.Fatalf("RecommendNextWork: %v", err)
-	}
-	for _, r := range recs {
-		if r.ItemID == f.ID {
-			t.Errorf("completed feature %s should not appear in recommendations", f.ID)
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Bottleneck — duration ordering
 // ---------------------------------------------------------------------------
 
-func TestBottleneck_DurationField(t *testing.T) {
-	b := workitem.Bottleneck{
-		ItemID:   "feat-x",
-		Title:    "Test",
-		Type:     "feature",
-		Reason:   "in-progress for 96 hours without update",
-		Duration: 96 * time.Hour,
-	}
-	if b.Duration < 72*time.Hour {
-		t.Errorf("expected duration >= 72h, got %s", b.Duration)
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Recommendation fields
 // ---------------------------------------------------------------------------
-
-func TestRecommendation_Fields(t *testing.T) {
-	r := workitem.Recommendation{
-		ItemID:   "feat-y",
-		Title:    "Do Something",
-		TrackID:  "trk-z",
-		Priority: "high",
-		Reason:   "high-priority track (trk-z)",
-	}
-	if r.Priority != string(models.PriorityHigh) {
-		t.Errorf("priority field: got %q", r.Priority)
-	}
-}

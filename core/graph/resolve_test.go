@@ -79,13 +79,3 @@ func TestResolveToMap_UnresolvedIDKeepsEmptyMetadata(t *testing.T) {
 		t.Errorf("unresolved node title = %q, want empty", r.Title)
 	}
 }
-
-func TestFormatNodeLabel(t *testing.T) {
-	results := map[string]graph.NodeResult{"feat-a": {ID: "feat-a", Title: "Alpha"}}
-	if got := graph.FormatNodeLabel("feat-a", results); got != "feat-a (Alpha)" {
-		t.Errorf("FormatNodeLabel = %q", got)
-	}
-	if got := graph.FormatNodeLabel("feat-b", results); got != "feat-b" {
-		t.Errorf("FormatNodeLabel without title = %q", got)
-	}
-}

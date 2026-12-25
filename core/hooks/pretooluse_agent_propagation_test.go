@@ -8,159 +8,38 @@ import (
 	"testing"
 )
 
-func TestRewriteWipnoteClaimCommandsForAgent_SimpleCommand(t *testing.T) {
-	got, ok := rewriteWipnoteClaimCommandsForAgent("wipnote feature start feat-1234", "impl-graph")
-	if !ok {
-		t.Fatalf("expected a rewrite")
-	}
-	want := "WIPNOTE_AGENT_ID=impl-graph wipnote feature start feat-1234"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_ChainedAndCommand(t *testing.T) {
-	// The orchestrator batches wipnote calls with && constantly — this is the
-	// common case, not an edge case (per bug-190950e0 review notes).
-	cmd := "wipnote feature start feat-1234 && echo started"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if !ok {
-		t.Fatalf("expected a rewrite")
-	}
-	want := "WIPNOTE_AGENT_ID=impl-graph wipnote feature start feat-1234 && echo started"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_WipnoteNotFirstInChain(t *testing.T) {
-	cmd := "cd /tmp && wipnote bug complete bug-abcd1234"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "fix-argv")
-	if !ok {
-		t.Fatalf("expected a rewrite")
-	}
-	want := "cd /tmp && WIPNOTE_AGENT_ID=fix-argv wipnote bug complete bug-abcd1234"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_MultipleSegmentsBothRewritten(t *testing.T) {
-	cmd := "wipnote feature start feat-1234 && wipnote feature start feat-1234"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if !ok {
-		t.Fatalf("expected a rewrite")
-	}
-	want := "WIPNOTE_AGENT_ID=impl-graph wipnote feature start feat-1234 && " +
-		"WIPNOTE_AGENT_ID=impl-graph wipnote feature start feat-1234"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_QuotedStringNotRewritten(t *testing.T) {
-	cmd := `echo "wipnote feature start feat-1234"`
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if ok {
-		t.Fatalf("expected no rewrite, got %q", got)
-	}
-	if got != cmd {
-		t.Fatalf("command must be returned unchanged, got %q", got)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_CommentNotRewritten(t *testing.T) {
-	cmd := "# wipnote feature start feat-1234\nwipnote feature list"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if ok {
-		t.Fatalf("expected no rewrite (comment line + non-claim subcommand), got %q", got)
-	}
-	if got != cmd {
-		t.Fatalf("command must be returned unchanged, got %q", got)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_TrailingCommentIgnored(t *testing.T) {
-	cmd := "echo done # wipnote bug complete bug-abcd1234"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if ok {
-		t.Fatalf("expected no rewrite, got %q", got)
-	}
-	if got != cmd {
-		t.Fatalf("command must be returned unchanged, got %q", got)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_HeredocNotRewritten(t *testing.T) {
-	cmd := "cat <<'EOF'\nwipnote feature start feat-1234\nEOF"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if ok {
-		t.Fatalf("expected no rewrite for a command containing a heredoc, got %q", got)
-	}
-	if got != cmd {
-		t.Fatalf("command must be returned unchanged, got %q", got)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_EmptyAgentIDNoRewrite(t *testing.T) {
-	cmd := "wipnote feature start feat-1234"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "")
-	if ok {
-		t.Fatalf("expected no rewrite when agentID is empty, got %q", got)
-	}
-	if got != cmd {
-		t.Fatalf("command must be returned unchanged, got %q", got)
-	}
-	if strings.Contains(got, "WIPNOTE_AGENT_ID=") {
-		t.Fatalf("must never emit WIPNOTE_AGENT_ID= with an empty value: %q", got)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_EmptyCommandNoRewrite(t *testing.T) {
-	got, ok := rewriteWipnoteClaimCommandsForAgent("", "impl-graph")
-	if ok || got != "" {
-		t.Fatalf("expected no-op for empty command, got (%q, %v)", got, ok)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_NonClaimSubcommandNotRewritten(t *testing.T) {
-	for _, cmd := range []string{
-		"wipnote feature list",
-		"wipnote feature show feat-1234",
-		"wipnote status",
-		"wipnote track list",
+func TestRewriteWipnoteClaimCommandsForAgent(t *testing.T) {
+	const start = "wipnote feature start feat-1234"
+	const mark = "WIPNOTE_AGENT_ID=impl-graph "
+	// An empty want means the command must come back unchanged.
+	for _, tc := range []struct{ name, cmd, agent, want string }{
+		{"simple", start, "impl-graph", mark + start},
+		{"chained", start + " && echo started", "impl-graph", mark + start + " && echo started"},
+		{"not first in chain", "cd /tmp && wipnote bug complete bug-abcd1234", "impl-graph",
+			"cd /tmp && " + mark + "wipnote bug complete bug-abcd1234"},
+		{"every segment", start + " && " + start, "impl-graph", mark + start + " && " + mark + start},
+		{"path to binary", "/usr/local/bin/" + start, "impl-graph", mark + "/usr/local/bin/" + start},
+		{"leading env var", "FOO=bar " + start, "impl-graph", "FOO=bar " + mark + start},
+		{"quoted string", `echo "` + start + `"`, "impl-graph", ""},
+		{"comment line", "# " + start + "\nwipnote feature list", "impl-graph", ""},
+		{"trailing comment", "echo done # wipnote bug complete bug-abcd1234", "impl-graph", ""},
+		{"heredoc", "cat <<'EOF'\n" + start + "\nEOF", "impl-graph", ""},
+		{"empty agent id", start, "", ""},
+		{"empty command", "", "impl-graph", ""},
+		{"feature list", "wipnote feature list", "impl-graph", ""},
+		{"feature show", "wipnote feature show feat-1234", "impl-graph", ""},
+		{"status", "wipnote status", "impl-graph", ""},
 	} {
-		got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-		if ok {
-			t.Fatalf("expected no rewrite for %q, got %q", cmd, got)
-		}
-		if got != cmd {
-			t.Fatalf("command must be returned unchanged for %q, got %q", cmd, got)
-		}
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_PathToWipnoteBinary(t *testing.T) {
-	cmd := "/usr/local/bin/wipnote feature start feat-1234"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if !ok {
-		t.Fatalf("expected a rewrite for a path-qualified wipnote invocation")
-	}
-	want := "WIPNOTE_AGENT_ID=impl-graph /usr/local/bin/wipnote feature start feat-1234"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
-func TestRewriteWipnoteClaimCommandsForAgent_LeadingEnvVarPreserved(t *testing.T) {
-	cmd := "FOO=bar wipnote feature start feat-1234"
-	got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "impl-graph")
-	if !ok {
-		t.Fatalf("expected a rewrite")
-	}
-	want := "FOO=bar WIPNOTE_AGENT_ID=impl-graph wipnote feature start feat-1234"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := rewriteWipnoteClaimCommandsForAgent(tc.cmd, tc.agent)
+			want, wantOK := tc.want, tc.want != ""
+			if !wantOK {
+				want = tc.cmd
+			}
+			if got != want || ok != wantOK {
+				t.Fatalf("got (%q, %v), want (%q, %v)", got, ok, want, wantOK)
+			}
+		})
 	}
 }
 

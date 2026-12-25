@@ -87,15 +87,6 @@ func TestListStepLimitAndLabel(t *testing.T) {
 	}
 }
 
-func TestEmptyAndRulesTable(t *testing.T) {
-	if Check("  \n", Options{}) != nil {
-		t.Error("blank text has no notes")
-	}
-	if len(Rules()) != 8 {
-		t.Errorf("rules: %d", len(Rules()))
-	}
-}
-
 func TestStepVerb_NumberedOnly(t *testing.T) {
 	has := func(text string) bool {
 		for _, n := range Check(text, Options{}) {

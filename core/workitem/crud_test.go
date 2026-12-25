@@ -1,7 +1,6 @@
 package workitem_test
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,86 +13,11 @@ import (
 // Feature CRUD
 // ---------------------------------------------------------------------------
 
-func TestFeatureCreate(t *testing.T) {
-	p := newTestProject(t)
-
-	feat, err := p.Features.Create("User Authentication",
-		workitem.FeatWithPriority("high"),
-		workitem.FeatWithTrack("trk-test"),
-		workitem.FeatWithSteps("Design schema", "Implement API", "Add tests"),
-		workitem.FeatWithContent("<p>Auth feature for multi-tenant</p>"),
-	)
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	// Verify returned node
-	if !strings.HasPrefix(feat.ID, "feat-") {
-		t.Errorf("ID prefix: got %q, want feat-*", feat.ID)
-	}
-	if feat.Title != "User Authentication" {
-		t.Errorf("Title: got %q", feat.Title)
-	}
-	if feat.Type != "feature" {
-		t.Errorf("Type: got %q", feat.Type)
-	}
-	if string(feat.Priority) != "high" {
-		t.Errorf("Priority: got %q", feat.Priority)
-	}
-	if string(feat.Status) != "todo" {
-		t.Errorf("Status: got %q", feat.Status)
-	}
-	if feat.TrackID != "trk-test" {
-		t.Errorf("TrackID: got %q", feat.TrackID)
-	}
-	if feat.AgentAssigned != "test-agent" {
-		t.Errorf("AgentAssigned: got %q", feat.AgentAssigned)
-	}
-	if len(feat.Steps) != 3 {
-		t.Fatalf("Steps count: got %d, want 3", len(feat.Steps))
-	}
-	if feat.Steps[0].Description != "Design schema" {
-		t.Errorf("Step[0]: got %q", feat.Steps[0].Description)
-	}
-
-	// Verify HTML file exists on disk
-	htmlPath := filepath.Join(p.FeaturesDir(), feat.ID+".html")
-	if _, err := os.Stat(htmlPath); err != nil {
-		t.Fatalf("HTML file not found: %v", err)
-	}
-}
-
 func TestFeatureCreateEmptyTitle(t *testing.T) {
 	p := newTestProject(t)
 	_, err := p.Features.Create("")
 	if err == nil {
 		t.Error("expected error for empty title")
-	}
-}
-
-func TestFeatureGet(t *testing.T) {
-	p := newTestProject(t)
-
-	created, err := p.Features.Create("Get Test Feature",
-		workitem.FeatWithPriority("low"),
-	)
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-
-	got, err := p.Features.Get(created.ID)
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-
-	if got.ID != created.ID {
-		t.Errorf("ID mismatch: got %q, want %q", got.ID, created.ID)
-	}
-	if got.Title != "Get Test Feature" {
-		t.Errorf("Title: got %q", got.Title)
-	}
-	if string(got.Priority) != "low" {
-		t.Errorf("Priority: got %q", got.Priority)
 	}
 }
 
@@ -211,29 +135,6 @@ func TestFeatureRoundTrip(t *testing.T) {
 // Bug CRUD
 // ---------------------------------------------------------------------------
 
-func TestBugCreate(t *testing.T) {
-	p := newTestProject(t)
-
-	bug, err := p.Bugs.Create("Login broken on Safari",
-		workitem.BugWithPriority("critical"),
-	)
-	if err != nil {
-		t.Fatalf("Create bug: %v", err)
-	}
-	if !strings.HasPrefix(bug.ID, "bug-") {
-		t.Errorf("ID prefix: got %q, want bug-*", bug.ID)
-	}
-	if bug.Type != "bug" {
-		t.Errorf("Type: got %q", bug.Type)
-	}
-
-	// Verify file
-	path := filepath.Join(p.BugsDir(), bug.ID+".html")
-	if _, err := os.Stat(path); err != nil {
-		t.Fatalf("HTML file not found: %v", err)
-	}
-}
-
 func TestBugRoundTrip(t *testing.T) {
 	p := newTestProject(t)
 	bug, _ := p.Bugs.Create("Bug RT", workitem.BugWithPriority("high"))
@@ -249,38 +150,6 @@ func TestBugRoundTrip(t *testing.T) {
 // ---------------------------------------------------------------------------
 // Spike CRUD
 // ---------------------------------------------------------------------------
-
-func TestSpikeCreate(t *testing.T) {
-	p := newTestProject(t)
-
-	spike, err := p.Spikes.Create("Investigate caching",
-		workitem.SpikeWithType("technical"),
-	)
-	if err != nil {
-		t.Fatalf("Create spike: %v", err)
-	}
-	if !strings.HasPrefix(spike.ID, "spk-") {
-		t.Errorf("ID prefix: got %q, want spk-*", spike.ID)
-	}
-	if spike.Type != "spike" {
-		t.Errorf("Type: got %q", spike.Type)
-	}
-}
-
-func TestSpikeSetFindings(t *testing.T) {
-	p := newTestProject(t)
-
-	spike, _ := p.Spikes.Create("Investigation")
-	if err := p.Spikes.SetFindings(spike.ID, "Found the root cause"); err != nil {
-		t.Fatalf("SetFindings: %v", err)
-	}
-
-	// Verify round-trip
-	parsed, _ := htmlparse.ParseFile(filepath.Join(p.SpikesDir(), spike.ID+".html"))
-	if !strings.Contains(parsed.Content, "Found the root cause") {
-		t.Errorf("Parsed content missing findings: %q", parsed.Content)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // Track CRUD

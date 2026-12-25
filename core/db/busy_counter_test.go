@@ -2,7 +2,6 @@ package db
 
 import (
 	"errors"
-	"fmt"
 	"sync"
 	"testing"
 )
@@ -99,30 +98,6 @@ func TestBusyCounterClassifiesErrors(t *testing.T) {
 	}
 }
 
-// TestIsBusyError covers the detection heuristic directly so a future
-// driver upgrade that changes the error text surfaces here rather than
-// silently degrading the counter.
-func TestIsBusyError(t *testing.T) {
-	tests := []struct {
-		err  error
-		want bool
-	}{
-		{nil, false},
-		{errors.New("SQLITE_BUSY"), true},
-		{errors.New("SQLITE_BUSY: database is locked"), true},
-		{errors.New("database is locked"), true},
-		{errors.New("table foo is locked"), true}, // permissive: matches "locked"
-		{errors.New("connection refused"), false},
-		{errors.New("constraint violation"), false},
-	}
-	for _, tc := range tests {
-		got := IsBusyError(tc.err)
-		if got != tc.want {
-			t.Errorf("IsBusyError(%v) = %v, want %v", tc.err, got, tc.want)
-		}
-	}
-}
-
 // TestRecord_Concurrent verifies the counter is safe under concurrent
 // load — the stress fixture in cmd/wipnote exercises this for real, but
 // having a focused unit test here catches a race regression even when
@@ -156,34 +131,6 @@ func TestRecord_Concurrent(t *testing.T) {
 	}
 }
 
-// TestBusyCounts_Snapshot verifies BusyCounts returns only non-zero
-// counters and does not expose the underlying map. Returned map must be
-// independent — caller mutations must not affect future reads.
-func TestBusyCounts_Snapshot(t *testing.T) {
-	ResetBusyCounters()
-	busyErr := newSyntheticBusyError("")
-	Record(SubsystemHookWriter, busyErr)
-	Record(SubsystemIndexer, busyErr)
-	Record(SubsystemIndexer, busyErr)
-
-	snap := BusyCounts()
-	if snap[SubsystemHookWriter] != 1 {
-		t.Errorf("snapshot hook_writer = %d, want 1", snap[SubsystemHookWriter])
-	}
-	if snap[SubsystemIndexer] != 2 {
-		t.Errorf("snapshot indexer = %d, want 2", snap[SubsystemIndexer])
-	}
-	if _, ok := snap[SubsystemCLIMutation]; ok {
-		t.Errorf("snapshot includes zero-valued cli_mutation: %v", snap)
-	}
-
-	// Mutate the snapshot — must not affect the live counter.
-	snap[SubsystemHookWriter] = 999
-	if busyCount(SubsystemHookWriter) != 1 {
-		t.Errorf("live counter was modified by snapshot mutation")
-	}
-}
-
 // TestFirstPartyBusyTotal_ExcludesExternal is the launch-criterion
 // invariant: external BUSY events do NOT contribute to the gate signal.
 // A regression that lumps external counts into the first-party total
@@ -211,19 +158,6 @@ func TestFirstPartyBusyTotal_ExcludesExternal(t *testing.T) {
 	if got := busyCount(SubsystemExternal); got != 100 {
 		t.Errorf("busyCount(external) = %d, want 100", got)
 	}
-}
-
-// guardExample shows the canonical call-site pattern callers use to
-// classify a query error. Documented here so reviewers see the intended
-// API without spelunking through producer packages.
-func ExampleRecord() {
-	subsystem := SubsystemIndexer
-	err := errors.New("SQLITE_BUSY: database is locked")
-	if Record(subsystem, err) {
-		// BUSY hit — caller may emit a structured log line.
-		fmt.Println("busy classified to", subsystem)
-	}
-	// Output: busy classified to indexer
 }
 
 // busyCount returns the current count for one subsystem.

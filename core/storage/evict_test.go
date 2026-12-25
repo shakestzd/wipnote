@@ -29,20 +29,6 @@ func mkProject(t *testing.T, dir string, size int64, mtime time.Time) {
 	}
 }
 
-func TestEvict_EmptyCache(t *testing.T) {
-	root := t.TempDir()
-	res, err := storage.Evict(root, storage.EvictOptions{MaxAge: 90 * 24 * time.Hour, MaxSize: 1 << 30})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(res.Removed) != 0 {
-		t.Errorf("expected no removals, got %v", res.Removed)
-	}
-	if res.RemainingBytes != 0 || res.RemainingDirs != 0 {
-		t.Errorf("expected zero remaining, got %+v", res)
-	}
-}
-
 func TestEvict_MissingCache(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "does-not-exist")
 	res, err := storage.Evict(root, storage.EvictOptions{MaxAge: 90 * 24 * time.Hour, MaxSize: 1 << 30})

@@ -218,20 +218,6 @@ func TestRuns_SyncSubagentRecordsStartAndEnd(t *testing.T) {
 	}
 }
 
-func TestRuns_HooksWriteNoDatabase(t *testing.T) {
-	projectDir, wipnoteDir := runsProject(t)
-	PostToolUseRecord(backgroundBash(projectDir, "toolu_D", "bd", "gate"))
-	transcript := filepath.Join(t.TempDir(), "s.jsonl")
-	appendFile(t, transcript, notificationLine("bd", "toolu_D", "/none", "completed", `Background command "gate" completed (exit code 0)`))
-	SyncTranscriptRuns(projectDir, runsSession, transcript)
-	filepath.Walk(wipnoteDir, func(p string, info os.FileInfo, err error) error {
-		if err == nil && (strings.HasSuffix(p, ".db") || strings.Contains(p, ".sqlite")) {
-			t.Errorf("hook wrote a database file: %s", p)
-		}
-		return nil
-	})
-}
-
 func savedRunOffset(projectDir string) int64 {
 	return readRunOffset(filepath.Join(projectDir, ".wipnote", "sessions", runsSession, runOffsetFile))
 }

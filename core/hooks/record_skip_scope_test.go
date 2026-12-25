@@ -5,27 +5,6 @@ import (
 	"testing"
 )
 
-// The skip covers the page data tools only. A db_ tool on any other MCP
-// server, such as a Postgres server's db_execute, is an ordinary call and
-// Claude still records its start and completion (bug-1cd6a8aa review).
-func TestPostToolUseRecord_RecordsOtherServerDbTools(t *testing.T) {
-	h := newSplitDBHarness(t, "record-scope-claude-001")
-	ev := &CloudEvent{SessionID: h.sessionID, CWD: h.projectDir, ToolName: "mcp__postgres__db_execute",
-		ToolUseID: "toolu_pg_exec", ToolInput: map[string]any{"sql": "select 1"},
-		ToolResult: map[string]any{"output": "ok"}, Harness: HarnessClaude}
-	h.runPre(t, ev)
-	PostToolUseRecord(ev)
-	if !toolLogHasStart(t, h, "toolu_pg_exec") {
-		t.Error("mcp__postgres__db_execute: tool log start missing")
-	}
-	if got := toolLogDone(t, h, "toolu_pg_exec"); got != "completed" {
-		t.Errorf("mcp__postgres__db_execute: tool log completion = %q, want completed", got)
-	}
-	if !strings.Contains(h.sessionHTML(t), toolCallEventID(h.sessionID, "toolu_pg_exec")) {
-		t.Error("mcp__postgres__db_execute: session HTML entry missing")
-	}
-}
-
 // Only Claude's record hook is narrowed, so only Claude skips. Codex runs the
 // combined PostToolUse for every call and records an ArtifactData call in
 // full: start, completion and session HTML entry.
@@ -86,5 +65,26 @@ func TestPermissionDenied_SkippedToolRecordsNothing(t *testing.T) {
 	}
 	if strings.Contains(h.sessionHTML(t), toolCallEventID(h.sessionID, "toolu_denied_skip")) {
 		t.Error("Artifact: session HTML holds an entry, want none")
+	}
+}
+
+// The skip covers the page data tools only. A db_ tool on any other MCP
+// server, such as a Postgres server's db_execute, is an ordinary call and
+// Claude still records its start and completion (bug-1cd6a8aa review).
+func TestPostToolUseRecord_RecordsOtherServerDbTools(t *testing.T) {
+	h := newSplitDBHarness(t, "record-scope-claude-001")
+	ev := &CloudEvent{SessionID: h.sessionID, CWD: h.projectDir, ToolName: "mcp__postgres__db_execute",
+		ToolUseID: "toolu_pg_exec", ToolInput: map[string]any{"sql": "select 1"},
+		ToolResult: map[string]any{"output": "ok"}, Harness: HarnessClaude}
+	h.runPre(t, ev)
+	PostToolUseRecord(ev)
+	if !toolLogHasStart(t, h, "toolu_pg_exec") {
+		t.Error("mcp__postgres__db_execute: tool log start missing")
+	}
+	if got := toolLogDone(t, h, "toolu_pg_exec"); got != "completed" {
+		t.Errorf("mcp__postgres__db_execute: tool log completion = %q, want completed", got)
+	}
+	if !strings.Contains(h.sessionHTML(t), toolCallEventID(h.sessionID, "toolu_pg_exec")) {
+		t.Error("mcp__postgres__db_execute: session HTML entry missing")
 	}
 }

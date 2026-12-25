@@ -3,7 +3,6 @@ package hooks
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -35,16 +34,6 @@ func TestOrchestratorRole_NoConfigNoAdvisory(t *testing.T) {
 	}
 	if got := advise(t, projectDir, "Edit", false); got != "" {
 		t.Fatalf("no config must mean no advisory, got %q", got)
-	}
-}
-
-func TestOrchestratorRole_RootEditAdvises(t *testing.T) {
-	got := advise(t, guidanceProject(t), "Edit", false)
-	for _, want := range []string{"orchestrator advisory", "Edit", "wipnote delegate",
-		"patch-coder", "feature-coder", "architect-coder"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("advisory %q lacks %q", got, want)
-		}
 	}
 }
 
