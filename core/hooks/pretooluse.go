@@ -15,8 +15,8 @@ import (
 func PreToolUse(event *CloudEvent) (*HookResult, error) {
 	// Kill switch: WIPNOTE_GUARDS_OFF=1 disables ALL guards for emergency use.
 	// It is operator-only and never advertised in block messages; every time it
-	// is honoured it is recorded loudly (stderr, debug log, GuardOverride
-	// agent_event) so the bypass is part of the lineage (GH-#164).
+	// is honoured it is recorded loudly (stderr, debug log, GuardOverride line
+	// in the session's tool log) so the bypass is part of the lineage (GH-#164).
 	if guardOverrideEnabled() {
 		recordGuardOverride(event)
 		return &HookResult{}, nil

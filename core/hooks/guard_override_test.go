@@ -9,6 +9,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/shakestzd/wipnote/core/claimledger"
+	"github.com/shakestzd/wipnote/core/db"
 )
 
 // TestPreToolUse_GuardsOff_RecordsOverrideAndAllows verifies the kill switch
@@ -134,5 +138,112 @@ func TestNoStringLiteralAdvertisesGuardOverride(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+const overrideTestItem = "feat-0ff0ff01"
+
+// overrideProject is a project where canonGuardSession holds overrideTestItem
+// and the kill switch is on.
+func overrideProject(t *testing.T) string {
+	t.Helper()
+	projectDir := canonGuardProject(t)
+	wipnoteDir := filepath.Join(projectDir, ".wipnote")
+	if _, _, err := claimledger.NewStore(wipnoteDir).Open(canonGuardSession, claimledger.Episode{
+		WorkItemID: overrideTestItem, SessionID: canonGuardSession, RootSessionID: canonGuardSession,
+		AgentID: db.AgentRootSentinel, StartedAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(guardOverrideEnvVar, "1")
+	prev := guardOverrideStderr
+	guardOverrideStderr = &bytes.Buffer{}
+	t.Cleanup(func() { guardOverrideStderr = prev })
+	return projectDir
+}
+
+func overriddenCall(t *testing.T, projectDir string) {
+	t.Helper()
+	res, err := PreToolUse(&CloudEvent{SessionID: canonGuardSession, CWD: projectDir, ToolName: "Bash",
+		ToolInput: map[string]any{"command": "rm .wipnote/x.html"}, Harness: HarnessClaude})
+	if err != nil || res == nil || res.Decision == "block" {
+		t.Fatalf("the kill switch must allow the call: %+v, %v", res, err)
+	}
+}
+
+func TestGuardOverride_RecordNamesTheActiveWorkItem(t *testing.T) {
+	projectDir := overrideProject(t)
+	overriddenCall(t, projectDir)
+
+	if n := countOverridesNaming(projectDir, overrideTestItem); n != 1 {
+		t.Fatalf("want one override record that names %s, got %d", overrideTestItem, n)
+	}
+}
+
+// The recorded summary is cut at a fixed length, and MCP tool names are long.
+func TestGuardOverride_LongToolNameKeepsTheWorkItem(t *testing.T) {
+	projectDir := overrideProject(t)
+	if _, err := PreToolUse(&CloudEvent{SessionID: canonGuardSession, CWD: projectDir,
+		ToolName: "mcp__" + strings.Repeat("x", canonicalToolFieldMax), Harness: HarnessClaude}); err != nil {
+		t.Fatal(err)
+	}
+	if n := countOverridesNaming(projectDir, overrideTestItem); n != 1 {
+		t.Fatalf("want one override record that names %s, got %d", overrideTestItem, n)
+	}
+}
+
+func countOverridesNaming(projectDir, text string) int {
+	events, _ := readCanonicalToolEvents(projectDir, canonGuardSession)
+	n := 0
+	for _, ev := range events {
+		if ev.Tool == guardOverrideToolName && strings.Contains(ev.Summary, text) {
+			n++
+		}
+	}
+	return n
+}
+
+func hasCanonicalTool(projectDir, tool string) bool {
+	events, _ := readCanonicalToolEvents(projectDir, canonGuardSession)
+	for _, ev := range events {
+		if ev.Tool == tool {
+			return true
+		}
+	}
+	return false
+}
+
+// A long session fills its tool log, and appends stop there. The override must
+// still be recorded.
+func TestGuardOverride_RecordedWhenTheToolLogIsFull(t *testing.T) {
+	projectDir := overrideProject(t)
+	path := canonicalToolLogPath(projectDir, canonGuardSession)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	full := append([]byte(`{"t":"WebSearch"}`+"\n"), bytes.Repeat([]byte(`{"t":"Read"}`+"\n"), canonicalToolLogMaxBytes/13)...)
+	if err := os.WriteFile(path, full, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	overriddenCall(t, projectDir)
+	if n := countOverridesNaming(projectDir, overrideTestItem); n != 1 {
+		t.Fatalf("want one record that names %s in a full tool log, got %d", overrideTestItem, n)
+	}
+	if !hasCanonicalTool(projectDir, "WebSearch") {
+		t.Fatal("the override record pushed the session's first event out of the read")
+	}
+
+	// Only overrides may use the room past the cap.
+	appendCanonicalToolEvent(projectDir, canonGuardSession, canonicalToolEvent{Tool: "Edit"})
+	if hasCanonicalTool(projectDir, "Edit") {
+		t.Fatal("an ordinary event used the room kept for overrides")
+	}
+
+	// The reserve is bounded: a switch left on cannot grow the log for ever.
+	if err := os.WriteFile(path, bytes.Repeat(full, 2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	overriddenCall(t, projectDir)
+	if info, err := os.Stat(path); err != nil || info.Size() != int64(2*len(full)) {
+		t.Fatalf("log grew past its reserve: %v, %v", info.Size(), err)
 	}
 }

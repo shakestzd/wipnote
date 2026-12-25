@@ -21,14 +21,13 @@ func guardOverrideEnabled() bool {
 }
 
 // guardOverrideToolName is the tool_name under which an honoured override is
-// recorded. The agent_events.event_type CHECK constraint enumerates its values,
-// so the record uses the observational check_point type (like PermissionRequest
-// and InstructionsLoaded) and is distinguished by this tool_name.
+// recorded in the session's canonical tool log.
 const guardOverrideToolName = "GuardOverride"
 
-// recordGuardOverride makes an honoured kill switch loud: a stderr warning,
-// a debug-log line, and a GuardOverride check_point agent_event attributed to
-// the session and its active work item. Best-effort — never blocks the hook.
+// recordGuardOverride makes an honoured kill switch loud: a stderr warning, a
+// debug-log line under WIPNOTE_DEBUG=1, and a GuardOverride line in the
+// session's tool log that names the active work item. Best-effort — never
+// blocks the hook.
 func recordGuardOverride(event *CloudEvent) {
 	toolName := event.ToolName
 	if toolName == "" {
@@ -41,12 +40,18 @@ func recordGuardOverride(event *CloudEvent) {
 
 	sessionID := resolveSessionIDWithHarness(event)
 	projectDir := ResolveProjectDir(event.CWD, event.SessionID)
-	debugLog(projectDir, "[guard_override] %s=1 honoured tool=%s session=%s",
-		guardOverrideEnvVar, toolName, sessionID)
+	workItem := canonicalActiveWorkItem(projectDir, sessionID)
+	debugLog(projectDir, "[guard_override] %s=1 honoured tool=%s session=%s item=%s",
+		guardOverrideEnvVar, toolName, sessionID, workItem)
 	if sessionID == "" {
 		return
 	}
-	summary := fmt.Sprintf("Guard override honoured: %s=1 disabled all PreToolUse guards for %s", guardOverrideEnvVar, toolName)
+	// The item goes before the tool name: the log cuts long summaries.
+	on := ""
+	if workItem != "" {
+		on = " on " + workItem
+	}
+	summary := fmt.Sprintf("Guard override honoured%s: %s=1 disabled all PreToolUse guards for %s", on, guardOverrideEnvVar, toolName)
 	// The canonical record (feat-af8d1689): this line is what makes the
 	// override part of the lineage.
 	appendCanonicalToolEvent(projectDir, sessionID, canonicalToolEvent{Tool: guardOverrideToolName,
