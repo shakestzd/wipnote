@@ -139,6 +139,15 @@ func (c *shellCall) parse(args []string) {
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
+		// Git takes the start of a long option for the whole one.
+		full := func(name string) string {
+			for _, option := range valued {
+				if c.tool == "git" && len(name) > 2 && name != "--force" && strings.HasPrefix(option, name) {
+					return option
+				}
+			}
+			return name
+		}
 		next := func(name string) {
 			opt := shellOption{name: name}
 			if slices.Contains(valued, name) && len(args) > 0 {
@@ -152,9 +161,9 @@ func (c *shellCall) parse(args []string) {
 			return
 		case strings.HasPrefix(arg, "--"):
 			if name, value, joined := strings.Cut(arg, "="); joined {
-				c.options = append(c.options, shellOption{name, value})
+				c.options = append(c.options, shellOption{full(name), value})
 			} else {
-				next(name)
+				next(full(name))
 			}
 		case len(arg) > 1 && arg[0] == '-':
 			for i := 1; i < len(arg); i++ {
