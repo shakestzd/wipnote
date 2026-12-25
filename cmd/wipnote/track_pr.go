@@ -58,7 +58,7 @@ func buildPRBody(trackID string, groups []featureGroup, diffStat string) string 
 
 // runTrackPR executes the track pr command.
 func runTrackPR(trackID, base string, dryRun bool) error {
-	branchName := trackID
+	branchName := trackBranchName(trackID, trackID)
 
 	// Check branch exists
 	if err := exec.Command("git", "rev-parse", "--verify", branchName).Run(); err != nil {
@@ -78,7 +78,7 @@ func runTrackPR(trackID, base string, dryRun bool) error {
 	logLines := strings.Split(logStr, "\n")
 
 	// Group by feature prefix
-	groups := groupByPrefix(logLines)
+	groups := trackCommitGroups(logLines)
 
 	// Get diff stat
 	diffCmd := exec.Command("git", "diff", "--stat", base+".."+branchName)
@@ -86,11 +86,11 @@ func runTrackPR(trackID, base string, dryRun bool) error {
 	diffStat := strings.TrimSpace(string(diffOut))
 
 	// Build PR body
-	body := buildPRBody(trackID, groups, diffStat)
+	name, body := prText(trackID, groups, diffStat)
 	adviseProse(proseItem{path: "pr-body", text: body})
 
 	// Build title
-	title := fmt.Sprintf("feat: %s", trackID)
+	title := "feat: " + name
 
 	if dryRun {
 		fmt.Printf("Title: %s\n\n", title)

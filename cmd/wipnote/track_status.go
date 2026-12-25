@@ -88,7 +88,7 @@ func trackStatusCmd() *cobra.Command {
 // runTrackStatus executes the track status command.
 func runTrackStatus(trackID string) error {
 	// 1. Get the track branch name: "trk-{trackID}"
-	branchName := "trk-" + trackID
+	branchName := trackBranchName(trackID, "trk-"+trackID)
 
 	// 2. Check if branch exists
 	checkCmd := exec.Command("git", "rev-parse", "--verify", branchName)
@@ -110,7 +110,7 @@ func runTrackStatus(trackID string) error {
 	}
 
 	// 4. Group by prefix
-	groups := groupByPrefix(logLines)
+	groups := trackCommitGroups(logLines)
 
 	// 5. Print results
 	fmt.Printf("Track: %s (branch: %s)\n", trackID, branchName)

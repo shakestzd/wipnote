@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/shakestzd/wipnote/core/daemon"
+	"github.com/shakestzd/wipnote/core/gitlink"
 )
 
 // commitClosingRe matches closing keywords followed by a work item ID in commit messages.
@@ -186,6 +187,11 @@ var trackBranchRe = regexp.MustCompile(`^(trk-[0-9a-f]{8})$`)
 // on that track are completed. When it is a direct work item ID, only that item
 // is completed. Returns the IDs of completed items.
 func autoCompleteByBranch(projectDir, branch string) []string {
+	// A track's branch carries no id where ids stay out of git.
+	if id := gitlink.ItemOf(projectDir, branch); strings.HasPrefix(id, "trk-") {
+		branch = id
+	}
+
 	// Direct work item branch: feat-xxxxxxxx, bug-xxxxxxxx, spk-xxxxxxxx
 	if workItemBranchRe.MatchString(branch) {
 		if completeIfInProgress(projectDir, branch) {
