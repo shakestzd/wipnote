@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// TestSpawn_NamesWorkerByWorkItem: with no NAME, the worker's harness name
-// is <item-id>-<slug> (cut to 32) and it is the mailbox name too; the boot
-// argv passes it to Claude as --name (plan-28b4a7f6 slice 15).
+// TestSpawn_NamesWorkerByWorkItem: with no NAME, the worker's address is
+// <item-id>-<slug> (cut to 32), and the boot argv names its Claude session
+// after the item's title (plan-28b4a7f6 slice 15).
 func TestSpawn_NamesWorkerByWorkItem(t *testing.T) {
 	e := newEnv(t)
 	o := e.opts("")
@@ -31,8 +31,8 @@ func TestSpawn_NamesWorkerByWorkItem(t *testing.T) {
 		t.Fatalf("mailbox %v err %v", mb, err)
 	}
 	argv := BootArgv("/bin/wipnote", info, "")
-	if i := slices.Index(argv, "--name"); i < 0 || argv[i+1] != want {
-		t.Fatalf("boot argv %q has no --name %s", argv, want)
+	if i := slices.Index(argv, "--name"); i < 0 || argv[i+1] != o.WorkTitle {
+		t.Fatalf("boot argv %q has no --name %s", argv, o.WorkTitle)
 	}
 }
 

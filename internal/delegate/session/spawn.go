@@ -24,8 +24,8 @@ const (
 // SpawnOptions is one spawn. WorkItem is required: the caller resolves the
 // default (the active claim) before calling. An empty Name is derived from
 // the work item and WorkTitle: <item-id>-<slug>, cut to 32 (plan-28b4a7f6
-// slice 15). The name is the mailbox name and the harness name alike:
-// BootArgv passes it to Claude as --name and list renames the herdr agent.
+// slice 15). The name is the worker's address: its mailbox name, and the herdr
+// agent name list sets. BootArgv names the Claude session after WorkTitle.
 type SpawnOptions struct {
 	Name, Harness, WorkItem string
 	WorkTitle               string
@@ -299,7 +299,7 @@ func openRun(d Deps, o SpawnOptions) (Info, *runstore.RunFolder, error) {
 		return Info{}, nil, err
 	}
 	info := Info{
-		Run: row.ID, Name: o.Name, Harness: o.Harness, WorkItem: o.WorkItem, Caller: o.CallerSession, CallerLabel: o.CallerLabel,
+		Run: row.ID, Name: o.Name, Harness: o.Harness, WorkItem: o.WorkItem, WorkTitle: o.WorkTitle, Caller: o.CallerSession, CallerLabel: o.CallerLabel,
 		CallerPane: string(o.CallerPane), Cwd: o.Cwd, Place: placeOf(o), Created: d.now().Format(time.RFC3339),
 		ResumedFrom: o.ResumedFrom, ResumeSession: o.ResumeSession, Model: o.Model, Flags: o.Flags, Lean: o.Lean, Setup: o.setup(),
 	}

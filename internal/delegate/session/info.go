@@ -23,10 +23,11 @@ type Info struct {
 	Name       string `json:"name"`
 	Harness    string `json:"harness"`
 	WorkItem   string `json:"work_item"`
+	WorkTitle  string `json:"work_title,omitempty"` // names the Claude session
 	Caller     string `json:"caller_session,omitempty"`
 	CallerPane string `json:"caller_pane,omitempty"`
 	// CallerLabel is the breadcrumb label of the caller (ParentLabel), set at
-	// spawn; boot names the Claude session "<label> › <name>".
+	// spawn; boot names the Claude session "<label> › <WorkerTitle>".
 	CallerLabel string `json:"caller_label,omitempty"`
 	Pane        string `json:"pane,omitempty"`
 	// TerminalID is the pane's terminal, pinned at spawn right after the

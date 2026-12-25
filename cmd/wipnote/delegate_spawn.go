@@ -69,8 +69,9 @@ delegate list renames and pins its herdr agent.
 The brief goes by file (the run folder's brief.md), never on the typed line, with
 a preamble that tells the worker where to write its result. NAME is [a-z0-9-],
 1 to 32 characters, starting with a letter, and unique among live workers.
-Without NAME the worker is named <item-id>-<slug of its title>, cut to 32; the
-name is both its mailbox name and its Claude session name (--name). The
+Without NAME the worker is named <item-id>-<slug of its title>, cut to 32. That
+name is its address (mailbox and herdr agent). Its Claude session is named for a
+person to read: "<parent> › <item title>", then " · NAME" if you gave one. The
 work item defaults to the caller's active claim; spawn refuses without one.
 
 --worktree gives the worker its own git worktree at

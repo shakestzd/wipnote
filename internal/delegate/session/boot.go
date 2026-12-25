@@ -56,7 +56,7 @@ func BootArgv(exe string, info Info, brief string) []string {
 		argv = append(argv, claudeDirArgs(info)...)
 	}
 	if info.ResumeSession == "" && info.Harness == HarnessClaude {
-		argv = append(argv, "--name", ClaudeSessionName(info.CallerLabel, info.Name))
+		argv = append(argv, "--name", ClaudeSessionName(info.CallerLabel, WorkerTitle(info.Name, info.WorkItem, info.WorkTitle)))
 	}
 	if info.Harness == HarnessAntigravity && info.WorkDir != "" {
 		// The launcher finds the project root from the folder that holds the
