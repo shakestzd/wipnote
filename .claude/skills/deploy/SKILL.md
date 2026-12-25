@@ -13,7 +13,7 @@ allowed-tools: ["Bash", "Read", "Grep", "Glob"]
 ## What the script does
 
 1. **Pre-flight**: clean git state, correct branch, current version.
-2. **Quality gates**: `go build ./...`, `go vet ./...`, `go test -short ./...`, the SQLite contention stress test, and a plugin port-drift check.
+2. **Quality gates**: `go build ./...`, `go vet ./...`, `go test -short ./...`, and a plugin port-drift check.
 3. **Version bump**: `plugin/.claude-plugin/plugin.json`, `packages/plugin-core/manifest.json` and `.claude-plugin/marketplace.json`, then `wipnote plugin build-ports`.
 4. **Commit and tag**: a `release: vX.Y.Z` commit (version files plus regenerated `port/packages/` trees) and a `vX.Y.Z` tag.
 5. **Push**: commits and tags to origin/main.
