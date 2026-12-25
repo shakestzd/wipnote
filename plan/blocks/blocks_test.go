@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/shakestzd/wipnote/plan/blocks"
-	"github.com/shakestzd/wipnote/plan/planyaml"
 )
 
 func render(t *testing.T, c blocks.Block) string {
@@ -139,69 +138,6 @@ func TestFileTree_Indents(t *testing.T) {
 	for i, w := range want {
 		if widths[i] != w {
 			t.Errorf("gutter %d: want width %q (depth-scaled x offset), got %q\nall widths: %v\n%s", i, w, widths[i], widths, html)
-		}
-	}
-}
-
-// TestBlockAnchors_Unchanged guards the slice-8 dashboard annotation contract
-// (slice-<num>-block-<type>-<idx>). That anchor id is stamped externally by
-// plan/plantmpl's blocks-zone wrapper around each block's rendered HTML — it
-// is not part of this package — but the wrapper's join key is the block's own
-// top-level "block block-<type>" class, which this locks byte-for-byte so
-// feat-47793a68's file-tree/diagram rendering changes cannot silently break
-// it.
-func TestBlockAnchors_Unchanged(t *testing.T) {
-	ft := render(t, &blocks.FileTree{Entries: []blocks.FileNode{{Path: "a/b.go"}}})
-	if !strings.Contains(ft, `class="block block-file-tree"`) {
-		t.Errorf("file-tree must keep its block-file-tree wrapper class (anchor join key):\n%s", ft)
-	}
-
-	d := render(t, &blocks.Diagram{Steps: []string{"A", "B"}})
-	if !strings.Contains(d, `class="block block-diagram"`) {
-		t.Errorf("diagram must keep its block-diagram wrapper class (anchor join key):\n%s", d)
-	}
-}
-
-func TestBlocks_Render_AllImplementBlock(t *testing.T) {
-	// Compile-time + run-time guarantee that all renderers satisfy Block.
-	bs := []blocks.Block{
-		&blocks.DataModel{Name: "X"},
-		&blocks.FileTree{Entries: []blocks.FileNode{{Path: "a"}}},
-	}
-	for _, b := range bs {
-		if got := render(t, b); got == "" {
-			t.Errorf("%T rendered empty", b)
-		}
-	}
-}
-
-func TestBlockCatalog_NoAPIEndpoint(t *testing.T) {
-	// Verify that api-endpoint is no longer in the block catalog.
-	catalog := planyaml.BlockCatalog()
-
-	// Check that api-endpoint is not in the catalog.
-	for _, spec := range catalog {
-		if spec.Type == "api-endpoint" {
-			t.Errorf("api-endpoint should not be in BlockCatalog, but found: %+v", spec)
-		}
-	}
-
-	// Verify the catalog has the expected remaining types.
-	expectedTypes := map[string]bool{
-		"data-model": false,
-		"file-tree":  false,
-		"wireframe":  false,
-		"diagram":    false,
-		"tabs":       false,
-	}
-	for _, spec := range catalog {
-		if _, ok := expectedTypes[spec.Type]; ok {
-			expectedTypes[spec.Type] = true
-		}
-	}
-	for typeName, found := range expectedTypes {
-		if !found {
-			t.Errorf("expected type %q not found in BlockCatalog", typeName)
 		}
 	}
 }

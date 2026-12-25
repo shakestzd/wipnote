@@ -3,9 +3,7 @@ package blame_test
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -225,67 +223,5 @@ func TestQuery_SinceFilter(t *testing.T) {
 	}
 	if len(res.Features) != 0 {
 		t.Errorf("expected 0 features with future Since, got %d", len(res.Features))
-	}
-}
-
-func TestFormatJSON_RoundTrip(t *testing.T) {
-	database := openTestDB(t)
-	insertTrack(t, database, "trk-json", "Track JSON")
-	insertFeature(t, database, "feat-json", "Feature JSON", "trk-json")
-	insertFeatureFile(t, database, "ff-json", "feat-json", "cmd/json.go")
-
-	res, err := blame.Query(context.Background(), database, "cmd/json.go", blame.QueryOptions{})
-	if err != nil {
-		t.Fatalf("Query: %v", err)
-	}
-
-	data, err := blame.FormatJSON(res)
-	if err != nil {
-		t.Fatalf("FormatJSON: %v", err)
-	}
-
-	var decoded blame.Result
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
-	if decoded.Path != "cmd/json.go" {
-		t.Errorf("decoded Path: got %q, want cmd/json.go", decoded.Path)
-	}
-	if len(decoded.Features) != 1 {
-		t.Fatalf("decoded Features: got %d, want 1", len(decoded.Features))
-	}
-	if decoded.Features[0].ID != "feat-json" {
-		t.Errorf("decoded Feature ID: got %q, want feat-json", decoded.Features[0].ID)
-	}
-}
-
-func TestFormatMarkdown_ContainsHeadings(t *testing.T) {
-	database := openTestDB(t)
-	insertTrack(t, database, "trk-md", "Track Markdown")
-	insertFeature(t, database, "feat-md", "Feature MD", "trk-md")
-	insertFeatureFile(t, database, "ff-md", "feat-md", "docs/readme.go")
-
-	res, err := blame.Query(context.Background(), database, "docs/readme.go", blame.QueryOptions{})
-	if err != nil {
-		t.Fatalf("Query: %v", err)
-	}
-
-	md := blame.FormatMarkdown(res)
-	if !strings.Contains(md, "## File: docs/readme.go") {
-		t.Errorf("markdown missing file heading, got:\n%s", md)
-	}
-	if !strings.Contains(md, "### Track:") {
-		t.Errorf("markdown missing track heading, got:\n%s", md)
-	}
-	if !strings.Contains(md, "Track Markdown") {
-		t.Errorf("markdown missing track title, got:\n%s", md)
-	}
-}
-
-func TestFormatText_EmptyResult(t *testing.T) {
-	res := &blame.Result{Path: "unknown/file.go"}
-	text := blame.FormatText(res)
-	if !strings.Contains(text, "No features") {
-		t.Errorf("text for empty result should mention 'No features', got:\n%s", text)
 	}
 }

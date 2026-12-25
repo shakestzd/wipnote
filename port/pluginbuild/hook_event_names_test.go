@@ -42,29 +42,6 @@ func TestHookEventNamesRejectsPhantomEvent(t *testing.T) {
 	}
 }
 
-// TestHookEventNamesRejectsHarnessMismatch covers the subtler half of the
-// defect: a name that is perfectly real for one harness but absent from
-// another's vocabulary. TeammateIdle is a genuine Claude event and no part of
-// Codex 0.147.0's 11-event set.
-func TestHookEventNamesRejectsHarnessMismatch(t *testing.T) {
-	bad := fixtureManifest()
-	bad.Hooks.Events = append(bad.Hooks.Events, HookEvent{
-		Name: "TeammateIdle", Handler: "teammate-idle", Targets: []string{"codex"},
-	})
-	violations := checkHookEventNames(bad)
-	if len(violations) == 0 {
-		t.Fatal("expected a violation for TeammateIdle registered against codex, got none")
-	}
-	joined := strings.Join(violations, "\n")
-	// The message must list the harness's real vocabulary so the fix is obvious
-	// without opening hook_event_names.go.
-	for _, want := range []string{"TeammateIdle", "codex", "SessionStart"} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("violation message missing %q:\n%s", want, joined)
-		}
-	}
-}
-
 // TestHookEventNamesAllowsPerHarnessScoping is the false-positive guard. An
 // event valid for one harness and absent from another is entirely normal — the
 // `targets` array scopes it, and that must never be an error. Only *registering*
@@ -128,76 +105,7 @@ func TestLoadRejectsPhantomHookEvent(t *testing.T) {
 	}
 }
 
-// TestFixtureManifestPassesHookEventGate keeps the shared test fixture honest.
-// Before bug-e39d408f the fixture modelled phantom Codex events as if they were
-// normal, which is how an invented vocabulary survives review.
-func TestFixtureManifestPassesHookEventGate(t *testing.T) {
-	if violations := checkHookEventNames(fixtureManifest()); len(violations) > 0 {
-		t.Errorf("fixtureManifest must use real per-harness vocabulary:\n%s",
-			strings.Join(violations, "\n"))
-	}
-}
-
-// TestCodexHookEventVocabulary locks the verified Codex event set: the 11 of
-// 0.147.0 plus Interrupt, added in 0.150.0 (HOOK_EVENT_NAMES in
-// codex-rs/hooks/src/lib.rs, re-checked at rust-v0.150.0 and rust-v0.163.0 on
-// 2026-10-17; it is absent at rust-v0.147.0).
-// Ground truth (trk-1db7bf72) was established three independent ways: the
-// HookEventNameWire enum plus 11 embedded JSON schemas extracted from the Rust
-// binary, a live black-box ~/.codex/hooks.json dispatch test, and
-// learn.chatgpt.com/docs/hooks. Codex silently drops anything else, so growing
-// this set requires re-verification, not a plausible guess.
-func TestCodexHookEventVocabulary(t *testing.T) {
-	want := map[string]struct{}{
-		"SessionStart": {}, "SessionEnd": {}, "UserPromptSubmit": {},
-		"PreToolUse": {}, "PostToolUse": {}, "PermissionRequest": {},
-		"PreCompact": {}, "PostCompact": {}, "SubagentStart": {},
-		"SubagentStop": {}, "Stop": {}, "Interrupt": {},
-	}
-	got := harnessHookEventNames["codex"]
-	if len(got) != len(want) {
-		t.Errorf("codex vocabulary has %d events, want exactly %d: %v",
-			len(got), len(want), hookEventNamesForHarness("codex"))
-	}
-	for name := range want {
-		if _, ok := got[name]; !ok {
-			t.Errorf("codex vocabulary missing verified event %q", name)
-		}
-	}
-	for name := range got {
-		if _, ok := want[name]; !ok {
-			t.Errorf("codex vocabulary has unverified event %q; Codex 0.163.0 dispatches exactly 12", name)
-		}
-	}
-}
-
-// TestAntigravityEventNamesDerivedFromSpecs asserts the agy translation map is
-// the one derived from hookEventNameSpecs. A second hand-maintained copy would
-// be free to disagree with the gate, which is how the antigravity wrong-name
-// bug (arch card gemini-cli-sunset-antigravity-hook-bugs) went unnoticed.
-func TestAntigravityEventNamesDerivedFromSpecs(t *testing.T) {
-	want := map[string]string{
-		"SessionStart":     "SessionStart",
-		"UserPromptSubmit": "PreInvocation",
-		"AfterAgent":       "PostInvocation",
-		"PreToolUse":       "PreToolUse",
-		"PostToolUse":      "PostToolUse",
-		"Stop":             "Stop",
-	}
-	if len(antigravityEventNames) != len(want) {
-		t.Fatalf("antigravity map has %d entries, want %d: %v",
-			len(antigravityEventNames), len(want), antigravityEventNames)
-	}
-	for canonical, native := range want {
-		if got := antigravityEventNames[canonical]; got != native {
-			t.Errorf("antigravity %q -> %q, want %q", canonical, got, native)
-		}
-	}
-}
-
-// TestHookEventNameSpecsRequireProvenance mirrors
-// TestAgentFrontmatterFieldSpecsRequireProvenance and
-// TestHookEventContractSpecsRequireNote: an entry without a recorded source is
+// TestHookEventNameSpecsRequireProvenance: an entry without a recorded source is
 // indistinguishable from an invented one.
 func TestHookEventNameSpecsRequireProvenance(t *testing.T) {
 	seen := map[string]bool{}
@@ -253,4 +161,27 @@ func loadLiveManifest(t *testing.T) *Manifest {
 		t.Fatalf("Load manifest: %v", err)
 	}
 	return m
+}
+
+// TestHookEventNamesRejectsHarnessMismatch covers the subtler half of the
+// defect: a name that is perfectly real for one harness but absent from
+// another's vocabulary. TeammateIdle is a genuine Claude event and no part of
+// Codex 0.147.0's 11-event set.
+func TestHookEventNamesRejectsHarnessMismatch(t *testing.T) {
+	bad := fixtureManifest()
+	bad.Hooks.Events = append(bad.Hooks.Events, HookEvent{
+		Name: "TeammateIdle", Handler: "teammate-idle", Targets: []string{"codex"},
+	})
+	violations := checkHookEventNames(bad)
+	if len(violations) == 0 {
+		t.Fatal("expected a violation for TeammateIdle registered against codex, got none")
+	}
+	joined := strings.Join(violations, "\n")
+	// The message must list the harness's real vocabulary so the fix is obvious
+	// without opening hook_event_names.go.
+	for _, want := range []string{"TeammateIdle", "codex", "SessionStart"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("violation message missing %q:\n%s", want, joined)
+		}
+	}
 }

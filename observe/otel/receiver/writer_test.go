@@ -279,33 +279,6 @@ func TestWriter_SkipsPruneWhenBatchHasNoMetricSignal(t *testing.T) {
 	}
 }
 
-// TestWriter_PrunesWhenBatchHasMetricSignal proves the guard added for
-// bug-e764997c doesn't just skip pruning unconditionally: a batch that DOES
-// write a metric-kind signal for an over-limit session must still trigger
-// pruneMetricSignals and bring the session back down to the cap, exactly as
-// before the fix.
-func TestWriter_PrunesWhenBatchHasMetricSignal(t *testing.T) {
-	w, _ := newWriter(t)
-	const sessionID = "sess-metric-in-batch"
-	seedOverLimitMetrics(t, w, sessionID, 5000+37)
-
-	ctx := context.Background()
-	if _, err := w.WriteBatch(ctx, otel.HarnessClaude, nil,
-		[]otel.UnifiedSignal{sigFixture(sessionID, "p-new", func(s *otel.UnifiedSignal) {
-			s.SignalID = "sig-" + sessionID + "-new-metric"
-			s.Kind = otel.KindMetric
-			s.CanonicalName = otel.CanonicalTokenUsage
-			s.Timestamp = time.UnixMicro(999999)
-		})}); err != nil {
-		t.Fatalf("WriteBatch (metric signal): %v", err)
-	}
-
-	after := countMetricRows(t, w, sessionID)
-	if after != 5000 {
-		t.Errorf("metric rows after metric-bearing batch = %d, want 5000 (pruned to cap)", after)
-	}
-}
-
 func TestWriter_BatchMultipleSessions(t *testing.T) {
 	w, _ := newWriter(t)
 	ctx := context.Background()

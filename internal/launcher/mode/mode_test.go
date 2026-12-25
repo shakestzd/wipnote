@@ -115,30 +115,6 @@ func TestDetectExecutionMode(t *testing.T) {
 	})
 }
 
-// TestDetectPluginMode verifies plugin mode detection.
-func TestDetectPluginMode(t *testing.T) {
-	t.Run("local-dev when dev plugin", func(t *testing.T) {
-		got := mode.DetectPluginMode(true, false)
-		if got != mode.PluginLocalDev {
-			t.Errorf("want PluginLocalDev, got %v", got)
-		}
-	})
-
-	t.Run("generated-port when generated port", func(t *testing.T) {
-		got := mode.DetectPluginMode(false, true)
-		if got != mode.PluginGeneratedPort {
-			t.Errorf("want PluginGeneratedPort, got %v", got)
-		}
-	})
-
-	t.Run("installed when neither", func(t *testing.T) {
-		got := mode.DetectPluginMode(false, false)
-		if got != mode.PluginInstalled {
-			t.Errorf("want PluginInstalled, got %v", got)
-		}
-	})
-}
-
 // TestComputeLauncherMode verifies the full mode object on host runtime.
 func TestComputeLauncherMode(t *testing.T) {
 	m := mode.ComputeWith(mode.ComputeInput{
@@ -181,4 +157,28 @@ func TestComputeLauncherMode_Devcontainer(t *testing.T) {
 	if m.Plugin != mode.PluginLocalDev {
 		t.Errorf("Plugin: want %v, got %v", mode.PluginLocalDev, m.Plugin)
 	}
+}
+
+// TestDetectPluginMode verifies plugin mode detection.
+func TestDetectPluginMode(t *testing.T) {
+	t.Run("local-dev when dev plugin", func(t *testing.T) {
+		got := mode.DetectPluginMode(true, false)
+		if got != mode.PluginLocalDev {
+			t.Errorf("want PluginLocalDev, got %v", got)
+		}
+	})
+
+	t.Run("generated-port when generated port", func(t *testing.T) {
+		got := mode.DetectPluginMode(false, true)
+		if got != mode.PluginGeneratedPort {
+			t.Errorf("want PluginGeneratedPort, got %v", got)
+		}
+	})
+
+	t.Run("installed when neither", func(t *testing.T) {
+		got := mode.DetectPluginMode(false, false)
+		if got != mode.PluginInstalled {
+			t.Errorf("want PluginInstalled, got %v", got)
+		}
+	})
 }

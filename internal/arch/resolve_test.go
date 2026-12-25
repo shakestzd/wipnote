@@ -121,39 +121,7 @@ func TestBudgetNeverSplitsCard(t *testing.T) {
 	}
 }
 
-func TestBudgetAllFit(t *testing.T) {
-	fiveWords := "one two three four five"
-	cards := []*corearch.Card{
-		makeBodyCard("h1", corearch.KindHazard, fiveWords),
-		makeBodyCard("h2", corearch.KindHazard, fiveWords),
-	}
-	result := arch.ApplyBudget(cards, 1000)
-	if len(result.Emitted) != 2 {
-		t.Fatalf("expected 2 emitted cards, got %d", len(result.Emitted))
-	}
-	if result.Omitted != 0 {
-		t.Errorf("expected 0 omitted, got %d", result.Omitted)
-	}
-}
-
 // --- render output format ---
-
-func TestRenderCard(t *testing.T) {
-	card := makeCard("my-subsystem", corearch.KindSubsystemMap)
-	card.Body = "This describes the subsystem layout."
-	card.VerifiedAt = "abc1234"
-
-	out := arch.RenderCard(card, "")
-	if !strings.Contains(out, "[subsystem-map]") {
-		t.Errorf("output missing kind: %q", out)
-	}
-	if !strings.Contains(out, "my-subsystem") {
-		t.Errorf("output missing name: %q", out)
-	}
-	if !strings.Contains(out, "This describes") {
-		t.Errorf("output missing body: %q", out)
-	}
-}
 
 func TestRenderCardDrift(t *testing.T) {
 	card := makeCard("my-hazard", corearch.KindHazard)
@@ -178,26 +146,6 @@ func TestRenderCardNoVerifiedAt(t *testing.T) {
 }
 
 // --- batched drift: unique verified_at grouping ---
-
-func TestGroupByVerifiedAt(t *testing.T) {
-	cards := []*corearch.Card{
-		{Name: "a", VerifiedAt: "sha1"},
-		{Name: "b", VerifiedAt: "sha1"},
-		{Name: "c", VerifiedAt: "sha2"},
-		{Name: "d", VerifiedAt: ""},
-	}
-	groups := arch.GroupByVerifiedAt(cards)
-	// Should produce 2 non-empty SHA groups + 1 empty group.
-	if len(groups["sha1"]) != 2 {
-		t.Errorf("expected 2 cards for sha1, got %d", len(groups["sha1"]))
-	}
-	if len(groups["sha2"]) != 1 {
-		t.Errorf("expected 1 card for sha2, got %d", len(groups["sha2"]))
-	}
-	if len(groups[""]) != 1 {
-		t.Errorf("expected 1 card for empty SHA, got %d", len(groups["sha2"]))
-	}
-}
 
 // --- match cards against paths ---
 

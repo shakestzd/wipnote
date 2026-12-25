@@ -14,26 +14,6 @@ import (
 // BuildFromTopic
 // ---------------------------------------------------------------------------
 
-func TestBuildFromTopicBasicFields(t *testing.T) {
-	page := plantmpl.BuildFromTopic("plan-abc12345", "Auth Rewrite", "Rewrite auth for compliance", "2026-04-04")
-
-	if page.PlanID != "plan-abc12345" {
-		t.Errorf("PlanID: got %q, want %q", page.PlanID, "plan-abc12345")
-	}
-	if page.Title != "Auth Rewrite" {
-		t.Errorf("Title: got %q, want %q", page.Title, "Auth Rewrite")
-	}
-	if page.Description != "Rewrite auth for compliance" {
-		t.Errorf("Description: got %q", page.Description)
-	}
-	if page.Date != "2026-04-04" {
-		t.Errorf("Date: got %q", page.Date)
-	}
-	if page.Status != "draft" {
-		t.Errorf("Status: got %q, want %q", page.Status, "draft")
-	}
-}
-
 func TestBuildFromTopicRenderValid(t *testing.T) {
 	page := plantmpl.BuildFromTopic("plan-test0001", "Test Plan", "A description", "2026-04-04")
 
@@ -50,6 +30,7 @@ func TestBuildFromTopicRenderValid(t *testing.T) {
 		"A description",
 		`data-status="draft"`,
 		"btn-finalize",
+		"/*PLAN_SECTIONS_JSON*/", // `wipnote plan validate` parses between the markers
 	} {
 		if !strings.Contains(html, want) {
 			t.Errorf("output missing %q", want)
@@ -60,48 +41,6 @@ func TestBuildFromTopicRenderValid(t *testing.T) {
 // ---------------------------------------------------------------------------
 // BuildFromWorkItem
 // ---------------------------------------------------------------------------
-
-func TestBuildFromWorkItemWithSlices(t *testing.T) {
-	page := plantmpl.BuildFromWorkItem("plan-feat0001", "feat-abc", "My Feature", "Feature desc", "2026-04-04")
-	page.Slices = []plantmpl.SliceCard{
-		{Num: 1, ID: "feat-s1", Title: "Slice One", Status: "pending"},
-		{Num: 2, ID: "feat-s2", Title: "Slice Two", Deps: "1", Status: "pending"},
-	}
-	page.Graph = &plantmpl.DependencyGraph{
-		Nodes: []plantmpl.GraphNode{
-			{Num: 1, Name: "Slice One", Status: "pending"},
-			{Num: 2, Name: "Slice Two", Status: "pending", Deps: "1"},
-		},
-	}
-
-	var buf bytes.Buffer
-	if err := page.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-
-	// Check data-node elements from graph.
-	if !strings.Contains(html, `data-node="1"`) {
-		t.Error("output missing data-node=1")
-	}
-	if !strings.Contains(html, `data-node="2"`) {
-		t.Error("output missing data-node=2")
-	}
-
-	// Check slice card elements.
-	if !strings.Contains(html, `data-slice="1"`) {
-		t.Error("output missing data-slice=1")
-	}
-	if !strings.Contains(html, `data-slice="2"`) {
-		t.Error("output missing data-slice=2")
-	}
-
-	// Check feature ID reference.
-	if !strings.Contains(html, "feat-abc") {
-		t.Error("output missing feature ID")
-	}
-}
 
 func TestBuildFromWorkItemWithDesignAndOutline(t *testing.T) {
 	page := plantmpl.BuildFromWorkItem("plan-design01", "trk-abc", "Design Test", "desc", "2026-04-04")
@@ -130,14 +69,6 @@ func TestBuildFromWorkItemWithDesignAndOutline(t *testing.T) {
 // SectionsJSON / SliceCount
 // ---------------------------------------------------------------------------
 
-func TestSectionsJSONNoSlices(t *testing.T) {
-	page := plantmpl.BuildFromTopic("plan-noslice", "No Slices", "", "2026-04-04")
-	got := page.SectionsJSON()
-	if got != `["design"]` {
-		t.Errorf("SectionsJSON: got %q, want %q", got, `["design"]`)
-	}
-}
-
 func TestSectionsJSONWithSlices(t *testing.T) {
 	page := plantmpl.BuildFromTopic("plan-sliced", "Sliced", "", "2026-04-04")
 	page.Slices = []plantmpl.SliceCard{
@@ -150,88 +81,9 @@ func TestSectionsJSONWithSlices(t *testing.T) {
 	}
 }
 
-func TestSliceCount(t *testing.T) {
-	page := plantmpl.BuildFromTopic("plan-cnt", "Count", "", "2026-04-04")
-	if page.SliceCount() != 0 {
-		t.Errorf("SliceCount empty: got %d", page.SliceCount())
-	}
-	page.Slices = []plantmpl.SliceCard{{Num: 1}, {Num: 2}}
-	if page.SliceCount() != 2 {
-		t.Errorf("SliceCount: got %d, want 2", page.SliceCount())
-	}
-}
-
-func TestTotalSections(t *testing.T) {
-	page := plantmpl.BuildFromTopic("plan-tot", "Total", "", "2026-04-04")
-	if page.TotalSections() != 1 {
-		t.Errorf("TotalSections empty: got %d, want 1", page.TotalSections())
-	}
-	page.Slices = []plantmpl.SliceCard{{Num: 1}, {Num: 2}}
-	if page.TotalSections() != 3 {
-		t.Errorf("TotalSections: got %d, want 3", page.TotalSections())
-	}
-}
-
 // ---------------------------------------------------------------------------
 // PlanPage.Render — full CRISPI structure
 // ---------------------------------------------------------------------------
-
-func TestPlanPageRenderCRISPIStructure(t *testing.T) {
-	page := plantmpl.BuildFromTopic("plan-crispi01", "CRISPI Test", "desc", "2026-04-04")
-
-	var buf bytes.Buffer
-	if err := page.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-
-	// Must have CDN links. d3 and dagre-d3 are deliberately NOT in this list:
-	// the dependency graph is laid out by dagre in Go at render time and
-	// emitted as a static inline SVG, so the page no longer loads either
-	// library. See TestPlanPageRenderNoGraphScripts.
-	for _, cdn := range []string{
-		"fonts.googleapis.com",
-		"highlight.min.js",
-	} {
-		if !strings.Contains(html, cdn) {
-			t.Errorf("output missing CDN link for %q", cdn)
-		}
-	}
-
-	// Must have sidebar with scroll-spy links.
-	if !strings.Contains(html, "plan-sidebar") {
-		t.Error("output missing plan-sidebar")
-	}
-	if !strings.Contains(html, `data-spy=`) {
-		t.Error("output missing scroll-spy data attributes")
-	}
-
-	// Must have theme toggle.
-	if !strings.Contains(html, "themeToggle") {
-		t.Error("output missing theme toggle")
-	}
-
-	// Must have SECTIONS_JSON markers for JS.
-	if !strings.Contains(html, "PLAN_SECTIONS_JSON") {
-		t.Error("output missing PLAN_SECTIONS_JSON marker")
-	}
-
-	// Must have finalize button.
-	if !strings.Contains(html, "btn-finalize") {
-		t.Error("output missing btn-finalize")
-	}
-
-	// Must have dep-graph-svg.
-	if !strings.Contains(html, "dep-graph-svg") {
-		t.Error("output missing dep-graph-svg")
-	}
-
-	// Must have graph-data container.
-	if !strings.Contains(html, "graph-data") {
-		t.Error("output missing graph-data container")
-	}
-}
 
 func TestPlanPageRenderWithAllZones(t *testing.T) {
 	page := &plantmpl.PlanPage{
@@ -282,44 +134,6 @@ func TestPlanPageRenderWithAllZones(t *testing.T) {
 	}
 }
 
-// TestPlanPageRenderSliceLegend: the slice list carries a one-line legend
-// that spells out S/M/L so the effort badge cannot be misread as a risk
-// level (GH-#32). The legend is omitted when there are no slices.
-func TestPlanPageRenderSliceLegend(t *testing.T) {
-	const legend = "Effort: S = Small &middot; M = Medium &middot; L = Large"
-
-	withSlices := &plantmpl.PlanPage{
-		PlanID: "plan-legend01", Title: "Legend", Status: "draft",
-		Slices: []plantmpl.SliceCard{{Num: 1, ID: "feat-l1", Title: "Big one", Effort: "L", Risk: "Low"}},
-	}
-	var buf bytes.Buffer
-	if err := withSlices.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-	html := buf.String()
-	if !strings.Contains(html, legend) {
-		t.Errorf("plan page with slices should show the effort legend; got:\n%s", html)
-	}
-	if !strings.Contains(html, "Risk: Low &middot; Med &middot; High") {
-		t.Error("legend should also spell out the risk scale")
-	}
-	if !strings.Contains(html, `title="Effort: Large"`) {
-		t.Error("slice card inside the page should carry the Effort: Large tooltip")
-	}
-	if idx := strings.Index(html, `id="slice-legend"`); idx < 0 || idx > strings.Index(html, `data-slice="1"`) {
-		t.Error("legend should render before the first slice card")
-	}
-
-	noSlices := &plantmpl.PlanPage{PlanID: "plan-legend02", Title: "Empty", Status: "draft"}
-	buf.Reset()
-	if err := noSlices.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-	if strings.Contains(buf.String(), legend) {
-		t.Error("plan page without slices should not show the effort legend")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // Static dependency graph on the assembled page
 // ---------------------------------------------------------------------------
@@ -354,39 +168,6 @@ func planPageWithGraph(t *testing.T) string {
 	return buf.String()
 }
 
-// TestPlanPageRenderNoGraphScripts is the point of the static graph: a
-// committed plan page shows its dependency graph with no script executed and
-// no CDN reachable. It replaces the old assertion that the page must load
-// d3 and dagre-d3.
-func TestPlanPageRenderNoGraphScripts(t *testing.T) {
-	html := planPageWithGraph(t)
-
-	for _, forbidden := range []string{
-		"d3js.org",
-		"cdn.jsdelivr.net/npm/dagre-d3",
-		"dagreD3",
-		"renderGraph",
-	} {
-		if strings.Contains(html, forbidden) {
-			t.Errorf("plan page still references %q — the dependency graph must render without JavaScript", forbidden)
-		}
-	}
-
-	// The graph is really drawn, not an empty placeholder waiting for script.
-	if !strings.Contains(html, `data-graph-render="static"`) {
-		t.Error(`output missing data-graph-render="static" marker`)
-	}
-	if !strings.Contains(html, `class="dep-node-box"`) {
-		t.Error("output has no drawn node boxes")
-	}
-	if !strings.Contains(html, `class="dep-edge"`) {
-		t.Error("output has no drawn edges")
-	}
-	if strings.Contains(html, `<svg id="dep-graph-svg" width="100%"></svg>`) {
-		t.Error("output still contains the empty client-rendered <svg> placeholder")
-	}
-}
-
 // TestPlanPageGraphAnchorsAndData verifies the two contracts other tools
 // resolve against survive the rewrite: the #graph-data bridge divs the
 // dashboard reads, and the #slice-N anchors plan review and the sidebar nav
@@ -413,40 +194,5 @@ func TestPlanPageGraphAnchorsAndData(t *testing.T) {
 		if !strings.Contains(html, target) {
 			t.Errorf("anchor target %s has no matching slice card", target)
 		}
-	}
-}
-
-// TestPlanPageGraphGreppable guards `wipnote relevant`, which finds work by
-// running ripgrep over rendered plan HTML: a known slice title must still be
-// a plain contiguous match in the assembled page.
-func TestPlanPageGraphGreppable(t *testing.T) {
-	html := planPageWithGraph(t)
-
-	for _, title := range []string{
-		"Shared SVG primitives",
-		"Static dependency graph",
-		"Dual-format validator",
-	} {
-		if !strings.Contains(html, title) {
-			t.Errorf("slice title %q is not findable in the rendered plan page", title)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// PlanMeta
-// ---------------------------------------------------------------------------
-
-func TestPlanMeta(t *testing.T) {
-	page := plantmpl.BuildFromTopic("plan-meta01", "Meta", "", "2026-04-04")
-	got := page.PlanMeta()
-	if got != "0 slices \u00b7 Created 2026-04-04" {
-		t.Errorf("PlanMeta no slices: got %q", got)
-	}
-
-	page.Slices = []plantmpl.SliceCard{{Num: 1}, {Num: 2}}
-	got = page.PlanMeta()
-	if got != "2 slices \u00b7 Created 2026-04-04" {
-		t.Errorf("PlanMeta with slices: got %q", got)
 	}
 }

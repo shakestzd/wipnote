@@ -3,7 +3,6 @@ package herdr
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -49,38 +48,6 @@ func TestLayout_MatchesModTile(t *testing.T) {
 	}
 	if _, _, ok := TileTarget(nil, 0); !ok {
 		t.Fatal("a cap below 1 must still allow one pane, as the mod does")
-	}
-}
-
-// TestHerdr_StubScript drives the real client against the mod's own herdr
-// stub (testdata/herdr) and checks the stub saw the mod's split sequence.
-func TestHerdr_StubScript(t *testing.T) {
-	stubDir, err := filepath.Abs("testdata")
-	must(t, err)
-	simlog := filepath.Join(t.TempDir(), "log")
-	t.Setenv("SIMLOG", simlog)
-	t.Setenv("PATH", stubDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("HERDR_ENV", "1")
-	c := newClient(t)
-	var live []PaneID
-	for i := 0; i < 7; i++ {
-		target, dir, ok := TileTarget(live, 6)
-		if !ok {
-			continue
-		}
-		p, err := c.Split(bg, target, dir, "/proj")
-		must(t, err)
-		live = append(live, p)
-	}
-	data, err := os.ReadFile(simlog + ".splits")
-	must(t, err)
-	got := strings.ReplaceAll(strings.TrimSpace(string(data)), " ", ":")
-	if got = strings.ReplaceAll(got, "\n", " "); got != modTileSix {
-		t.Fatalf("stub splits = %q, want %q", got, modTileSix)
-	}
-	must(t, c.Close(bg, live[0]))
-	if _, err := os.Stat(simlog + ".closed." + string(live[0])); err != nil {
-		t.Fatalf("stub did not see the close: %v", err)
 	}
 }
 

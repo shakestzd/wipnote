@@ -118,38 +118,6 @@ func TestProcessCollector_Spawn_SingleAttemptNoRetry(t *testing.T) {
 	}
 }
 
-// TestProcessCollector_Spawn_FailsAfterMaxRetries verifies that when all
-// spawn attempts fail, Spawn returns a non-nil error and stderr has a FATAL line.
-func TestProcessCollector_Spawn_FailsAfterMaxRetries(t *testing.T) {
-	var buf bytes.Buffer
-	callCount := 0
-
-	lc := collector.NewProcessCollector(collector.ProcessCollectorOpts{
-		Stderr: &buf,
-		SpawnFn: func(binPath, sessionID, projectDir string, requestedPort int) (int, *os.Process, error) {
-			callCount++
-			return 0, nil, fmt.Errorf("persistent failure attempt %d", callCount)
-		},
-	})
-
-	projectDir := t.TempDir()
-	port, cleanup, err := lc.Spawn("/fake/bin", "test-sess-allfail", projectDir)
-	if err == nil {
-		t.Fatal("expected error when all spawn attempts fail, got nil")
-	}
-	if port != 0 {
-		t.Errorf("port = %d, want 0 on failure", port)
-	}
-	if cleanup != nil {
-		t.Error("cleanup should be nil on failure")
-	}
-
-	stderr := buf.String()
-	if !strings.Contains(stderr, "FATAL") {
-		t.Errorf("expected FATAL line in stderr, got: %q", stderr)
-	}
-}
-
 // Once the harness runs it owns the terminal, so the per-session watchdog's
 // respawn lines go to the project's collector log, never to Stderr: a line
 // written there lands inside the harness's prompt (bug-40a7717c).

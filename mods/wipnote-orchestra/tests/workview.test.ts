@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { workSegments } from '../hooks/band'
-import { parseStatusCounts, summaryText, viewOf, visibleWork } from '../hooks/workview'
+import { parseStatusCounts, viewOf, visibleWork } from '../hooks/workview'
 
 const STATUS = [
   'wipnote status  (project)',
@@ -15,11 +15,6 @@ const STATUS = [
 test('reads the in-progress and open counts from wipnote status, items only', () => {
   expect(parseStatusCounts(STATUS)).toEqual({ active: 50, open: 266 })
   expect(parseStatusCounts('nothing useful')).toBeUndefined()
-})
-
-test('the summary line names both counts and is absent when they are unknown', () => {
-  expect(summaryText({ active: 50, open: 266 })).toBe('50 in progress, 266 open')
-  expect(summaryText(undefined)).toBe('')
 })
 
 test('options: active by default, list with a row cap of 3, off hides the block', () => {

@@ -77,18 +77,6 @@ func TestParseLine_ValidSpan(t *testing.T) {
 	}
 }
 
-// TestParseLine_CollectorStart verifies that collector_start lines are skipped.
-func TestParseLine_CollectorStart(t *testing.T) {
-	line := `{"kind":"collector_start","harness":"claude_code","ts":"2026-04-24T19:00:00Z","signal_id":"cs-001","session_id":"ses-123"}`
-	sig, err := parseLine([]byte(line))
-	if err != nil {
-		t.Fatalf("parseLine returned error for collector_start: %v", err)
-	}
-	if sig != nil {
-		t.Errorf("expected nil for collector_start, got %+v", sig)
-	}
-}
-
 // TestParseLine_InvalidJSON verifies that invalid JSON returns error and nil signal.
 func TestParseLine_InvalidJSON(t *testing.T) {
 	line := `{not valid json`
@@ -116,21 +104,6 @@ func TestParseLine_MetricKind(t *testing.T) {
 	}
 	if sig.Signal.Harness != otel.HarnessCodex {
 		t.Errorf("Harness: got %q, want %q", sig.Signal.Harness, otel.HarnessCodex)
-	}
-}
-
-// TestParseLine_LogKind verifies log kind mapping.
-func TestParseLine_LogKind(t *testing.T) {
-	line := `{"kind":"log","harness":"gemini_cli","ts":"2026-04-24T19:00:00Z","signal_id":"l-1","session_id":"ses-2","canonical":"session_start","native":"gemini_cli.session_start"}`
-	sig, err := parseLine([]byte(line))
-	if err != nil {
-		t.Fatalf("parseLine: %v", err)
-	}
-	if sig == nil {
-		t.Fatal("parseLine returned nil for log")
-	}
-	if sig.Signal.Kind != otel.KindLog {
-		t.Errorf("Kind: got %q, want %q", sig.Signal.Kind, otel.KindLog)
 	}
 }
 

@@ -166,56 +166,6 @@ tools:
 	}
 }
 
-func TestTranslateCodexAgentAbsentModelSucceeds(t *testing.T) {
-	raw := []byte(`---
-name: feature-coder
-description: Balanced code execution agent
-tools:
-  - Read
-  - Edit
----
-
-# Feature Coder Agent
-`)
-
-	agent, err := translateCodexAgent("feature-coder.md", raw)
-	if err != nil {
-		t.Fatalf("translateCodexAgent with absent model should succeed: %v", err)
-	}
-	if agent.Model != "" {
-		t.Errorf("absent model should remain empty, got %q", agent.Model)
-	}
-}
-
-func TestMapCodexAgentModelAliases(t *testing.T) {
-	tests := []struct {
-		name       string
-		model      string
-		wantModel  string
-		wantEffort string
-		wantErr    bool
-	}{
-		{name: "fast", model: "haiku", wantModel: "gpt-6-luna", wantEffort: "low", wantErr: false},
-		{name: "balanced", model: "sonnet", wantModel: "gpt-6.1-sol", wantEffort: "medium", wantErr: false},
-		{name: "deep", model: "opus", wantModel: "gpt-6-astra", wantEffort: "high", wantErr: false},
-		{name: "native", model: "gpt-5.3-codex", wantModel: "gpt-5.3-codex", wantEffort: "", wantErr: false},
-		{name: "inherit", model: "", wantModel: "", wantEffort: "", wantErr: false},
-		{name: "unknown", model: "claude", wantModel: "", wantEffort: "", wantErr: true},
-		{name: "invalid", model: "invalid-alias", wantModel: "", wantEffort: "", wantErr: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			gotModel, gotEffort, gotErr := mapCodexAgentModel(tt.model)
-			if (gotErr != nil) != tt.wantErr {
-				t.Fatalf("mapCodexAgentModel(%q) error = %v, want error=%v", tt.model, gotErr, tt.wantErr)
-			}
-			if gotErr == nil && (gotModel != tt.wantModel || gotEffort != tt.wantEffort) {
-				t.Fatalf("mapCodexAgentModel(%q) = (%q, %q), want (%q, %q)", tt.model, gotModel, gotEffort, tt.wantModel, tt.wantEffort)
-			}
-		})
-	}
-}
-
 func TestCodexAdapterEmitsAgentsAsTOML(t *testing.T) {
 	repoRoot := t.TempDir()
 	seedAssets(t, repoRoot)

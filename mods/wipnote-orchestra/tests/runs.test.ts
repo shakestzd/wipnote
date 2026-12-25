@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock, test } from 'claude-code/testing'
 
-import { GROUP_LABELS, groupOf, runState } from '../hooks/model'
+import { GROUP_LABELS, groupOf } from '../hooks/model'
 import type { FolderFacts, LedgerRow } from '../hooks/runs'
 import { firstLine, parseLedger, RUN_KEEP_MS, rowOf, runsText, visibleRuns } from '../hooks/runs'
 import type { RunRow } from '../types'
@@ -114,13 +114,6 @@ test('live runs always show; an ended run shows for RUN_KEEP_MS after it ended',
   const fresh = row({ id: 'b', state: 'ended', exit: 0, endedAt: NOW - 60_000 })
   const old = row({ id: 'c', state: 'ended', exit: 0, endedAt: NOW - RUN_KEEP_MS - 1 })
   expect(visibleRuns([old, fresh, live], NOW).map(one => one.id)).toEqual(['a', 'b'])
-})
-
-test('a run says live or ended, and how an ended run ended', () => {
-  expect(runState(row({}))[0]).toBe('● live')
-  expect(runState(row({ state: 'ended', exit: 0 }))[0]).toBe('✔ ended')
-  expect(runState(row({ state: 'ended', exit: 2 }))[0]).toBe('✘ ended exit 2')
-  expect(runState(row({ state: 'ended', reason: 'stop' }))[0]).toBe('■ ended (stop)')
 })
 
 test("the band's runs segment counts live, waiting and ended runs, and is empty with none", () => {

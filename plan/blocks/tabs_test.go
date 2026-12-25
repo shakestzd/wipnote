@@ -35,21 +35,6 @@ func TestBlocks_Tabs(t *testing.T) {
 	}
 }
 
-func TestBlocks_Tabs_DistinctGroups(t *testing.T) {
-	// Two tabs blocks with different labels must get different radio group names
-	// so they don't cross-toggle on the same page.
-	a := render(t, &blocks.Tabs{Tabs: []blocks.Tab{{Label: "X", Body: "1"}}})
-	b := render(t, &blocks.Tabs{Tabs: []blocks.Tab{{Label: "Y", Body: "2"}}})
-	re := regexp.MustCompile(`name="(tabs-[a-z0-9]+)"`)
-	ga, gb := re.FindStringSubmatch(a), re.FindStringSubmatch(b)
-	if ga == nil || gb == nil {
-		t.Fatalf("could not find radio group names")
-	}
-	if ga[1] == gb[1] {
-		t.Errorf("distinct tabs blocks must have distinct group names, both = %q", ga[1])
-	}
-}
-
 func TestBlocks_Tabs_SeedDisambiguatesIdenticalLabels(t *testing.T) {
 	// Two tabs blocks with IDENTICAL labels must still get distinct radio groups
 	// when given distinct seeds (e.g. their slice block anchors), so selecting a

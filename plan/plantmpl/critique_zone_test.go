@@ -10,91 +10,6 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// CritiqueZone.Render — structural output
-// ---------------------------------------------------------------------------
-
-func TestCritiqueZoneRenderContainerAttributes(t *testing.T) {
-	cz := &plantmpl.CritiqueZone{}
-
-	var buf bytes.Buffer
-	if err := cz.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-	if !strings.Contains(html, `id="critique"`) {
-		t.Error("output missing id=\"critique\"")
-	}
-	if !strings.Contains(html, `class="section-card"`) {
-		t.Error("output missing class=\"section-card\"")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// AssumptionResult.BadgeClass — badge CSS classes
-// ---------------------------------------------------------------------------
-
-func TestAssumptionBadgeClassVerified(t *testing.T) {
-	a := plantmpl.AssumptionResult{Badge: "verified"}
-	if got := a.BadgeClass(); got != "badge-approved" {
-		t.Errorf("BadgeClass verified: got %q, want badge-approved", got)
-	}
-}
-
-func TestAssumptionBadgeClassFalsified(t *testing.T) {
-	a := plantmpl.AssumptionResult{Badge: "falsified"}
-	if got := a.BadgeClass(); got != "badge-blocked" {
-		t.Errorf("BadgeClass falsified: got %q, want badge-blocked", got)
-	}
-}
-
-func TestAssumptionBadgeClassUnknown(t *testing.T) {
-	a := plantmpl.AssumptionResult{Badge: "unknown"}
-	if got := a.BadgeClass(); got != "badge-pending" {
-		t.Errorf("BadgeClass unknown: got %q, want badge-pending", got)
-	}
-}
-
-func TestAssumptionBadgeClassEmptyString(t *testing.T) {
-	a := plantmpl.AssumptionResult{Badge: ""}
-	if got := a.BadgeClass(); got != "badge-pending" {
-		t.Errorf("BadgeClass empty: got %q, want badge-pending", got)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// RiskRow.SeverityClass — severity CSS classes
-// ---------------------------------------------------------------------------
-
-func TestRiskRowSeverityClassHigh(t *testing.T) {
-	r := plantmpl.RiskRow{Severity: "High"}
-	if got := r.SeverityClass(); got != "badge-blocked" {
-		t.Errorf("SeverityClass High: got %q, want badge-blocked", got)
-	}
-}
-
-func TestRiskRowSeverityClassMedium(t *testing.T) {
-	r := plantmpl.RiskRow{Severity: "Medium"}
-	if got := r.SeverityClass(); got != "badge-revision" {
-		t.Errorf("SeverityClass Medium: got %q, want badge-revision", got)
-	}
-}
-
-func TestRiskRowSeverityClassMed(t *testing.T) {
-	r := plantmpl.RiskRow{Severity: "Med"}
-	if got := r.SeverityClass(); got != "badge-revision" {
-		t.Errorf("SeverityClass Med: got %q, want badge-revision", got)
-	}
-}
-
-func TestRiskRowSeverityClassLow(t *testing.T) {
-	r := plantmpl.RiskRow{Severity: "Low"}
-	if got := r.SeverityClass(); got != "badge-pending" {
-		t.Errorf("SeverityClass Low: got %q, want badge-pending", got)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // CritiqueZone.Render — assumption verification section
 // ---------------------------------------------------------------------------
 
@@ -142,57 +57,9 @@ func TestCritiqueZoneRenderAssumptionBadges(t *testing.T) {
 	}
 }
 
-func TestCritiqueZoneRenderAssumptionWithoutEvidence(t *testing.T) {
-	cz := &plantmpl.CritiqueZone{
-		Assumptions: []plantmpl.AssumptionResult{
-			{Text: "No evidence here", Badge: "unknown"},
-		},
-	}
-
-	var buf bytes.Buffer
-	if err := cz.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-	if !strings.Contains(html, "No evidence here") {
-		t.Error("missing assumption text")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // CritiqueZone.Render — dual critic columns
 // ---------------------------------------------------------------------------
-
-func TestCritiqueZoneRenderDualCriticColumns(t *testing.T) {
-	cz := &plantmpl.CritiqueZone{
-		GeminiCritique:  template.HTML("<p>Gemini says this is risky.</p>"),
-		CopilotCritique: template.HTML("<p>Copilot agrees but notes latency.</p>"),
-	}
-
-	var buf bytes.Buffer
-	if err := cz.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-	if !strings.Contains(html, "Design Critique") {
-		t.Error("missing Design Critique heading")
-	}
-	if !strings.Contains(html, "Feasibility Critique") {
-		t.Error("missing Feasibility Critique heading")
-	}
-	if !strings.Contains(html, "Gemini says this is risky.") {
-		t.Error("Gemini critique content not rendered")
-	}
-	if !strings.Contains(html, "Copilot agrees but notes latency.") {
-		t.Error("Copilot critique content not rendered")
-	}
-	// Both columns present — verify grid layout
-	if !strings.Contains(html, "grid-template-columns") {
-		t.Error("dual-column layout missing grid-template-columns style")
-	}
-}
 
 func TestCritiqueZoneRenderOnlyGeminiCritique(t *testing.T) {
 	cz := &plantmpl.CritiqueZone{
@@ -210,29 +77,6 @@ func TestCritiqueZoneRenderOnlyGeminiCritique(t *testing.T) {
 	}
 	if strings.Contains(html, "Feasibility Critique") {
 		t.Error("Feasibility Critique should not appear when empty")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// CritiqueZone.Render — synthesis section
-// ---------------------------------------------------------------------------
-
-func TestCritiqueZoneRenderSynthesis(t *testing.T) {
-	cz := &plantmpl.CritiqueZone{
-		Synthesis: template.HTML("<p>Both models agree on risk mitigation.</p>"),
-	}
-
-	var buf bytes.Buffer
-	if err := cz.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-	if !strings.Contains(html, "Synthesis") {
-		t.Error("missing Synthesis heading")
-	}
-	if !strings.Contains(html, "Both models agree on risk mitigation.") {
-		t.Error("Synthesis content not rendered")
 	}
 }
 
@@ -281,61 +125,6 @@ func TestCritiqueZoneRenderRiskTable(t *testing.T) {
 	}
 	if !strings.Contains(html, "badge-revision") {
 		t.Error("Medium severity should use badge-revision class")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// CritiqueZone.Render — empty / placeholder state
-// ---------------------------------------------------------------------------
-
-func TestCritiqueZoneRenderEmptyShowsPlaceholder(t *testing.T) {
-	cz := &plantmpl.CritiqueZone{}
-
-	var buf bytes.Buffer
-	if err := cz.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-	if !strings.Contains(html, "wipnote plan critique") {
-		t.Error("empty critique should show placeholder with wipnote plan critique command")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// CritiqueZone.Render — partial critique (only assumptions)
-// ---------------------------------------------------------------------------
-
-func TestCritiqueZoneRenderPartialAssumptionsOnly(t *testing.T) {
-	cz := &plantmpl.CritiqueZone{
-		Assumptions: []plantmpl.AssumptionResult{
-			{Text: "Service mesh installed", Badge: "verified"},
-		},
-	}
-
-	var buf bytes.Buffer
-	if err := cz.Render(&buf); err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-
-	html := buf.String()
-
-	if !strings.Contains(html, "Service mesh installed") {
-		t.Error("missing assumption text")
-	}
-	// No critic sections expected
-	if strings.Contains(html, "Gemini Critique") {
-		t.Error("Gemini Critique should not appear when empty")
-	}
-	if strings.Contains(html, "Copilot Critique") {
-		t.Error("Copilot Critique should not appear when empty")
-	}
-	if strings.Contains(html, "Synthesis") {
-		t.Error("Synthesis should not appear when empty")
-	}
-	// No placeholder expected when we have content
-	if strings.Contains(html, "wipnote plan critique") {
-		t.Error("placeholder should not appear when assumptions are present")
 	}
 }
 

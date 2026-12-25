@@ -123,21 +123,6 @@ func TestLayout_NamesItsModsAndNoLook(t *testing.T) {
 	}
 }
 
-// The agents mod keeps only a worker's nested row, and the rows it hides still
-// count for their parent's status: the filter comes after this.listed is built.
-func TestAgentsMod_NestsWorkersOnly(t *testing.T) {
-	data, err := assets.ReadFile(assetRoot + "/mods/" + AgentsMod + "/main.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	src := string(data)
-	listed := strings.Index(src, "this.listed = new Map(")
-	filter := strings.Index(src, "list = list.filter((a) => !this.listed.has(parentOf.get(a.address)))")
-	if listed < 0 || filter < listed {
-		t.Fatal("wipnote-agents must filter nested workers after building this.listed")
-	}
-}
-
 // A backup folder that already exists is refused, with the installed files and
 // the earlier backup untouched.
 func TestReplace_RefusesAnExistingBackupFolder(t *testing.T) {

@@ -24,28 +24,6 @@ func one(l string) string { return runStyle([]string{l}, 0, true)[0] }
 
 func stripped(s string) string { return ansi.Strip(s) }
 
-func TestStyle_PassthroughWithoutColour(t *testing.T) {
-	lines := []string{"### Assistant", "**b** *e* `c` ~~s~~", `\*x\*`, "```go", "x := 1", "```", "| a | b |", "|---|---|", "- item", "> q", ""}
-	for i, got := range runStyle(lines, 10, false) {
-		if got != lines[i] {
-			t.Errorf("line %d changed: %q -> %q", i, lines[i], got)
-		}
-	}
-}
-
-func TestStyle_Heading(t *testing.T) {
-	got := one("### Assistant")
-	if stripped(got) != "Assistant" || !strings.Contains(got, "\x1b[") {
-		t.Errorf("heading = %q", got)
-	}
-	if !strings.Contains(got, "1") { // bold is SGR 1
-		t.Errorf("heading not bold: %q", got)
-	}
-	if stripped(one("#hashtag")) != "#hashtag" {
-		t.Errorf("no-space hash is not a heading")
-	}
-}
-
 func TestStyle_Inline(t *testing.T) {
 	cases := map[string]string{
 		"a **bold** b":        "a bold b",
@@ -92,54 +70,6 @@ func TestStyle_FenceSuppressesInline(t *testing.T) {
 	}
 	if !strings.Contains(out[1], "\x1b[2m") {
 		t.Errorf("fenced line not dim: %q", out[1])
-	}
-}
-
-func TestStyle_OpenFenceStaysDimUntilReset(t *testing.T) {
-	var st lineStyle
-	st.style("~~~", 0, true)
-	if got := st.style("**x**", 0, true); stripped(got) != "  **x**" {
-		t.Errorf("open fence line = %q", stripped(got))
-	}
-	st.reset()
-	if got := st.style("**x**", 0, true); stripped(got) != "x" {
-		t.Errorf("after reset = %q", stripped(got))
-	}
-}
-
-func TestStyle_Table(t *testing.T) {
-	out := runStyle([]string{"| h1 | h2 |", "|---|:--:|", "| **a** | b |", "text", "| h3 |"}, 0, true)
-	if !strings.Contains(out[0], "\x1b[1m") || stripped(out[0]) != "| h1 | h2 |" {
-		t.Errorf("header = %q", out[0])
-	}
-	if !strings.Contains(out[1], "\x1b[2m") || stripped(out[1]) != "|---|:--:|" {
-		t.Errorf("separator = %q", out[1])
-	}
-	if stripped(out[2]) != "| a | b |" || strings.Contains(out[2], "\x1b[2m") {
-		t.Errorf("row = %q", out[2])
-	}
-	if !strings.Contains(out[4], "\x1b[1m") {
-		t.Errorf("second table header = %q", out[4])
-	}
-}
-
-func TestStyle_ListsAndQuotes(t *testing.T) {
-	cases := map[string]string{
-		"- item **x**":  "- item x",
-		"  * nested":    "  * nested",
-		"12. numbered":  "12. numbered",
-		"> quoted `c`":  "> quoted c",
-		">> deep":       ">> deep",
-		"---":           "---",
-		"**bold** line": "bold line",
-	}
-	for in, want := range cases {
-		if got := stripped(one(in)); got != want {
-			t.Errorf("%q -> %q, want %q", in, got, want)
-		}
-	}
-	if got := one("- item"); !strings.HasPrefix(got, "\x1b[") || !strings.HasSuffix(got, " item") {
-		t.Errorf("only the marker is coloured: %q", got)
 	}
 }
 

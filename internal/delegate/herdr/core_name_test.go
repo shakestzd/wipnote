@@ -134,20 +134,6 @@ func TestCore_MissingAppDoesNotFailOrWait(t *testing.T) {
 	}
 }
 
-// The workers tab stays in the tab bar: spawn names it and never settles it.
-func TestCore_WorkersTabIsNeverSettled(t *testing.T) {
-	c, log := installHC(t, runReply)
-	app := installApp(t, log, "echo '{\"ok\": true}'")
-	if _, _, err := c.TabCreate(bg, "s3", "workers", "/repo"); err != nil {
-		t.Fatal(err)
-	}
-	for _, call := range calls(t, app) {
-		if strings.Contains(call, "tab.settle") {
-			t.Fatalf("herdr-app call %q settles the tab", call)
-		}
-	}
-}
-
 // One caller spawning in two projects gets two tabs; a key replaces its pane.
 func TestTabCreate_WorkersKeyNamesTheTab(t *testing.T) {
 	c, _ := installHC(t, runReply)

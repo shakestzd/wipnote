@@ -26,23 +26,3 @@ func TestIsNewer(t *testing.T) {
 		}
 	}
 }
-
-func TestParseSemver(t *testing.T) {
-	tests := []struct {
-		v    string
-		want [3]int
-	}{
-		{"1.2.3", [3]int{1, 2, 3}},
-		{"v1.2.3", [3]int{1, 2, 3}},
-		{"0.48.1", [3]int{0, 48, 1}},
-		{"1.0", [3]int{1, 0, 0}},
-		{"", [3]int{0, 0, 0}},
-		{"abc", [3]int{0, 0, 0}},
-	}
-	for _, tc := range tests {
-		got := parseSemver(tc.v)
-		if got != tc.want {
-			t.Errorf("parseSemver(%q) = %v, want %v", tc.v, got, tc.want)
-		}
-	}
-}

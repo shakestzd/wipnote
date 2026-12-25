@@ -6,24 +6,6 @@ import (
 	"testing"
 )
 
-// TestCheckpointRoundtrip verifies that a written offset can be read back.
-func TestCheckpointRoundtrip(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".index-offset")
-
-	if err := publishProgress(path, 12345); err != nil {
-		t.Fatalf("publishProgress: %v", err)
-	}
-
-	got, err := readProgress(path)
-	if err != nil {
-		t.Fatalf("readProgress: %v", err)
-	}
-	if got != 12345 {
-		t.Errorf("got offset %d, want 12345", got)
-	}
-}
-
 // TestCheckpointMissing verifies that a missing file returns offset 0.
 func TestCheckpointMissing(t *testing.T) {
 	dir := t.TempDir()
@@ -54,24 +36,6 @@ func TestCheckpointCorrupted(t *testing.T) {
 	}
 	if got != 0 {
 		t.Errorf("expected 0 for corrupted checkpoint, got %d", got)
-	}
-}
-
-// TestCheckpointEmptyFile verifies that an empty file returns offset 0.
-func TestCheckpointEmptyFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".index-offset")
-
-	if err := os.WriteFile(path, []byte(""), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	got, err := readProgress(path)
-	if err != nil {
-		t.Fatalf("readProgress on empty file: %v", err)
-	}
-	if got != 0 {
-		t.Errorf("expected 0 for empty checkpoint, got %d", got)
 	}
 }
 

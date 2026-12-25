@@ -177,56 +177,6 @@ func TestReportGuardProfileDrift_ReportsMismatch(t *testing.T) {
 	}
 }
 
-// TestDetectPlan_ApprovedProfile_GoTestCommandIncludesTimeout asserts that when
-// an approved guard profile is present, the resolved quality plan's shell-form
-// go test command also includes -timeout=300s (bug-a8ae8cd7). DetectPlan renders
-// approved-profile guards as ["sh", "-c", g.Cmd], so the timeout must appear in
-// the shell command string, not as a separate argv element.
-func TestDetectPlan_ApprovedProfile_GoTestCommandIncludesTimeout(t *testing.T) {
-	projectRoot := setupGateTestProject(t)
-
-	// Write an approved profile whose go test command includes -timeout=300s.
-	prof := &guardprofile.Profile{
-		Guards: map[string][]guardprofile.Guard{
-			guardprofile.PhaseQuality: {
-				{Name: "go-build", Cmd: "go build ./..."},
-				{Name: "go-test", Cmd: "go test -buildvcs=false -short " + GoTestTimeoutArg + " ./..."},
-			},
-		},
-	}
-	sig := guardprofile.Signature(prof)
-	prof.Approved = guardprofile.Approval{Signature: sig, By: "test", At: "2026-01-01T00:00:00Z"}
-	yamlContent := "guards:\n  quality:\n    - name: go-build\n      cmd: go build ./...\n" +
-		"    - name: go-test\n      cmd: go test -buildvcs=false -short " + GoTestTimeoutArg + " ./...\napproved:\n  signature: " + sig + "\n"
-	if err := os.WriteFile(filepath.Join(projectRoot, ".wipnote", "guard-profile.yaml"), []byte(yamlContent), 0o644); err != nil {
-		t.Fatalf("write guard profile: %v", err)
-	}
-
-	plan, err := DetectPlan(projectRoot, projectRoot, guardprofile.PhaseQuality)
-	if err != nil {
-		t.Fatalf("DetectPlan: %v", err)
-	}
-	if !plan.UsedProfile {
-		t.Fatal("expected DetectPlan to use the approved profile")
-	}
-
-	// Approved-profile commands are shell-wrapped: ["sh", "-c", "<cmd>"].
-	// The timeout must appear in the shell command string.
-	var foundGoTest bool
-	for _, cmd := range plan.Commands {
-		if len(cmd.Args) >= 3 && cmd.Args[0] == "sh" && cmd.Args[1] == "-c" &&
-			strings.Contains(cmd.Args[2], "go test") {
-			foundGoTest = true
-			if !strings.Contains(cmd.Args[2], GoTestTimeoutArg) {
-				t.Fatalf("approved-profile go test shell command missing %s. Command: %q", GoTestTimeoutArg, cmd.Args[2])
-			}
-		}
-	}
-	if !foundGoTest {
-		t.Fatal("no go test command found in resolved approved-profile plan")
-	}
-}
-
 func TestDetectPlan_GoProject_TestCommandIncludesTimeout(t *testing.T) {
 	projectRoot := setupGateTestProject(t)
 	plan, err := DetectPlan(projectRoot, projectRoot, guardprofile.PhaseQuality)

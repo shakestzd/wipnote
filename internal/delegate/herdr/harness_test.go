@@ -37,9 +37,6 @@ type fakeRun struct {
 	t      *testing.T
 	script string
 	log    string
-	// allowUnscripted is set by the one test that makes an unscripted call
-	// on purpose.
-	allowUnscripted bool
 }
 
 // installFake copies testdata/scripts/<name>.json into a temp dir, links the
@@ -95,9 +92,6 @@ func (f *fakeRun) argvs() []string {
 }
 
 func (f *fakeRun) failOnUnscripted() {
-	if f.allowUnscripted {
-		return
-	}
 	for _, c := range f.calls() {
 		if c.Unscripted {
 			f.t.Errorf("unscripted herdr call: %s", strings.Join(c.Argv, " "))

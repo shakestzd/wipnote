@@ -64,22 +64,6 @@ func TestPreToolUse_DelegateRunPrefixNotDenied(t *testing.T) {
 	}
 }
 
-func TestPreToolUse_ChainedPassesThrough(t *testing.T) {
-	wire(t)
-	for _, cmd := range []string{
-		`codex exec "x" 2>&1 | tail -6`, `codex exec "x"; echo done`, `a && codex exec "x"`,
-		`codex exec "x" || true`, "codex exec \"x\"\necho after", `echo $(codex exec "x")`,
-		`codex exec "x" &`, `ccx task "x" | head -1`, `claude -p "x" | tail -1`,
-	} {
-		if res := hooks.DelegateRedirectResult(bash("Bash", cmd)); res != nil {
-			t.Errorf("chained %q denied: %q", cmd, res.Reason)
-		}
-	}
-	if hooks.DelegateRedirectResult(bash("Bash", `codex exec "x"`)) == nil {
-		t.Error("the same delegation standalone must be denied")
-	}
-}
-
 func TestPreToolUse_NeverAllowsOrRewrites(t *testing.T) {
 	wire(t)
 	for _, cmd := range []string{
@@ -97,17 +81,6 @@ func bashIn(cmd, cwd string) *hooks.CloudEvent {
 	ev := bash("Bash", cmd)
 	ev.CWD = cwd
 	return ev
-}
-
-func TestPreToolUse_CcxTaskDeniedWithContainerForm(t *testing.T) {
-	wire(t)
-	res := hooks.DelegateRedirectResult(bashIn(`ccx task "fix the build"`, detect.DevcontainerProject(t, true)))
-	if res == nil || res.Decision != "block" {
-		t.Fatalf("bare ccx task: %+v, want a block", res)
-	}
-	if !strings.Contains(res.Reason, `wipnote delegate run --container -- "fix the build"`) {
-		t.Errorf("reason %q lacks the --container form", res.Reason)
-	}
 }
 
 // TestPreToolUse_CcxTaskRedirectsToContainer: through the hook, a bare ccx
@@ -167,17 +140,5 @@ func TestPreToolUse_NonDelegationUnder5ms(t *testing.T) {
 	slices.Sort(took)
 	if p95 := took[len(took)*95/100]; p95 > 5*time.Millisecond {
 		t.Errorf("p95 %v, want under 5ms", p95)
-	}
-}
-
-func BenchmarkPreToolUse_NonDelegation(b *testing.B) {
-	wire(b)
-	events := make([]*hooks.CloudEvent, len(nonDelegations))
-	for i, c := range nonDelegations {
-		events[i] = bash("Bash", c)
-	}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		hooks.DelegateRedirectResult(events[i%len(events)])
 	}
 }

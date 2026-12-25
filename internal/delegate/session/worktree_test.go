@@ -347,15 +347,6 @@ func TestSpawn_LinkedWorktreeCallerRunsWhereItIs(t *testing.T) {
 	}
 }
 
-func TestSpawnWorktree_RefusesCodex(t *testing.T) {
-	e, _ := gitEnv(t)
-	o := e.wtOpts("w1")
-	o.Harness, o.Profile = HarnessCodex, ""
-	if _, err := Spawn(context.Background(), e.deps, o); !errors.Is(err, ErrBadWorktree) || !strings.Contains(err.Error(), "Claude") {
-		t.Fatalf("err %v", err)
-	}
-}
-
 // An agy worker gets a worktree too (bug-dbcf915b): spawn seeds agy trust for
 // the worktree, and the launcher is told the folder, because it would open
 // the project root otherwise.

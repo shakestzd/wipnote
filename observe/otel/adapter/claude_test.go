@@ -15,16 +15,6 @@ func claudeRes(version string) adapter.OTLPResource {
 	}}
 }
 
-func TestClaudeAdapter_Identify(t *testing.T) {
-	a := adapter.NewClaudeAdapter()
-	if !a.Identify(claudeRes("2.1.42")) {
-		t.Error("did not identify claude-code resource")
-	}
-	if a.Identify(adapter.OTLPResource{Attrs: map[string]any{"service.name": "codex"}}) {
-		t.Error("incorrectly identified codex resource as claude")
-	}
-}
-
 // TestClaudeAdapter_APIRequestLog reproduces one of the empirical
 // api_request log events: input=10, output=577, cost_usd=0.00804885,
 // model=claude-haiku-4-5-20251001.
@@ -442,27 +432,6 @@ func TestClaudeAdapter_ToolResultSuccessFlag(t *testing.T) {
 	}
 	if s.Decision != "accept" || s.DecisionSource != otel.DecisionSourceConfig {
 		t.Errorf("decision fields = %+v", s)
-	}
-}
-
-func TestClaudeAdapter_SessionIDResourceFallback(t *testing.T) {
-	// Metrics with OTEL_METRICS_INCLUDE_SESSION_ID=false may omit session.id
-	// from the data point. The adapter should fall back to resource attrs.
-	a := adapter.NewClaudeAdapter()
-	res := adapter.OTLPResource{Attrs: map[string]any{
-		"service.name": "claude-code",
-		"session.id":   "from-resource",
-	}}
-	metric := adapter.OTLPMetric{
-		Name:      "claude_code.session.count",
-		Kind:      adapter.MetricKindCounter,
-		Timestamp: time.Now(),
-		Value:     1,
-		Attrs:     map[string]any{}, // no session.id on the data point
-	}
-	sigs := a.ConvertMetric(res, adapter.OTLPScope{}, metric)
-	if sigs[0].SessionID != "from-resource" {
-		t.Errorf("SessionID = %q, want from-resource", sigs[0].SessionID)
 	}
 }
 

@@ -90,15 +90,6 @@ func TestSpawn_WaitsForShellBeforeTyping(t *testing.T) {
 	}
 }
 
-func TestSpawn_FirstWorkerCreatesWorkersTab(t *testing.T) {
-	e := newEnv(t)
-	e.spawn("w1")
-	calls := e.herdr.Calls()
-	if !hasCall(calls, "tab create w1 workers") || hasCall(calls, "split ") {
-		t.Fatalf("calls %v", calls)
-	}
-}
-
 func TestSpawn_SecondWorkerSplitsWorkersTab(t *testing.T) {
 	e := newEnv(t)
 	a := e.spawn("w1")

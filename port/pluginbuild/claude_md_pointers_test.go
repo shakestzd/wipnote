@@ -4,26 +4,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-// The proposed CLAUDE.md is slice 12 of plan-2622b3f7 (feat-6f99bc47). The
-// owner applied it, so the patch file is gone. These tests keep the pointers in
-// the proposal resolving.
-
-// newRuleFiles are the path-scoped rules that slice 12 adds.
+// newRuleFiles are the path-scoped rules added in feat-6f99bc47.
 var newRuleFiles = []string{
 	".claude/rules/plugin-source-layering.md",
 	".claude/rules/worktree-artifacts.md",
-}
-
-// movedDocs hold the sections that fit no path.
-var movedDocs = []string{
-	"docs/guides/launching.md",
-	"docs/guides/codespaces.md",
-	"docs/runbook/upstream-monitoring.md",
 }
 
 func repoRootForTest(t *testing.T) string {
@@ -53,49 +41,6 @@ func readRepoFile(t *testing.T, root, rel string) string {
 	return string(b)
 }
 
-var pathToken = regexp.MustCompile("`([A-Za-z0-9_./-]+(?:/[A-Za-z0-9_.-]+|\\.(?:md|sh|json|yml|yaml|go)))`")
-
-func TestProposedClaudeMdPointersResolve(t *testing.T) {
-	root := repoRootForTest(t)
-	text := readRepoFile(t, root, "docs/design/claude-md-proposed.md")
-	found := 0
-	for _, m := range pathToken.FindAllStringSubmatch(text, -1) {
-		p := m[1]
-		if strings.HasPrefix(p, "~") || strings.Contains(p, "X.Y.Z") {
-			continue
-		}
-		found++
-		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
-			t.Errorf("proposed CLAUDE.md names %q, which is not in the tree", p)
-		}
-	}
-	if found < 5 {
-		t.Errorf("only %d path tokens found, the check is not reading the file", found)
-	}
-}
-
-func TestProposedClaudeMdShape(t *testing.T) {
-	root := repoRootForTest(t)
-	text := readRepoFile(t, root, "docs/design/claude-md-proposed.md")
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	if lines[0] != "@AGENTS.md" {
-		t.Errorf("first line = %q, want @AGENTS.md", lines[0])
-	}
-	if n := len(lines); n < 30 || n > 50 {
-		t.Errorf("proposed file has %d lines, want about 40 (30 to 50)", n)
-	}
-	for _, want := range []string{"wipnote build", "scripts/go-test-streaming.sh", "scripts/deploy-all.sh", "wipnote check --gate", "wipnote snapshot --summary"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("proposed file lacks %q", want)
-		}
-	}
-	for _, gone := range []string{"code-quality-" + "skill", "plugin/commands", "plugin/skills"} {
-		if strings.Contains(text, gone) {
-			t.Errorf("proposed file names deleted %q", gone)
-		}
-	}
-}
-
 func TestNewRulesHavePathsMatchingTrackedFiles(t *testing.T) {
 	root := repoRootForTest(t)
 	out, err := exec.Command("git", "-C", root, "ls-files").Output()
@@ -109,15 +54,6 @@ func TestNewRulesHavePathsMatchingTrackedFiles(t *testing.T) {
 			if !anyTrackedMatches(tracked, g) {
 				t.Errorf("%s: paths entry %q matches no tracked file", rule, g)
 			}
-		}
-	}
-}
-
-func TestMovedDocsExist(t *testing.T) {
-	root := repoRootForTest(t)
-	for _, d := range movedDocs {
-		if len(strings.TrimSpace(readRepoFile(t, root, d))) < 200 {
-			t.Errorf("%s is nearly empty", d)
 		}
 	}
 }

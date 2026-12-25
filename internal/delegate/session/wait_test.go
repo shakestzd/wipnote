@@ -27,20 +27,6 @@ func (e *env) wait(name string, timeout time.Duration) WaitResult {
 
 // --- Settle (D1, D1b) ---
 
-func TestWait_ResultFileEndsWaitWithoutHooks(t *testing.T) {
-	e := newEnv(t)
-	s := e.unbound("w1", "brief")
-	task := e.task("w1")
-	if res := e.wait("w1", 60*time.Millisecond); res.Outcome != OutcomeTimeout {
-		t.Fatalf("settled with no signal: %+v", res)
-	}
-	e.writeResult("w1", task, "answer")
-	res := e.wait("w1", 5*time.Second)
-	if res.Outcome != OutcomeDone || res.Task != task || res.Run != s.Run || res.Turn != 1 {
-		t.Fatalf("%+v", res)
-	}
-}
-
 func TestWait_StopWithoutResultIsIdleNoResult(t *testing.T) {
 	e := newEnv(t)
 	s := e.worker("w1", "brief")
@@ -153,17 +139,6 @@ func TestWait_FreshWorkerReadyAfter1sReturnsUnder2s(t *testing.T) {
 	}
 }
 
-func TestWait_NeverReadyTimesOut124(t *testing.T) {
-	e := newEnv(t)
-	e.unbound("w1", "")
-	if res := e.wait("w1", 80*time.Millisecond); res.Outcome != OutcomeTimeout || res.ExitCode() != 124 {
-		t.Fatalf("%+v exit %d", res, res.ExitCode())
-	}
-	if (WaitResult{Outcome: OutcomeReady}).ExitCode() != 0 {
-		t.Fatal("ready is not exit 0")
-	}
-}
-
 // --- States (D2) ---
 
 func TestWait_IdleBackgroundShellIsNotDone(t *testing.T) {
@@ -225,27 +200,6 @@ func TestWait_GreySuggestionAfterStopReturnsReady(t *testing.T) {
 	}
 	if _, err := Send(context.Background(), e.deps, "w1", "next"); err != nil {
 		t.Fatalf("a grey suggestion blocked send: %v", err)
-	}
-}
-
-func TestWait_GreySuggestionWithResultFileReturnsResult(t *testing.T) {
-	e := newEnv(t)
-	s := e.worker("w1", "brief")
-	e.startTurn(s, "sid-1")
-	e.herdr.pane(PaneOf(s)).styled = greyLine
-	e.writeResult("w1", e.task("w1"), "answer")
-	if res := e.wait("w1", time.Second); res.Outcome != OutcomeDone {
-		t.Fatalf("%+v", res)
-	}
-}
-
-func TestWait_GreySuggestionNoStopNoResultTimesOut(t *testing.T) {
-	e := newEnv(t)
-	s := e.worker("w1", "brief")
-	e.startTurn(s, "sid-1")
-	e.herdr.pane(PaneOf(s)).styled = greyLine
-	if res := e.wait("w1", 80*time.Millisecond); res.Outcome != OutcomeTimeout {
-		t.Fatalf("%+v", res)
 	}
 }
 

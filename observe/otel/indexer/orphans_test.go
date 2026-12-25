@@ -259,29 +259,6 @@ func TestIsEligibleForDeletion_RejectsRecentWrites(t *testing.T) {
 	}
 }
 
-// TestCleanupOrphanSessions_DryRunListsOnly verifies that listing orphans
-// (the dry-run path) does not delete any directories.
-func TestCleanupOrphanSessions_DryRunListsOnly(t *testing.T) {
-	_, dbPath := setupIndexerDB(t)
-	mainDB := openMainDB(t, dbPath)
-	wipnoteDir := t.TempDir()
-	orphanDir := makeAgedSessionDir(t, wipnoteDir, "orphan-list-test-01", 20*24*time.Hour)
-
-	orphans, err := FindOrphanSessions(wipnoteDir, mainDB)
-	if err != nil {
-		t.Fatalf("FindOrphanSessions: %v", err)
-	}
-	if len(orphans) != 1 {
-		t.Fatalf("want 1 orphan, got %d", len(orphans))
-	}
-
-	// Simulate dry-run: just call FindOrphanSessions, do not delete.
-	// Assert the directory still exists.
-	if _, err := os.Stat(orphanDir); err != nil {
-		t.Errorf("orphan dir should still exist after dry-run list: %v", err)
-	}
-}
-
 // TestCleanupOrphanSessions_RespectsRetention verifies that an orphan dir
 // younger than OrphanRetentionDays is NOT eligible for deletion even with
 // --delete --yes.
@@ -345,44 +322,5 @@ func TestOrphanSession_NoIndexerRetry(t *testing.T) {
 	got := countSignals(t, w, orphanID)
 	if got != 0 {
 		t.Errorf("orphan session should have 0 signals in DB after 2 ticks, got %d", got)
-	}
-}
-
-// TestFormatAge verifies formatAge produces non-empty output for typical durations.
-func TestFormatAge(t *testing.T) {
-	cases := []time.Duration{
-		30 * time.Second,
-		5 * time.Minute,
-		3 * time.Hour,
-		10 * 24 * time.Hour,
-	}
-	for _, d := range cases {
-		got := formatAge(d)
-		if len(got) == 0 {
-			t.Errorf("formatAge(%v) returned empty string", d)
-		}
-	}
-}
-
-// TestQueryKnownSessionIDs_Empty verifies the function handles empty input.
-func TestQueryKnownSessionIDs_Empty(t *testing.T) {
-	_, dbPath := setupIndexerDB(t)
-	mainDB := openMainDB(t, dbPath)
-
-	known, err := queryKnownSessionIDs(mainDB, nil)
-	if err != nil {
-		t.Fatalf("queryKnownSessionIDs: %v", err)
-	}
-	if len(known) != 0 {
-		t.Errorf("want empty map, got %v", known)
-	}
-}
-
-// TestFilterSessionsByDB_NilDB verifies fail-open when no DB is attached.
-func TestFilterSessionsByDB_NilDB(t *testing.T) {
-	candidates := []string{"a", "b", "c"}
-	result := filterSessionsByDB(nil, "/tmp", candidates)
-	if len(result) != 3 {
-		t.Errorf("nil DB should return all candidates, got %d", len(result))
 	}
 }

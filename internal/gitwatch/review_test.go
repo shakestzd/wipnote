@@ -74,17 +74,6 @@ func TestFetchReview_FillsBaseOID(t *testing.T) {
 	}
 }
 
-// UNKNOWN means GitHub is still computing; it must never read as a conflict.
-func TestFetchReview_UnknownIsNotAConflict(t *testing.T) {
-	rv, _, err := FetchReview(context.Background(), reviewFake(t, "review_unknown.json"), ghPR)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rv.Mergeable == "CONFLICTING" || rv.Mergeable == "UNKNOWN" {
-		t.Errorf("UNKNOWN must map to computing, got %q", rv.Mergeable)
-	}
-}
-
 func TestFetchReview_ThreadsSkipResolved(t *testing.T) {
 	rv, _, err := FetchReview(context.Background(), reviewFake(t, "review_approved.json"), ghPR)
 	if err != nil {

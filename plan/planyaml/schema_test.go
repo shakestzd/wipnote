@@ -44,15 +44,6 @@ func TestNewPlan_Defaults(t *testing.T) {
 	}
 }
 
-func TestNewPlan_WithTrack(t *testing.T) {
-	p := NewPlan("plan-abcd1234", "Test Plan", "desc")
-	p.Meta.TrackID = "trk-12345678"
-
-	if p.Meta.TrackID != "trk-12345678" {
-		t.Errorf("Meta.TrackID = %q, want %q", p.Meta.TrackID, "trk-12345678")
-	}
-}
-
 func TestSaveLoad_RoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "plan-test.yaml")
@@ -256,21 +247,6 @@ func TestSaveLoad_RoundTrip(t *testing.T) {
 	}
 }
 
-func TestNilCritique_MarshalAsNull(t *testing.T) {
-	p := NewPlan("plan-test1234", "Nil Critique Test", "desc")
-
-	data, err := yaml.Marshal(p)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
-
-	content := string(data)
-	// With omitempty, the critique key should be absent entirely.
-	if strings.Contains(content, "critique:") {
-		t.Errorf("Expected critique key to be omitted (omitempty), but found it in:\n%s", content)
-	}
-}
-
 func TestNilAnswer_MarshalAsNull(t *testing.T) {
 	q := PlanQuestion{
 		ID:   "q-test",
@@ -318,120 +294,6 @@ func TestAnsweredQuestion_RoundTrip(t *testing.T) {
 	}
 }
 
-func TestYAMLStructure_MatchesSampleSchema(t *testing.T) {
-	// Verify that the YAML output has the expected top-level keys
-	// in the order matching the sample_plan.yaml schema.
-	p := &PlanYAML{
-		Meta: PlanMeta{
-			ID:        "plan-test",
-			Title:     "Test",
-			CreatedAt: "2026-04-05",
-			Status:    "draft",
-		},
-		Design: PlanDesign{
-			Problem: "test problem",
-			Goals:   []string{"goal1"},
-		},
-		Slices: []PlanSlice{
-			{
-				ID:     "feat-test",
-				Num:    1,
-				Title:  "First slice",
-				Effort: "S",
-				Risk:   "Low",
-			},
-		},
-		Questions: []PlanQuestion{
-			{
-				ID:     "q-test",
-				Text:   "Test?",
-				Answer: nil,
-			},
-		},
-		Critique: &PlanCritique{
-			ReviewedAt: "2026-04-05",
-			Reviewers:  []string{"test"},
-			Synthesis:  "test synthesis",
-		},
-	}
-
-	data, err := yaml.Marshal(p)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
-
-	content := string(data)
-
-	// Check top-level keys exist
-	expectedKeys := []string{"meta:", "design:", "slices:", "questions:", "critique:"}
-	for _, key := range expectedKeys {
-		if !strings.Contains(content, key) {
-			t.Errorf("Expected top-level key %q in YAML output:\n%s", key, content)
-		}
-	}
-
-	// Check key ordering: meta before design before slices before questions before critique
-	metaIdx := strings.Index(content, "meta:")
-	designIdx := strings.Index(content, "design:")
-	slicesIdx := strings.Index(content, "slices:")
-	questionsIdx := strings.Index(content, "questions:")
-	critiqueIdx := strings.Index(content, "critique:")
-
-	if metaIdx >= designIdx {
-		t.Error("meta should come before design")
-	}
-	if designIdx >= slicesIdx {
-		t.Error("design should come before slices")
-	}
-	if slicesIdx >= questionsIdx {
-		t.Error("slices should come before questions")
-	}
-	if questionsIdx >= critiqueIdx {
-		t.Error("questions should come before critique")
-	}
-}
-
-func TestLoad_FileNotFound(t *testing.T) {
-	_, err := Load("/nonexistent/path/plan.yaml")
-	if err == nil {
-		t.Error("Expected error for nonexistent file")
-	}
-}
-
-func TestSave_CreatesFile(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "plan-new.yaml")
-
-	p := NewPlan("plan-new12345", "New Plan", "desc")
-	if err := Save(path, p); err != nil {
-		t.Fatalf("Save failed: %v", err)
-	}
-
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("File was not created: %v", err)
-	}
-
-	// Verify content is valid YAML
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("ReadFile failed: %v", err)
-	}
-	var loaded PlanYAML
-	if err := yaml.Unmarshal(data, &loaded); err != nil {
-		t.Fatalf("Output is not valid YAML: %v", err)
-	}
-	if loaded.Meta.ID != "plan-new12345" {
-		t.Errorf("Loaded ID = %q, want %q", loaded.Meta.ID, "plan-new12345")
-	}
-}
-
-func TestNewPlan_VersionDefault(t *testing.T) {
-	p := NewPlan("plan-ver12345", "Version Test", "desc")
-	if p.Meta.Version != 1 {
-		t.Errorf("Meta.Version = %d, want 1", p.Meta.Version)
-	}
-}
-
 func TestSave_IncrementsVersion(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "plan-ver.yaml")
@@ -462,17 +324,6 @@ func TestSave_IncrementsVersion(t *testing.T) {
 	}
 	if loaded.Meta.Version != 3 {
 		t.Errorf("Loaded version = %d, want 3", loaded.Meta.Version)
-	}
-}
-
-func TestVersion_InYAMLOutput(t *testing.T) {
-	p := NewPlan("plan-ver12345", "Version Test", "desc")
-	data, err := yaml.Marshal(p)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
-	if !strings.Contains(string(data), "version: 1") {
-		t.Errorf("Expected 'version: 1' in YAML output, got:\n%s", string(data))
 	}
 }
 

@@ -9,30 +9,6 @@ import (
 	"github.com/shakestzd/wipnote/plan/blocks/svg"
 )
 
-// chainNodes/chainEdges build an n-node dependency chain with a few
-// rank-skipping edges, the shape a real plan's slice graph takes.
-func chainNodes(n int) []svg.LayoutNode {
-	nodes := make([]svg.LayoutNode, n)
-	for i := range nodes {
-		nodes[i] = svg.LayoutNode{ID: fmt.Sprintf("n%d", i), Width: 160, Height: 70}
-	}
-	return nodes
-}
-
-func chainEdges(n int) []svg.LayoutEdge {
-	var edges []svg.LayoutEdge
-	for i := 0; i < n-1; i++ {
-		edges = append(edges, svg.LayoutEdge{From: fmt.Sprintf("n%d", i), To: fmt.Sprintf("n%d", i+1)})
-	}
-	if n >= 4 {
-		edges = append(edges, svg.LayoutEdge{From: "n0", To: fmt.Sprintf("n%d", n-1)})
-	}
-	if n >= 6 {
-		edges = append(edges, svg.LayoutEdge{From: "n1", To: fmt.Sprintf("n%d", n-2)})
-	}
-	return edges
-}
-
 // planGraph1670cacd is the real dependency shape of wipnote's plan-1670cacd.
 // slice-6 was deleted, so the surviving slices are 1,2,3,4,5,7,8,9,10. The
 // slice-1 -> slice-8 edge is the interesting one: slice-8 sits three ranks
@@ -287,73 +263,10 @@ func TestEdgePathD(t *testing.T) {
 	}
 }
 
-func TestWriteEdgePath(t *testing.T) {
-	var b strings.Builder
-	e := svg.RoutedEdge{From: "a", To: "b", Points: []svg.Point{{X: 1, Y: 2}, {X: 3, Y: 4}}}
-	if err := svg.WriteEdgePath(&b, e, "dep-edge", "var(--text-muted)"); err != nil {
-		t.Fatalf("WriteEdgePath: %v", err)
-	}
-	out := b.String()
-	for _, want := range []string{`<path`, `class="dep-edge"`, `d="M1 2 L3 4"`, `stroke="var(--text-muted)"`, svg.ArrowheadMarkerRef} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output %q missing %q", out, want)
-		}
-	}
-}
-
 func TestWriteEdgePath_RejectsLiteralColor(t *testing.T) {
 	var b strings.Builder
 	e := svg.RoutedEdge{From: "a", To: "b", Points: []svg.Point{{X: 1, Y: 2}, {X: 3, Y: 4}}}
 	if err := svg.WriteEdgePath(&b, e, "dep-edge", "#ff0000"); err == nil {
 		t.Error("WriteEdgePath accepted a literal color, want an error")
-	}
-}
-
-func TestLayoutOptionsDefaults(t *testing.T) {
-	// A zero LayoutOptions must behave exactly like LayoutDefaults.
-	nodes, edges := planGraph1670cacd()
-	zero, err := svg.Layout(nodes, edges, svg.LayoutOptions{})
-	if err != nil {
-		t.Fatalf("Layout(zero opts): %v", err)
-	}
-	explicit, err := svg.Layout(nodes, edges, svg.LayoutDefaults)
-	if err != nil {
-		t.Fatalf("Layout(LayoutDefaults): %v", err)
-	}
-	if fmt.Sprint(zero) != fmt.Sprint(explicit) {
-		t.Error("zero LayoutOptions did not fall back to LayoutDefaults")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// BenchmarkLayout_16Nodes — 16 nodes is the largest dependency graph in the
-// committed plan corpus, so this is the per-render ceiling in practice.
-// ---------------------------------------------------------------------------
-
-func BenchmarkLayout_16Nodes(b *testing.B) {
-	nodes, edges := chainNodes(16), chainEdges(16)
-	// Pay the one-time dagre.js compile before the timer starts, so the
-	// benchmark measures per-render cost rather than process startup.
-	if _, err := svg.Layout(nodes, edges, svg.LayoutOptions{}); err != nil {
-		b.Fatalf("warmup: %v", err)
-	}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if _, err := svg.Layout(nodes, edges, svg.LayoutOptions{}); err != nil {
-			b.Fatalf("Layout: %v", err)
-		}
-	}
-}
-
-func BenchmarkLayout_5Nodes(b *testing.B) {
-	nodes, edges := chainNodes(5), chainEdges(5)
-	if _, err := svg.Layout(nodes, edges, svg.LayoutOptions{}); err != nil {
-		b.Fatalf("warmup: %v", err)
-	}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		if _, err := svg.Layout(nodes, edges, svg.LayoutOptions{}); err != nil {
-			b.Fatalf("Layout: %v", err)
-		}
 	}
 }

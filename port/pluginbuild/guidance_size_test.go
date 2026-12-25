@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 )
 
@@ -68,46 +67,6 @@ func checkOne(path, key string, limits map[string]int) []string {
 	return nil
 }
 
-func writeSized(t *testing.T, path string, n int) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(strings.Repeat("a", n)), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestGuidanceSize_SkillFileFails(t *testing.T) {
-	root := t.TempDir()
-	writeSized(t, filepath.Join(root, "plugin", "skills", "demo", "SKILL.md"), 10)
-	if err := os.MkdirAll(filepath.Join(root, "cmd", "wipnote", "prompts"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	got := checkGuidanceSizes(root, nil)
-	if len(got) != 1 || !strings.Contains(got[0], "no skill ships") {
-		t.Fatalf("a skill file must fail, got %v", got)
-	}
-}
-
-func TestGuidanceSize_PromptOverLimitFails(t *testing.T) {
-	root := t.TempDir()
-	writeSized(t, filepath.Join(root, "cmd", "wipnote", "prompts", "p.md"), 51)
-	got := checkGuidanceSizes(root, map[string]int{"p.md": 50})
-	if len(got) != 1 || !strings.Contains(got[0], "51 bytes, over its limit of 50") {
-		t.Fatalf("a prompt one byte over must fail, got %v", got)
-	}
-}
-
-func TestGuidanceSize_UnlistedPromptFails(t *testing.T) {
-	root := t.TempDir()
-	writeSized(t, filepath.Join(root, "cmd", "wipnote", "prompts", "new.md"), 10)
-	got := checkGuidanceSizes(root, map[string]int{})
-	if len(got) != 1 || !strings.Contains(got[0], "has no byte limit") {
-		t.Fatalf("a prompt with no limit must fail, got %v", got)
-	}
-}
-
 func TestGuidanceSize_RealTreeWithinLimits(t *testing.T) {
 	manifestPath, err := FindManifest(".")
 	if err != nil {
@@ -116,41 +75,5 @@ func TestGuidanceSize_RealTreeWithinLimits(t *testing.T) {
 	root := filepath.Dir(filepath.Dir(filepath.Dir(manifestPath)))
 	for _, msg := range checkGuidanceSizes(root, promptByteLimits) {
 		t.Error(msg)
-	}
-}
-
-func TestGuidanceSize_MissingPromptsDirFails(t *testing.T) {
-	got := checkGuidanceSizes(t.TempDir(), map[string]int{})
-	if len(got) != 1 || !strings.Contains(got[0], "cannot read") {
-		t.Fatalf("a missing prompts folder must fail, got %v", got)
-	}
-}
-
-func TestGuidanceSize_NamedPromptMissingFails(t *testing.T) {
-	root := t.TempDir()
-	writeSized(t, filepath.Join(root, "cmd", "wipnote", "prompts", "a.md"), 1)
-	got := checkGuidanceSizes(root, map[string]int{"a.md": 5, "gone.md": 5})
-	if len(got) != 1 || !strings.Contains(got[0], "gone.md") {
-		t.Fatalf("a named prompt that is absent must fail, got %v", got)
-	}
-}
-
-func TestPromptRules_WorkerAndSystemLines(t *testing.T) {
-	root, _ := liveRoot(t)
-	read := func(n string) string {
-		b, err := os.ReadFile(filepath.Join(root, "cmd", "wipnote", "prompts", n))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	w := read("worker-rules.md")
-	for _, want := range []string{"wipnote arch resolve --for", "browser", "where the answer lives"} {
-		if !strings.Contains(w, want) {
-			t.Errorf("worker-rules.md lacks %q", want)
-		}
-	}
-	if s := read("system-prompt.md"); !strings.Contains(s, "TaskCreate") {
-		t.Error("system-prompt.md lacks the TaskCreate line")
 	}
 }

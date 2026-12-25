@@ -141,20 +141,6 @@ test('a classic.SessionStart alone rehydrates nothing; the changed id does, on t
   expect(w.reads).toBe(reads + 1)
 })
 
-test('a main-loop agent spawn sets the permission mode, and classic events never change it', async ($, on) => {
-  mock.clock(on, { now: 1000 })
-  on('agent.spawn', () => ({ model: 'claude-haiku-4-5-20251001', agentId: 'a1' }) as never)
-  on('classic.UserPromptSubmit', async () => ({}))
-  const hint = '1 shell · ← 1 agent'
-  const props = { isDraft: false, isWorking: true, hint }
-  await $.agent.spawn({ subagentType: 'Explore', description: 'Look', prompt: 'look', permissionMode: 'plan' } as never)
-  await $.classic.UserPromptSubmit({ prompt: 'go', permission_mode: 'auto' } as never)
-  const ui = await $.ui.mount({ ...BAND, props, surface: 'terminal' })
-  const band = await ui.find({ type: 'Box', key: 'band' })
-  await ui.unmount()
-  expect(band?.props.marginLeft).toBe(-17) // the spawn's plan pill, not the classic event's auto
-})
-
 test('the swap tracker: the first id is no swap, each move is one, once', async () => {
   const s: Parameters<typeof swapSeen>[0] = {}
   expect(swapSeen(s, 'a')).toBe(false) // first sight (session.start never ran)

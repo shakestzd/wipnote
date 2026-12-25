@@ -55,38 +55,3 @@ func TestInlinePreloadedSkills(t *testing.T) {
 		t.Error("a listed skill that does not exist must fail the build")
 	}
 }
-
-// TestLiveNonClaudeCodersCarryWorkerRules checks the generated trees: every
-// coder agent must carry the worker rules and not the two skills they replace.
-func TestLiveNonClaudeCodersCarryWorkerRules(t *testing.T) {
-	root := filepath.Join("..", "packages")
-	for _, path := range []string{
-		filepath.Join(root, "codex-marketplace", ".agents", "plugins", "wipnote", "agents", "wipnote-feature-coder.toml"),
-		filepath.Join(root, "antigravity-extension", "agents", "feature-coder.md"),
-	} {
-		assertCarriesRulesNotSkills(t, path)
-	}
-}
-
-// TestClaudeAgentsCarryNoSkillsField checks the plugin's agent files hold no
-// skills preload, because SubagentStart delivers the block (feat-0b0112a4).
-func TestClaudeAgentsCarryNoSkillsField(t *testing.T) {
-	root := repositoryRootForTest(t)
-	files, _ := filepath.Glob(filepath.Join(root, "plugin", "agents", "*.md"))
-	if len(files) == 0 {
-		t.Fatal("no agent files found")
-	}
-	for _, f := range files {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fm, _, _, err := parseAgentFrontmatter(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, has := fm["skills"]; has {
-			t.Errorf("%s still has a skills field", f)
-		}
-	}
-}

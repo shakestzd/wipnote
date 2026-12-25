@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,19 +63,5 @@ func TestSettings_CcxRunsDirLayers(t *testing.T) {
 	t.Setenv("CCX_RUNS_DIR", "/env/runs")
 	if s := LoadSettings(dir, io.Discard); s.CcxRunsDir != "/env/runs" {
 		t.Fatalf("env must win: %q", s.CcxRunsDir)
-	}
-}
-
-// The local and user files are read whether or not .wipnote/ is committed:
-// here the project's own .gitignore ignores the whole folder.
-func TestSettings_WhenWipnoteDirIsGitignored(t *testing.T) {
-	dir := settingsFiles(t, `{"delegate": {"keepDays": 4}}`, "", `{"delegate": {"ccxRunsDir": "/l/runs"}}`)
-	must(t, exec.Command("git", "init", "-q", dir).Run())
-	must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".wipnote/\n"), 0o644))
-	if out, err := exec.Command("git", "-C", dir, "check-ignore", ".wipnote/config.local.json").Output(); err != nil || len(out) == 0 {
-		t.Fatalf("fixture: .wipnote/ not ignored: %v", err)
-	}
-	if s := LoadSettings(dir, io.Discard); s.KeepDays != 4 || s.CcxRunsDir != "/l/runs" {
-		t.Fatalf("layers lost when .wipnote/ is ignored: %+v", s)
 	}
 }

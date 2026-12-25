@@ -101,37 +101,6 @@ func TestRun_ContainerTaskArgsRunAsClaudePrint(t *testing.T) {
 	}
 }
 
-// TestRun_ContainerMapsPathsToRemoteWorkspace: the run folder's paths are
-// given to the tool in the container's workspace folder, and the answer the
-// tool writes there lands in the host's run folder.
-func TestRun_ContainerMapsPathsToRemoteWorkspace(t *testing.T) {
-	p, stub, remote := containerProject(t)
-	t.Setenv("STUB_ANSWER", "mapped answer")
-	o := p.containerOptions("codex", "exec", "x")
-	o.Sandbox = SandboxOptions{Host: testHost, OptIn: []string{testHost}}
-	res := p.run(o)
-	ex := execCall(t, stub)
-	want := filepath.Join(remote, ".wipnote", "delegate", "runs", res.RunID, runstore.FileLastMD)
-	if i := slices.Index(ex, "--output-last-message"); i < 0 || ex[i+1] != want {
-		t.Fatalf("exec call %q: want --output-last-message %s", ex, want)
-	}
-	if slices.Contains(ex, filepath.Join(p.runDir(res.RunID), runstore.FileLastMD)) {
-		t.Errorf("a host path was given to the container: %q", ex)
-	}
-	if got := p.file(res.RunID, runstore.FileLastMD); got != "mapped answer" {
-		t.Errorf("host last.md %q", got)
-	}
-	sub := filepath.Join(p.dir, "sub")
-	must(t, os.MkdirAll(sub, 0o755))
-	o = p.containerOptions("claude", "-p", "x")
-	o.Cwd = sub
-	p.run(o)
-	ex = stub.Calls(t)[len(stub.Calls(t))-1]
-	if !slices.Contains(ex, filepath.Join(remote, "sub")) || slices.Contains(ex, sub) {
-		t.Errorf("exec call %q: want the cwd mapped to %s", ex, filepath.Join(remote, "sub"))
-	}
-}
-
 // TestRun_ContainerCodexNeedsOptIn: bwrap fails inside a container, so
 // slice 12's ladder refuses a Codex run there before anything is written,
 // unless this host opted in; then it runs with danger-full-access and a

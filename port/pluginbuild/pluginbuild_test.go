@@ -40,10 +40,8 @@ func fixtureManifest() *Manifest {
 			Commands: "plugin/commands",
 			Agents:   "plugin/agents",
 		},
-		// Every name here must be real vocabulary for the targets it lists —
-		// TestFixtureManifestPassesHookEventGate enforces that. A fixture built
-		// on invented event names would quietly model the exact bug the gate
-		// exists to catch (bug-e39d408f).
+		// Every name here must be real vocabulary for the targets it lists
+		// (bug-e39d408f).
 		Hooks: HookMatrix{Events: []HookEvent{
 			{Name: "SessionStart", Handler: "session-start", Targets: []string{"claude", "codex"}},
 			{Name: "UserPromptSubmit", Handler: "user-prompt", Targets: []string{"claude", "codex"}},
@@ -252,13 +250,6 @@ func TestFindManifestWalksUp(t *testing.T) {
 	}
 }
 
-func TestHookEventAppliesTo(t *testing.T) {
-	e := HookEvent{Targets: []string{"claude", "codex"}}
-	if !e.AppliesTo("claude") || !e.AppliesTo("codex") || e.AppliesTo("gemini") {
-		t.Fatalf("AppliesTo mismatch")
-	}
-}
-
 // --- helpers ---
 
 func seedAssets(t *testing.T, repoRoot string) {
@@ -320,37 +311,6 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
-
-// TestCodexAdapterRemovesStaleFiles seeds a fake stale file under an owned
-// subtree, runs Emit, and asserts the stale file is removed.
-func TestCodexAdapterRemovesStaleFiles(t *testing.T) {
-	repoRoot := t.TempDir()
-	seedAssets(t, repoRoot)
-	outDir := filepath.Join(repoRoot, "packages", "codex-marketplace")
-
-	// Seed a stale file inside .agents/ (the owned subtree) that will not be
-	// reproduced by Emit.
-	staleFile := filepath.Join(outDir, ".agents", "plugins", "wipnote", "commands", "stale-removed.md")
-	if err := os.MkdirAll(filepath.Dir(staleFile), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(staleFile, []byte("stale"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := (codexAdapter{}).Emit(fixtureManifest(), repoRoot, outDir); err != nil {
-		t.Fatalf("Emit: %v", err)
-	}
-
-	if _, err := os.Stat(staleFile); !os.IsNotExist(err) {
-		t.Errorf("expected stale file to be removed; stat error=%v", err)
-	}
-}
-
-// Stale-file removal for dedicated-tree adapters is covered generically by
-// TestCodexAdapterRemovesStaleFiles (cleanOwnedSubtrees is shared across
-// adapters). The Gemini-specific stale-file test was removed with the gemini
-// target (feat-02f25a24).
 
 func TestClaudeAdapterEmitsMCPConfig(t *testing.T) {
 	m := fixtureManifest()

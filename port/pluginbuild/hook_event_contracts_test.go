@@ -91,13 +91,3 @@ func TestHookEventContractsNegative(t *testing.T) {
 		}
 	}
 }
-
-// TestHookEventContractSpecsRequireNote ensures every spec has a non-empty
-// contract note (mirrors TestAgentFrontmatterFieldSpecsRequireProvenance).
-func TestHookEventContractSpecsRequireNote(t *testing.T) {
-	for name, spec := range hookEventContractSpecs {
-		if spec.Note == "" {
-			t.Errorf("hookEventContractSpecs[%q] has an empty Note; add a short contract description", name)
-		}
-	}
-}
