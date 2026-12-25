@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"fmt"
 	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/paths"
 	"os"
@@ -44,6 +45,9 @@ delegate/
 
 # Saved scratch drafts and their manifest (local rescue copies, never committed)
 scratch/
+
+# Session names, local to this machine
+session-aliases/
 
 # Per-user project config (host paths); config.json stays committed
 config.local.json
@@ -121,6 +125,24 @@ func EnsureWipnoteGitignore(projectDir string) {
 	}
 	defer f.Close()
 	_, _ = f.WriteString(wipnoteGitignoreContent)
+}
+
+// RequireIgnoreRules is EnsureWipnoteGitignore for a caller about to write
+// private data: it fails unless .wipnote/.gitignore holds every managed pattern.
+func RequireIgnoreRules(projectDir string) error {
+	target := filepath.Join(projectDir, ".wipnote", ".gitignore")
+	current := func() bool {
+		data, err := os.ReadFile(target)
+		return err == nil && len(missingPatterns(string(data))) == 0
+	}
+	if current() {
+		return nil
+	}
+	EnsureWipnoteGitignore(projectDir)
+	if !current() {
+		return fmt.Errorf("%s lacks wipnote's ignore rules and could not be updated, so git could pick up private files", target)
+	}
+	return nil
 }
 
 // upgradeGitignore appends to an existing file every managed pattern line it

@@ -3,6 +3,7 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -32,14 +33,9 @@ func lockSidecar(path string, fallbackRelease func()) func() {
 }
 
 // lockSidecarStrict takes a blocking LOCK_EX flock on "<path>.lock" and
-// returns the unlock, or the error that stopped it. The sidecar lives beside
-// the guarded file, so its directory is made first: without it the open fails
-// before the very first write to a brand-new artifact.
+// returns the unlock, or the error that stopped it.
 func lockSidecarStrict(path string) (func(), error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path+LockSuffix, os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := openSidecar(path)
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +43,39 @@ func lockSidecarStrict(path string) (func(), error) {
 		_ = f.Close()
 		return nil, err
 	}
+	return unlockSidecar(f), nil
+}
+
+// tryLockSidecar is lockSidecarStrict without the wait; ok is false when the
+// lock is held elsewhere.
+func tryLockSidecar(path string) (func(), bool, error) {
+	f, err := openSidecar(path)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	return unlockSidecar(f), true, nil
+}
+
+// openSidecar opens "<path>.lock". The sidecar lives beside the guarded file,
+// so its directory is made first: without it the open fails before the very
+// first write to a brand-new artifact.
+func openSidecar(path string) (*os.File, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, err
+	}
+	return os.OpenFile(path+LockSuffix, os.O_CREATE|os.O_RDWR, 0o644)
+}
+
+func unlockSidecar(f *os.File) func() {
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
-	}, nil
+	}
 }

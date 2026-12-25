@@ -288,3 +288,19 @@ func TestGitignore_IgnoresScratch(t *testing.T) {
 		}
 	}
 }
+
+// Session names are per-user local state, so the store never commits them.
+func TestGitignore_IgnoresSessionAliases(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".wipnote"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	worktree.EnsureWipnoteGitignore(root)
+	data, err := os.ReadFile(filepath.Join(root, ".wipnote", ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "\nsession-aliases/\n") {
+		t.Errorf("session-aliases/ not ignored:\n%s", data)
+	}
+}
