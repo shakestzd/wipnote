@@ -40,7 +40,7 @@ print-only flags are dropped. It needs a work item; without one, or for a
 failure) and the run page. Exits with the tool's status, 130 if its pane closed.
 
 Only --label enters the ledger; a derived pane title stays in the run folder.
-Without --label the pane title is "<id>: <title>" of the work item, or one
+Without --label the pane title is "<title> · <id>" of the work item, or one
 derived from the prompt when there is none. The work item defaults to the caller's active claim. Chained commands (pipes,
 ;) are not supported. Settings: the "delegate" object (layout, maxPanes,
 closePane, closeDelay, tailLines, maxReturnLines, leanProfile, leanProfileName,

@@ -130,7 +130,7 @@ func ledgerHost(o Options, r Recipe) string {
 }
 
 // paneLabel is the run's pane title: an explicit --label, else
-// "<id>: <title>" for a run with a work item, else the derived label. Only
+// "<title> · <id>" for a run with a work item, else the derived label. Only
 // the explicit label ever reaches the ledger.
 func paneLabel(o Options, r Recipe) string {
 	if label := strings.TrimSpace(o.Label); label != "" {

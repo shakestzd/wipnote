@@ -19,10 +19,10 @@ const slowRenameScript = `{"rules": [
 ]}`
 
 func TestWorkLabel(t *testing.T) {
-	if got := WorkLabel("feat-1", "Short title"); got != "feat-1: Short title" {
+	if got := WorkLabel("feat-1", "Short title"); got != "Short title · feat-1" {
 		t.Fatalf("WorkLabel = %q", got)
 	}
-	if got := WorkLabel("feat-1", "  spread\n over\tlines "); got != "feat-1: spread over lines" {
+	if got := WorkLabel("feat-1", "  spread\n over\tlines "); got != "spread over lines · feat-1" {
 		t.Fatalf("WorkLabel whitespace = %q", got)
 	}
 	if got := WorkLabel("feat-1", ""); got != "feat-1" {
@@ -32,11 +32,11 @@ func TestWorkLabel(t *testing.T) {
 	if n := utf8.RuneCountInString(long); n != LabelWidth {
 		t.Fatalf("long label has %d runes, want %d: %q", n, LabelWidth, long)
 	}
-	if !strings.HasPrefix(long, "feat-8d3d6bdd: é very") || !strings.HasSuffix(long, "…") {
-		t.Fatalf("long label = %q, want id prefix and an ellipsis", long)
+	if !strings.HasPrefix(long, "é very") || !strings.HasSuffix(long, "… · feat-8d3d6bdd") {
+		t.Fatalf("long label = %q, want a cut title and the whole id", long)
 	}
-	exact := WorkLabel("f", strings.Repeat("x", LabelWidth-3))
-	if utf8.RuneCountInString(exact) != LabelWidth || strings.HasSuffix(exact, "…") {
+	exact := WorkLabel("f", strings.Repeat("x", LabelWidth-4))
+	if utf8.RuneCountInString(exact) != LabelWidth || strings.Contains(exact, "…") {
 		t.Fatalf("label at the width must not be cut: %q", exact)
 	}
 }

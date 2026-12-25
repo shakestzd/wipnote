@@ -136,7 +136,7 @@ func TestCollect_BlockedPaneNeedsYouIdleDoesNot(t *testing.T) {
 	writeItem(t, blocked, "feat-cccc0001", "feature", "in-progress", "Wait for the owner")
 	o := baseOptions(entry(blocked, "blocked", testNow), entry(idle, "idle", testNow))
 	o.Herdr = &fakeHerdr{screen: "Allow this command?\n\n", agents: []herdr.Agent{
-		herdrAgent("w1:p2", "claude", filepath.Join(blocked, "sub"), "feat-cccc0001: Wait for the owner", herdr.StateBlocked),
+		herdrAgent("w1:p2", "claude", filepath.Join(blocked, "sub"), herdr.WorkLabel("feat-cccc0001", "Wait for the owner"), herdr.StateBlocked),
 		herdrAgent("w1:p3", "codex", idle, "", herdr.StateIdle),
 	}}
 
@@ -168,7 +168,7 @@ func TestCollect_HerdrPaneWithoutCwdMatchesByWorkItemLabel(t *testing.T) {
 	b := tempProject(t, "c2", testNow.Add(-time.Hour))
 	writeItem(t, b, "feat-dddd0001", "feature", "in-progress", "Labelled")
 	o := baseOptions(entry(a, "a", testNow), entry(b, "b", testNow))
-	o.Herdr = &fakeHerdr{agents: []herdr.Agent{herdrAgent("w2:p1", "claude", "", "feat-dddd0001: Labelled", herdr.StateWorking)}}
+	o.Herdr = &fakeHerdr{agents: []herdr.Agent{herdrAgent("w2:p1", "claude", "", herdr.WorkLabel("feat-dddd0001", strings.Repeat("Labelled ", 9)), herdr.StateWorking)}}
 
 	r := Collect(context.Background(), o)
 	if got := findProject(t, r, "a").Agents; len(got) != 0 {
@@ -176,6 +176,23 @@ func TestCollect_HerdrPaneWithoutCwdMatchesByWorkItemLabel(t *testing.T) {
 	}
 	if got := findProject(t, r, "b").Agents; len(got) != 1 || got[0].WorkItem != "feat-dddd0001" {
 		t.Fatalf("project b agents = %+v", got)
+	}
+}
+
+// A title can name another item, or hold a word shaped like an id: the label's
+// own id is the one at its end.
+func TestLabelItem(t *testing.T) {
+	for _, c := range []struct{ name, id, title string }{
+		{herdr.WorkLabel("feat-dddd0001", "Handle bug-report form"), "feat-dddd0001", "Handle bug-report form"},
+		{"Follow up on feat-aaaa0001 revi… · feat-dddd0001", "feat-dddd0001", "Follow up on feat-aaaa0001 revi…"},
+		{herdr.WorkLabel("feat-dddd0001", ""), "feat-dddd0001", ""},
+		{"feat-dddd0001: Follow up on bug-report", "feat-dddd0001", "Follow up on bug-report"},
+		{"feat-dddd0001-name-sessions-by", "feat-dddd0001", ""},
+		{"my notes", "", ""},
+	} {
+		if id, title := labelItem(c.name); id != c.id || title != c.title {
+			t.Errorf("labelItem(%q) = %q, %q; want %q, %q", c.name, id, title, c.id, c.title)
+		}
 	}
 }
 
@@ -189,7 +206,7 @@ func TestCollect_HerdrForegroundCwdWinsOverCwd(t *testing.T) {
 	fg.ForegroundCwd = filepath.Join(a, "sub")
 	o := baseOptions(entry(a, "a", testNow), entry(b, "b", testNow))
 	o.Herdr = &fakeHerdr{agents: []herdr.Agent{fg,
-		herdrAgent("w1:p2", "codex", "", "feat-dddd0002: Labelled", herdr.StateIdle)}}
+		herdrAgent("w1:p2", "codex", "", herdr.WorkLabel("feat-dddd0002", "Labelled"), herdr.StateIdle)}}
 
 	r := Collect(context.Background(), o)
 	if got := findProject(t, r, "a").Agents; len(got) != 1 || got[0].Pane != "w1:p1" {

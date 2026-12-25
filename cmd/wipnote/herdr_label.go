@@ -8,7 +8,7 @@ import (
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 )
 
-// labelHerdrPane names the caller's herdr pane "<id>: <title>". Best effort:
+// labelHerdrPane names the caller's herdr pane "<title> · <id>". Best effort:
 // outside herdr nothing runs, and a missing, failing or hung herdr is ignored
 // once herdr.LabelTimeout has passed, so a launch or start never fails on it.
 func labelHerdrPane(id, title string) {

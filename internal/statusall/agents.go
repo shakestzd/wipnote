@@ -19,7 +19,13 @@ const herdrReadLines = 20
 // lastLineWidth caps an agent's last line in runes.
 const lastLineWidth = 160
 
-// labelPattern finds the work item a pane label names ("<id>: <title>").
+// labelTail finds the work item at the end of a pane label
+// ("<title> · <id>", herdr.WorkLabel). The title is free text and can name
+// other items, so the end is read first.
+var labelTail = regexp.MustCompile(`^(.*) · ((?:feat|bug|spk)-[0-9a-z]+)$`)
+
+// labelPattern finds the work item in any other name: a worker's
+// "<id>-<slug>", a bare id, or an earlier version's "<id>: <title>".
 var labelPattern = regexp.MustCompile(`\b((?:feat|bug|spk)-[0-9a-z]+)\b`)
 
 // herdrState is the one herdr listing shared by every project.
@@ -123,7 +129,7 @@ func worktreeMain(ctx context.Context, dir string) string {
 func projectAgents(ctx context.Context, p *Project, hs herdrState, placed []int, lc local) []Agent {
 	idx := append([]int(nil), placed...)
 	for _, i := range hs.unplaced {
-		if id := labelItem(hs.agents[i].Name); id != "" && lc.items[id] != nil {
+		if id, _ := labelItem(hs.agents[i].Name); id != "" && lc.items[id] != nil {
 			idx = append(idx, i)
 		}
 	}
@@ -137,12 +143,10 @@ func projectAgents(ctx context.Context, p *Project, hs herdrState, placed []int,
 
 func herdrRow(ctx context.Context, src HerdrSource, a herdr.Agent, lc local) Agent {
 	row := Agent{Source: "herdr", Harness: normHarness(a.Kind), State: string(a.State), Pane: string(a.Pane)}
-	if id := labelItem(a.Name); id != "" {
-		row.WorkItem = id
+	if id, title := labelItem(a.Name); id != "" {
+		row.WorkItem, row.Title = id, title
 		if n := lc.items[id]; n != nil {
 			row.Title = n.Title
-		} else if _, t, ok := strings.Cut(a.Name, ": "); ok {
-			row.Title = t
 		}
 	}
 	if src != nil {
@@ -153,11 +157,17 @@ func herdrRow(ctx context.Context, src HerdrSource, a herdr.Agent, lc local) Age
 	return row
 }
 
-func labelItem(name string) string {
-	if m := labelPattern.FindStringSubmatch(name); m != nil {
-		return m[1]
+// labelItem is the work item a pane label names and the title beside it, each
+// empty when the label has none.
+func labelItem(name string) (id, title string) {
+	if m := labelTail.FindStringSubmatch(name); m != nil {
+		return m[2], m[1]
 	}
-	return ""
+	if m := labelPattern.FindStringSubmatch(name); m != nil {
+		_, title, _ = strings.Cut(name, ": ")
+		return m[1], title
+	}
+	return "", ""
 }
 
 // lastLine is the last non-blank screen line, trimmed and cut to width.
