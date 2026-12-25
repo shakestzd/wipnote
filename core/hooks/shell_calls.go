@@ -13,8 +13,14 @@ type shellCall struct {
 	options   []shellOption
 	operands  []string
 	dir       string
-	shellDir  string // where the shell is, which git -C does not move
-	line      string // the whole shell line, after the inline script it runs, if any
+	sources   []shellSource
+}
+
+// shellSource is a whole shell line and the folders it may start in. A call from an
+// inline script has more: the script, and each line around it, which may feed it.
+type shellSource struct {
+	line string
+	dirs []string
 }
 
 // shellOption is one option of a command, such as -m or --file, and its value.
@@ -50,14 +56,17 @@ var valueOptions = map[string]string{
 }
 
 // shellCalls returns the git and gh commands of a shell line in order,
-// following `cd` and `git -C`. The sub of a gh command is two words.
-func shellCalls(cmd, cwd string) []shellCall {
+// each in the folder that `cd` and `git -C` put it in. A command that may run in
+// several folders is there once for each, the likeliest last. The sub of a gh
+// command is two words.
+func shellCalls(cmd string, cwds ...string) []shellCall {
 	var calls []shellCall
-	for _, simple := range parseShellCommands(cmd) {
+	source := shellSource{line: cmd, dirs: cwds}
+	for _, simple := range parseShellCommands(cmd, cwds...) {
 		tool, words := resolveShellCommand(simple.words)
 		if script := inlineScript(tool, words); script != "" && script != cmd {
-			for _, call := range shellCalls(script, cwd) {
-				call.line += "\n" + cmd // the outer line may feed the script
+			for _, call := range shellCalls(script, simple.dirs...) {
+				call.sources = append(call.sources, source)
 				calls = append(calls, call)
 			}
 			continue
@@ -65,20 +74,17 @@ func shellCalls(cmd, cwd string) []shellCall {
 		if len(words) == 0 {
 			continue
 		}
-		call := shellCall{tool: tool, dir: cwd, shellDir: cwd, line: cmd}
-		if tool == "cd" {
-			cwd = joinDir(cwd, words[0])
-			continue
-		}
+		call := shellCall{tool: tool, sources: []shellSource{source}}
 		valued, known := globalOptions[call.tool]
 		if !known {
 			continue
 		}
+		var moves []string
 		skipGlobals := func() {
 			for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 				if len(words) > 1 && slices.Contains(strings.Fields(valued), words[0]) {
 					if words[0] == "-C" {
-						call.dir = joinDir(call.dir, words[1])
+						moves = append(moves, words[1])
 					}
 					words = words[1:]
 				}
@@ -95,7 +101,12 @@ func shellCalls(cmd, cwd string) []shellCall {
 			}
 		}
 		call.parse(words)
-		calls = append(calls, call)
+		for _, call.dir = range simple.dirs {
+			for _, dir := range moves {
+				call.dir = joinDir(call.dir, dir)
+			}
+			calls = append(calls, call)
+		}
 	}
 	return calls
 }
@@ -128,6 +139,15 @@ func (c *shellCall) parse(args []string) {
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]
+		// Git takes the start of a long option for the whole one.
+		full := func(name string) string {
+			for _, option := range valued {
+				if c.tool == "git" && len(name) > 2 && name != "--force" && strings.HasPrefix(option, name) {
+					return option
+				}
+			}
+			return name
+		}
 		next := func(name string) {
 			opt := shellOption{name: name}
 			if slices.Contains(valued, name) && len(args) > 0 {
@@ -141,9 +161,9 @@ func (c *shellCall) parse(args []string) {
 			return
 		case strings.HasPrefix(arg, "--"):
 			if name, value, joined := strings.Cut(arg, "="); joined {
-				c.options = append(c.options, shellOption{name, value})
+				c.options = append(c.options, shellOption{full(name), value})
 			} else {
-				next(name)
+				next(full(name))
 			}
 		case len(arg) > 1 && arg[0] == '-':
 			for i := 1; i < len(arg); i++ {

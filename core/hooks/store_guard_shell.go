@@ -7,15 +7,18 @@ import (
 // Shell reading for the store guard: it turns a command line into the simple
 // commands the shell would run, so the guard judges words and redirect targets
 // and never raw text (bug-f6bf6761). It knows quotes, escapes, comments, line
-// continuations, heredocs, groups and command substitution. It does not expand
-// variables or globs, follow `cd`, or read a script file.
+// continuations, heredocs, groups and command substitution, and it follows the
+// shell from folder to folder. It does not expand variables or globs, or read a
+// script file.
 
-// shellSimpleCommand is one command: its words with quotes removed, and the
-// targets of its output and input redirects. The 1 of 2>&1 is listed like a file.
+// shellSimpleCommand is one command: its words with quotes removed, the targets
+// of its output and input redirects, and the folders it may run in. The 1 of 2>&1
+// is listed like a file.
 type shellSimpleCommand struct {
 	words  []string
 	writes []string
 	reads  []string
+	dirs   []string
 }
 
 // substitutionMark stands in for the unknown output of a command substitution.
@@ -23,12 +26,14 @@ const substitutionMark = "$()"
 
 // parseShellCommands returns every simple command in src, including those
 // inside groups and substitutions. Malformed input yields what was readable.
-func parseShellCommands(src string) []shellSimpleCommand {
-	s := &shellScanner{src: src}
-	for s.pos < len(s.src) {
-		s.scanList() // returns early on a stray ")"
+// The shell starts in one of cwds, which only a caller that reads dirs has to give.
+func parseShellCommands(src string, cwds ...string) []shellSimpleCommand {
+	var at shellFolders
+	for _, cwd := range cwds {
+		at = append(at, shellPlace{dir: cwd})
 	}
-	return s.commands
+	s := &shellScanner{src: src, walk: newShellWalk(at)}
+	return s.scanAll()
 }
 
 type shellHeredoc struct {
@@ -46,10 +51,18 @@ type shellScanner struct {
 	src           string
 	pos           int
 	depth         int
+	walk          shellWalk
 	commands      []shellSimpleCommand
 	heredocs      []shellHeredoc // opened on the current line; bodies follow it
 	inArray       bool
 	unclosedArray bool // an array ran to the end of input without its ")"
+}
+
+func (s *shellScanner) scanAll() []shellSimpleCommand {
+	for s.pos < len(s.src) {
+		s.scanList() // returns early on a stray ")"
+	}
+	return s.commands
 }
 
 // scanList reads commands up to the end of input or an unmatched ")".
@@ -62,23 +75,31 @@ func (s *shellScanner) scanList() {
 			b.endWord()
 		case '\n':
 			s.pos++
-			s.finish(b)
+			s.finish(b, "\n")
 			s.skipHeredocBodies()
-		case ';', '|':
+		case ';':
 			s.pos++
-			s.finish(b)
-		case '&':
-			s.scanAmpersand(b)
+			s.finish(b, ";")
+		case '|', '&':
+			if s.at("&>") {
+				b.endWord()
+				s.pos++
+				continue
+			}
+			op := s.operator()
+			s.pos += len(op)
+			s.finish(b, op)
 		case '(':
 			if b.isArrayAssignment() {
 				s.scanArray(b)
 			} else {
-				s.finish(b)
+				s.finish(b, "(")
 				s.scanGroup()
+				s.walk.group = true
 			}
 		case ')':
 			s.pos++
-			s.finish(b)
+			s.finish(b, ")")
 			return
 		case '<':
 			s.scanInputRedirect(b)
@@ -94,15 +115,29 @@ func (s *shellScanner) scanList() {
 			s.scanWordPart(b)
 		}
 	}
-	s.finish(b)
+	s.finish(b, "")
 }
 
-func (s *shellScanner) finish(b *shellCommandBuilder) {
+// finish ends the command being read at the operator op, which is "" at the end
+// of the input.
+func (s *shellScanner) finish(b *shellCommandBuilder, op string) {
 	b.endWord()
+	dirs := s.walk.next(b.cmd.words, op)
 	if len(b.cmd.words)+len(b.cmd.writes)+len(b.cmd.reads) > 0 {
+		b.cmd.dirs = dirs
 		s.commands = append(s.commands, b.cmd)
 	}
 	*b = shellCommandBuilder{}
+}
+
+// operator returns the "|", "||", "|&", "&" or "&&" at the unread input.
+func (s *shellScanner) operator() string {
+	for _, op := range []string{"&&", "||", "|&"} {
+		if s.at(op) {
+			return op
+		}
+	}
+	return s.src[s.pos : s.pos+1]
 }
 
 // at reports whether the unread input starts with prefix.
@@ -120,8 +155,11 @@ func (s *shellScanner) scanGroup() {
 	// Bodies of heredocs opened before this group follow it, not its first line.
 	outer := s.heredocs
 	s.heredocs = nil
+	walk := s.walk // a subshell leaves the shell where it was
+	s.walk = walk.subshell()
 	defer func() {
 		s.depth--
+		s.walk = walk
 		s.heredocs = append(outer, s.heredocs...)
 	}()
 	if end := arithmeticEnd(s.src, s.pos); end > 0 {
@@ -136,7 +174,7 @@ func (s *shellScanner) scanGroup() {
 // scanExpansions reads the command substitutions in text that the shell
 // expands but does not run: arithmetic and the body of an unquoted heredoc.
 func (s *shellScanner) scanExpansions(text string) {
-	inner := &shellScanner{src: text, depth: s.depth, unclosedArray: s.unclosedArray}
+	inner := &shellScanner{src: text, depth: s.depth, walk: s.walk.subshell(), unclosedArray: s.unclosedArray}
 	discard := &shellCommandBuilder{}
 	for inner.pos < len(text) {
 		switch {
@@ -152,17 +190,6 @@ func (s *shellScanner) scanExpansions(text string) {
 	}
 	s.unclosedArray = inner.unclosedArray
 	s.commands = append(s.commands, inner.commands...)
-}
-
-// scanAmpersand reads "&", "&&" or the "&" of "&>file".
-func (s *shellScanner) scanAmpersand(b *shellCommandBuilder) {
-	if s.at("&>") {
-		b.endWord()
-		s.pos++
-		return
-	}
-	s.pos++
-	s.finish(b)
 }
 
 func (s *shellScanner) skipComment() {
@@ -358,7 +385,8 @@ func (s *shellScanner) scanBackticks(b *shellCommandBuilder) {
 	}
 	end := min(s.pos, len(s.src))
 	s.pos = min(end+1, len(s.src))
-	s.commands = append(s.commands, parseShellCommands(s.src[start:end])...)
+	inner := &shellScanner{src: s.src[start:end], walk: s.walk.subshell()}
+	s.commands = append(s.commands, inner.scanAll()...)
 	b.write(substitutionMark)
 }
 

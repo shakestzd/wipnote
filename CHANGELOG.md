@@ -7,23 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The check that keeps work item ids out of git follows `cd --`, `cd -P`, `cd -`, a bare `cd`, `pushd` and `popd`, and returns to the right folder after `( ... )`. It no longer refuses a clean commit because of a file added in another repo, or because a commit path runs through a worktree folder named after an item.
+
+## [0.103.0] - 2026-12-25
+
 ### Added
 - Work item ids stay out of git in a project whose store is outside the repository. Branches are named after the item's title, a hook blocks an agent's commit, branch, push or pull request that would carry an id, and the store records which branches and commits belong to each item. `wipnote link commits` reads git again, follows squash and rebase merges, and `wipnote lineage <sha>` names the item behind a commit. `git.itemIds` in the config changes the default. See `docs/guides/shared-repos.md`.
-- The usage guard holds the first prompt sent to a session whose prompt cache expired (context at or above `usage.cold_resume_min_context`), once per idle gap, so waking it costs nothing until you choose. Send it again to resume. Only prompts a person typed into an interactive session are held: never slash commands, background-task notices, `claude -p`/SDK runs or delegate workers. `usage.cold_resume_block=false` turns it off. `wipnote usage cold [--fresh-start] [--json]` reports the cold state and, with `--fresh-start`, writes the handoff and gives the held prompt back once. The wipnote-orchestra mod shows the cost above the prompt with a **Fresh start with handoff** button (and `/fresh-start`) that writes the handoff, runs `/clear` and puts the held prompt back.
-- `wipnote web fetch <url>` reads a web page whole, converts it to Markdown and keeps a dated copy in `~/.wipnote/web`. A later fetch reuses a fresh copy and asks the server about an old one. `wipnote web find`, `list`, `show` and `forget` search and manage the copies. The agents' research guidance now tells them to read pages this way (feat-a793b78b).
-- `wipnote delegate run -- agy -p PROMPT` runs the Antigravity CLI as a recorded one-shot delegation, with a ledger row (harness `antigravity-print`), a run folder and the answer in the report (feat-e014b05b).
 - `launch.claude.startup` in `~/.wipnote/config.json` picks the MCP servers, plugins and tools a launched Claude session leaves out, and how much context the skill list may use. `WIPNOTE_FULL_STARTUP=1` loads everything for one launch.
 - The `wipnote-connectors` mod starts a `wipnote claude` session with every claude.ai connector off. Claude turns one on in the running session with its `connect` tool, and you can with `/connectors <name>`. `launch.claude.startup.holdConnectors=false` connects them all at the start.
 
 ### Changed
 - `wipnote claude`, `yolo`, `dev` and `delegate spawn` Claude workers now start Claude Code with `--autocompact 400k` (was `300k`). A `launch.claude.autoCompactWindow` value in `~/.wipnote/config.json` still wins.
-
-### Changed
 - Sessions and herdr panes are named after their work instead of codes. A session for a work item is called by the item's title. A session with no item takes its first prompt's opening words, then the generated title, and its `<project>-<date-time>` launch name no longer stays in front. A delegate worker's Claude session reads `<parent> › <item title>`, with ` · NAME` after it when you chose one. A pane label reads `<title> · <id>`. Mailbox, ledger and herdr agent names are addresses and stay the same.
 
+## [0.102.0] - 2026-12-17
+
+### Added
+- The usage guard holds the first prompt sent to a session whose prompt cache expired (context at or above `usage.cold_resume_min_context`), once per idle gap, so waking it costs nothing until you choose. Send it again to resume. Only prompts a person typed into an interactive session are held: never slash commands, background-task notices, `claude -p`/SDK runs or delegate workers. `usage.cold_resume_block=false` turns it off. `wipnote usage cold [--fresh-start] [--json]` reports the cold state and, with `--fresh-start`, writes the handoff and gives the held prompt back once. The wipnote-orchestra mod shows the cost above the prompt with a **Fresh start with handoff** button (and `/fresh-start`) that writes the handoff, runs `/clear` and puts the held prompt back.
+
+## [0.98.0] - 2026-11-28
+
+### Added
+- `wipnote web fetch <url>` reads a web page whole, converts it to Markdown and keeps a dated copy in `~/.wipnote/web`. A later fetch reuses a fresh copy and asks the server about an old one. `wipnote web find`, `list`, `show` and `forget` search and manage the copies. The agents' research guidance now tells them to read pages this way (feat-a793b78b).
+
+## [0.97.1] - 2026-11-27
+
 ### Fixed
-- A delegated Claude worker no longer waits unseen at Claude Code's trust prompt for the app store folder. `wipnote store trust` marks the project's store as trusted once, and `wipnote delegate spawn` warns when it is not (bug-65bf54aa). The check needs the store's own trust flag: a trusted parent folder, such as the home folder, no longer counts. `wipnote claude` and a delegated Claude worker now set that flag at launch for a store made on this machine, and print one line when they do. Set `launch.claude.trustStore` to `false` in `~/.wipnote/config.json` to keep the choice. A store copied from another machine, or one that holds a `.claude` entry at any depth or a folder wipnote cannot list, still needs `wipnote store trust`. Claude Code loads skills, commands and agents from an added folder, so the launch warns about that entry. A `launch.claude.trustStore` value that is not `true` or `false` now turns launch-time trust off with a warning. The write to Claude Code's config copies the file and changes only the trust flag: key order, escapes, numbers, indent and line ends stay as they were. It refuses a `projects` value that is not an object, data after the config object, and a config link whose target is missing. A left-over config lock no longer delays each launch. A run that stays `claude -p`, and a launch that cannot find `claude`, write no trust. A worker that gets no pane leaves Claude Code's config alone: the working folder is seeded just before the boot line is typed. The launch warning now says why it did not set trust for a store.
 - The ledger and architecture pages in the store now declare their language with `<html lang="en">`. A screen reader no longer has to guess it. An existing ledger gains the attribute on its next full rewrite (bug-e794cbc0).
+
+## [0.97.0] - 2026-11-26
+
+### Added
+- `wipnote delegate run -- agy -p PROMPT` runs the Antigravity CLI as a recorded one-shot delegation, with a ledger row (harness `antigravity-print`), a run folder and the answer in the report (feat-e014b05b).
+
+### Fixed
+- The wipnote-orchestra band refreshes its cards every 30 s, down from every 5 s, and never starts a refresh while one is running. Stacked refreshes from every open session loaded the machine (bug-0672aef0).
+- A delegated Claude worker no longer waits unseen at Claude Code's trust prompt for the app store folder. `wipnote store trust` marks the project's store as trusted once, and `wipnote delegate spawn` warns when it is not (bug-65bf54aa). The check needs the store's own trust flag: a trusted parent folder, such as the home folder, no longer counts. `wipnote claude` and a delegated Claude worker now set that flag at launch for a store made on this machine, and print one line when they do. Set `launch.claude.trustStore` to `false` in `~/.wipnote/config.json` to keep the choice. A store copied from another machine, or one that holds a `.claude` entry at any depth or a folder wipnote cannot list, still needs `wipnote store trust`. Claude Code loads skills, commands and agents from an added folder, so the launch warns about that entry. A `launch.claude.trustStore` value that is not `true` or `false` now turns launch-time trust off with a warning. The write to Claude Code's config copies the file and changes only the trust flag: key order, escapes, numbers, indent and line ends stay as they were. It refuses a `projects` value that is not an object, data after the config object, and a config link whose target is missing. A left-over config lock no longer delays each launch. A run that stays `claude -p`, and a launch that cannot find `claude`, write no trust. A worker that gets no pane leaves Claude Code's config alone: the working folder is seeded just before the boot line is typed. The launch warning now says why it did not set trust for a store.
 
 ## [0.85.0] - 2026-10-29
 
@@ -52,17 +72,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known limits
 - Chained delegations skip the ledger until v2. A delegation in a pipe, after `;` or `&&`, fed on stdin or behind `dev exec` runs as typed and gets no ledger row.
 
-## [Unreleased]
+## [0.83.0] - 2026-10-26
 
 ### Added
 - `delegate` skill (preview) for `wipnote delegate run`: one codex exec, codex review, claude -p or ccx task call, with its result on the run page and a row in `.wipnote/delegations-ledger.html`. It ships to Claude Code and Codex, not to Antigravity. Interactive delegate commands (spawn, send, wait, stop and others) come in Release 2. Until Release 2 there are two one-shot paths: `wipnote delegate run` and the codex-herdr-pane mod, which stays installed (feat-cea63bd1)
-- `wipnote upgrade` / `wipnote update` — self-update CLI from GitHub releases with atomic binary replacement and self-test (feat-d16a24ac)
+
+## [0.55.1] - 2026-04-13
 
 ### Documented
 - Standalone `install.sh` one-liner is now documented in README and docs/index.md. The installer itself already existed but was not advertised.
 
+## [0.55.0] - 2026-04-13
+
+### Added
+- `wipnote upgrade` / `wipnote update` — self-update CLI from GitHub releases with atomic binary replacement and self-test (feat-d16a24ac)
+
 ### Fixed
-- The wipnote-orchestra band refreshes its cards every 30 s, down from every 5 s, and never starts a refresh while one is running. Stacked refreshes from every open session loaded the machine (bug-0672aef0).
 - `bootstrap.sh` standalone install — now resolves version via `$WIPNOTE_VERSION` env var or GitHub API when no `plugin.json` is present (bug-b08a2ec9)
 
 ## [0.13.9] - 2025-12-30
