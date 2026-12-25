@@ -66,7 +66,7 @@ func containsWipnoteDir(path string) bool {
 // isBashwipnoteWrite detects Bash commands that mutate .wipnote/ files
 // directly (rm, sed -i, redirects, mv, cp, git add/rm/mv/restore/checkout/
 // stash, python -c, …). These bypass the wipnote CLI and the commit-queue
-// outbox and must be blocked. The decision is made per shell segment on the
+// outbox and must be blocked. The decision is made per simple command on the
 // resolved operation targets — see store_guard.go (GH-#180).
 func isBashwipnoteWrite(event *CloudEvent) bool {
 	if !isShellTool(event.ToolName) {
