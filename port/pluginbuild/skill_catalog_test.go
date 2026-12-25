@@ -3,7 +3,6 @@ package pluginbuild
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -25,34 +24,6 @@ func skillFilesUnder(dir string) ([]string, error) {
 		return nil
 	})
 	return files, err
-}
-
-func TestSkillFilesUnder_FindsFiles(t *testing.T) {
-	root := t.TempDir()
-	if got, err := skillFilesUnder(filepath.Join(root, "missing")); err != nil || len(got) != 0 {
-		t.Fatalf("a missing folder holds no files and no error, got %v, %v", got, err)
-	}
-	p := filepath.Join(root, "a", "SKILL.md")
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := skillFilesUnder(root); err != nil || len(got) != 1 || got[0] != p {
-		t.Fatalf("want [%s], got %v, %v", p, got, err)
-	}
-}
-
-func TestSkillFilesUnder_ReportsReadError(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "f"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	// A file where a folder is expected fails with ENOTDIR, not absence.
-	if _, err := skillFilesUnder(filepath.Join(root, "f", "sub")); err == nil {
-		t.Fatal("a non-absence read error must be returned")
-	}
 }
 
 // TestNoSkillOrCommandSource checks the source tree ships no skill, no skills

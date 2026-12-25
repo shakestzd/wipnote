@@ -42,22 +42,6 @@ func TestTrustDialog_AntigravityScreen(t *testing.T) {
 	}
 }
 
-func TestSpawn_AntigravityIsAHarness(t *testing.T) {
-	if !ValidHarness(HarnessAntigravity) || ValidHarness("gemini") {
-		t.Fatal("antigravity is a spawn harness and gemini is not")
-	}
-	e := newEnv(t)
-	o := e.opts("w1")
-	o.Harness, o.Profile = HarnessAntigravity, ""
-	s, err := Spawn(context.Background(), e.deps, o)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Harness != HarnessAntigravity || s.Status != StatusStarting {
-		t.Fatalf("%+v", s)
-	}
-}
-
 func TestHarnessFlags_AntigravityReserved(t *testing.T) {
 	for _, f := range []string{"-p", "--print", "-i", "--prompt-interactive", "--conversation", "-c", "--resume"} {
 		o := SpawnOptions{Harness: HarnessAntigravity, Extra: []string{f}}

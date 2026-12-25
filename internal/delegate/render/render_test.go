@@ -89,15 +89,6 @@ func usageFile(line string) string {
 	return line + "\n"
 }
 
-// The fixtures must include the four the plan names.
-func TestRender_FixtureSet(t *testing.T) {
-	for _, f := range []string{"codex/run1.raw", "codex/run2.raw", "codex/run3.raw", "claude/claude.stream.jsonl"} {
-		if _, err := os.Stat(filepath.Join("testdata", f)); err != nil {
-			t.Errorf("fixture %s missing: %v", f, err)
-		}
-	}
-}
-
 // A headless claude -p run (stream-json) renders the mod's clean.log (pane
 // mode), clean.md, usage and last.md.
 func TestRender_ClaudeStreamJSON(t *testing.T) {

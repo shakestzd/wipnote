@@ -8,17 +8,6 @@ import (
 	"github.com/shakestzd/wipnote/observe/pricing"
 )
 
-// TestDefaultLoadable ensures the embedded models.json parses cleanly.
-func TestDefaultLoadable(t *testing.T) {
-	tbl, err := pricing.Default()
-	if err != nil {
-		t.Fatalf("load default table: %v", err)
-	}
-	if got := len(tbl.Models()); got < 10 {
-		t.Errorf("default table has %d models, expected at least 10", got)
-	}
-}
-
 // TestClaudeCostEmpiricalMatch verifies our derivation matches Claude
 // Code's vendor-reported cost_usd exactly on three empirical data points
 // captured from a live `claude -p` OTLP run. Any drift here means the

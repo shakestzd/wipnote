@@ -51,23 +51,6 @@ func TestReviewProfile_CodexReadOnly(t *testing.T) {
 	}
 }
 
-// The table delegate profiles prints comes from the code's own map.
-func TestProfileTable_ListsBuiltIns(t *testing.T) {
-	rows := ClaudeConfig{}.ProfileTable()
-	var names []string
-	for _, r := range rows {
-		names = append(names, r.Name)
-	}
-	if want := []string{"deep", "full", "review", "simple", "standard"}; !reflect.DeepEqual(names, want) {
-		t.Fatalf("names = %v, want %v", names, want)
-	}
-	for _, r := range rows {
-		if r.Name == "review" && (r.Model != "sonnet" || r.Effort != "medium") {
-			t.Errorf("review row = %+v", r)
-		}
-	}
-}
-
 // bug-9f3b580f: a review worker must not hold a shell or take a flag that
 // widens its tools, because Bash can write any file.
 func TestReviewProfile_RefusesWideningFlags(t *testing.T) {

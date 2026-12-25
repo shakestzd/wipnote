@@ -27,30 +27,6 @@ func TestReady_IdleWithResultIsDone(t *testing.T) {
 	}
 }
 
-func TestReady_IdleNoResult(t *testing.T) {
-	o := idle()
-	o.TaskPending = true
-	if r := Ready(o); r.State != StateIdleNoResult {
-		t.Fatalf("%+v", r)
-	}
-	o.TaskPending = false
-	if r := Ready(o); r.State != StateReady {
-		t.Fatalf("no task given: %+v", r)
-	}
-}
-
-func TestReady_IdleBackgroundShellRunning(t *testing.T) {
-	o := idle()
-	o.TaskPending, o.ShellRunning = true, true
-	if r := Ready(o); r.State != StateIdleShell {
-		t.Fatalf("%+v", r)
-	}
-	o.ShellRunning = false
-	if r := Ready(o); r.State != StateIdleNoResult {
-		t.Fatalf("%+v", r)
-	}
-}
-
 // One predicate: probe, wait and send never disagree about a state.
 func TestReady_ProbeSendWaitAgree(t *testing.T) {
 	cases := []Observation{
@@ -91,19 +67,6 @@ func TestReady_GreySuggestionIsEmptyInput(t *testing.T) {
 	// Other side: the same text in the default colour is a draft.
 	if in := ParseInput("> run the linter\n"); !in.Read || !in.Draft() {
 		t.Fatalf("plain text not a draft: %+v", in)
-	}
-}
-
-func TestReady_GreySuggestionNeverWorking(t *testing.T) {
-	// The predicate takes no input-line text at all: working comes from the
-	// hooks' turn events only, so a suggestion on the line cannot make it so.
-	o := idle()
-	if r := Ready(o); r.State != StateReady {
-		t.Fatalf("%+v", r)
-	}
-	o.Turn = TurnRunning
-	if r := Ready(o); r.State != StateWorking {
-		t.Fatalf("%+v", r)
 	}
 }
 

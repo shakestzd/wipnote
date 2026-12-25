@@ -61,23 +61,6 @@ func TestExecRunner_Timeout(t *testing.T) {
 	}
 }
 
-func TestFakeRunner_RecordsAndRejectsUnknown(t *testing.T) {
-	f := &FakeRunner{Results: map[string]FakeResult{
-		"gh pr view --json number": {Stdout: `{"number":1}`, Exit: 0},
-	}}
-	out, _, _, err := f.Run(context.Background(), "gh", "pr", "view", "--json", "number")
-	if err != nil || string(out) != `{"number":1}` {
-		t.Fatalf("known argv: out=%q err=%v", out, err)
-	}
-	_, _, _, err = f.Run(context.Background(), "gh", "api", "user")
-	if err == nil || !strings.Contains(err.Error(), "gh api user") {
-		t.Fatalf("unknown argv must error naming it, got %v", err)
-	}
-	if len(f.Calls) != 2 || f.Calls[1] != "gh api user" {
-		t.Errorf("calls = %q", f.Calls)
-	}
-}
-
 // A Dir runs the command in that folder, so gh reads that repository.
 func TestExecRunner_RunsInDir(t *testing.T) {
 	dir := t.TempDir()

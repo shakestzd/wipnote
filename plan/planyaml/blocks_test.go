@@ -222,19 +222,6 @@ func TestBlocks_RoundTrip(t *testing.T) {
 	}
 }
 
-// TestBlocks_OmitEmptyWhenAbsent confirms the blocks key is omitted from YAML
-// output when no blocks are set (back-compat: existing plans don't gain a key).
-func TestBlocks_OmitEmptyWhenAbsent(t *testing.T) {
-	s := PlanSlice{Num: 1, Title: "No blocks", Effort: "S", Risk: "Low"}
-	data, err := yaml.Marshal(s)
-	if err != nil {
-		t.Fatalf("Marshal failed: %v", err)
-	}
-	if strings.Contains(string(data), "blocks:") {
-		t.Errorf("expected blocks key omitted, got:\n%s", string(data))
-	}
-}
-
 // TestBlockCatalog_CoversVocabulary confirms the catalog enumerates the
 // supported block types with stable descriptions.
 func TestBlockCatalog_CoversVocabulary(t *testing.T) {

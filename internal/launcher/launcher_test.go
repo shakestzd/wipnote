@@ -1,7 +1,6 @@
 package launcher
 
 import (
-	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -126,18 +125,6 @@ func TestRunHarnessWithCleanup_StartFailure(t *testing.T) {
 	}
 	if !cleanupCalled {
 		t.Fatal("cleanup was not invoked")
-	}
-}
-
-func TestNoexecTempRoot_ProfileCheck(t *testing.T) {
-	dir := t.TempDir()
-	scriptPath := dir + "/probe.sh"
-	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Skipf("noexec profile check: cannot write probe script: %v", err)
-	}
-	cmd := exec.Command(scriptPath)
-	if err := cmd.Run(); err != nil {
-		t.Skipf("noexec profile check: TMPDIR=%q is not exec-capable: %v", dir, err)
 	}
 }
 

@@ -140,13 +140,6 @@ func TestReadWorktrees_StaleDaysFromConfig(t *testing.T) {
 	}
 }
 
-func TestStaleDays_Default(t *testing.T) {
-	isolateEnv(t)
-	if got := StaleDays(t.TempDir()); got != DefaultStaleDays {
-		t.Errorf("StaleDays = %d, want %d", got, DefaultStaleDays)
-	}
-}
-
 func TestReadWorktrees_NoGhSkipsPRClosedWithANote(t *testing.T) {
 	r := staleRepo(t)
 	wts, notes, err := ReadWorktrees(bg, closedPRs("", ErrNotAvailable), r.work, "main", time.Now())

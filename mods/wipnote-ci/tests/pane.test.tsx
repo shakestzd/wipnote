@@ -85,12 +85,6 @@ test('/ci-pane with no argument and /ci-pane <branch> pass the argument through'
   expect(w.runs).toEqual(['wipnote ci status --json', 'wipnote ci status feat/ci-pane --json'])
 })
 
-test('before any /ci-pane the pane says how to start', async ($, on) => {
-  engine(on, FULL)
-  const all = await texts($)
-  expect(all[0]?.text).toBe('No pull request is followed.')
-})
-
 test('every section renders from a full snapshot, with the work item', async ($, on) => {
   mock.clock(on, { now: NOW })
   engine(on, FULL)

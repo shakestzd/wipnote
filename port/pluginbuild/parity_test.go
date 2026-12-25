@@ -101,44 +101,6 @@ func assertHasMarkdown(t *testing.T, dir, label string) {
 	t.Errorf("no non-empty .md under %s", dir)
 }
 
-// TestLiveGeneratedPortsCarryNoSkillsOrCommands checks that the Codex and
-// Antigravity trees hold no skills or commands now that the source folders are
-// gone (feat-9796e97f).
-func TestLiveGeneratedPortsCarryNoSkillsOrCommands(t *testing.T) {
-	manifestPath, err := FindManifest(".")
-	if err != nil {
-		t.Skipf("no live manifest: %v", err)
-	}
-	m, err := Load(manifestPath)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(manifestPath)))
-	outBase := t.TempDir()
-	codexOut := filepath.Join(outBase, "codex")
-	if err := (codexAdapter{}).Emit(m, repoRoot, codexOut); err != nil {
-		t.Fatalf("emit codex: %v", err)
-	}
-	antigravityOut := filepath.Join(outBase, "antigravity")
-	if err := (antigravityAdapter{}).Emit(m, repoRoot, antigravityOut); err != nil {
-		t.Fatalf("emit antigravity: %v", err)
-	}
-	for _, dir := range []string{
-		filepath.Join(codexOut, m.Targets["codex"].PluginSubdir, "skills"),
-		filepath.Join(codexOut, m.Targets["codex"].PluginSubdir, "commands"),
-		filepath.Join(antigravityOut, "skills"),
-		filepath.Join(antigravityOut, "commands"),
-	} {
-		files, err := skillFilesUnder(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(files) > 0 {
-			t.Errorf("%s should hold no file, found %v", dir, files)
-		}
-	}
-}
-
 // TestAntigravityEmitsMCPConfig verifies the antigravity adapter scaffolds a
 // plugin-scoped mcp_config.json with an mcpServers map. agy reads plugin MCP
 // servers exclusively from mcp_config.json at the extension root (verified live

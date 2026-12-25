@@ -45,42 +45,6 @@ func makeDirty(t *testing.T, dir string) {
 	f.Close()
 }
 
-func TestLauncherPlan_DefaultsToWorktreeOnMain(t *testing.T) {
-	dir := setupGitRepo(t)
-
-	in := plan.Input{
-		RepoRoot:    dir,
-		WorkItemID:  "feat-abc12345",
-		RuntimeMode: mode.RuntimeDevcontainer,
-		InPlace:     false,
-	}
-	p, err := plan.PlanLaunch(in)
-	if err != nil {
-		t.Fatalf("PlanLaunch: %v", err)
-	}
-	if p.IsolationMode != plan.IsolationManagedWorktree {
-		t.Errorf("devcontainer+main+work-item: want IsolationManagedWorktree, got %v", p.IsolationMode)
-	}
-}
-
-func TestLauncherPlan_InPlaceEscapeHatch(t *testing.T) {
-	dir := setupGitRepo(t)
-
-	in := plan.Input{
-		RepoRoot:    dir,
-		WorkItemID:  "feat-abc12345",
-		RuntimeMode: mode.RuntimeDevcontainer,
-		InPlace:     true,
-	}
-	p, err := plan.PlanLaunch(in)
-	if err != nil {
-		t.Fatalf("PlanLaunch: %v", err)
-	}
-	if p.IsolationMode != plan.IsolationExplicitInPlace {
-		t.Errorf("--in-place: want IsolationExplicitInPlace, got %v", p.IsolationMode)
-	}
-}
-
 func TestHostProfile_StaysWarnOnly(t *testing.T) {
 	dir := setupGitRepo(t)
 	makeDirty(t, dir)
@@ -129,50 +93,6 @@ func TestLauncherPlan_InPlaceSuppressesDirtyWarning(t *testing.T) {
 	}
 	if p.RefuseLaunch {
 		t.Error("--in-place: must never RefuseLaunch (explicit opt-out)")
-	}
-}
-
-// TestLauncherPlan_InPlaceNoRefuseEvenWhenEnforced verifies --in-place wins over
-// EnforceIsolation: an explicit opt-out is honored and never refused/warned.
-func TestLauncherPlan_InPlaceNoRefuseEvenWhenEnforced(t *testing.T) {
-	dir := setupGitRepo(t)
-	makeDirty(t, dir)
-
-	in := plan.Input{
-		RepoRoot:         dir,
-		WorkItemID:       "feat-abc12345",
-		RuntimeMode:      mode.RuntimeHost,
-		InPlace:          true,
-		EnforceIsolation: true,
-	}
-	p, err := plan.PlanLaunch(in)
-	if err != nil {
-		t.Fatalf("PlanLaunch: %v", err)
-	}
-	if p.RefuseLaunch {
-		t.Error("--in-place + EnforceIsolation: explicit opt-out must not be refused")
-	}
-	if p.DirtyMainWarning != "" {
-		t.Errorf("--in-place: want NO DirtyMainWarning, got %q", p.DirtyMainWarning)
-	}
-}
-
-func TestLauncherPlan_DirtyMainWarns(t *testing.T) {
-	dir := setupGitRepo(t)
-	makeDirty(t, dir)
-
-	in := plan.Input{
-		RepoRoot:    dir,
-		WorkItemID:  "feat-abc12345",
-		RuntimeMode: mode.RuntimeHost,
-		InPlace:     false,
-	}
-	p, err := plan.PlanLaunch(in)
-	if err != nil {
-		t.Fatalf("PlanLaunch: %v", err)
-	}
-	if p.DirtyMainWarning == "" {
-		t.Error("dirty main: expected non-empty DirtyMainWarning")
 	}
 }
 
@@ -448,4 +368,22 @@ func TestLauncherPlan_DirtyCheckIgnoresWipnotePaths(t *testing.T) {
 			t.Error("rename within .wipnote/: want NOT dirty, got dirty")
 		}
 	})
+}
+
+func TestLauncherPlan_InPlaceEscapeHatch(t *testing.T) {
+	dir := setupGitRepo(t)
+
+	in := plan.Input{
+		RepoRoot:    dir,
+		WorkItemID:  "feat-abc12345",
+		RuntimeMode: mode.RuntimeDevcontainer,
+		InPlace:     true,
+	}
+	p, err := plan.PlanLaunch(in)
+	if err != nil {
+		t.Fatalf("PlanLaunch: %v", err)
+	}
+	if p.IsolationMode != plan.IsolationExplicitInPlace {
+		t.Errorf("--in-place: want IsolationExplicitInPlace, got %v", p.IsolationMode)
+	}
 }

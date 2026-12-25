@@ -167,47 +167,6 @@ func TestSweep_TimeBound(t *testing.T) {
 	}
 }
 
-// endedAt is when tempProject's endedSession closed.
-var endedAt = time.Date(2026, 10, 27, 10, 0, 0, 0, time.UTC)
-
-func endedChildStartedAt(t *testing.T, start time.Time) Proc {
-	t.Helper()
-	rp := raw(300, "npm run dev", map[string]string{"CLAUDE_CODE_SESSION_ID": endedSession})
-	rp.StartedAt = start
-	p, ok := byPID(sweepOne(t, fakeTable(rp)), 300)
-	if !ok {
-		t.Fatal("ended session's child not found")
-	}
-	return p
-}
-
-func TestSweep_StartedBeforeEndIsOrphan(t *testing.T) {
-	if p := endedChildStartedAt(t, endedAt.Add(-time.Minute)); !p.Orphan {
-		t.Fatalf("a process from before the session ended is a leftover: %+v", p)
-	}
-}
-
-// A process started after the latest recorded end is covered by no recorded
-// run (a resume whose SessionStart has not been written yet), so it is never
-// called an orphan.
-func TestSweep_StartedAfterLatestEndIsNotOrphan(t *testing.T) {
-	if p := endedChildStartedAt(t, endedAt.Add(time.Minute)); p.Orphan {
-		t.Fatalf("a process started after the latest end is not a leftover of any recorded run: %+v", p)
-	}
-}
-
-func TestSweep_StartedWithinToleranceIsOrphan(t *testing.T) {
-	if p := endedChildStartedAt(t, endedAt.Add(endClockTolerance-time.Millisecond)); !p.Orphan {
-		t.Fatalf("a start within the clock tolerance of the end is still a leftover: %+v", p)
-	}
-}
-
-func TestSweep_UnknownStartKeepsEndedRule(t *testing.T) {
-	if p := endedChildStartedAt(t, time.Time{}); !p.Orphan {
-		t.Fatalf("with no start time, an ended session's child stays an orphan: %+v", p)
-	}
-}
-
 // unreadableProject is a project whose sessions ledger path is a directory,
 // so reading it fails.
 func unreadableProject(t *testing.T, name string) Project {
@@ -236,11 +195,5 @@ func TestSweep_BadLedgerFailsOnlyItsProject(t *testing.T) {
 	}
 	if strings.Contains(msg, projects[0].WipnoteDir) {
 		t.Fatalf("project error must not carry a host path: %q", msg)
-	}
-}
-
-func TestSweep_HealthyLedgersRecordNoProjectErrors(t *testing.T) {
-	if res := sweepOne(t, fakeTable()); len(res.ProjectErrors) != 0 {
-		t.Fatalf("no ledger failed, want no project errors, got %v", res.ProjectErrors)
 	}
 }

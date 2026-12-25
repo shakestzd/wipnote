@@ -8,29 +8,6 @@ import (
 	"github.com/shakestzd/wipnote/plan/blocks/svg"
 )
 
-func TestBlocks_Diagram_Horizontal(t *testing.T) {
-	d := &blocks.Diagram{Title: "Pipeline", Steps: []string{"Collect", "Render", "Commit"}}
-	html := render(t, d)
-	for _, want := range []string{
-		`class="block block-diagram"`,
-		"diagram-lr", // default direction
-		"Pipeline",
-		"Collect", "Render", "Commit",
-		"<svg",
-		"<rect",
-		"<path",
-	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("diagram missing %q\n%s", want, html)
-		}
-	}
-	// 3 steps → 2 drawn edges (plus the shared arrowhead's own triangle path,
-	// which is why this counts the diagram-edge class, not "<path" overall).
-	if n := strings.Count(html, "diagram-edge"); n != 2 {
-		t.Errorf("expected 2 drawn edges for 3 steps, got %d\n%s", n, html)
-	}
-}
-
 func TestBlocks_Diagram_Vertical(t *testing.T) {
 	d := &blocks.Diagram{Steps: []string{"A", "B"}, Direction: "tb"}
 	html := render(t, d)

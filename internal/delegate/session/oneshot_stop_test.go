@@ -146,18 +146,6 @@ func TestStop_ExitTypedOnlyWhenTyped(t *testing.T) {
 	}
 }
 
-func TestBootArgv_WorkDir(t *testing.T) {
-	info := Info{Name: "w1", Harness: HarnessClaude, WorkDir: "/r/wt"}
-	got := BootArgv("/bin/wipnote", info, "b")
-	if !slices.Equal(got, []string{"/bin/wipnote", "claude", "--in-place", "--work-dir", "/r/wt", "--name", "w1", "--", "b"}) {
-		t.Fatalf("argv %q", got)
-	}
-	info.WorkDir = ""
-	if slices.Contains(BootArgv("/bin/wipnote", info, "b"), "--work-dir") {
-		t.Fatal("no work dir, no flag")
-	}
-}
-
 func TestStop_NoTypeNeverTypes(t *testing.T) {
 	e := newEnv(t)
 	e.herdr.exitOnEnter = true

@@ -30,30 +30,6 @@ func settingsOf(t *testing.T, flags []string) map[string]any {
 	return s
 }
 
-func TestLeanFlags_Defaults(t *testing.T) {
-	got := LeanFlags(nil, LeanSpec{Home: "/home/u"})
-	for _, f := range []string{"--strict-mcp-config", "--no-chrome"} {
-		if !hasFlag(got, f) {
-			t.Errorf("missing %s in %q", f, got)
-		}
-	}
-	if argAfter(got, "--tools") != "Bash,Read,Edit,Write,Grep,Glob" {
-		t.Errorf("--tools = %q: want one comma-joined value", argAfter(got, "--tools"))
-	}
-	s := settingsOf(t, got)
-	if ex := s["claudeMdExcludes"].([]any); len(ex) != 1 || ex[0] != "/home/u/.claude/CLAUDE.md" {
-		t.Errorf("claudeMdExcludes = %v", ex)
-	}
-	for _, k := range []string{"autoMemoryEnabled", "syncClaudeAiPlugins", "remoteControlAtStartup", "promptSuggestionEnabled", "awaySummaryEnabled", "idleCompaction", "includeGitInstructions"} {
-		if s[k] != false {
-			t.Errorf("%s = %v, want false", k, s[k])
-		}
-	}
-	if s["outputStyle"] != "default" {
-		t.Errorf("outputStyle = %v", s["outputStyle"])
-	}
-}
-
 func TestLeanFlags_HomeIsJSONEncoded(t *testing.T) {
 	home := `/Users/we"ird\name`
 	var s struct {
@@ -397,16 +373,6 @@ func TestPlugins_OnlyTheRequestedStayOn(t *testing.T) {
 	}
 }
 
-func TestLeanSettings_CacheTTLDefaultsTo5m(t *testing.T) {
-	var m map[string]any
-	if err := json.Unmarshal([]byte(argAfter(LeanFlags(nil, LeanSpec{}), "--settings")), &m); err != nil {
-		t.Fatal(err)
-	}
-	if m["promptCacheTtl"] != "5m" {
-		t.Fatalf("promptCacheTtl = %v", m["promptCacheTtl"])
-	}
-}
-
 func TestHarnessFlags_CacheTTLOverridesProfile(t *testing.T) {
 	cfg := ClaudeConfig{Profiles: map[string]Profile{"idle": {CacheTTL: "1h"}}}
 	o := SpawnOptions{Harness: HarnessClaude, Config: cfg, Profile: "idle"}
@@ -467,14 +433,6 @@ func TestLeanSpec_MdExcludesTheProjectNotTheUser(t *testing.T) {
 	}
 }
 
-func TestBuiltinProfiles_ProjectRulesOnlyInDeep(t *testing.T) {
-	for name, want := range map[string]bool{"simple": false, "standard": false, "deep": true} {
-		if builtinProfiles[name].ProjectRules != want {
-			t.Errorf("%s: ProjectRules = %v, want %v", name, !want, want)
-		}
-	}
-}
-
 func TestRulesLine(t *testing.T) {
 	lean := Info{Lean: true}
 	if rulesLine(lean) == "" {
@@ -487,5 +445,39 @@ func TestRulesLine(t *testing.T) {
 		if got := rulesLine(i); got != "" {
 			t.Errorf("%s: %q", name, got)
 		}
+	}
+}
+
+func TestLeanFlags_Defaults(t *testing.T) {
+	got := LeanFlags(nil, LeanSpec{Home: "/home/u"})
+	for _, f := range []string{"--strict-mcp-config", "--no-chrome"} {
+		if !hasFlag(got, f) {
+			t.Errorf("missing %s in %q", f, got)
+		}
+	}
+	if argAfter(got, "--tools") != "Bash,Read,Edit,Write,Grep,Glob" {
+		t.Errorf("--tools = %q: want one comma-joined value", argAfter(got, "--tools"))
+	}
+	s := settingsOf(t, got)
+	if ex := s["claudeMdExcludes"].([]any); len(ex) != 1 || ex[0] != "/home/u/.claude/CLAUDE.md" {
+		t.Errorf("claudeMdExcludes = %v", ex)
+	}
+	for _, k := range []string{"autoMemoryEnabled", "syncClaudeAiPlugins", "remoteControlAtStartup", "promptSuggestionEnabled", "awaySummaryEnabled", "idleCompaction", "includeGitInstructions"} {
+		if s[k] != false {
+			t.Errorf("%s = %v, want false", k, s[k])
+		}
+	}
+	if s["outputStyle"] != "default" {
+		t.Errorf("outputStyle = %v", s["outputStyle"])
+	}
+}
+
+func TestLeanSettings_CacheTTLDefaultsTo5m(t *testing.T) {
+	var m map[string]any
+	if err := json.Unmarshal([]byte(argAfter(LeanFlags(nil, LeanSpec{}), "--settings")), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m["promptCacheTtl"] != "5m" {
+		t.Fatalf("promptCacheTtl = %v", m["promptCacheTtl"])
 	}
 }

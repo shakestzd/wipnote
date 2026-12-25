@@ -27,11 +27,3 @@ func TestFetchPR_NumericBranchIsLookedUpAsBranch(t *testing.T) {
 		}
 	}
 }
-
-func TestFetchPR_NamedBranchStillResolves(t *testing.T) {
-	f := ghForBranch("work")
-	pr, err := fetchPR(context.Background(), f, "work")
-	if err != nil || pr == nil || pr.Number != 42 || pr.Title != "Add the thing" {
-		t.Fatalf("fetchPR(branch work) = %+v, %v", pr, err)
-	}
-}

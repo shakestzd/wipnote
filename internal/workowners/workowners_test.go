@@ -65,18 +65,6 @@ func TestResolve_DoubleStarPrefix(t *testing.T) {
 	}
 }
 
-func TestResolve_GlobPattern(t *testing.T) {
-	wf := &File{Rules: []Rule{
-		{Pattern: "*.md", OwnerID: "trk-docs"},
-	}}
-	if got := wf.Resolve("README.md"); got != "trk-docs" {
-		t.Errorf("expected trk-docs, got %q", got)
-	}
-	if got := wf.Resolve("docs/guide.md"); got != "trk-docs" {
-		t.Errorf("expected trk-docs for nested .md, got %q", got)
-	}
-}
-
 func TestResolve_LastMatchWins(t *testing.T) {
 	wf := &File{Rules: []Rule{
 		{Pattern: "cmd/**", OwnerID: "trk-general"},

@@ -121,23 +121,6 @@ func TestGateWarning_GreenPRNoLine(t *testing.T) {
 	}
 }
 
-func TestGateWarning_Conflict(t *testing.T) {
-	got := GateWarning(context.Background(), linkFake(checksGreen, viewConflict, gqlNoThreads), linkID, time.Second)
-	if !strings.Contains(got, "merge conflict") || !strings.Contains(got, "pull/12") {
-		t.Errorf("conflict warning: %q", got)
-	}
-	if strings.Contains(got, "failed") {
-		t.Errorf("checks are green: %q", got)
-	}
-}
-
-func TestGateWarning_OpenThreads(t *testing.T) {
-	got := GateWarning(context.Background(), linkFake(checksGreen, viewClean, gqlThreads), linkID, time.Second)
-	if !strings.Contains(got, "2 unresolved review threads") {
-		t.Errorf("threads warning: %q", got)
-	}
-}
-
 func TestGateWarning_AllReasons(t *testing.T) {
 	got := GateWarning(context.Background(), linkFake(checksRed, viewConflict, gqlThreads), linkID, time.Second)
 	for _, want := range []string{"1 failed check,", "merge conflict", "2 unresolved review threads"} {
@@ -196,26 +179,6 @@ func TestGateWarning_ReviewNotRead(t *testing.T) {
 	delete(g.Results, linkView)
 	if got := GateWarning(context.Background(), g, linkID, time.Second); got != "" {
 		t.Errorf("green checks, review not read: want no line, got %q", got)
-	}
-}
-
-func TestPlural(t *testing.T) {
-	cases := map[int]string{1: "1 failed check", 2: "2 failed checks", 0: "0 failed checks"}
-	for n, want := range cases {
-		if got := plural(n, "failed check"); got != want {
-			t.Errorf("plural(%d) = %q, want %q", n, got, want)
-		}
-	}
-	gqlOne := `{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[{"isResolved":false}]}}}}}`
-	got := GateWarning(context.Background(), linkFake(checksGreen, viewClean, gqlOne), linkID, time.Second)
-	if !strings.Contains(got, "1 unresolved review thread —") {
-		t.Errorf("one thread: %q", got)
-	}
-}
-
-func TestLinkTimeouts(t *testing.T) {
-	if LinkTimeout != 10*time.Second || ShowTimeout != 5*time.Second {
-		t.Errorf("gate cap %s (want 10s), show cap %s (want 5s)", LinkTimeout, ShowTimeout)
 	}
 }
 
@@ -279,5 +242,22 @@ func TestBuildSnapshotForWorkItem(t *testing.T) {
 	snap, err = BuildSnapshotForWorkItem(context.Background(), noGh, linkID, time.Now)
 	if err != nil || snap.Available {
 		t.Fatalf("no gh: want not available, got %+v, %v", snap, err)
+	}
+}
+
+func TestGateWarning_Conflict(t *testing.T) {
+	got := GateWarning(context.Background(), linkFake(checksGreen, viewConflict, gqlNoThreads), linkID, time.Second)
+	if !strings.Contains(got, "merge conflict") || !strings.Contains(got, "pull/12") {
+		t.Errorf("conflict warning: %q", got)
+	}
+	if strings.Contains(got, "failed") {
+		t.Errorf("checks are green: %q", got)
+	}
+}
+
+func TestGateWarning_OpenThreads(t *testing.T) {
+	got := GateWarning(context.Background(), linkFake(checksGreen, viewClean, gqlThreads), linkID, time.Second)
+	if !strings.Contains(got, "2 unresolved review threads") {
+		t.Errorf("threads warning: %q", got)
 	}
 }

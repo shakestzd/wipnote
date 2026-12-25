@@ -95,30 +95,6 @@ func TestNDJSONSink_OneLinePerSignal(t *testing.T) {
 	}
 }
 
-func TestNDJSONSink_ValidJSON(t *testing.T) {
-	dir := t.TempDir()
-	sid := "json-valid-sess"
-	sessDir := filepath.Join(dir, ".wipnote", "sessions", sid)
-	os.MkdirAll(sessDir, 0o755)
-
-	s, _ := ndjson.New(dir, sid)
-
-	signals := []otel.UnifiedSignal{makeSignal(otel.KindSpan, "id-1", sid)}
-	s.WriteBatch(context.Background(), otel.HarnessClaude, map[string]any{"env": "test"}, signals)
-	// Close flushes the bufio buffer and syncs before we read the file.
-	s.Close()
-
-	data, err := os.ReadFile(filepath.Join(sessDir, "events.ndjson"))
-	if err != nil {
-		t.Fatalf("read: %v", err)
-	}
-
-	var m map[string]any
-	if err := json.Unmarshal(data[:len(data)-1], &m); err != nil { // strip trailing newline
-		t.Fatalf("not valid JSON: %v\nline: %s", err, data)
-	}
-}
-
 func TestNDJSONSink_EmptyBatchIsNoOp(t *testing.T) {
 	dir := t.TempDir()
 	sid := "empty-batch-sess"

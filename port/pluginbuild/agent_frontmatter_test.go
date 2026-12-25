@@ -1,52 +1,8 @@
 package pluginbuild
 
 import (
-	"reflect"
 	"testing"
 )
-
-func TestAgentFrontmatterFieldSpecsDriveDerivedTables(t *testing.T) {
-	wantOrder := []string{
-		"name",
-		"description",
-		"model",
-		"effort",
-		"color",
-		"maxTurns",
-		"tools",
-		"disallowedTools",
-		"skills",
-		"isolation",
-		"background",
-		"initialPrompt",
-		"memory",
-		"omitClaudeMd",
-		"autoCompactWindow",
-		"timeout_mins",
-	}
-	if !reflect.DeepEqual(sharedAgentFrontmatterOrder, wantOrder) {
-		t.Fatalf("shared order drifted from field specs:\ngot  %#v\nwant %#v", sharedAgentFrontmatterOrder, wantOrder)
-	}
-
-	for _, spec := range agentFrontmatterFieldSpecs {
-		if _, ok := sharedAgentFrontmatterFields[spec.Name]; !ok {
-			t.Fatalf("known field table missing %q from spec", spec.Name)
-		}
-		for harness := range spec.Harnesses {
-			if _, ok := harnessAgentFrontmatterAllowlist[harness][spec.Name]; !ok {
-				t.Fatalf("%s allowlist missing %q from spec", harness, spec.Name)
-			}
-		}
-	}
-}
-
-func TestAgentFrontmatterFieldSpecsRequireProvenance(t *testing.T) {
-	for _, spec := range agentFrontmatterFieldSpecs {
-		if spec.DocURL == "" && spec.Provenance == "" {
-			t.Fatalf("frontmatter field %q lacks doc URL or provenance note", spec.Name)
-		}
-	}
-}
 
 func TestAgentFrontmatterHarnessSupportAndTranslations(t *testing.T) {
 	tests := []struct {

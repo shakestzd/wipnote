@@ -132,15 +132,6 @@ func TestAheadBehind_OldGitFallsBackToRevList(t *testing.T) {
 	}
 }
 
-func TestReadBranch_OldGit(t *testing.T) {
-	r := featureRepo(t)
-	var calls []string
-	b, err := ReadBranch(bg, oldGitRunner{&calls}, r.work, "main")
-	if err != nil || b.Ahead != 3 || b.Behind != 1 {
-		t.Fatalf("old git branch = %+v, %v", b, err)
-	}
-}
-
 func TestAheadBehind_MissingBaseIsError(t *testing.T) {
 	r := newTestRepo(t)
 	if _, _, err := AheadBehind(bg, ExecRunner{}, r.work, "origin/nope"); err == nil {

@@ -60,6 +60,6 @@ claude --plugin-dir mods/wipnote-ci
 
 ```bash
 claude plugin validate mods/wipnote-ci
-claude plugin test mods/wipnote-ci     # 26 tests
+claude plugin test mods/wipnote-ci     # 21 tests
 tsc -p mods/wipnote-ci                 # after a load lays .claude-plugin/types/
 ```

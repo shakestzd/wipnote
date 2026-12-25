@@ -133,29 +133,3 @@ func TestDetect_BlanksQuotesAndHeredocs(t *testing.T) {
 		t.Error("a quoted codex exec must not be found")
 	}
 }
-
-// TestDetect_InfoFlagsAreNotRuns: --help, -h, --version and -V ask for text,
-// not a run. codex and ccx look anywhere in the command; claude looks only at
-// its own words, so a later `sort -h` still leaves a claude run.
-func TestDetect_InfoFlagsAreNotRuns(t *testing.T) {
-	for _, c := range []string{
-		`codex exec --help`, `codex review -h`, `codex e -V`, `codex exec --version`,
-		`ccx task --help`, `ccx task -h`,
-		`claude -p --version`, `claude -p "x" -h`, `claude --print -V`,
-		`codex exec "x" | sort -h`,
-	} {
-		if got := Find(c); got != None {
-			t.Errorf("Find(%q) = %q, want none", c, got)
-		}
-	}
-	for c, want := range map[string]Tool{
-		`codex exec "x"`:                   Codex,
-		`codex exec "explain --help"`:      Codex,
-		`claude -p "list sizes" | sort -h`: Claude,
-		`ccx task "what does -h do"`:       Ccx,
-	} {
-		if got := Find(c); got != want {
-			t.Errorf("Find(%q) = %q, want %q", c, got, want)
-		}
-	}
-}

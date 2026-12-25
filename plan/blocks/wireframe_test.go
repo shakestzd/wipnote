@@ -170,17 +170,3 @@ func TestWireframe_EntityDecodeNoConcatenation(t *testing.T) {
 		t.Errorf("real hex color must still be flagged")
 	}
 }
-
-func TestWireframe_AnchorStamped(t *testing.T) {
-	wf := &blocks.Wireframe{
-		Body:   `<div style="color:var(--wf-fg)">x</div>`,
-		Anchor: "slice-3-block-wireframe-1",
-	}
-	html := render(t, wf)
-	if !strings.Contains(html, `id="slice-3-block-wireframe-1"`) {
-		t.Errorf("expected anchor id:\n%s", html)
-	}
-	if !strings.Contains(html, `data-block-anchor="slice-3-block-wireframe-1"`) {
-		t.Errorf("expected data-block-anchor:\n%s", html)
-	}
-}

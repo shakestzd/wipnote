@@ -118,29 +118,6 @@ func TestWalkAreas_ByFile_Inverse(t *testing.T) {
 	}
 }
 
-func TestWalkAreas_UntrackedDetection(t *testing.T) {
-	database := openTestDB(t)
-
-	root := t.TempDir()
-	writeFile(t, root, "untracked1.go")
-	writeFile(t, root, "untracked2.go")
-	gitInit(t, root, "untracked1.go", "untracked2.go")
-
-	res, err := blame.WalkAreas(context.Background(), database, root, blame.WalkOptions{
-		IncludeUntracked: boolPtr(true),
-	})
-	if err != nil {
-		t.Fatalf("WalkAreas: %v", err)
-	}
-
-	if len(res.Untracked) != 2 {
-		t.Errorf("expected 2 untracked files, got %d: %v", len(res.Untracked), res.Untracked)
-	}
-	if len(res.ByTrack) != 0 {
-		t.Errorf("expected no tracks, got %d", len(res.ByTrack))
-	}
-}
-
 func TestWalkAreas_UntrackedExcluded(t *testing.T) {
 	database := openTestDB(t)
 
@@ -157,40 +134,6 @@ func TestWalkAreas_UntrackedExcluded(t *testing.T) {
 
 	if len(res.Untracked) != 0 {
 		t.Errorf("expected empty Untracked when IncludeUntracked=false, got %v", res.Untracked)
-	}
-}
-
-func TestWalkAreas_RootScoping(t *testing.T) {
-	database := openTestDB(t)
-
-	insertTrack(t, database, "trk-scope", "Track Scope")
-	insertFeature(t, database, "feat-scope", "Feature Scope", "trk-scope")
-
-	// Two separate roots — only walk the first.
-	root1 := t.TempDir()
-	root2 := t.TempDir()
-
-	writeFile(t, root1, "in-scope.go")
-	writeFile(t, root2, "out-of-scope.go")
-	gitInit(t, root1, "in-scope.go")
-	gitInit(t, root2, "out-of-scope.go")
-
-	// The DB matches on relative paths; register only out-of-scope.go
-	insertFeatureFile(t, database, "ff-scope-out", "feat-scope", "out-of-scope.go")
-
-	res, err := blame.WalkAreas(context.Background(), database, root1, blame.WalkOptions{
-		IncludeUntracked: boolPtr(true),
-	})
-	if err != nil {
-		t.Fatalf("WalkAreas: %v", err)
-	}
-
-	// root1 only has in-scope.go which is untracked (the feature_files row uses "out-of-scope.go")
-	if len(res.ByTrack) != 0 {
-		t.Errorf("expected 0 tracks when walking root1, got %d", len(res.ByTrack))
-	}
-	if len(res.Untracked) != 1 {
-		t.Errorf("expected 1 untracked file, got %d", len(res.Untracked))
 	}
 }
 

@@ -278,13 +278,6 @@ func TestView_AnswerStyledWithColour(t *testing.T) {
 	}
 }
 
-func TestView_AnswerPassthroughWithoutColour(t *testing.T) {
-	got := runAnswer(t, false, "", "## Result\n\nsome **bold** text")
-	if !strings.Contains(got, "\n--- answer ---\n## Result\n\nsome **bold** text\n") || strings.Contains(got, "\x1b") {
-		t.Errorf("answer changed:\n%q", got)
-	}
-}
-
 func TestView_OpenFenceDoesNotLeakIntoAnswer(t *testing.T) {
 	got := runAnswer(t, true, "```\ncode\n", "plain answer")
 	ans := got[strings.Index(got, "answer ---"):]

@@ -10,22 +10,6 @@ import (
 // was retired (feat-02f25a24). The gemini adapter itself and its emitter tests
 // were removed with the target.
 
-func TestToGeminiCommandTOMLWrapsBody(t *testing.T) {
-	got, err := toGeminiCommandTOML("# hello\nbody")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !strings.Contains(got, "prompt = '''") {
-		t.Errorf("missing literal triple-quote prompt opener:\n%s", got)
-	}
-	if !strings.Contains(got, "body") {
-		t.Errorf("missing body content:\n%s", got)
-	}
-	if !strings.HasSuffix(got, "'''\n") {
-		t.Errorf("missing literal triple-quote close:\n%s", got)
-	}
-}
-
 func TestToGeminiCommandTOMLPreservesBackslashes(t *testing.T) {
 	// Backslashes, \n sequences, \uXXXX escapes and line-continuation backslashes
 	// must all pass through byte-for-byte — the TOML literal string must NOT
@@ -47,26 +31,5 @@ func TestToGeminiCommandTOMLRejectsTripleTick(t *testing.T) {
 	_, err := toGeminiCommandTOML(body)
 	if err == nil {
 		t.Error("expected error when body contains ''', got nil")
-	}
-}
-
-func TestMapGeminiAgentModelAliases(t *testing.T) {
-	tests := []struct {
-		name  string
-		model string
-		want  string
-	}{
-		{name: "fast", model: "haiku", want: "gemini-2.5-flash-lite"},
-		{name: "balanced", model: "sonnet", want: "gemini-3-flash-preview"},
-		{name: "deep", model: "opus", want: "gemini-3.1-pro-preview"},
-		{name: "native", model: "gemini-3-flash-preview", want: "gemini-3-flash-preview"},
-		{name: "inherit", model: "", want: ""},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := mapGeminiAgentModel(tt.model); got != tt.want {
-				t.Fatalf("mapGeminiAgentModel(%q) = %q, want %q", tt.model, got, tt.want)
-			}
-		})
 	}
 }

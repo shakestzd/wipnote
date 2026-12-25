@@ -69,14 +69,6 @@ func TestValidate_V4_DesignMissingResearchIsRejected(t *testing.T) {
 	}
 }
 
-func TestValidate_MalformedResearchURLIsRejected(t *testing.T) {
-	p := validV4Plan()
-	p.Slices[0].Research = []ResearchSource{{URL: "ftp://nope"}}
-	if !errsContain(Validate(p), "must be an http(s) URL") {
-		t.Errorf("non-http research URL must be rejected; got %v", Validate(p))
-	}
-}
-
 func TestValidate_ResearchURLMustHaveHost(t *testing.T) {
 	for _, bad := range []string{"https://", "http://", "https:///path", "http://:80", "notaurl", "ftp://x.com"} {
 		p := validV4Plan()

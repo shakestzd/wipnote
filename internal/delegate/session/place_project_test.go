@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
-	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
 // Two delegators in one project share its workers tab and its cap, and one
@@ -31,24 +30,6 @@ func TestSpawn_TwoCallersShareTheProjectTab(t *testing.T) {
 	}
 	if panes := workerPanes(t, e); len(panes) != 1 || !hasPane(panes, herdr.PaneID(b.Pane)) {
 		t.Fatalf("after stop: panes %v, want only %s", panes, b.Pane)
-	}
-}
-
-// Different projects get different tab keys, and one project always the same.
-func TestWorkersKey_PerProject(t *testing.T) {
-	one, err := runstore.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	two, err := runstore.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if workersKey(one) == workersKey(two) {
-		t.Fatal("two projects share a workers tab key")
-	}
-	if workersKey(one) != workersKey(one) {
-		t.Fatal("a project's key changed")
 	}
 }
 

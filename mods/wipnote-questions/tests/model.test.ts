@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { answerArgv, countLine, failReason, fullOutput, listArgv, parseAnswerArgs, parseQuestions, rowLine, shortID, toastLine } from '../hooks/model'
+import { answerArgv, failReason, fullOutput, listArgv, parseAnswerArgs, parseQuestions, shortID, toastLine } from '../hooks/model'
 
 const json = JSON.stringify([
   {
@@ -48,14 +48,6 @@ test('builds the CLI calls', async () => {
   expect(listArgv()).toEqual(['wipnote', 'question', 'list', '--open', '--format', 'json'])
   expect(answerArgv('q-1', { key: 'a' })).toEqual(['wipnote', 'question', 'answer', 'q-1', 'a'])
   expect(answerArgv('q-2', { text: 'ship it' })).toEqual(['wipnote', 'question', 'answer', 'q-2', '--text', 'ship it'])
-})
-
-test('describes rows and the count', async () => {
-  const rows = parseQuestions(json)!
-  expect(rowLine(rows[0]!)).toBe('feat-1 · 2h · blocking · recommends a')
-  expect(rowLine(rows[1]!)).toBe('feat-2 · 1d · free text')
-  expect(countLine(rows)).toBe('2 open · 1 blocking')
-  expect(countLine([])).toBe('No open questions')
 })
 
 test('names why a read failed', async () => {

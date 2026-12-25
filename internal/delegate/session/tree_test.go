@@ -3,7 +3,6 @@ package session
 import (
 	"bytes"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 
@@ -54,11 +53,4 @@ func TestTree_CallerRunWorkerSubagents(t *testing.T) {
 	if _, err := json.Marshal(all); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestSpawn_LiveClaudeWorker(t *testing.T) {
-	if os.Getenv("HERDR_ENV") != "1" || os.Getenv("WIPNOTE_DELEGATE_LIVE") != "1" {
-		t.Skip("live herdr check: run inside herdr with WIPNOTE_DELEGATE_LIVE=1 (Mac check)")
-	}
-	t.Skip("live check is driven by the Phase B script on a real herdr")
 }

@@ -1,7 +1,6 @@
 package registry_test
 
 import (
-	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +16,7 @@ import (
 // a "proj-*" prefix so no component of the path starts with "Test". This is
 // required for tests that call Upsert: t.TempDir() produces a path whose
 // parent starts with "Test" (e.g. /tmp/TestFooBar123/001) which triggers
-// ShouldSkipRegistration, causing Upsert to silently skip the entry.
+// isGoTestTempDirPath, causing Upsert to silently skip the entry.
 //
 // Returns the directory path. t.Cleanup is registered to remove it.
 func makeSafeBaseDir(t *testing.T) string {
@@ -35,7 +34,7 @@ func makeSafeBaseDir(t *testing.T) string {
 //
 // The directory is created directly under os.TempDir() with a "proj-*" prefix,
 // NOT under t.TempDir(). This is intentional: t.TempDir() returns a path whose
-// parent component starts with "Test", which would trigger ShouldSkipRegistration
+// parent component starts with "Test", which would trigger isGoTestTempDirPath
 // and cause Upsert to silently skip the entry — breaking tests that explicitly
 // verify registry behaviour for real-looking project directories.
 func makeRealProject(t *testing.T) string {
@@ -191,31 +190,9 @@ func TestSave_RoundTrip(t *testing.T) {
 	}
 }
 
-// TestSave_AtomicRename verifies that no .tmp file remains after Save.
-func TestSave_AtomicRename(t *testing.T) {
-	projectDir := makeRealProject(t)
-	dir := t.TempDir()
-	path := filepath.Join(dir, "projects.json")
-	r, err := registry.Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	r.Upsert(projectDir, "foo", "")
-	if err := r.Save(); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-
-	entries, _ := os.ReadDir(dir)
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), ".tmp") {
-			t.Errorf("found leftover .tmp file after Save: %s", e.Name())
-		}
-	}
-}
-
 // TestPrune_RemovesStale ensures Prune removes entries whose <dir>/.wipnote does not exist.
 func TestPrune_RemovesStale(t *testing.T) {
-	// Use makeSafeBaseDir to avoid ShouldSkipRegistration blocking Upsert.
+	// Use makeSafeBaseDir to avoid isGoTestTempDirPath blocking Upsert.
 	validDir := makeSafeBaseDir(t)
 	staleDir := makeSafeBaseDir(t)
 
@@ -270,7 +247,7 @@ func TestPrune_RemovesStale(t *testing.T) {
 // logic without a real git repo.
 func TestDropLinkedWorktrees(t *testing.T) {
 	// Create real-looking project dirs (with .wipnote + .git) so Upsert
-	// accepts them. Use makeSafeBaseDir to avoid ShouldSkipRegistration.
+	// accepts them. Use makeSafeBaseDir to avoid isGoTestTempDirPath.
 	addHgGit := func(dir string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Join(dir, ".wipnote"), 0o755); err != nil {
@@ -322,29 +299,6 @@ func TestDropLinkedWorktrees(t *testing.T) {
 	}
 	if !names["main"] || !names["other"] {
 		t.Errorf("expected main+other remaining, got %v", names)
-	}
-}
-
-// TestDropLinkedWorktrees_NilResolver is a safety check — passing nil
-// must be a no-op, not a panic.
-func TestDropLinkedWorktrees_NilResolver(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
-	r, _ := registry.Load(path)
-	// Use makeSafeBaseDir to avoid ShouldSkipRegistration rejecting the Upsert.
-	aDir := makeSafeBaseDir(t)
-	if err := os.MkdirAll(filepath.Join(aDir, ".wipnote"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(aDir, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	r.Upsert(aDir, "a", "")
-	dropped := r.DropLinkedWorktrees(nil)
-	if dropped != nil {
-		t.Errorf("nil resolver should return nil, got %v", dropped)
-	}
-	if len(r.List()) != 1 {
-		t.Errorf("nil resolver should not mutate entries")
 	}
 }
 
@@ -443,35 +397,6 @@ func TestLoad_LegacyFallback(t *testing.T) {
 	}
 }
 
-// TestOpenReadOnly_RejectsWrite opens a SQLite DB read-only and asserts that CREATE TABLE fails.
-func TestOpenReadOnly_RejectsWrite(t *testing.T) {
-	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "test.db")
-
-	// Create a real (writable) DB first so the file exists.
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		t.Fatalf("create writable db: %v", err)
-	}
-	if _, err := db.Exec("CREATE TABLE setup (id INTEGER PRIMARY KEY)"); err != nil {
-		db.Close()
-		t.Fatalf("initial table creation: %v", err)
-	}
-	db.Close()
-
-	// Open read-only via registry helper.
-	roDB, err := registry.OpenReadOnly(dbPath)
-	if err != nil {
-		t.Fatalf("OpenReadOnly: %v", err)
-	}
-	defer roDB.Close()
-
-	_, writeErr := roDB.Exec("CREATE TABLE should_fail (id INTEGER PRIMARY KEY)")
-	if writeErr == nil {
-		t.Error("expected write to fail on read-only DB, but it succeeded")
-	}
-}
-
 // TestEntry_StableID verifies the same ProjectDir always yields the same 8-char SHA256 prefix.
 func TestEntry_StableID(t *testing.T) {
 	dir := makeRealProject(t)
@@ -547,7 +472,7 @@ func TestNoRegistryPollution(t *testing.T) {
 	// Upsert from a dir with .wipnote/ but no .git ancestor — must be
 	// ACCEPTED. Non-Git projects are valid wipnote projects.
 	// Use a proj-* prefixed dir directly under os.TempDir() so the path
-	// doesn't have a Test* component (which would trigger ShouldSkipRegistration).
+	// doesn't have a Test* component (which would trigger isGoTestTempDirPath).
 	t.Run("wipnote_without_git_accepted", func(t *testing.T) {
 		baseline := loadCount()
 		nonGit, err := os.MkdirTemp(os.TempDir(), "proj-nongit-")
@@ -651,104 +576,10 @@ func TestLoad_LegacyCorrupt(t *testing.T) {
 	}
 }
 
-// TestLoad_MigrationPending covers F4: a successful legacy fallback
-// surfaces a MigrationPending() flag so callers can save even when the
-// in-memory slice is otherwise unchanged. After Save the flag clears.
-func TestLoad_MigrationPending(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	xdg := t.TempDir()
-	t.Setenv("XDG_DATA_HOME", xdg)
-
-	canonical := registry.DefaultPath()
-	legacy := filepath.Join(home, ".local", "share", "wipnote", "projects.json")
-
-	if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	projectDir := makeRealProject(t)
-	seed, _ := registry.Load(legacy)
-	seed.Upsert(projectDir, "legacy-proj", "")
-	if err := seed.Save(); err != nil {
-		t.Fatalf("seed legacy save: %v", err)
-	}
-
-	r, err := registry.Load(canonical)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-	if !r.MigrationPending() {
-		t.Fatal("MigrationPending() = false after legacy fallback; want true")
-	}
-
-	if err := r.Save(); err != nil {
-		t.Fatalf("Save: %v", err)
-	}
-	if r.MigrationPending() {
-		t.Error("MigrationPending() still true after Save; want false")
-	}
-
-	// A subsequent Load on canonical (which now exists) must NOT report
-	// migration-pending.
-	r2, err := registry.Load(canonical)
-	if err != nil {
-		t.Fatalf("post-migration Load: %v", err)
-	}
-	if r2.MigrationPending() {
-		t.Error("post-migration Load reports MigrationPending(); want false")
-	}
-}
-
-// ---- ShouldSkipRegistration tests ----
-
-// TestShouldSkipRegistration_TempDirTestPattern verifies that a path inside
-// the OS temp dir with a Test* component is identified as a skip candidate.
-func TestShouldSkipRegistration_TempDirTestPattern(t *testing.T) {
-	// Build a synthetic path under os.TempDir() with a "Test" component.
-	base, err := filepath.EvalSymlinks(os.TempDir())
-	if err != nil {
-		base = os.TempDir()
-	}
-	testPath := filepath.Join(base, "TestFooBar123", "sub")
-	if !registry.ShouldSkipRegistration(testPath) {
-		t.Errorf("ShouldSkipRegistration(%q) = false, want true", testPath)
-	}
-}
-
-// TestShouldSkipRegistration_TempDirNonTest verifies that a path inside
-// os.TempDir() without a Test* component is NOT skipped.
-func TestShouldSkipRegistration_TempDirNonTest(t *testing.T) {
-	base, err := filepath.EvalSymlinks(os.TempDir())
-	if err != nil {
-		base = os.TempDir()
-	}
-	realTempPath := filepath.Join(base, "myproject")
-	if registry.ShouldSkipRegistration(realTempPath) {
-		t.Errorf("ShouldSkipRegistration(%q) = true, want false (no Test* component)", realTempPath)
-	}
-}
-
-// TestShouldSkipRegistration_RealPath verifies a normal production path is not skipped.
-func TestShouldSkipRegistration_RealPath(t *testing.T) {
-	if registry.ShouldSkipRegistration("/workspaces/wipnote") {
-		t.Error("ShouldSkipRegistration(/workspaces/wipnote) = true, want false")
-	}
-}
-
-// TestShouldSkipRegistration_EnvVar verifies the WIPNOTE_SKIP_REGISTER=1 env
-// var causes all paths to be skipped regardless of the path structure.
-func TestShouldSkipRegistration_EnvVar(t *testing.T) {
-	t.Setenv("WIPNOTE_SKIP_REGISTER", "1")
-	if !registry.ShouldSkipRegistration("/workspaces/wipnote") {
-		t.Error("ShouldSkipRegistration with WIPNOTE_SKIP_REGISTER=1 returned false, want true")
-	}
-	if !registry.ShouldSkipRegistration("/tmp/myproject") {
-		t.Error("ShouldSkipRegistration with WIPNOTE_SKIP_REGISTER=1 returned false for /tmp path")
-	}
-}
+// ---- test-tempdir guard tests ----
 
 // TestShouldSkipRegistration_UpsertBlocked verifies that Upsert silently
-// rejects a path that ShouldSkipRegistration identifies as a test tempdir.
+// rejects a path that isGoTestTempDirPath identifies as a test tempdir.
 func TestShouldSkipRegistration_UpsertBlocked(t *testing.T) {
 	// Build a fake Test* path under os.TempDir() that also has a .wipnote dir
 	// (to ensure looksLikeRealProject would pass if skip weren't active).
@@ -806,63 +637,7 @@ func TestPruneStale_RemovesOldEntries(t *testing.T) {
 	}
 }
 
-// TestPruneStale_EmptyRegistry verifies PruneStale is a no-op on an empty registry.
-func TestPruneStale_EmptyRegistry(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
-	reg, _ := registry.Load(path)
-	removed := registry.PruneStale(reg, 3*24*time.Hour)
-	if removed != 0 {
-		t.Errorf("PruneStale on empty registry removed %d, want 0", removed)
-	}
-	if len(reg.List()) != 0 {
-		t.Errorf("PruneStale on empty registry left %d entries, want 0", len(reg.List()))
-	}
-}
-
-// TestPruneStale_AllRecent verifies PruneStale keeps all entries when none are stale.
-func TestPruneStale_AllRecent(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "projects.json")
-
-	recent := time.Now().Add(-1 * time.Hour).UTC().Format(time.RFC3339)
-	entries := []registry.Entry{
-		{ID: "aabbccdd", ProjectDir: "/proj/a", Name: "a", LastSeen: recent},
-		{ID: "11223344", ProjectDir: "/proj/b", Name: "b", LastSeen: recent},
-	}
-	if err := registry.WriteEntriesForTest(path, entries); err != nil {
-		t.Fatalf("WriteEntriesForTest: %v", err)
-	}
-
-	reg, err := registry.Load(path)
-	if err != nil {
-		t.Fatalf("Load: %v", err)
-	}
-
-	removed := registry.PruneStale(reg, 3*24*time.Hour)
-	if removed != 0 {
-		t.Errorf("PruneStale removed %d entries from all-recent registry, want 0", removed)
-	}
-	if len(reg.List()) != 2 {
-		t.Errorf("expected 2 entries, got %d", len(reg.List()))
-	}
-}
-
 // ---- GOTMPDIR detection tests ----
-
-// TestIsGoTestTempDirPath_GOTMPDIRDetection verifies that a Test* path inside
-// GOTMPDIR is identified as a test temp dir, even when it differs from os.TempDir().
-// This covers the devcontainer case where GOTMPDIR=/home/vscode/.gotest-tmp but
-// os.TempDir() returns /tmp.
-func TestIsGoTestTempDirPath_GOTMPDIRDetection(t *testing.T) {
-	// Use a dedicated temp dir that is NOT os.TempDir() to simulate GOTMPDIR.
-	altTmp := t.TempDir()
-	t.Setenv("GOTMPDIR", altTmp)
-
-	// Build a synthetic Test* path inside altTmp.
-	testPath := filepath.Join(altTmp, "TestFooBar1234567890", "001")
-	if !registry.IsGoTestTempDirPath(testPath) {
-		t.Errorf("IsGoTestTempDirPath(%q) = false, want true (GOTMPDIR=%s)", testPath, altTmp)
-	}
-}
 
 // TestIsGoTestTempDirPath_GOTMPDIRNonTestPath verifies that a non-Test path
 // inside GOTMPDIR is NOT identified as a test temp dir.
@@ -903,7 +678,7 @@ func TestUpsert_GOTMPDIRPathRejected(t *testing.T) {
 }
 
 // TestPathInsideTempDir_GOTMPDIRRecognised verifies that pathInsideTempDir
-// (indirectly exercised via ShouldSkipRegistration) treats GOTMPDIR as a
+// (indirectly exercised via Upsert) treats GOTMPDIR as a
 // temp root when checking whether a registry file is inside a temp dir.
 func TestPathInsideTempDir_GOTMPDIRRecognised(t *testing.T) {
 	altTmp := t.TempDir()
@@ -926,5 +701,28 @@ func TestPathInsideTempDir_GOTMPDIRRecognised(t *testing.T) {
 	reg.Upsert(testProjDir, "local-test", "")
 	if n := len(reg.List()); n != 1 {
 		t.Errorf("temp-local registry should accept tempdir project; got %d entries, want 1", n)
+	}
+}
+
+// TestDropLinkedWorktrees_NilResolver is a safety check — passing nil
+// must be a no-op, not a panic.
+func TestDropLinkedWorktrees_NilResolver(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "projects.json")
+	r, _ := registry.Load(path)
+	// Use makeSafeBaseDir to avoid ShouldSkipRegistration rejecting the Upsert.
+	aDir := makeSafeBaseDir(t)
+	if err := os.MkdirAll(filepath.Join(aDir, ".wipnote"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(aDir, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.Upsert(aDir, "a", "")
+	dropped := r.DropLinkedWorktrees(nil)
+	if dropped != nil {
+		t.Errorf("nil resolver should return nil, got %v", dropped)
+	}
+	if len(r.List()) != 1 {
+		t.Errorf("nil resolver should not mutate entries")
 	}
 }

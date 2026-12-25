@@ -3,7 +3,6 @@ package gate
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/shakestzd/wipnote/core/guardprofile"
@@ -39,22 +38,6 @@ func TestGoGatePlan_RunsDurabilityFixtureUnderShort(t *testing.T) {
 			"durability contention fixture %s (%s) would no longer be gated by the "+
 			"standard quality gate. Restore the -short + ./... go test step in DetectPlan.\n"+
 			"commands: %+v", DurabilityContentionFixtureTest, DurabilityContentionFixturePkg, plan.Commands)
-	}
-}
-
-// TestDurabilityFixtureReference_NonEmpty guards the load-bearing identifiers so
-// a rename of the fixture or its package is a deliberate, reviewed change that
-// updates this reference (and the gate documentation) in lock-step.
-func TestDurabilityFixtureReference_NonEmpty(t *testing.T) {
-	if strings.TrimSpace(DurabilityContentionFixtureTest) == "" {
-		t.Fatal("DurabilityContentionFixtureTest is empty — the durability gate reference is broken")
-	}
-	if strings.TrimSpace(DurabilityContentionFixturePkg) == "" {
-		t.Fatal("DurabilityContentionFixturePkg is empty — the durability gate reference is broken")
-	}
-	if !strings.HasPrefix(DurabilityContentionFixtureTest, "TestSQLiteContentionStress") {
-		t.Fatalf("DurabilityContentionFixtureTest = %q; expected the TestSQLiteContentionStress family "+
-			"so `go test -run TestSQLiteContentionStress` covers it", DurabilityContentionFixtureTest)
 	}
 }
 

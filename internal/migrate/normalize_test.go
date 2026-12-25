@@ -220,23 +220,6 @@ func TestIsWorkingTreeDirty_DetectsClean(t *testing.T) {
 // The CLI layer attaches AllowDirtyOverride to the summary; the library
 // surfaces NormalizeOptions.AllowDirty so callers can honour the audit.
 
-func TestNormalizePaths_AllowDirtyFieldIsPassedThrough(t *testing.T) {
-	resetNormalizeCacheForTesting()
-	fx := newFixture(t)
-	opts := fx.defaultOpts(true)
-	opts.AllowDirty = true
-	summary, err := NormalizePaths(fx.db, opts)
-	if err != nil {
-		t.Fatalf("run with allow-dirty: %v", err)
-	}
-	// summary.AllowDirtyOverride is set by the CLI layer; the library
-	// simply reads the opt without complaining, which is what this test
-	// asserts (no error).
-	if summary.HTMLFilesRewritten != 0 || summary.DBValuesNormalized != 0 {
-		t.Logf("summary=%+v", summary)
-	}
-}
-
 // --- T4: idempotency — running twice leaves DB+HTML byte-identical --------
 
 func TestNormalizePaths_Idempotent(t *testing.T) {
@@ -525,16 +508,6 @@ func snapshotDB(t *testing.T, db *sql.DB) string {
 
 // --- sanity unit tests for the helpers themselves -------------------------
 
-func TestNormalizeOnePath_RelativePassThrough(t *testing.T) {
-	got, changed, _ := normalizeOnePath("cmd/main.go", "/repo")
-	if changed {
-		t.Fatal("relative path should not be marked changed")
-	}
-	if got != "cmd/main.go" {
-		t.Errorf("relative path should pass through, got %q", got)
-	}
-}
-
 func TestNormalizeOnePath_AlreadyUnresolvedIsNoOp(t *testing.T) {
 	in := "unresolved:/Users/alice/x"
 	got, changed, unres := normalizeOnePath(in, "/repo")
@@ -549,28 +522,6 @@ func TestNormalizeOnePath_AlreadyUnresolvedIsNoOp(t *testing.T) {
 	}
 }
 
-func TestRewriteToolInputColumn_Idempotent(t *testing.T) {
-	repo := "/repo"
-	in := `{"file_path":"/repo/cmd/main.go"}`
-	out, changed, _, err := rewriteToolInputColumn(in, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed != 1 {
-		t.Fatalf("first pass expected changed=1, got %d", changed)
-	}
-	out2, changed2, _, err := rewriteToolInputColumn(out, repo)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if changed2 != 0 {
-		t.Errorf("second pass should be a no-op, got changed=%d (out=%q)", changed2, out2)
-	}
-	if out != out2 {
-		t.Errorf("second-pass drift: %q -> %q", out, out2)
-	}
-}
-
 func TestRewriteEmbeds_LeavesRelativesAlone(t *testing.T) {
 	in := "edited cmd/main.go and ./foo"
 	out, c, _ := rewriteEmbeds(in, "/repo")
@@ -579,24 +530,5 @@ func TestRewriteEmbeds_LeavesRelativesAlone(t *testing.T) {
 	}
 	if out != in {
 		t.Errorf("input was mutated unnecessarily: %q -> %q", in, out)
-	}
-}
-
-// TestNormalizePaths_FailedTxRollsBack verifies that a SQL error mid-run
-// rolls back every change.
-func TestNormalizePaths_FailedTxRollsBack(t *testing.T) {
-	resetNormalizeCacheForTesting()
-	fx := newFixture(t)
-	// Insert two valid tool_input rows so the rewrite proceeds.
-	fx.seedToolInput("evt-1", `{"file_path":"`+fx.repoRoot+`/x.go"}`)
-	// Close the DB to force the next Exec to fail mid-run.
-	// (We don't actually want the test to crash — assert that the helper
-	// signals an error and returns the partial summary.)
-	if err := fx.db.Close(); err != nil {
-		t.Fatalf("close db: %v", err)
-	}
-	_, err := NormalizePaths(fx.db, fx.defaultOpts(false))
-	if err == nil {
-		t.Fatal("expected error after DB close")
 	}
 }

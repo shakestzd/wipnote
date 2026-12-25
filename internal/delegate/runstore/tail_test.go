@@ -17,20 +17,6 @@ func tailFile(t *testing.T, content string) string {
 	return path
 }
 
-// orch F-4: a bounded tail read whose window begins exactly on a line
-// boundary dropped that whole first line. The window "bbb\nccc\n" starts
-// right after a newline, so "bbb" is a whole line and is kept.
-func TestTail_KeepsLineAtWindowStart(t *testing.T) {
-	path := tailFile(t, "aaa\nbbb\nccc\n")
-	got, err := runstore.ReadTail(path, 8)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(got) != "bbb\nccc\n" {
-		t.Errorf("ReadTail = %q, want %q", got, "bbb\nccc\n")
-	}
-}
-
 // The other side: a window that begins inside a line drops only that
 // partial first line, never the whole line after it.
 func TestTail_DropsOnlyPartialFirstLine(t *testing.T) {

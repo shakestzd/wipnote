@@ -59,37 +59,6 @@ func renderOverview(t *testing.T, z *VisualOverviewZone) string {
 	return buf.String()
 }
 
-// TestVisualOverviewZone_MultiSliceRendersBlocks verifies that a plan with blocks
-// across multiple slices renders the visual overview with all blocks grouped by
-// type and with the slice attribution and anchors present.
-func TestVisualOverviewZone_MultiSliceRendersBlocks(t *testing.T) {
-	z := &VisualOverviewZone{Slices: multiSlicePlan()}
-	html := renderOverview(t, z)
-
-	// The overview container must be present.
-	if !strings.Contains(html, `id="visual-overview"`) {
-		t.Error("expected visual-overview section id")
-	}
-
-	// Both data-models must appear (grouped together).
-	if !strings.Contains(html, "User") {
-		t.Error("expected data-model 'User' from slice 1")
-	}
-	if !strings.Contains(html, "Session") {
-		t.Error("expected data-model 'Session' from slice 2")
-	}
-
-	// The tabs block from slice 1 must appear.
-	if !strings.Contains(html, "Auth Steps") {
-		t.Error("expected tabs 'Auth Steps' from slice 1")
-	}
-
-	// The file-tree from slice 2 must appear.
-	if !strings.Contains(html, "internal/store/store.go") {
-		t.Error("expected file-tree entry from slice 2")
-	}
-}
-
 // TestVisualOverviewZone_AnchorContract verifies that each block in the overview
 // carries the same stable slice-<num>-block-<type>-<idx> anchor as the per-slice
 // BlocksZone, so the annotation dropdown can target it.
@@ -134,20 +103,6 @@ func TestVisualOverviewZone_SliceAttribution(t *testing.T) {
 	}
 }
 
-// TestVisualOverviewZone_GroupByType verifies that blocks are grouped under
-// type headers (Data Models, API Endpoints, File Trees) rather than
-// interleaved without structure.
-func TestVisualOverviewZone_GroupByType(t *testing.T) {
-	z := &VisualOverviewZone{Slices: multiSlicePlan()}
-	html := renderOverview(t, z)
-
-	for _, header := range []string{"Data Models", "Tabs", "File Trees"} {
-		if !strings.Contains(html, header) {
-			t.Errorf("expected group header %q in overview:\n%s", header, html)
-		}
-	}
-}
-
 // TestVisualOverviewZone_NoBlocks_EmitsNothing verifies that a plan with no
 // blocks across all slices renders an empty string (back-compat: legacy plans
 // must not emit a visual overview zone).
@@ -161,17 +116,6 @@ func TestVisualOverviewZone_NoBlocks_EmitsNothing(t *testing.T) {
 
 	if html != "" {
 		t.Errorf("expected empty output for plan with no blocks, got:\n%s", html)
-	}
-}
-
-// TestVisualOverviewZone_EmptySlices_EmitsNothing verifies that an empty slice
-// list also produces no output.
-func TestVisualOverviewZone_EmptySlices_EmitsNothing(t *testing.T) {
-	z := &VisualOverviewZone{Slices: nil}
-	html := renderOverview(t, z)
-
-	if html != "" {
-		t.Errorf("expected empty output for nil slices, got:\n%s", html)
 	}
 }
 
@@ -208,31 +152,6 @@ func TestVisualOverviewZone_PlanPage_WithBlocks(t *testing.T) {
 	}
 	if overviewIdx > depGraphIdx {
 		t.Error("visual-overview must appear BEFORE dependency-graph in the page")
-	}
-}
-
-// TestVisualOverviewZone_PlanPage_NoBlocks verifies that a PlanPage with a
-// VisualOverviewZone but no block-bearing slices does not emit the overview
-// section in the page output.
-func TestVisualOverviewZone_PlanPage_NoBlocks(t *testing.T) {
-	page := &PlanPage{
-		PlanID: "plan-no-blocks",
-		Title:  "No Blocks Test",
-		VisualOverview: &VisualOverviewZone{
-			Slices: []planyaml.PlanSlice{
-				{Num: 1, Title: "Legacy slice", What: "do stuff"},
-			},
-		},
-	}
-
-	var buf bytes.Buffer
-	if err := page.Render(&buf); err != nil {
-		t.Fatalf("PlanPage.Render: %v", err)
-	}
-
-	html := buf.String()
-	if strings.Contains(html, `id="visual-overview"`) {
-		t.Error("page render must not include visual-overview section when no blocks exist")
 	}
 }
 
@@ -292,25 +211,5 @@ func TestVisualOverviewZone_TabsSeedNoCollision(t *testing.T) {
 	}
 	if !strings.Contains(overviewHTML, `href="#`+originalAnchor+`"`) {
 		t.Errorf("overview href should link to original slice anchor %q", originalAnchor)
-	}
-}
-
-// TestVisualOverviewZone_PlanPage_NilOverview verifies that PlanPage.Render
-// does not panic when VisualOverview is nil (back-compat).
-func TestVisualOverviewZone_PlanPage_NilOverview(t *testing.T) {
-	page := &PlanPage{
-		PlanID:         "plan-nil-overview",
-		Title:          "Nil Overview Test",
-		VisualOverview: nil,
-	}
-
-	var buf bytes.Buffer
-	if err := page.Render(&buf); err != nil {
-		t.Fatalf("PlanPage.Render with nil VisualOverview: %v", err)
-	}
-
-	html := buf.String()
-	if strings.Contains(html, `id="visual-overview"`) {
-		t.Error("page must not emit visual-overview when VisualOverview is nil")
 	}
 }

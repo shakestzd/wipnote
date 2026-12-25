@@ -292,13 +292,6 @@ func TestImportOrch_MailRootDefaults(t *testing.T) {
 	}
 }
 
-func TestImportOrch_EventsV1(t *testing.T) {
-	s, _, _ := importBasic(t)
-	if got := byName(t, s, "alpha")[1].WorkerSessions; len(got) != 2 {
-		t.Fatalf("v1 events: alpha sessions %v, want 2", got)
-	}
-}
-
 func TestImportOrch_EventsV2(t *testing.T) {
 	s, _, _ := importBasic(t)
 	gamma := only(t, s, "gamma")

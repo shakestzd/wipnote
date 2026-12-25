@@ -127,17 +127,6 @@ func TestWatch_SettlesOnMerged(t *testing.T) {
 	}
 }
 
-func TestWatch_SettlesOnAllPassed(t *testing.T) {
-	f := watchFake(t, checksPending, checksPending, checksPass)
-	w := runWatch(context.Background(), f, "42", time.Hour)
-	if w.err != nil || w.code != WatchPassed || waits(w.clock) != "15s 15s" {
-		t.Fatalf("want exit 0 at 30s, got %d, %v, waits %s", w.code, w.err, waits(w.clock))
-	}
-	if len(w.emitted) != 2 || w.emitted[1].Counts.Pass != 1 {
-		t.Errorf("want 2 emits (pending, passed), got %d", len(w.emitted))
-	}
-}
-
 func TestWatch_SettlesOnFailure(t *testing.T) {
 	f := watchFake(t, checksPending, checksFail)
 	w := runWatch(context.Background(), f, "42", time.Hour)

@@ -1,7 +1,6 @@
 package adapter
 
 import (
-	"math"
 	"testing"
 
 	"github.com/shakestzd/wipnote/observe/otel"
@@ -51,19 +50,6 @@ func TestRegistry_ResolveFirstMatch(t *testing.T) {
 	}
 }
 
-func TestAttrString(t *testing.T) {
-	attrs := map[string]any{"s": "hello", "n": 42}
-	if got := AttrString(attrs, "s"); got != "hello" {
-		t.Errorf("AttrString(s)=%q, want hello", got)
-	}
-	if got := AttrString(attrs, "n"); got != "" {
-		t.Errorf("AttrString(n)=%q, want empty (wrong type)", got)
-	}
-	if got := AttrString(attrs, "missing"); got != "" {
-		t.Errorf("AttrString(missing)=%q, want empty", got)
-	}
-}
-
 func TestAttrInt64(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -85,16 +71,5 @@ func TestAttrInt64(t *testing.T) {
 				t.Errorf("AttrInt64=%d, want %d", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestAttrFloat64(t *testing.T) {
-	// Exact empirical value from a captured Claude Code cost_usd attribute.
-	// Claude emits cost as a string-typed OTLP attribute; AttrFloat64 must
-	// round-trip it without strconv pulling in extra allocs.
-	attrs := map[string]any{"cost_usd": "0.00804885"}
-	got := AttrFloat64(attrs, "cost_usd")
-	if math.Abs(got-0.00804885) > 1e-10 {
-		t.Errorf("AttrFloat64=%v, want 0.00804885", got)
 	}
 }

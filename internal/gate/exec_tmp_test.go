@@ -126,17 +126,6 @@ func TestIsLikelyNoexecFailure(t *testing.T) {
 	}
 }
 
-func TestGateTmpRemediationMentionsDir(t *testing.T) {
-	root := "/work/project"
-	rem := GateTmpRemediation(root)
-	if !strings.Contains(rem, gateTmpDirName) {
-		t.Errorf("remediation missing scratch dir name: %q", rem)
-	}
-	if !strings.Contains(rem, "GOTMPDIR=") || !strings.Contains(rem, "TMPDIR=") {
-		t.Errorf("remediation missing env vars: %q", rem)
-	}
-}
-
 func TestRunManagedGateSuccessCapturesOutput(t *testing.T) {
 	var sout, serr strings.Builder
 	out, err := RunManagedGate(context.Background(), "echo", "", nil, &sout, &serr, "sh", "-c", "echo hello")

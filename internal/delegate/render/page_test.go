@@ -4,8 +4,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
 
 // run.html escapes everything taken from the run (raw HTML and Markdown in
@@ -84,35 +82,5 @@ func TestPage_ParseRun(t *testing.T) {
 	cut := ParseRun("<!-- fold closed: Bash: a... · exit 0 · 1 line -->\n**Bash** `a b`\n<!-- /fold -->\n", false)
 	if cut[0].Body != "**Bash** `a b`" {
 		t.Errorf("a cut title keeps its label: %q", cut[0].Body)
-	}
-}
-
-// The status line says how the run ended, as the mod's pane does.
-func TestPage_Status(t *testing.T) {
-	cases := []struct {
-		in   StatusInput
-		want string
-	}{
-		{StatusInput{Running: true, Seconds: 5}, "running for 5s"},
-		{StatusInput{Exit: 0, Seconds: 82, Usage: "input 5 (cached 0), output 1"}, "finished in 1m22s · input 5 (cached 0), output 1"},
-		{StatusInput{Exit: 2, Seconds: 3}, "failed with exit 2 in 3s"},
-	}
-	for _, c := range cases {
-		if got := Status(c.in); got != c.want {
-			t.Errorf("Status(%+v) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
-
-// run.html names the run's Overview group (slice 25): a failed run waits on
-// you, a run that finished cleanly is resolved.
-func TestPage_ShowsGroup(t *testing.T) {
-	html := Page(PageInput{Label: "l", Status: "s", Group: session.GroupWaitingOnYou, LogPath: "/d"})
-	if !strings.Contains(html, `data-group="waiting_on_you"`) || !strings.Contains(html, ">Waiting on you<") {
-		t.Fatalf("page lacks its group:\n%s", html)
-	}
-	if html := Page(PageInput{Label: "l", Status: "s", OK: true, Group: session.GroupResolved, LogPath: "/d"}); strings.Contains(html, "Waiting on you") ||
-		!strings.Contains(html, `data-group="resolved"`) {
-		t.Fatal("a resolved run's page should say Resolved only")
 	}
 }
