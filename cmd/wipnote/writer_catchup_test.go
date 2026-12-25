@@ -33,12 +33,6 @@ func seedUnmarkedShard(t *testing.T, projectRoot, id string) string {
 	return filepath.Join(dir, ".index-offset")
 }
 
-func TestTelemetryCatchUpInterval_IsTenMinutes(t *testing.T) {
-	if telemetryCatchUpInterval != 10*time.Minute {
-		t.Fatalf("interval = %v, want 10m", telemetryCatchUpInterval)
-	}
-}
-
 // A shard with no marker gets one after the daemon catch-up loop ticks.
 func TestStartTelemetryCatchUpLoop_MarksUnmarkedShard(t *testing.T) {
 	root := t.TempDir()

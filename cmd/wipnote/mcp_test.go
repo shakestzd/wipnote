@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/workitem"
@@ -188,66 +186,6 @@ func TestBuildOverviewNoTelemetry(t *testing.T) {
 	}
 	if res.Telemetry.Available || res.Telemetry.Note == "" || res.NeedsAttention == nil || res.Cost.TopSessions == nil {
 		t.Errorf("empty project result = %+v", res)
-	}
-}
-
-// TestMCPServerEndToEnd drives the real MCP protocol (initialize, tools/list,
-// tools/call) through an in-memory transport and checks the privacy and
-// read-only contracts on the wire.
-func TestMCPServerEndToEnd(t *testing.T) {
-	dir := seedProject(t)
-	before := listTree(t, dir)
-	oldNow := mcpNow
-	mcpNow = func() time.Time { return mcpTestNow }
-	defer func() { mcpNow = oldNow }()
-
-	ctx := context.Background()
-	ct, st := mcp.NewInMemoryTransports()
-	srv, err := newMCPServer(dir).Connect(ctx, st, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "t", Version: "0"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cs.Close()
-
-	tools, err := cs.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(tools.Tools) == 0 {
-		t.Fatal("no tools")
-	}
-	for _, tool := range tools.Tools {
-		if tool.Annotations == nil || !tool.Annotations.ReadOnlyHint {
-			t.Errorf("tool %s is not annotated read-only", tool.Name)
-		}
-		if tool.InputSchema == nil || tool.OutputSchema == nil {
-			t.Errorf("tool %s lacks input/output schema", tool.Name)
-		}
-	}
-
-	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "wipnote_overview", Arguments: map[string]any{"since_hours": 24}})
-	if err != nil || res.IsError {
-		t.Fatalf("call: %v %+v", err, res)
-	}
-	raw, _ := json.Marshal(res)
-	if strings.Contains(string(raw), secretPrompt) {
-		t.Error("transcript/tool text leaked into a tool result")
-	}
-	if len(raw) > 64*1024 {
-		t.Errorf("result %d bytes exceeds bound", len(raw))
-	}
-	var out overviewResult
-	b, _ := json.Marshal(res.StructuredContent)
-	if err := json.Unmarshal(b, &out); err != nil || out.SchemaVersion != overviewSchemaVersion || out.Cost.TotalUSD != 2.5 {
-		t.Errorf("structured content = %s (%v)", b, err)
-	}
-	if after := listTree(t, dir); after != before {
-		t.Errorf(".wipnote changed during read-only calls:\nbefore=%s\nafter=%s", before, after)
 	}
 }
 

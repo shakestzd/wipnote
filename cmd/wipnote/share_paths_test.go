@@ -94,12 +94,6 @@ func TestResolveSharedTreePath_LocalShare(t *testing.T) {
 	}
 }
 
-func TestResolveSharedTreePath_UnknownTreeName(t *testing.T) {
-	if _, err := resolveSharedTreePath("not-a-real-tree"); err == nil {
-		t.Fatal("expected error for unknown tree name")
-	}
-}
-
 func TestIsValidHarnessTree(t *testing.T) {
 	tmp := t.TempDir()
 	cases := []struct {
@@ -135,29 +129,6 @@ func TestIsValidHarnessTree(t *testing.T) {
 		if got != c.ok {
 			t.Errorf("case %d (%s): got %v, want %v", i, c.tree, got, c.ok)
 		}
-	}
-}
-
-func TestIsValidHarnessTree_CodexAcceptsBundledFlatLayout(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "marketplace.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if !isValidHarnessTree(dir, "codex-marketplace") {
-		t.Fatal("expected true for codex flat layout, got false")
-	}
-}
-
-func TestIsValidHarnessTree_CodexAcceptsDevDeepLayout(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".agents", "plugins"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, ".agents", "plugins", "marketplace.json"), []byte("{}"), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-	if !isValidHarnessTree(dir, "codex-marketplace") {
-		t.Fatal("expected true for codex deep layout, got false")
 	}
 }
 

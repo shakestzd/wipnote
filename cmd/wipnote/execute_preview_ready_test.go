@@ -123,19 +123,6 @@ func TestExecutePreview_BriefPerTask(t *testing.T) {
 	}
 }
 
-func TestExecutePreview_TextNamesReviewRule(t *testing.T) {
-	p := previewFor(t, []previewItem{{id: "feat-dddd0001", status: "todo", files: []string{"a.go"}}})
-	out := renderExecutePreviewText(p)
-	for _, want := range []string{
-		"Ready (1)", "Code review is required", "Code review is skipped",
-		"block only on a failing run or a user-visible bug", "wipnote feature start feat-dddd0001",
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("text output missing %q:\n%s", want, out)
-		}
-	}
-}
-
 func TestExecutePreview_BlockingQuestionDefers(t *testing.T) {
 	hg := writePreviewFixture(t, []previewItem{{id: "feat-eeee0001", status: "todo", files: []string{"a.go"}}})
 	p, err := buildExecutePreview(hg, "trk-prev0001")

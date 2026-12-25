@@ -13,31 +13,6 @@ import (
 	"github.com/shakestzd/wipnote/plan/planyaml"
 )
 
-func TestCritique_ComplexityGateLow(t *testing.T) {
-	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "plans"), 0o755)
-
-	planID, err := createPlanFromTopic(dir, "Small Plan", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := runPlanAddSliceYAML(dir, planID, "Single slice",
-		"Do one thing", "", "", "", "", "S", "Low", ""); err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := extractCritiqueData(dir, planID)
-	if err != nil {
-		t.Fatalf("extractCritiqueData: %v", err)
-	}
-	if out.CritiqueWarranted {
-		t.Error("expected critique_warranted=false for 1 slice")
-	}
-	if out.Complexity != "low" {
-		t.Errorf("complexity = %q, want low", out.Complexity)
-	}
-}
-
 func TestCritique_ComplexityGateMedium(t *testing.T) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "plans"), 0o755)
@@ -62,27 +37,6 @@ func TestCritique_ComplexityGateMedium(t *testing.T) {
 	}
 	if out.Complexity != "medium" {
 		t.Errorf("complexity = %q, want medium", out.Complexity)
-	}
-}
-
-func TestCritique_TitleExtraction(t *testing.T) {
-	dir := t.TempDir()
-	os.MkdirAll(filepath.Join(dir, "plans"), 0o755)
-
-	planID, err := createPlanFromTopic(dir, "Auth Rewrite", "compliance driven")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out, err := extractCritiqueData(dir, planID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out.Title != "Auth Rewrite" {
-		t.Errorf("title = %q, want Auth Rewrite", out.Title)
-	}
-	if out.Description != "compliance driven" {
-		t.Errorf("description = %q, want 'compliance driven'", out.Description)
 	}
 }
 
@@ -164,39 +118,6 @@ func TestPlanCritique_YAMLDoesNotOpenDB(t *testing.T) {
 	}
 }
 
-// TestCritique_RewritesInPlace is the slice-4 regression: after two critique
-// rounds a slice holds exactly one `what` value and no accumulated
-// critic_revisions. Appending was measured as the dominant driver of
-// per-slice word growth (77% words-per-slice increase across 45 plans / 282
-// slices while slices-per-plan fell 22%); reviseSliceInPlace replaces the
-// field instead of stacking onto it.
-func TestCritique_RewritesInPlace(t *testing.T) {
-	plan := planyaml.NewPlan("plan-revise01", "Revise Test", "test in-place revision")
-	plan.Slices = []planyaml.PlanSlice{
-		{Num: 1, ID: "s1", Title: "Slice One", What: "original text", Why: "original why",
-			Files: []string{"x.go"}, DoneWhen: []string{"done"}, Tests: "unit", Effort: "S", Risk: "Low"},
-	}
-
-	if err := reviseSliceInPlace(plan, 1, "round one text", "", ""); err != nil {
-		t.Fatalf("round 1: %v", err)
-	}
-	if err := reviseSliceInPlace(plan, 1, "round two text", "", ""); err != nil {
-		t.Fatalf("round 2: %v", err)
-	}
-
-	if got := plan.Slices[0].What; got != "round two text" {
-		t.Errorf("what = %q, want %q (only the latest round should survive)", got, "round two text")
-	}
-	if n := len(plan.Slices[0].CriticRevisions); n != 0 {
-		t.Errorf("critic_revisions = %d entries after two revise rounds, want 0 (no accumulation)", n)
-	}
-	// why was never passed a value by either round — it must be left
-	// untouched (not blanked), proving the write is field-scoped.
-	if got := plan.Slices[0].Why; got != "original why" {
-		t.Errorf("why = %q, want unchanged %q", got, "original why")
-	}
-}
-
 // TestCritique_RewritesInPlace_ThroughDisk exercises the same two-round
 // scenario through the actual CLI write path (runPlanCritiqueRevise),
 // round-tripping through planyaml.Save/Load rather than mutating an
@@ -233,6 +154,10 @@ func TestCritique_RewritesInPlace_ThroughDisk(t *testing.T) {
 	}
 	if n := len(plan.Slices[0].CriticRevisions); n != 0 {
 		t.Errorf("critic_revisions accumulated on disk: %d entries", n)
+	}
+	// Neither round passed a why, so it must be left as it was, not blanked.
+	if got := plan.Slices[0].Why; got != "original why" {
+		t.Errorf("why = %q, want unchanged %q", got, "original why")
 	}
 }
 

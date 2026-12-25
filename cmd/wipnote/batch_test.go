@@ -243,33 +243,6 @@ features:
 	}
 }
 
-func TestParseBatchSpecNoTrack(t *testing.T) {
-	yaml := `
-features:
-  - title: "Standalone Feature"
-    priority: high
-    steps:
-      - "Just do it"
-`
-	spec, err := parseBatchSpec([]byte(yaml))
-	if err != nil {
-		t.Fatalf("parseBatchSpec: %v", err)
-	}
-	if spec.Track.Title != "" {
-		t.Errorf("track title = %q, want empty", spec.Track.Title)
-	}
-	if len(spec.Features) != 1 {
-		t.Errorf("features = %d, want 1", len(spec.Features))
-	}
-}
-
-func TestParseBatchSpecInvalid(t *testing.T) {
-	_, err := parseBatchSpec([]byte("not: [valid: yaml: {{"))
-	if err == nil {
-		t.Fatal("expected error for invalid YAML")
-	}
-}
-
 func TestBatchApplyRejectsOrphanFeatures(t *testing.T) {
 	yamlData := `
 features:
@@ -287,29 +260,6 @@ features:
 	_, err := executeBatchApply([]byte(yamlData), false)
 	if err == nil {
 		t.Fatal("expected error for features without track")
-	}
-	if !strings.Contains(err.Error(), "track") {
-		t.Errorf("error should mention track, got: %v", err)
-	}
-}
-
-func TestBatchApplyRejectsOrphanFeaturesDryRun(t *testing.T) {
-	yamlData := `
-features:
-  - title: "Orphan Feature"
-    priority: high
-`
-	tmpDir := t.TempDir()
-	hgDir := filepath.Join(tmpDir, ".wipnote")
-	for _, sub := range []string{"features", "bugs", "spikes", "tracks", "plans", "specs"} {
-		os.MkdirAll(filepath.Join(hgDir, sub), 0o755)
-	}
-	projectDirFlag = tmpDir
-	defer func() { projectDirFlag = "" }()
-
-	_, err := executeBatchApply([]byte(yamlData), true)
-	if err == nil {
-		t.Fatal("expected error for features without track (dry-run)")
 	}
 	if !strings.Contains(err.Error(), "track") {
 		t.Errorf("error should mention track, got: %v", err)

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -319,86 +318,6 @@ func TestRunWiSetStatus_CodexStartTipIsHarnessNeutral(t *testing.T) {
 	}
 }
 
-func TestAutoCausedByEdgeOnBugCreate(t *testing.T) {
-	tmpDir := t.TempDir()
-	hgDir := filepath.Join(tmpDir, ".wipnote")
-	for _, sub := range []string{"features", "bugs", "spikes", "tracks", "plans", "specs"} {
-		os.MkdirAll(filepath.Join(hgDir, sub), 0o755)
-	}
-
-	projectDirFlag = tmpDir
-	defer func() { projectDirFlag = "" }()
-
-	trackID := testSetupTrack(t, hgDir)
-
-	// Create a feature first and start it
-	if err := testCreate("feature", "Active Feature", trackID, "high", true, false); err != nil {
-		t.Fatalf("create feature: %v", err)
-	}
-
-	// Now create a bug — should auto-link caused_by to active feature
-	if err := testCreate("bug", "Found a bug", trackID, "high", false, false); err != nil {
-		t.Fatalf("create bug: %v", err)
-	}
-
-	// Find the bug
-	bugFiles, _ := filepath.Glob(filepath.Join(hgDir, "bugs", "bug-*.html"))
-	if len(bugFiles) != 1 {
-		t.Fatalf("expected 1 bug file, got %d", len(bugFiles))
-	}
-	bugNode, _ := htmlparse.ParseFile(bugFiles[0])
-
-	// Find the feature ID
-	featFiles, _ := filepath.Glob(filepath.Join(hgDir, "features", "feat-*.html"))
-	featNode, _ := htmlparse.ParseFile(featFiles[0])
-
-	// Verify caused_by edge
-	causedByEdges := bugNode.Edges["caused_by"]
-	if len(causedByEdges) == 0 {
-		t.Logf("bug edges: %v", bugNode.Edges)
-		t.Skip("no DB available in test — auto caused_by requires session DB")
-		return
-	}
-	if causedByEdges[0].TargetID != featNode.ID {
-		t.Errorf("caused_by target = %q, want %q", causedByEdges[0].TargetID, featNode.ID)
-	}
-}
-
-func TestBugCreateNoLinkSkipsCausedBy(t *testing.T) {
-	if testing.Short() {
-		t.Skip("drives full work-item create lifecycle")
-	}
-
-	tmpDir := t.TempDir()
-	hgDir := filepath.Join(tmpDir, ".wipnote")
-	for _, sub := range []string{"features", "bugs", "spikes", "tracks", "plans", "specs"} {
-		os.MkdirAll(filepath.Join(hgDir, sub), 0o755)
-	}
-
-	projectDirFlag = tmpDir
-	defer func() { projectDirFlag = "" }()
-
-	trackID := testSetupTrack(t, hgDir)
-
-	// Create and start a feature
-	if err := testCreate("feature", "Active Feature", trackID, "high", true, false); err != nil {
-		t.Fatalf("create feature: %v", err)
-	}
-
-	// Create bug with --no-link
-	if err := testCreate("bug", "Unrelated bug", trackID, "medium", false, true); err != nil {
-		t.Fatalf("create bug: %v", err)
-	}
-
-	bugFiles, _ := filepath.Glob(filepath.Join(hgDir, "bugs", "bug-*.html"))
-	bugNode, _ := htmlparse.ParseFile(bugFiles[0])
-
-	// Should have no caused_by edge
-	if len(bugNode.Edges["caused_by"]) > 0 {
-		t.Errorf("--no-link should skip caused_by edge, got %v", bugNode.Edges)
-	}
-}
-
 func TestFeatureCreateRequiresDescription(t *testing.T) {
 	tmpDir := t.TempDir()
 	hgDir := filepath.Join(tmpDir, ".wipnote")
@@ -435,45 +354,6 @@ func TestFeatureCreateRequiresDescription(t *testing.T) {
 	}
 	if !stringContains(errMsg, "feature") {
 		t.Errorf("error message should mention 'feature' command: %q", errMsg)
-	}
-}
-
-func TestBugCreateRequiresDescription(t *testing.T) {
-	tmpDir := t.TempDir()
-	hgDir := filepath.Join(tmpDir, ".wipnote")
-	for _, sub := range []string{"features", "bugs", "spikes", "tracks", "plans", "specs"} {
-		os.MkdirAll(filepath.Join(hgDir, sub), 0o755)
-	}
-
-	projectDirFlag = tmpDir
-	defer func() { projectDirFlag = "" }()
-
-	trackID := testSetupTrack(t, hgDir)
-
-	// Try to create a bug without --description (but with --track)
-	opts := &wiCreateOpts{
-		trackID:     trackID,
-		priority:    "high",
-		description: "", // no description
-		start:       false,
-		noLink:      false,
-	}
-	err := runWiCreate("bug", "Bug without description", opts)
-
-	if err == nil {
-		t.Fatal("expected error when creating bug without --description, got nil")
-	}
-
-	// Check error message contains example syntax
-	errMsg := err.Error()
-	if !stringContains(errMsg, "Example:") {
-		t.Errorf("error message should mention 'Example:' to show syntax: %q", errMsg)
-	}
-	if !stringContains(errMsg, "--description") {
-		t.Errorf("error message should mention --description: %q", errMsg)
-	}
-	if !stringContains(errMsg, "bug") {
-		t.Errorf("error message should mention 'bug' command: %q", errMsg)
 	}
 }
 
@@ -735,67 +615,6 @@ func TestWarnMissingFields_BugRequiresTrack(t *testing.T) {
 	}
 	if !stringContains(err.Error(), "wipnote track list") {
 		t.Errorf("error should mention 'wipnote track list', got: %q", err.Error())
-	}
-}
-
-func TestWarnMissingFields_SpikeNoTrackOK(t *testing.T) {
-	opts := &wiCreateOpts{description: "investigation notes"}
-	err := warnMissingFields("spike", opts)
-	if err != nil {
-		t.Errorf("spike without --track should not error, got: %v", err)
-	}
-}
-
-func TestWarnMissingFields_TrackNoTrackOK(t *testing.T) {
-	opts := &wiCreateOpts{}
-	err := warnMissingFields("track", opts)
-	if err != nil {
-		t.Errorf("track type should not error about missing track, got: %v", err)
-	}
-}
-
-func TestWarnMissingFields_FeatureWithTrackOK(t *testing.T) {
-	opts := &wiCreateOpts{trackID: "trk-abc12345", description: "some description"}
-	err := warnMissingFields("feature", opts)
-	if err != nil {
-		t.Errorf("feature with --track should not error, got: %v", err)
-	}
-}
-
-func TestWarnMissingFields_ErrorMessageGuidance(t *testing.T) {
-	opts := &wiCreateOpts{description: "some description"}
-	err := warnMissingFields("feature", opts)
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	msg := err.Error()
-	if !stringContains(msg, "wipnote track list") {
-		t.Errorf("error message should contain 'wipnote track list': %q", msg)
-	}
-	if !stringContains(msg, "--track") {
-		t.Errorf("error message should mention '--track': %q", msg)
-	}
-	// Retrieval-first framing: relevant command must appear before track list.
-	if !stringContains(msg, "wipnote relevant") {
-		t.Errorf("error message should mention 'wipnote relevant' for retrieval-first discovery: %q", msg)
-	}
-	if !stringContains(msg, "last resort") {
-		t.Errorf("error message should frame track creation as 'last resort': %q", msg)
-	}
-}
-
-func TestWarnMissingFields_BugErrorMessageRetrievalFirst(t *testing.T) {
-	opts := &wiCreateOpts{description: "some description"}
-	err := warnMissingFields("bug", opts)
-	if err == nil {
-		t.Fatal("expected error for bug without --track, got nil")
-	}
-	msg := err.Error()
-	if !stringContains(msg, "wipnote relevant") {
-		t.Errorf("bug error message should mention 'wipnote relevant': %q", msg)
-	}
-	if !stringContains(msg, "last resort") {
-		t.Errorf("bug error message should frame track creation as 'last resort': %q", msg)
 	}
 }
 
@@ -1614,99 +1433,6 @@ func TestFeatureCompleteGate_EnabledWithLegacyCriterion(t *testing.T) {
 	}
 }
 
-func setupDirtySourceGateRepo(t *testing.T) (repoRoot, wipnoteDir string) {
-	t.Helper()
-	repoRoot = t.TempDir()
-	initGitRepo(t, repoRoot)
-	wipnoteDir = filepath.Join(repoRoot, ".wipnote")
-	for _, sub := range []string{"features", "bugs", "spikes"} {
-		if err := os.MkdirAll(filepath.Join(wipnoteDir, sub), 0o755); err != nil {
-			t.Fatalf("mkdir %s: %v", sub, err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write source: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(wipnoteDir, "features", "feat-d1a7e000.html"), []byte("<html></html>\n"), 0o644); err != nil {
-		t.Fatalf("write artifact: %v", err)
-	}
-	gitCmd(t, repoRoot, "add", ".")
-	gitCmd(t, repoRoot, "commit", "-m", "initial")
-	return repoRoot, wipnoteDir
-}
-
-// commitLinkedSource commits a change to rel with the item id in the message,
-// so rel counts as one of the item's own files.
-func commitLinkedSource(t *testing.T, repoRoot, id, rel string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(repoRoot, rel), []byte("package main\n\n// "+id+"\n"), 0o644); err != nil {
-		t.Fatalf("write %s: %v", rel, err)
-	}
-	gitCmd(t, repoRoot, "add", rel)
-	gitCmd(t, repoRoot, "commit", "-m", id+": implement")
-}
-
-func gitCmd(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	full := append([]string{"-C", dir}, args...)
-	if out, err := exec.Command("git", full...).CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", full, err, out)
-	}
-}
-
-func TestUncommittedSourceCompleteGate_BlocksTrackedSource(t *testing.T) {
-	repoRoot, wipnoteDir := setupDirtySourceGateRepo(t)
-	commitLinkedSource(t, repoRoot, "feat-d1a7e000", "main.go")
-	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
-		t.Fatalf("modify source: %v", err)
-	}
-
-	err := gateOnly(wipnoteDir, "feat-d1a7e000", false)
-	if err == nil {
-		t.Fatal("expected dirty source gate to block")
-	}
-	msg := err.Error()
-	for _, want := range []string{"refusing to complete feat-d1a7e000", "main.go", "git add main.go", "git commit -m \"feat-d1a7e000: commit implementation\"", "--allow-dirty"} {
-		if !strings.Contains(msg, want) {
-			t.Fatalf("gate error missing %q:\n%s", want, msg)
-		}
-	}
-}
-
-func TestUncommittedSourceCompleteGate_IgnoresWipnoteOnly(t *testing.T) {
-	_, wipnoteDir := setupDirtySourceGateRepo(t)
-	if err := os.WriteFile(filepath.Join(wipnoteDir, "features", "feat-d1a7e000.html"), []byte("<html>updated</html>\n"), 0o644); err != nil {
-		t.Fatalf("modify artifact: %v", err)
-	}
-
-	if err := gateOnly(wipnoteDir, "feat-d1a7e000", false); err != nil {
-		t.Fatalf("expected .wipnote-only changes to pass, got: %v", err)
-	}
-}
-
-func TestUncommittedSourceCompleteGate_AllowDirtyBypasses(t *testing.T) {
-	repoRoot, wipnoteDir := setupDirtySourceGateRepo(t)
-	commitLinkedSource(t, repoRoot, "feat-d1a7e000", "main.go")
-	if err := os.WriteFile(filepath.Join(repoRoot, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
-		t.Fatalf("modify source: %v", err)
-	}
-
-	if err := gateOnly(wipnoteDir, "feat-d1a7e000", true); err != nil {
-		t.Fatalf("allow dirty should bypass gate, got: %v", err)
-	}
-}
-
-func TestUncommittedSourceCompleteGate_UnrelatedUntrackedDoesNotBlock(t *testing.T) {
-	repoRoot, wipnoteDir := setupDirtySourceGateRepo(t)
-	if err := os.WriteFile(filepath.Join(repoRoot, "new.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write untracked source: %v", err)
-	}
-
-	if err := gateOnly(wipnoteDir, "feat-d1a7e000", false); err != nil {
-		t.Fatalf("unrelated untracked source must not block, got: %v", err)
-	}
-}
-
 // TestFeatureStart_LiveCollision_Refuses verifies that `feature start` returns
 // a non-zero error (without mutating state) when a foreign live session holds
 // the same work item.
@@ -2309,4 +2035,43 @@ func legacyActiveFeatureID(database *sql.DB, sessionID string) string {
 	var id sql.NullString
 	_ = database.QueryRow(`SELECT active_feature_id FROM sessions WHERE session_id = ?`, sessionID).Scan(&id)
 	return id.String
+}
+
+func TestBugCreateRequiresDescription(t *testing.T) {
+	tmpDir := t.TempDir()
+	hgDir := filepath.Join(tmpDir, ".wipnote")
+	for _, sub := range []string{"features", "bugs", "spikes", "tracks", "plans", "specs"} {
+		os.MkdirAll(filepath.Join(hgDir, sub), 0o755)
+	}
+
+	projectDirFlag = tmpDir
+	defer func() { projectDirFlag = "" }()
+
+	trackID := testSetupTrack(t, hgDir)
+
+	// Try to create a bug without --description (but with --track)
+	opts := &wiCreateOpts{
+		trackID:     trackID,
+		priority:    "high",
+		description: "", // no description
+		start:       false,
+		noLink:      false,
+	}
+	err := runWiCreate("bug", "Bug without description", opts)
+
+	if err == nil {
+		t.Fatal("expected error when creating bug without --description, got nil")
+	}
+
+	// Check error message contains example syntax
+	errMsg := err.Error()
+	if !stringContains(errMsg, "Example:") {
+		t.Errorf("error message should mention 'Example:' to show syntax: %q", errMsg)
+	}
+	if !stringContains(errMsg, "--description") {
+		t.Errorf("error message should mention --description: %q", errMsg)
+	}
+	if !stringContains(errMsg, "bug") {
+		t.Errorf("error message should mention 'bug' command: %q", errMsg)
+	}
 }

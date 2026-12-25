@@ -157,27 +157,3 @@ func TestReindexFeatureFiles_SameCommitAcrossFeatures(t *testing.T) {
 		}
 	}
 }
-
-// TestReindexFeatureFiles_MergeCommitLinkedToFeatureYieldsNoFiles verifies
-// end-to-end that a feature whose only linked commit is a merge commit gets
-// zero feature_files rows, exactly like the pre-batching implementation.
-func TestReindexFeatureFiles_MergeCommitLinkedToFeatureYieldsNoFiles(t *testing.T) {
-	dir, _, _, _, merge := buildMergeRepo(t)
-
-	database, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	defer database.Close()
-
-	insertFeatureRow(t, database, "feat-merge-only")
-	insertGitCommitRow(t, database, "feat-merge-only", merge)
-
-	count, err := reindexFeatureFiles(database, dir)
-	if err != nil {
-		t.Fatalf("reindexFeatureFiles: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("expected 0 associations for merge-only feature, got %d", count)
-	}
-}

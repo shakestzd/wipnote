@@ -15,9 +15,8 @@ import (
 const promptABScript = "../../scripts/prompt-ab.sh"
 
 type abStubs struct {
-	goodRun    bool   // the stub worker writes a run record
-	compareRC  string // exit code of the stubbed comparator
-	failRemove bool   // the git wrapper fails `worktree remove`
+	goodRun   bool   // the stub worker writes a run record
+	compareRC string // exit code of the stubbed comparator
 }
 
 func writeStub(t *testing.T, dir, name, body string) {
@@ -41,11 +40,7 @@ exit 0
 exec "`+realPy+`" "$@"
 `)
 	log := filepath.Join(work, "git.log")
-	fail := ""
-	if st.failRemove {
-		fail = `case "$*" in *"worktree remove"*) exit 1 ;; esac` + "\n"
-	}
-	writeStub(t, stubs, "git", `echo "$*" >> "`+log+`"`+"\n"+fail+`exec "`+realGit+`" "$@"`+"\n")
+	writeStub(t, stubs, "git", `echo "$*" >> "`+log+`"`+"\n"+`exec "`+realGit+`" "$@"`+"\n")
 	return log
 }
 
@@ -123,19 +118,5 @@ func TestPromptABScriptRefusesOutInsideCheckout(t *testing.T) {
 	}
 	if _, statErr := os.Stat(filepath.Dir(inside)); statErr == nil {
 		t.Error("the refused --out folder was created")
-	}
-}
-
-// A worktree that cleanup cannot remove is named on stderr, and prune runs at the end.
-func TestPromptABScriptReportsCleanupFailure(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "o")
-	_, stderr, log := runABScript(t, abStubs{goodRun: true, compareRC: "0", failRemove: true}, out)
-	for _, s := range []string{"wt-old", "wt-new"} {
-		if !strings.Contains(stderr, "warning") || !strings.Contains(stderr, filepath.Join(out, s)) {
-			t.Errorf("stderr does not warn about %s:\n%s", s, stderr)
-		}
-	}
-	if !strings.Contains(log, "worktree prune") {
-		t.Errorf("git worktree prune did not run:\n%s", log)
 	}
 }

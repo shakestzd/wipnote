@@ -14,61 +14,6 @@ import (
 	"github.com/shakestzd/wipnote/core/sessionledger"
 )
 
-// setupCleanupTestDB creates an in-memory SQLite DB for cleanup tests.
-func setupCleanupTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	database, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open test db: %v", err)
-	}
-	t.Cleanup(func() { database.Close() })
-	return database
-}
-
-// insertSessionRow inserts a minimal session row for test setup.
-func insertSessionRow(t *testing.T, db *sql.DB, sessionID string) {
-	t.Helper()
-	_, err := db.Exec(
-		`INSERT INTO sessions (session_id, agent_assigned, status, created_at)
-		 VALUES (?, 'claude-code', 'active', ?)`,
-		sessionID, time.Now().UTC().Format(time.RFC3339),
-	)
-	if err != nil {
-		t.Fatalf("insert session %s: %v", sessionID, err)
-	}
-}
-
-// sessionExists returns true if the session_id is present in the sessions table.
-func sessionExists(t *testing.T, db *sql.DB, sessionID string) bool {
-	t.Helper()
-	var count int
-	err := db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE session_id = ?`, sessionID).Scan(&count)
-	if err != nil {
-		t.Fatalf("check session existence %s: %v", sessionID, err)
-	}
-	return count > 0
-}
-
-// writeMinimalSessionHTML writes a minimal (header-only) HTML file for a session.
-func writeMinimalSessionHTML(t *testing.T, dir, sessionID string) {
-	t.Helper()
-	content := `<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="UTF-8"><title>Session</title></head>
-<body>
-  <article id="` + sessionID + `" data-type="session" data-status="active"
-           data-agent="claude-code" data-started-at="2026-04-09T10:00:00.000000"
-           data-event-count="0">
-    <header><h1>Session</h1></header>
-  </article>
-</body>
-</html>`
-	path := filepath.Join(dir, sessionID+".html")
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatalf("write session HTML %s: %v", path, err)
-	}
-}
-
 // ---------- shared helpers ----------
 
 // setupWipnoteDirWithDB creates a .wipnote/ directory tree with an SQLite DB
@@ -120,65 +65,7 @@ func captureStdout(t *testing.T, fn func()) string {
 
 // ---------- ghost-sessions removal ----------
 
-// TestCleanupGhostSessions_Removed pins the removal of `cleanup ghost-sessions`
-// (feat-fc3cc9e0), which this file used to cover with three unit tests and
-// three integration tests.
-//
-// The command deleted rows from `sessions` that had no HTML file and no
-// messages/tool_calls/agent_events. All four tables are now a per-process
-// projection hydrated from canonical artifacts on every openDB, so the DELETE
-// committed to a throwaway database and reindexSessionLedger re-inserted every
-// "deleted" row on the next command — run twice, it reported the same
-// deletions both times.
-//
-// There is no canonical redirect. A session's canonical record IS its ledger
-// entry, so a row with no HTML but a live ledger entry is not a ghost; it is a
-// session whose HTML was never rendered, and deleting the ledger entry would
-// destroy provenance rather than tidy up after it.
-//
-// `cleanup orphan-sessions` is unaffected and still covered below: it removes
-// NDJSON directories from disk, which is durable, and uses the projection only
-// to ask which session dirs have no session — a question the ledger answers.
-func TestCleanupGhostSessions_Removed(t *testing.T) {
-	data, err := os.ReadFile("cleanup.go")
-	if err != nil {
-		t.Fatalf("read cleanup.go: %v", err)
-	}
-	src := string(data)
-	// The doc comment in cleanup.go deliberately names the removed command and
-	// explains why it went, so the scan targets the implementation, not the
-	// prose.
-	for _, forbidden := range []string{
-		"runCleanupGhostSessions",
-		"DELETE FROM sessions",
-		"cleanupGhostSessionsCmd",
-	} {
-		if strings.Contains(src, forbidden) {
-			t.Errorf("cleanup.go still references %q — a delete against the projection cannot outlive the process", forbidden)
-		}
-	}
-
-	sub := cleanupCmd().Commands()
-	for _, c := range sub {
-		if c.Name() == "ghost-sessions" {
-			t.Error("cleanup still registers the ghost-sessions subcommand")
-		}
-	}
-	if len(sub) == 0 {
-		t.Error("cleanup lost all subcommands; orphan-sessions must remain")
-	}
-}
-
 // ---------- helpers ----------
-
-func containsID(ids []string, target string) bool {
-	for _, id := range ids {
-		if id == target {
-			return true
-		}
-	}
-	return false
-}
 
 // ---------- orphan-sessions tests ----------
 

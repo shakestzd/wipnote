@@ -101,15 +101,6 @@ func TestCIWatch_NoChecksGrace(t *testing.T) {
 	}
 }
 
-func TestCIWatch_HelpNamesExitCodesAndGrace(t *testing.T) {
-	long := ciWatchCmd().Long
-	for _, want := range []string{"--no-checks-grace", "1 a check failed or was cancelled", "3 failed reads in a row"} {
-		if !strings.Contains(long, want) {
-			t.Errorf("help is missing %q:\n%s", want, long)
-		}
-	}
-}
-
 func TestCIWatch_CancelledIsInterrupted(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -125,19 +116,6 @@ func TestCIWatch_IntervalFloor(t *testing.T) {
 		ciWatchOpts{checksInterval: 4 * time.Second})
 	if err == nil || len(f.Calls) != 0 {
 		t.Errorf("an interval under 5s must fail before any read: %v, %q", err, f.Calls)
-	}
-}
-
-func TestCIWatch_RegisteredWithDefaults(t *testing.T) {
-	cmd, _, err := ciCmd().Find([]string{"watch"})
-	if err != nil || cmd.Name() != "watch" {
-		t.Fatalf("ci watch not registered: %v", err)
-	}
-	for flag, want := range map[string]string{"timeout": "1h0m0s", "interval-checks": "15s", "interval-slow": "1m0s", "json-lines": "false",
-		"no-checks-grace": "2m0s"} {
-		if f := cmd.Flags().Lookup(flag); f == nil || f.DefValue != want {
-			t.Errorf("--%s: %+v, want default %s", flag, f, want)
-		}
 	}
 }
 

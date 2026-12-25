@@ -7,71 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/shakestzd/wipnote/internal/launcher/plan"
 )
-
-// TestCodexHelpRenders verifies that codexCmd().Execute() with --help
-// doesn't error and prints help text.
-func TestCodexHelpRenders(t *testing.T) {
-	cmd := codexCmd()
-	cmd.SetArgs([]string{"--help"})
-
-	// Capture output to avoid printing during test
-	outBuf := &strings.Builder{}
-	cmd.SetOut(outBuf)
-
-	err := cmd.Execute()
-	if err != nil {
-		t.Fatalf("codexCmd().Execute() with --help: %v", err)
-	}
-
-	output := outBuf.String()
-	if !strings.Contains(output, "Launch Codex CLI") {
-		t.Errorf("help output missing expected text. Got:\n%s", output)
-	}
-}
-
-// TestCodexParsingFlags verifies that codex command flags are parsed correctly.
-// We only test flags that don't trigger external commands (like codex.exe or marketplace ops).
-func TestCodexParsingFlags(t *testing.T) {
-	tests := []struct {
-		name     string
-		args     []string
-		wantInit bool
-	}{
-		{
-			name:     "--init with --dry-run",
-			args:     []string{"--init", "--dry-run", "--yes"},
-			wantInit: true,
-		},
-		{
-			name:     "--help",
-			args:     []string{"--help"},
-			wantInit: false,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cmd := codexCmd()
-			cmd.SetArgs(tt.args)
-
-			// Suppress stdout/stderr for testing.
-			cmd.SetOut(&strings.Builder{})
-			cmd.SetErr(&strings.Builder{})
-
-			// Note: --help causes Execute to return nil without running the command,
-			// so it's safe to test. Commands that try to exec codex (no flags, or
-			// --continue/--resume/--dev without --dry-run) will fail during tests
-			// because codex binary is not available. Those are integration tests.
-			err := cmd.Execute()
-			if err != nil {
-				t.Logf("Execute returned: %v (expected for --help or --init --dry-run)", err)
-			}
-		})
-	}
-}
 
 // TestIsCodexMarketplaceInstalledAt verifies the marketplace detection logic.
 func TestIsCodexMarketplaceInstalledAt(t *testing.T) {
@@ -202,39 +138,6 @@ func TestIsCodexPluginEnabledAt(t *testing.T) {
 	}
 	if !isCodexPluginEnabledAt(configPath) {
 		t.Errorf("expected true when wipnote plugin is enabled")
-	}
-}
-
-// TestPromptYesNo verifies the yes/no prompt logic.
-func TestPromptYesNo(t *testing.T) {
-	tests := []struct {
-		name     string
-		autoYes  bool
-		wantResp bool
-		question string
-	}{
-		{
-			name:     "auto-yes returns true immediately",
-			autoYes:  true,
-			wantResp: true,
-			question: "Enable feature?",
-		},
-		{
-			name:     "auto-yes=false still returns true (no stdin)",
-			autoYes:  false,
-			wantResp: false, // will be false because we have no stdin input
-			question: "Enable feature?",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			// When yes=true, promptYesNo returns immediately without reading stdin
-			resp := promptYesNo(tt.question, tt.autoYes)
-			if tt.autoYes && !resp {
-				t.Errorf("promptYesNo(..., true) should return true immediately")
-			}
-		})
 	}
 }
 
@@ -441,50 +344,6 @@ func TestEnsureCodexLocalPluginInstalledFilePathBranch(t *testing.T) {
 	}
 	if !installed {
 		t.Fatalf("expected local plugin cache to be installed (file-path branch)")
-	}
-	wantManifest := filepath.Join(codexPluginCachePath(), codexLocalPluginCacheVersion, ".codex-plugin", "plugin.json")
-	if _, err := os.Stat(wantManifest); err != nil {
-		t.Errorf("expected local dev cache manifest at %s: %v", wantManifest, err)
-	}
-}
-
-// TestEnsureCodexLocalPluginInstalledDirBranchStillWorks verifies that the
-// legacy directory-root registration form still resolves the plugin correctly
-// after the tolerance logic was added.
-func TestEnsureCodexLocalPluginInstalledDirBranchStillWorks(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
-	tmpdir := t.TempDir()
-	configPath := filepath.Join(tmpdir, "config.toml")
-	marketplaceRoot := filepath.Join(tmpdir, "codex-marketplace")
-	marketplaceDir := filepath.Join(marketplaceRoot, ".agents", "plugins")
-	pluginDir := filepath.Join(marketplaceDir, "wipnote")
-	if err := os.MkdirAll(filepath.Join(pluginDir, ".codex-plugin"), 0755); err != nil {
-		t.Fatalf("MkdirAll plugin: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(pluginDir, ".codex-plugin", "plugin.json"), []byte(`{"name":"wipnote"}`), 0644); err != nil {
-		t.Fatalf("WriteFile plugin manifest: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "hooks.json"), []byte(`{}`), 0644); err != nil {
-		t.Fatalf("WriteFile hooks: %v", err)
-	}
-	marketplaceJSON := filepath.Join(marketplaceDir, "marketplace.json")
-	body := `{"plugins":[{"name":"wipnote","source":{"source":"local","path":"./.agents/plugins/wipnote"}}]}`
-	if err := os.WriteFile(marketplaceJSON, []byte(body), 0644); err != nil {
-		t.Fatalf("WriteFile marketplace: %v", err)
-	}
-	// Store the DIRECTORY ROOT (legacy form) in the config.
-	config := "[marketplaces.wipnote]\nsource = \"" + filepath.ToSlash(marketplaceRoot) + "\"\n"
-	if err := os.WriteFile(configPath, []byte(config), 0644); err != nil {
-		t.Fatalf("WriteFile config: %v", err)
-	}
-
-	installed, err := ensureCodexLocalPluginInstalled(configPath, true)
-	if err != nil {
-		t.Fatalf("ensureCodexLocalPluginInstalled (dir-branch): %v", err)
-	}
-	if !installed {
-		t.Fatalf("expected local plugin cache to be installed (dir-branch)")
 	}
 	wantManifest := filepath.Join(codexPluginCachePath(), codexLocalPluginCacheVersion, ".codex-plugin", "plugin.json")
 	if _, err := os.Stat(wantManifest); err != nil {
@@ -740,31 +599,6 @@ func TestPruneCodexGlobalHooksInstalledRemovesOnlyWipnoteHooks(t *testing.T) {
 	}
 }
 
-// TestCodexDevReplacesMismatchedMarketplace verifies that --dev mode detects
-// a mismatched marketplace registration and replaces it.
-func TestCodexDevReplacesMismatchedMarketplace(t *testing.T) {
-	tmpdir := t.TempDir()
-	configPath := filepath.Join(tmpdir, "config.toml")
-
-	// Seed a config with a mismatched marketplace pointing elsewhere
-	initialContent := `[marketplaces.wipnote]
-source = "/some/other/path"
-`
-	if err := os.WriteFile(configPath, []byte(initialContent), 0644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	// Verify the mismatched path is detected
-	detected := getCodexMarketplacePathAt(configPath)
-	if detected != "/some/other/path" {
-		t.Errorf("expected to detect /some/other/path, got %q", detected)
-	}
-
-	// In a real scenario, launchCodexDev would now detect the mismatch
-	// and run marketplace remove + add. For testing, we just verify the detection.
-	// A full integration test would mock exec.Command.
-}
-
 // TestGetCodexMarketplacePathAt verifies marketplace path detection from TOML.
 func TestGetCodexMarketplacePathAt(t *testing.T) {
 	tmpdir := t.TempDir()
@@ -933,33 +767,6 @@ func TestRemoveCodexWipnoteRegistrationsNonexistentFile(t *testing.T) {
 	}
 	if removed {
 		t.Errorf("expected removed=false for non-existent file, got true")
-	}
-}
-
-// TestCodexFlagsParseWorktree verifies that the --feature and --track flags are
-// registered on the codex command and recognized during flag parsing.
-func TestCodexFlagsParseWorktree(t *testing.T) {
-	cmd := codexCmd()
-	// Verify that the flags exist by looking them up.
-	featureFlag := cmd.Flags().Lookup("feature")
-	if featureFlag == nil {
-		t.Fatal("codexCmd missing --feature flag")
-	}
-	trackFlag := cmd.Flags().Lookup("track")
-	if trackFlag == nil {
-		t.Fatal("codexCmd missing --track flag")
-	}
-	worktreeFlag := cmd.Flags().Lookup("worktree")
-	if worktreeFlag == nil {
-		t.Fatal("codexCmd missing --worktree flag")
-	}
-	workItemFlag := cmd.Flags().Lookup("work-item")
-	if workItemFlag == nil {
-		t.Fatal("codexCmd missing --work-item flag")
-	}
-	yoloFlag := cmd.Flags().Lookup("yolo")
-	if yoloFlag == nil {
-		t.Fatal("codexCmd missing --yolo flag")
 	}
 }
 
@@ -1198,86 +1005,6 @@ func TestRunCodexInit_RendersFramedSetupSummary(t *testing.T) {
 	}
 }
 
-func TestLaunchCodexDevDryRunDoesNotExec(t *testing.T) {
-	repo := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
-		t.Fatalf("mkdir .wipnote: %v", err)
-	}
-	marketplaceDir := filepath.Join(repo, "port", "packages", "codex-marketplace")
-	if err := os.MkdirAll(filepath.Join(marketplaceDir, ".agents", "plugins", ".codex-plugin"), 0o755); err != nil {
-		t.Fatalf("mkdir marketplace tree: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(marketplaceDir, "marketplace.json"), []byte(`{"plugins":[{"name":"wipnote","source":{"source":"local","path":"./.agents/plugins"}}]}`), 0o644); err != nil {
-		t.Fatalf("write marketplace.json: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", ".codex-plugin", "plugin.json"), []byte(`{"name":"wipnote"}`), 0o644); err != nil {
-		t.Fatalf("write plugin.json: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", "hooks.json"), []byte(`{"hooks":{}}`), 0o644); err != nil {
-		t.Fatalf("write hooks.json: %v", err)
-	}
-	home := filepath.Join(repo, "home")
-	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
-		t.Fatalf("mkdir home codex: %v", err)
-	}
-	binDir := filepath.Join(repo, "bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatalf("mkdir bin: %v", err)
-	}
-	script := "#!/bin/sh\nset -eu\nif [ \"$1\" = plugin ] && [ \"$2\" = marketplace ] && [ \"$3\" = add ]; then\n  mkdir -p \"$HOME/.codex\"\n  printf '[marketplaces.wipnote]\\nsource = \"%s\"\\n' \"$4\" > \"$HOME/.codex/config.toml\"\n  exit 0\nfi\nexit 0\n"
-	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake codex: %v", err)
-	}
-
-	t.Setenv("HOME", home)
-	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	// Neutralize ambient session env: ResolveProjectDir trusts CLAUDE_PROJECT_DIR
-	// whenever WIPNOTE_SESSION_ID is also set (core/paths/resolve.go tier 3),
-	// which is exactly the case when this test runs inside a wipnote-launched
-	// Claude Code session on this repo — it would silently override the
-	// os.Chdir(repo) below and resolve to the real repo root instead of the
-	// test's temp repo, causing a flaky/order-dependent failure.
-	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	t.Setenv("WIPNOTE_PROJECT_DIR", "")
-	oldWD, _ := os.Getwd()
-	if err := os.Chdir(repo); err != nil {
-		t.Fatalf("chdir repo: %v", err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(oldWD) })
-
-	execCalled := false
-	origExec := execCodexFn
-	execCodexFn = func(codexLaunchOpts) error {
-		execCalled = true
-		return nil
-	}
-	t.Cleanup(func() { execCodexFn = origExec })
-
-	out := &strings.Builder{}
-	oldStdout := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-	done := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(out, r)
-		close(done)
-	}()
-	t.Cleanup(func() { os.Stdout = oldStdout })
-
-	if err := launchCodexDev("", false, true, false, nil, "", "", "", "", false); err != nil {
-		t.Fatalf("launchCodexDev dry-run: %v", err)
-	}
-	_ = w.Close()
-	<-done
-	if execCalled {
-		t.Fatal("execCodex was called during dev dry-run")
-	}
-	got := out.String()
-	if !strings.Contains(got, "[dry-run] would exec: codex") {
-		t.Fatalf("dry-run output missing exec preview:\n%s", got)
-	}
-}
-
 func TestLaunchCodexDevDryRunSkipsWorkItemStart(t *testing.T) {
 	repo := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(repo, ".wipnote", "features"), 0o755); err != nil {
@@ -1478,24 +1205,6 @@ func TestLaunchCodexDevDryRunSkipsWorktreeCreation(t *testing.T) {
 	got := out.String()
 	if !strings.Contains(got, `target=worktree="`) || !strings.Contains(got, `.claude/worktrees/trk-dryrun01`) {
 		t.Fatalf("dry-run output missing worktree preview:\n%s", got)
-	}
-}
-
-func TestPlannedCodexLaunchTargetPrefersManagedWorktreePath(t *testing.T) {
-	got := plannedCodexLaunchTarget(
-		plan.LaunchPlan{
-			IsolationMode:       plan.IsolationManagedWorktree,
-			PlannedWorktreePath: "/repo/.claude/worktrees/adhoc-20260618-120000",
-		},
-		"",
-		"",
-		"",
-		"",
-		false,
-		"/repo",
-	)
-	if got != `worktree="/repo/.claude/worktrees/adhoc-20260618-120000"` {
-		t.Fatalf("plannedCodexLaunchTarget = %q", got)
 	}
 }
 

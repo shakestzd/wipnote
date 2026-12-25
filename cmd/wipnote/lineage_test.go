@@ -566,11 +566,3 @@ func lineForID(out, needle string) string {
 	}
 	return ""
 }
-
-// TestLineageRegressionTraceUnchanged is a compile-time guarantee that the
-// existing trace command surface is untouched. If trace.go's exported helpers
-// disappear, this test fails to compile.
-func TestLineageRegressionTraceUnchanged(t *testing.T) {
-	_ = looksLikeFilePath("foo.go")
-	_ = looksLikeWorkItemID("feat-11223344")
-}

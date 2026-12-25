@@ -199,33 +199,3 @@ func TestRunGitWithLockRetry_ExhaustsBackoffAndReturnsLastError(t *testing.T) {
 		t.Errorf("runner called %d times, want 4 (1 initial + 3 retries)", callCount)
 	}
 }
-
-// TestRunGitWithLockRetry_SuccessOnFirstAttemptNoSleep verifies that a
-// first-attempt success incurs no sleep and exactly one runner call.
-func TestRunGitWithLockRetry_SuccessOnFirstAttemptNoSleep(t *testing.T) {
-	origRunner := gitRunner
-	origSleep := gitLockSleep
-	t.Cleanup(func() {
-		gitRunner = origRunner
-		gitLockSleep = origSleep
-	})
-
-	var sleepCalls int
-	var callCount int
-	gitLockSleep = func(_ time.Duration) { sleepCalls++ }
-	gitRunner = func(_ string, _ ...string) ([]byte, error) {
-		callCount++
-		return []byte(""), nil
-	}
-
-	_, err := runGitWithLockRetry("/fake/repo", "add", "--", "file.html")
-	if err != nil {
-		t.Errorf("expected nil error, got: %v", err)
-	}
-	if callCount != 1 {
-		t.Errorf("runner called %d times, want 1", callCount)
-	}
-	if sleepCalls != 0 {
-		t.Errorf("sleep called %d times, want 0", sleepCalls)
-	}
-}

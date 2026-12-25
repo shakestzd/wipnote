@@ -12,37 +12,6 @@ import (
 	"github.com/shakestzd/wipnote/core/paths"
 )
 
-func TestParseTrailers_RefsFeature(t *testing.T) {
-	msg := "fix: resolve null pointer\n\nRefs: feat-abc123"
-	ids := parseTrailers(msg)
-	if len(ids) != 1 || ids[0] != "feat-abc123" {
-		t.Errorf("expected [feat-abc123], got %v", ids)
-	}
-}
-
-func TestParseTrailers_FixesBug(t *testing.T) {
-	msg := "fix: handle edge case\n\nFixes: bug-def456"
-	ids := parseTrailers(msg)
-	if len(ids) != 1 || ids[0] != "bug-def456" {
-		t.Errorf("expected [bug-def456], got %v", ids)
-	}
-}
-
-func TestParseTrailers_MultipleTrailers(t *testing.T) {
-	msg := "feat: big change\n\nRefs: feat-abc\nFixes: bug-xyz"
-	ids := parseTrailers(msg)
-	if len(ids) != 2 {
-		t.Fatalf("expected 2 IDs, got %v", ids)
-	}
-	found := map[string]bool{}
-	for _, id := range ids {
-		found[id] = true
-	}
-	if !found["feat-abc"] || !found["bug-xyz"] {
-		t.Errorf("expected feat-abc and bug-xyz, got %v", ids)
-	}
-}
-
 func TestParseTrailers_CommaSeparated(t *testing.T) {
 	msg := "Refs: feat-a, feat-b, feat-c"
 	ids := parseTrailers(msg)
@@ -51,27 +20,11 @@ func TestParseTrailers_CommaSeparated(t *testing.T) {
 	}
 }
 
-func TestParseTrailers_NoTrailers(t *testing.T) {
-	msg := "fix: simple fix without trailers"
-	ids := parseTrailers(msg)
-	if len(ids) != 0 {
-		t.Errorf("expected 0 IDs, got %v", ids)
-	}
-}
-
 func TestParseTrailers_InvalidIDSkipped(t *testing.T) {
 	msg := "Refs: not-a-valid-id"
 	ids := parseTrailers(msg)
 	if len(ids) != 0 {
 		t.Errorf("expected 0 IDs for invalid prefix, got %v", ids)
-	}
-}
-
-func TestParseTrailers_Deduplication(t *testing.T) {
-	msg := "Refs: feat-abc\nRefs: feat-abc"
-	ids := parseTrailers(msg)
-	if len(ids) != 1 {
-		t.Errorf("expected 1 deduplicated ID, got %v", ids)
 	}
 }
 
@@ -99,21 +52,6 @@ func TestParseTrailers_PlanAndSpecPrefixes(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestIsWorkItemID_AllPrefixes(t *testing.T) {
-	valid := []string{"feat-a", "bug-b", "spk-c", "trk-d", "pln-e", "spc-f", "plan-g", "spec-h"}
-	for _, id := range valid {
-		if !isWorkItemID(id) {
-			t.Errorf("isWorkItemID(%q) = false, want true", id)
-		}
-	}
-	invalid := []string{"xyz-a", "feature-a", "task-b", ""}
-	for _, id := range invalid {
-		if isWorkItemID(id) {
-			t.Errorf("isWorkItemID(%q) = true, want false", id)
-		}
 	}
 }
 

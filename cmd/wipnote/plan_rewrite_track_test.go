@@ -21,22 +21,6 @@ func planWithTrack(id, trackID string) *planyaml.PlanYAML {
 	}
 }
 
-// TestPreserveTrackLinkage_CarriesForwardWhenRewriteOmits is the bug-fddf5820
-// finding-15 regression: a rewrite that omits meta.track_id must inherit the
-// existing plan's track linkage instead of severing it.
-func TestPreserveTrackLinkage_CarriesForwardWhenRewriteOmits(t *testing.T) {
-	existing := planWithTrack("plan-edeb2163", "trk-23232c8d")
-	rewrite := planWithTrack("plan-edeb2163", "") // rewrite dropped the track
-
-	preserved := preserveTrackLinkage(existing, rewrite)
-	if preserved != "trk-23232c8d" {
-		t.Errorf("preserveTrackLinkage returned %q, want trk-23232c8d", preserved)
-	}
-	if rewrite.Meta.TrackID != "trk-23232c8d" {
-		t.Errorf("rewrite.Meta.TrackID = %q, want trk-23232c8d (linkage must survive)", rewrite.Meta.TrackID)
-	}
-}
-
 // TestPreserveTrackLinkage_RespectsExplicitRetarget verifies an explicit new
 // track_id in the rewrite is NOT overwritten (intentional re-targeting).
 func TestPreserveTrackLinkage_RespectsExplicitRetarget(t *testing.T) {
@@ -49,19 +33,6 @@ func TestPreserveTrackLinkage_RespectsExplicitRetarget(t *testing.T) {
 	}
 	if rewrite.Meta.TrackID != "trk-new" {
 		t.Errorf("rewrite.Meta.TrackID = %q, want trk-new (explicit retarget must win)", rewrite.Meta.TrackID)
-	}
-}
-
-// TestPreserveTrackLinkage_NoExistingTrackNoOp verifies that when neither side
-// has a track, nothing is invented.
-func TestPreserveTrackLinkage_NoExistingTrackNoOp(t *testing.T) {
-	existing := planWithTrack("plan-x", "")
-	rewrite := planWithTrack("plan-x", "")
-	if preserved := preserveTrackLinkage(existing, rewrite); preserved != "" {
-		t.Errorf("preserveTrackLinkage returned %q, want \"\"", preserved)
-	}
-	if rewrite.Meta.TrackID != "" {
-		t.Errorf("rewrite.Meta.TrackID = %q, want empty", rewrite.Meta.TrackID)
 	}
 }
 

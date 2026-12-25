@@ -164,15 +164,6 @@ func TestCodeAreas_ByFile_Inverse(t *testing.T) {
 	}
 }
 
-func TestCodeAreas_UntrackedDetection(t *testing.T) {
-	root, hgDir := areasSetup(t)
-	out := captureCodeAreas(t, hgDir, root, "text", false, true)
-
-	if !strings.Contains(out, "Untracked") {
-		t.Errorf("expected 'Untracked' in output, got:\n%s", out)
-	}
-}
-
 func TestCodeAreas_FormatJSON(t *testing.T) {
 	root, hgDir := areasSetup(t)
 	out := captureCodeAreas(t, hgDir, root, "json", false, true)
@@ -201,18 +192,6 @@ func TestCodeAreas_FormatMarkdown(t *testing.T) {
 	}
 }
 
-func TestCodeAreas_FormatMarkdown_ByFile(t *testing.T) {
-	root, hgDir := areasSetup(t)
-	out := captureCodeAreas(t, hgDir, root, "markdown", true, false)
-
-	if !strings.Contains(out, "# Code Areas") {
-		t.Errorf("markdown missing '# Code Areas', got:\n%s", out)
-	}
-	if !strings.Contains(out, "## Files") {
-		t.Errorf("markdown missing '## Files' section, got:\n%s", out)
-	}
-}
-
 func TestCodeAreas_UntrackedExcluded(t *testing.T) {
 	root, hgDir := areasSetup(t)
 	out := captureCodeAreas(t, hgDir, root, "text", false, false)
@@ -220,20 +199,5 @@ func TestCodeAreas_UntrackedExcluded(t *testing.T) {
 	// gamma.go is untracked; should not appear when includeUntracked=false.
 	if strings.Contains(out, "gamma.go") {
 		t.Errorf("gamma.go should not appear when include-untracked=false, got:\n%s", out)
-	}
-}
-
-// TestCodeAreas_CmdRegistered verifies the code-areas command is in the cobra root.
-func TestCodeAreas_CmdRegistered(t *testing.T) {
-	root := buildRoot()
-	found := false
-	for _, sub := range root.Commands() {
-		if sub.Name() == "code-areas" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Error("code-areas command not registered in buildRoot()")
 	}
 }

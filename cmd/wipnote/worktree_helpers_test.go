@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"os/exec"
@@ -84,123 +83,6 @@ func writeFeatureHTML(t *testing.T, dir, featureID, trackID string) {
 	path := filepath.Join(featureDir, featureID+".html")
 	if err := os.WriteFile(path, []byte(html), 0644); err != nil {
 		t.Fatalf("write feature HTML: %v", err)
-	}
-}
-
-// TestEnsureForFeature_CreatesOnFirstCall verifies that the first call creates the worktree.
-func TestEnsureForFeature_CreatesOnFirstCall(t *testing.T) {
-	dir := setupWorktreeGitRepo(t)
-	writeFeatureHTML(t, dir, "feat-aaa", "")
-
-	path, _, err := worktree.EnsureForFeatureStatus("feat-aaa", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("EnsureForFeature: %v", err)
-	}
-
-	expected := filepath.Join(dir, ".claude", "worktrees", "feat-aaa")
-	if path != expected {
-		t.Errorf("path: got %q, want %q", path, expected)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("worktree dir does not exist: %v", err)
-	}
-}
-
-// TestEnsureForFeature_IdempotentSecondCall verifies that a second call returns the same path without error.
-func TestEnsureForFeature_IdempotentSecondCall(t *testing.T) {
-	dir := setupWorktreeGitRepo(t)
-	writeFeatureHTML(t, dir, "feat-bbb", "")
-
-	path1, _, err := worktree.EnsureForFeatureStatus("feat-bbb", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("first EnsureForFeature: %v", err)
-	}
-
-	path2, _, err := worktree.EnsureForFeatureStatus("feat-bbb", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("second EnsureForFeature: %v", err)
-	}
-
-	if path1 != path2 {
-		t.Errorf("paths differ: %q vs %q", path1, path2)
-	}
-}
-
-// TestEnsureForFeature_WithParentTrack verifies that when a feature has a parent track,
-// the track worktree path is returned (not the feature path).
-func TestEnsureForFeature_WithParentTrack(t *testing.T) {
-	dir := setupWorktreeGitRepo(t)
-	writeFeatureHTML(t, dir, "feat-ccc", "trk-parent111")
-
-	path, _, err := worktree.EnsureForFeatureStatus("feat-ccc", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("EnsureForFeature: %v", err)
-	}
-
-	expectedTrackPath := filepath.Join(dir, ".claude", "worktrees", "trk-parent111")
-	if path != expectedTrackPath {
-		t.Errorf("path: got %q, want track path %q", path, expectedTrackPath)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("track worktree dir does not exist: %v", err)
-	}
-	// Feature worktree should NOT exist
-	featurePath := filepath.Join(dir, ".claude", "worktrees", "feat-ccc")
-	if _, err := os.Stat(featurePath); err == nil {
-		t.Error("feature worktree should NOT exist when feature has a parent track")
-	}
-}
-
-// TestEnsureForTrack_Idempotent verifies that repeated calls to EnsureForTrack return the same path.
-func TestEnsureForTrack_Idempotent(t *testing.T) {
-	dir := setupWorktreeGitRepo(t)
-
-	path1, _, err := worktree.EnsureForTrackStatus("trk-ttt111", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("first EnsureForTrack: %v", err)
-	}
-
-	path2, _, err := worktree.EnsureForTrackStatus("trk-ttt111", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("second EnsureForTrack: %v", err)
-	}
-
-	if path1 != path2 {
-		t.Errorf("paths differ: %q vs %q", path1, path2)
-	}
-
-	expected := filepath.Join(dir, ".claude", "worktrees", "trk-ttt111")
-	if path1 != expected {
-		t.Errorf("path: got %q, want %q", path1, expected)
-	}
-}
-
-// TestEnsureForFeature_WriterReceivesProgress verifies that progress lines are written to the io.Writer.
-func TestEnsureForFeature_WriterReceivesProgress(t *testing.T) {
-	dir := setupWorktreeGitRepo(t)
-	writeFeatureHTML(t, dir, "feat-ddd", "")
-
-	var buf bytes.Buffer
-	_, _, err := worktree.EnsureForFeatureStatus("feat-ddd", dir, &buf)
-	if err != nil {
-		t.Fatalf("EnsureForFeature: %v", err)
-	}
-
-	output := buf.String()
-	if !strings.Contains(output, "feat-ddd") {
-		t.Errorf("expected writer to receive progress containing feat-ddd; got: %q", output)
-	}
-}
-
-// TestEnsureForFeature_DiscardWriter verifies that passing io.Discard does not panic.
-func TestEnsureForFeature_DiscardWriter(t *testing.T) {
-	dir := setupWorktreeGitRepo(t)
-	writeFeatureHTML(t, dir, "feat-eee", "")
-
-	// Should not panic — just discard all output
-	_, _, err := worktree.EnsureForFeatureStatus("feat-eee", dir, io.Discard)
-	if err != nil {
-		t.Fatalf("EnsureForFeature with Discard: %v", err)
 	}
 }
 

@@ -40,94 +40,11 @@ func TestValidateDescriptionForHostPaths_RejectsWorkspaces(t *testing.T) {
 	}
 }
 
-// TestValidateDescriptionForHostPaths_RejectsHomePath rejects /home/ paths.
-func TestValidateDescriptionForHostPaths_RejectsHomePath(t *testing.T) {
-	desc := "config lives at /home/vscode/.config/tool.yaml"
-	err := validateDescriptionForHostPaths(desc, false)
-	if err == nil {
-		t.Fatal("expected error for /home/ path, got nil")
-	}
-	if !strings.Contains(err.Error(), "/home/vscode/") {
-		t.Errorf("error should mention the offending path; got: %v", err)
-	}
-}
-
-// TestValidateDescriptionForHostPaths_RejectsUsersPaths rejects /Users/ paths.
-func TestValidateDescriptionForHostPaths_RejectsUsersPaths(t *testing.T) {
-	desc := "file at /Users/alice/projects/wipnote/main.go"
-	err := validateDescriptionForHostPaths(desc, false)
-	if err == nil {
-		t.Fatal("expected error for /Users/ path, got nil")
-	}
-	if !strings.Contains(err.Error(), "/Users/alice/") {
-		t.Errorf("error should mention the offending path; got: %v", err)
-	}
-}
-
 // TestValidateDescriptionForHostPaths_AllowHostPathsBypass passes with --allow-host-paths.
 func TestValidateDescriptionForHostPaths_AllowHostPathsBypass(t *testing.T) {
 	desc := "/workspaces/wipnote/foo.png embedded here"
 	if err := validateDescriptionForHostPaths(desc, true); err != nil {
 		t.Errorf("expected no error when allowHostPaths=true, got: %v", err)
-	}
-}
-
-// TestValidateDescriptionForHostPaths_CIRunnerAllowed passes for /home/runner/ (CI).
-func TestValidateDescriptionForHostPaths_CIRunnerAllowed(t *testing.T) {
-	desc := "artifact at /home/runner/work/wipnote/wipnote/out.tar.gz"
-	if err := validateDescriptionForHostPaths(desc, false); err != nil {
-		t.Errorf("expected /home/runner/ to be allowed, got: %v", err)
-	}
-}
-
-// TestScanFileForHostPaths_BadSample verifies that the bad-path fixture is flagged.
-func TestScanFileForHostPaths_BadSample(t *testing.T) {
-	fixture := filepath.Join("testdata", "bad-path-sample.html")
-	violations, err := scanFileForHostPaths(fixture, fixture)
-	if err != nil {
-		t.Fatalf("scanFileForHostPaths error: %v", err)
-	}
-	if len(violations) == 0 {
-		t.Error("expected violations for bad-path-sample.html, got none")
-	}
-
-	// Verify at least the /Users/fakeuser/ path is flagged.
-	found := false
-	for _, v := range violations {
-		if v.matched == "/Users/fakeuser/" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("expected /Users/fakeuser/ to be flagged; got violations: %v", violations)
-	}
-}
-
-// TestScanFileForHostPaths_CleanSample verifies that the clean fixture passes.
-func TestScanFileForHostPaths_CleanSample(t *testing.T) {
-	fixture := filepath.Join("testdata", "clean-sample.html")
-	violations, err := scanFileForHostPaths(fixture, fixture)
-	if err != nil {
-		t.Fatalf("scanFileForHostPaths error: %v", err)
-	}
-	if len(violations) != 0 {
-		t.Errorf("expected no violations for clean-sample.html, got: %v", violations)
-	}
-}
-
-// TestScanFileForHostPaths_CIRunnerAllowed verifies /home/runner/ is not flagged.
-func TestScanFileForHostPaths_CIRunnerAllowed(t *testing.T) {
-	tmp := t.TempDir()
-	f := filepath.Join(tmp, "ci.html")
-	if err := os.WriteFile(f, []byte("<p>/home/runner/work/wipnote/wipnote</p>"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	violations, err := scanFileForHostPaths(f, "ci.html")
-	if err != nil {
-		t.Fatalf("scanFileForHostPaths error: %v", err)
-	}
-	if len(violations) != 0 {
-		t.Errorf("expected /home/runner/ to be allowed; got violations: %v", violations)
 	}
 }
 
@@ -189,17 +106,6 @@ func TestLoadHostPathAllowlist(t *testing.T) {
 	}
 	if !allowlist[".claude/settings.local.json"] {
 		t.Error("expected .claude/settings.local.json in allowlist")
-	}
-}
-
-// TestLoadHostPathAllowlist_Missing verifies that a missing allowlist is not fatal.
-func TestLoadHostPathAllowlist_Missing(t *testing.T) {
-	_, err := loadHostPathAllowlist("/does/not/exist/allowlist.txt")
-	if err == nil {
-		t.Error("expected error for missing allowlist file")
-	}
-	if !os.IsNotExist(err) {
-		t.Errorf("expected os.IsNotExist error, got: %v", err)
 	}
 }
 

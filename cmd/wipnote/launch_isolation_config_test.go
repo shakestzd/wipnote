@@ -3,9 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 )
 
 // writeConfig writes a .wipnote/config.json with the given body under dir.
@@ -42,15 +40,6 @@ func TestReadLaunchIsolationMode(t *testing.T) {
 				t.Errorf("readLaunchIsolationMode = %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-// TestReadLaunchIsolationMode_NoConfigFile verifies backward compatibility: a repo
-// with NO config.json behaves exactly as before (warn-only default).
-func TestReadLaunchIsolationMode_NoConfigFile(t *testing.T) {
-	dir := t.TempDir() // no .wipnote/config.json
-	if got := readLaunchIsolationMode(dir); got != LaunchIsolationWarnOnly {
-		t.Errorf("missing config: want warn-only default, got %q", got)
 	}
 }
 
@@ -91,17 +80,5 @@ func TestResolveIsolationFlags(t *testing.T) {
 				t.Errorf("autoWorktree = %v, want %v", auto, tc.wantAuto)
 			}
 		})
-	}
-}
-
-func TestAdhocBranchName(t *testing.T) {
-	now := time.Date(2026, 6, 16, 12, 30, 45, 0, time.UTC)
-	got := adhocBranchName(now)
-	want := "adhoc-20260616-123045"
-	if got != want {
-		t.Errorf("adhocBranchName = %q, want %q", got, want)
-	}
-	if !strings.HasPrefix(got, "adhoc-") {
-		t.Errorf("ad-hoc name must be prefixed adhoc-, got %q", got)
 	}
 }

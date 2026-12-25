@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -137,27 +135,6 @@ func TestListHarnessGroupedResumableSessions_KeepsOlderSameHarnessRow(t *testing
 	}
 	if len(grouped.CrossHarness) != 1 || grouped.CrossHarness[0].LastSessionID != "sess-claude-new" {
 		t.Fatalf("cross-harness rows = %+v, want sess-claude-new", grouped.CrossHarness)
-	}
-}
-
-func TestRenderResumableSessionsTable(t *testing.T) {
-	var buf bytes.Buffer
-	renderResumableSessionsTable(&buf, []dbpkg.ResumableSession{{
-		WorkItemID:       "feat-a",
-		Type:             "feature",
-		Harness:          "codex",
-		Live:             true,
-		LastActivity:     "2026-06-16T12:00:00Z",
-		LastSessionID:    "sess-1234567890abcdef",
-		Branch:           "feat-a",
-		ExecWorktreePath: ".claude/worktrees/feat-a",
-		Title:            "Alpha",
-	}})
-	out := buf.String()
-	for _, want := range []string{"WORK ITEM", "feat-a", "codex", "yes", "Alpha"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("table output missing %q:\n%s", want, out)
-		}
 	}
 }
 

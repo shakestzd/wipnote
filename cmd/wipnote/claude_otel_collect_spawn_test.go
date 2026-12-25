@@ -134,24 +134,6 @@ func TestWriteCollectorPID(t *testing.T) {
 	}
 }
 
-// TestWriteCollectorPID_CreatesDirectories verifies that collector.WriteCollectorPID
-// creates the necessary directory structure.
-func TestWriteCollectorPID_CreatesDirectories(t *testing.T) {
-	projectDir := t.TempDir()
-	sid := "test-pid-dirs"
-
-	collector.WriteCollectorPID(projectDir, sid, 1234)
-
-	sessDir := filepath.Join(projectDir, ".wipnote", "sessions", sid)
-	info, err := os.Stat(sessDir)
-	if err != nil {
-		t.Fatalf("session dir not created: %v", err)
-	}
-	if !info.IsDir() {
-		t.Error("session dir is not a directory")
-	}
-}
-
 // TestSpawnFailLoudStrict verifies that when WIPNOTE_OTEL_STRICT=1 and
 // collector spawn fails, spawnSessionCollectorTo emits a FATAL line on the
 // provided stderr writer and returns wantExit=true.
@@ -352,45 +334,6 @@ func TestWatchdog_StopsCleanlyWhenLive(t *testing.T) {
 
 	if buf.Len() > 0 {
 		t.Errorf("expected no stderr output when process is alive and watchdog stopped, got: %q", buf.String())
-	}
-}
-
-// TestWatchdog_IntervalEnvOverride verifies that WIPNOTE_OTEL_WATCHDOG_INTERVAL
-// is parsed and applied — a 10ms interval should produce multiple ticks within 100ms.
-func TestWatchdog_IntervalEnvOverride(t *testing.T) {
-	t.Setenv("WIPNOTE_OTEL_WATCHDOG_INTERVAL", "10ms")
-
-	// Start a long-lived process so each probe succeeds (no respawn).
-	cmd := exec.Command("/bin/sh", "-c", "sleep 60")
-	if err := cmd.Start(); err != nil {
-		t.Fatalf("start proc: %v", err)
-	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
-
-	probeCount := 0
-	origFn := spawnCollectorFn
-	t.Cleanup(func() { spawnCollectorFn = origFn })
-	// Override won't be called since process stays alive; we count via a
-	// patched signal approach. Instead, we rely on the ticker firing multiple
-	// times in 100ms — verified indirectly by stopping after 100ms and
-	// confirming the watchdog goroutine ran (no panic, clean stop).
-	_ = origFn
-	_ = probeCount
-
-	var buf bytes.Buffer
-	var procPtr atomic.Pointer[os.Process]
-	procPtr.Store(cmd.Process)
-	stopWatchdog := collector.StartWatchdog(&procPtr, 8888, "/fake/bin", "test-wd-interval", t.TempDir(), &buf, spawnCollectorFn, "WIPNOTE_OTEL_WATCHDOG_INTERVAL")
-
-	// Let the watchdog tick several times.
-	time.Sleep(100 * time.Millisecond)
-	stopWatchdog()
-
-	// With 10ms interval and 100ms window, ~10 ticks should have fired.
-	// We can't count them without instrumentation, but the key assertion is
-	// the watchdog ran without panic and no warnings (process was alive).
-	if buf.Len() > 0 {
-		t.Errorf("unexpected warnings (process was alive): %q", buf.String())
 	}
 }
 

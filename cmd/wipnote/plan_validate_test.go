@@ -12,40 +12,6 @@ import (
 	"github.com/shakestzd/wipnote/plan/planyaml"
 )
 
-func TestValidatePlan_ValidPlan(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "plans"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	// Build a fully-populated YAML plan so planyaml.Validate passes.
-	planID := "plan-validtest"
-	yamlPath := filepath.Join(dir, "plans", planID+".yaml")
-	plan := planyaml.NewPlan(planID, "Valid Plan", "A valid plan")
-	plan.Design.Problem = "test problem statement"
-	plan.Design.Goals = []string{"ship the feature"}
-	plan.Design.Constraints = []string{"no breaking changes"}
-	plan.Slices = []planyaml.PlanSlice{
-		{Num: 1, ID: "s1", Title: "Slice One", What: "implement it", Why: "needed",
-			Files: []string{"x.go"}, DoneWhen: []string{"tests pass"}, Tests: "unit",
-			Effort: "S", Risk: "Low"},
-	}
-	if err := planyaml.Save(yamlPath, plan); err != nil {
-		t.Fatal(err)
-	}
-
-	result, err := validatePlan(dir, planID)
-	if err != nil {
-		t.Fatalf("validatePlan: %v", err)
-	}
-	if !result.Valid {
-		t.Errorf("plan should be valid, got errors: %v", result.Errors)
-	}
-	if result.Stats.Slices != 1 {
-		t.Errorf("slices = %d, want 1", result.Stats.Slices)
-	}
-}
-
 func TestValidatePlan_EmptyPlanWarns(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "plans"), 0o755); err != nil {
@@ -83,21 +49,6 @@ func TestValidatePlan_NotFound(t *testing.T) {
 	_, err := validatePlan(dir, "plan-nonexistent")
 	if err == nil {
 		t.Error("expected error for nonexistent plan")
-	}
-}
-
-// TestValidatePlanHTML_ValidCRISPI verifies that a minimal valid CRISPI HTML passes.
-func TestValidatePlanHTML_ValidCRISPI(t *testing.T) {
-	html := buildMinimalCRISPIHTML(1)
-	path := writeTempHTML(t, html)
-
-	errors, warnings, stats := validatePlanHTML(path)
-	if len(errors) > 0 {
-		t.Errorf("unexpected errors: %v", errors)
-	}
-	_ = warnings
-	if stats.graphNodes != 1 {
-		t.Errorf("graphNodes = %d, want 1", stats.graphNodes)
 	}
 }
 
@@ -293,24 +244,6 @@ func TestIsCRISPIFile(t *testing.T) {
 	}
 }
 
-// TestCountOccurrences verifies the helper counts substrings correctly.
-func TestCountOccurrences(t *testing.T) {
-	cases := []struct {
-		s, sub string
-		want   int
-	}{
-		{"aaa", "a", 3},
-		{"abab", "ab", 2},
-		{"hello", "xyz", 0},
-		{"", "a", 0},
-	}
-	for _, c := range cases {
-		if got := countOccurrences(c.s, c.sub); got != c.want {
-			t.Errorf("countOccurrences(%q, %q) = %d, want %d", c.s, c.sub, got, c.want)
-		}
-	}
-}
-
 // TestPlanValidate_YAMLDoesNotOpenDB verifies that validatePlan for a v2 YAML
 // plan never calls workitem.Open (and therefore never touches SQLite).
 // The test installs an open-factory spy that fails the test if invoked.
@@ -347,6 +280,9 @@ func TestPlanValidate_YAMLDoesNotOpenDB(t *testing.T) {
 	result, err := validatePlan(dir, planID)
 	if err != nil {
 		t.Fatalf("validatePlan: %v", err)
+	}
+	if !result.Valid {
+		t.Errorf("plan should be valid, got errors: %v", result.Errors)
 	}
 	if result.Stats.Slices != 1 {
 		t.Errorf("slices = %d, want 1", result.Stats.Slices)

@@ -42,15 +42,6 @@ func TestIsEnvironmentalOutboxError(t *testing.T) {
 	}
 }
 
-func TestWorkitemArtifactCommitPolicyForEnv_None(t *testing.T) {
-	for _, raw := range []string{"none", "NONE", " none "} {
-		t.Setenv("WIPNOTE_ARTIFACT_COMMIT_POLICY", raw)
-		if got := workitemArtifactCommitPolicyForEnv(); got != workitemArtifactCommitPolicyNone {
-			t.Fatalf("policy %q = %q, want %q", raw, got, workitemArtifactCommitPolicyNone)
-		}
-	}
-}
-
 // TestPersistWorkitemArtifactTransition_NoneSkipsQueueAndCommit pins the
 // documented no-queue path (GH#149): policy=none neither commits nor records
 // an intent, and says so on stderr.
@@ -404,5 +395,14 @@ func TestClaimEpisode_RestartAfterCompletionThenCompleteAgain(t *testing.T) {
 	step("done", "completer-session", "completer-agent")
 	if n := len(openEpisodes(t, store, sessionID, featID)); n != 0 {
 		t.Fatalf("re-completed item has %d open episodes, want 0", n)
+	}
+}
+
+func TestWorkitemArtifactCommitPolicyForEnv_None(t *testing.T) {
+	for _, raw := range []string{"none", "NONE", " none "} {
+		t.Setenv("WIPNOTE_ARTIFACT_COMMIT_POLICY", raw)
+		if got := workitemArtifactCommitPolicyForEnv(); got != workitemArtifactCommitPolicyNone {
+			t.Fatalf("policy %q = %q, want %q", raw, got, workitemArtifactCommitPolicyNone)
+		}
 	}
 }

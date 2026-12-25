@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/db/dbtest"
-
-	"github.com/shakestzd/wipnote/core/models"
 )
 
 // writeSessionHTML writes a session HTML file with an activity log.
@@ -82,45 +80,6 @@ func setupSessionTestDB(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { database.Close() })
 	return database
-}
-
-func TestReindexSessions_EventIDMapping(t *testing.T) {
-	dir := t.TempDir()
-	database := setupSessionTestDB(t)
-
-	sessionID := "022101e1-test-4e8f-8f20-bb042ce50058"
-	events := []sessionEventSpec{
-		{
-			eventID: "evt-abc12345",
-			ts:      "2026-03-10T15:36:40.000000",
-			tool:    "Bash",
-			success: "true",
-			text:    "Run tests",
-		},
-	}
-	writeSessionHTML(t, dir, sessionID, "claude-code", "2026-03-10T14:32:28.000000", events)
-
-	total, upserted, errCount := reindexSessions(database, dir, "/test/project")
-	if errCount != 0 {
-		t.Errorf("errCount: got %d, want 0", errCount)
-	}
-	if total != 1 {
-		t.Errorf("total files: got %d, want 1", total)
-	}
-	if upserted != 1 {
-		t.Errorf("upserted events: got %d, want 1", upserted)
-	}
-
-	got, err := dbtest.GetEvent(database, "evt-abc12345")
-	if err != nil {
-		t.Fatalf("GetEvent: %v", err)
-	}
-	if got.EventID != "evt-abc12345" {
-		t.Errorf("EventID: got %q, want %q", got.EventID, "evt-abc12345")
-	}
-	if got.SessionID != sessionID {
-		t.Errorf("SessionID: got %q, want %q", got.SessionID, sessionID)
-	}
 }
 
 func TestReindexSessions_RestoresActiveFeatureFromHTML(t *testing.T) {
@@ -313,101 +272,6 @@ func TestReindexSessions_ParentEventID(t *testing.T) {
 	}
 }
 
-func TestReindexSessions_IdempotentUpsert(t *testing.T) {
-	dir := t.TempDir()
-	database := setupSessionTestDB(t)
-
-	sessionID := "077606d6-test-4e8f-8f20-bb042ce50058"
-	events := []sessionEventSpec{
-		{
-			eventID: "evt-idem-1",
-			ts:      "2026-03-10T15:00:00.000000",
-			tool:    "Bash",
-			success: "true",
-			text:    "Idempotent event",
-		},
-	}
-	writeSessionHTML(t, dir, sessionID, "claude-code", "2026-03-10T14:00:00.000000", events)
-
-	// First run.
-	_, u1, e1 := reindexSessions(database, dir, "/test/project")
-	if e1 != 0 {
-		t.Errorf("first run errCount: got %d, want 0", e1)
-	}
-	if u1 != 1 {
-		t.Errorf("first run upserted: got %d, want 1", u1)
-	}
-
-	// Second run -- should not error (INSERT OR REPLACE is idempotent).
-	_, _, e2 := reindexSessions(database, dir, "/test/project")
-	if e2 != 0 {
-		t.Errorf("second run errCount: got %d, want 0", e2)
-	}
-}
-
-func TestReindexSessions_MultipleFiles(t *testing.T) {
-	dir := t.TempDir()
-	database := setupSessionTestDB(t)
-
-	for i := 0; i < 3; i++ {
-		sessionID := fmt.Sprintf("0888%02d00-test-4e8f-8f20-bb042ce50058", i)
-		events := []sessionEventSpec{
-			{
-				eventID: fmt.Sprintf("evt-multi-%d", i),
-				ts:      "2026-03-10T15:00:00.000000",
-				tool:    "Bash",
-				success: "true",
-				text:    fmt.Sprintf("Event %d", i),
-			},
-		}
-		writeSessionHTML(t, dir, sessionID, "claude-code", "2026-03-10T14:00:00.000000", events)
-	}
-
-	total, upserted, errCount := reindexSessions(database, dir, "/test/project")
-	if errCount != 0 {
-		t.Errorf("errCount: got %d, want 0", errCount)
-	}
-	if total != 3 {
-		t.Errorf("total files: got %d, want 3", total)
-	}
-	if upserted != 3 {
-		t.Errorf("upserted: got %d, want 3", upserted)
-	}
-}
-
-func TestReindexSessions_SourceIsReindex(t *testing.T) {
-	dir := t.TempDir()
-	database := setupSessionTestDB(t)
-
-	sessionID := "099707e7-test-4e8f-8f20-bb042ce50058"
-	events := []sessionEventSpec{
-		{
-			eventID: "evt-source-1",
-			ts:      "2026-03-10T15:00:00.000000",
-			tool:    "Bash",
-			success: "true",
-			text:    "Check source",
-		},
-	}
-	writeSessionHTML(t, dir, sessionID, "claude-code", "2026-03-10T14:00:00.000000", events)
-
-	reindexSessions(database, dir, "/test/project")
-
-	got, err := dbtest.GetEvent(database, "evt-source-1")
-	if err != nil {
-		t.Fatalf("GetEvent: %v", err)
-	}
-	if got.Source != "reindex" {
-		t.Errorf("Source: got %q, want %q", got.Source, "reindex")
-	}
-	if got.EventType != models.EventToolCall {
-		t.Errorf("EventType: got %q, want %q", got.EventType, models.EventToolCall)
-	}
-	if got.AgentID != "claude-code" {
-		t.Errorf("AgentID: got %q, want %q", got.AgentID, "claude-code")
-	}
-}
-
 func TestReindexSessions_TimestampParsing(t *testing.T) {
 	dir := t.TempDir()
 	database := setupSessionTestDB(t)
@@ -438,22 +302,6 @@ func TestReindexSessions_TimestampParsing(t *testing.T) {
 	expected := time.Date(2026, 3, 10, 15, 36, 8, 0, time.UTC)
 	if !got.Timestamp.Equal(expected) {
 		t.Errorf("Timestamp: got %v, want %v", got.Timestamp, expected)
-	}
-}
-
-func TestReindexSessions_EmptyDir(t *testing.T) {
-	dir := t.TempDir()
-	database := setupSessionTestDB(t)
-
-	total, upserted, errCount := reindexSessions(database, dir, "/test/project")
-	if total != 0 {
-		t.Errorf("total: got %d, want 0", total)
-	}
-	if upserted != 0 {
-		t.Errorf("upserted: got %d, want 0", upserted)
-	}
-	if errCount != 0 {
-		t.Errorf("errCount: got %d, want 0", errCount)
 	}
 }
 

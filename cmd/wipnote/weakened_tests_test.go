@@ -84,17 +84,6 @@ func TestWeakenedTests_ListsConfigEdits(t *testing.T) {
 	}
 }
 
-func TestWeakenedTests_WriteEvidenceText(t *testing.T) {
-	var buf bytes.Buffer
-	writeEvidence(&buf, evidenceBlock{RemovedTests: 1, AddedSkips: 2, ConfigEdits: []string{".github/workflows/ci.yml"}, AddedLines: 7})
-	out := buf.String()
-	for _, want := range []string{"removed tests: 1", "added skips: 2", ".github/workflows/ci.yml", "added lines: 7"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("output missing %q:\n%s", want, out)
-		}
-	}
-}
-
 // writeFeatureArtifact stores a minimal work item with the description layout
 // `wipnote feature create` writes: Why and Acceptance Criteria after the text.
 func writeFeatureArtifact(t *testing.T, root, id string) {

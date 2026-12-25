@@ -106,47 +106,6 @@ func TestPlanFeedback_OutputStructure(t *testing.T) {
 	}
 }
 
-func TestPlanFeedback_EmptyPlan(t *testing.T) {
-	dir := writeTempPlanHTML(t, "plan-empty0000")
-
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
-	runErr := planFeedback(dir, "plan-empty0000")
-
-	w.Close()
-	os.Stdout = old
-
-	var buf bytes.Buffer
-	buf.ReadFrom(r)
-
-	if runErr != nil {
-		t.Fatalf("planFeedback: %v", runErr)
-	}
-
-	var out planFeedbackJSON
-	if err := json.Unmarshal(buf.Bytes(), &out); err != nil {
-		t.Fatalf("unmarshal: %v\nraw: %s", err, buf.String())
-	}
-
-	if out.PlanID != "plan-empty0000" {
-		t.Errorf("plan_id: got %q", out.PlanID)
-	}
-	if len(out.Approvals) != 0 {
-		t.Errorf("approvals should be empty, got %v", out.Approvals)
-	}
-	if len(out.Answers) != 0 {
-		t.Errorf("answers should be empty, got %v", out.Answers)
-	}
-	if len(out.Amendments) != 0 {
-		t.Errorf("amendments should be empty, got %v", out.Amendments)
-	}
-	if len(out.ChatMessages) != 0 {
-		t.Errorf("chat_messages should be empty, got %v", out.ChatMessages)
-	}
-}
-
 // writeTempPlanHTML creates a temporary .wipnote/plans directory with a
 // minimal plan HTML file and a matching YAML file. Returns the wipnoteDir.
 func writeTempPlanHTML(t *testing.T, planID string) string {

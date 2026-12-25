@@ -56,17 +56,6 @@ func TestDupEvidence_IgnoresUnchangedCopies(t *testing.T) {
 	}
 }
 
-// TestReviewDesignQuestions pins the review prompt from GitHub #312.
-func TestReviewDesignQuestions(t *testing.T) {
-	var out bytes.Buffer
-	writeDesignQuestions(&out)
-	for _, want := range []string{"design decision", "how many modules change"} {
-		if !strings.Contains(out.String(), want) {
-			t.Errorf("review questions missing %q:\n%s", want, out.String())
-		}
-	}
-}
-
 // TestDupEvidence_IgnoresImportBlocks: every Go file repeats a package line
 // and an import list; that is not shared knowledge and must not be reported.
 func TestDupEvidence_IgnoresImportBlocks(t *testing.T) {

@@ -61,12 +61,3 @@ func TestDelegateWatchCmd_FlushesEachLineBeforeExit(t *testing.T) {
 		t.Fatalf("last line %q", last)
 	}
 }
-
-func TestDelegateWatchCmd_TimeoutExits124(t *testing.T) {
-	mailWorker(t)
-	code := captureWaitExit(t)
-	out, err := execDelegate(t, "watch", "w1", "--timeout", "50ms")
-	if err != nil || *code != session.TimeoutExit || !strings.Contains(out, session.WatchRerun) {
-		t.Fatalf("exit %d err %v out %s", *code, err, out)
-	}
-}

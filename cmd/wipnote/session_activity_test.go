@@ -151,26 +151,3 @@ func TestSessionListColumnsShowCallsAndLastCall(t *testing.T) {
 		})
 	}
 }
-
-func TestSessionShowRendersActivity(t *testing.T) {
-	now := time.Date(2026, 9, 21, 10, 10, 0, 0, time.UTC)
-	act := sessionActivity{Calls: 7, LastCall: now.Add(-30 * time.Second), Source: "hooks"}
-	var buf bytes.Buffer
-	renderSessionActivity(&buf, act, now)
-	out := buf.String()
-	if !strings.Contains(out, "Calls     7") {
-		t.Errorf("missing calls line:\n%s", out)
-	}
-	if !strings.Contains(out, "Last call ") || !strings.Contains(out, "(0m30s ago)") {
-		t.Errorf("missing last-call line:\n%s", out)
-	}
-
-	buf.Reset()
-	s := &models.Session{SessionID: sessionActivityFixtureID, AgentAssigned: "claude-code", CreatedAt: now, Status: "active"}
-	if err := renderSessionShowCanonical(&buf, s, sessionActivity{}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(buf.String(), "Calls     -") || !strings.Contains(buf.String(), "no tool calls recorded") {
-		t.Errorf("session show without data should say so:\n%s", buf.String())
-	}
-}

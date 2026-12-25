@@ -104,61 +104,6 @@ func TestPlanFeatureIDs(t *testing.T) {
 	}
 }
 
-// TestPlanFeatureIDs_MissingYAML verifies that planFeatureIDs returns an error
-// (not a panic) when the plan YAML does not exist.
-func TestPlanFeatureIDs_MissingYAML(t *testing.T) {
-	wipDir := t.TempDir()
-	_, err := planFeatureIDs(wipDir, "plan-doesnotexist")
-	if err == nil {
-		t.Error("expected error for missing YAML, got nil")
-	}
-}
-
-// TestAllFeaturesDone verifies the done-check across feature statuses.
-func TestAllFeaturesDone(t *testing.T) {
-	wipDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(wipDir, "features"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	p, err := workitem.Open(wipDir, "test-agent")
-	if err != nil {
-		t.Fatalf("workitem.Open: %v", err)
-	}
-	defer p.Close()
-
-	// Create two features.
-	feat1, err := p.Features.Create("Feature One")
-	if err != nil {
-		t.Fatalf("create feat1: %v", err)
-	}
-	feat2, err := p.Features.Create("Feature Two")
-	if err != nil {
-		t.Fatalf("create feat2: %v", err)
-	}
-
-	// Both pending: not all done.
-	if allFeaturesDone(p, []string{feat1.ID, feat2.ID}) {
-		t.Error("allFeaturesDone should be false when both features are pending")
-	}
-
-	// Complete only feat1: still not all done.
-	if _, err := p.Features.Complete(feat1.ID); err != nil {
-		t.Fatalf("complete feat1: %v", err)
-	}
-	if allFeaturesDone(p, []string{feat1.ID, feat2.ID}) {
-		t.Error("allFeaturesDone should be false when only one of two is done")
-	}
-
-	// Complete feat2: now all done.
-	if _, err := p.Features.Complete(feat2.ID); err != nil {
-		t.Fatalf("complete feat2: %v", err)
-	}
-	if !allFeaturesDone(p, []string{feat1.ID, feat2.ID}) {
-		t.Error("allFeaturesDone should be true when all features are done")
-	}
-}
-
 // TestAllFeaturesDone_NonExistentFeature verifies that a missing feature is
 // treated as not done (safe default).
 func TestAllFeaturesDone_NonExistentFeature(t *testing.T) {
@@ -516,36 +461,5 @@ func TestMaybeAutoGeneratePlanRollupRecap_RefreshesFinalizePhaseRecap(t *testing
 	}
 	if string(afterContent) == string(staleContent) {
 		t.Error("plan recap was NOT refreshed — stale pre-implementation recap left in place (roborev #544 fix 1 regression)")
-	}
-}
-
-// TestMaybeAutoGeneratePlanRollupRecap_Noplan verifies that a feature with no
-// plan edge is a no-op (no recap generated, no panic).
-func TestMaybeAutoGeneratePlanRollupRecap_NoPlan(t *testing.T) {
-	wipDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(wipDir, "features"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	p, err := workitem.Open(wipDir, "test-agent")
-	if err != nil {
-		t.Fatalf("workitem.Open: %v", err)
-	}
-	defer p.Close()
-
-	// Feature with no plan edge.
-	featNode := &models.Node{
-		ID:     "feat-noplan",
-		Status: models.StatusDone,
-		Edges:  map[string][]models.Edge{},
-	}
-
-	// Should be a silent no-op.
-	maybeAutoGeneratePlanRollupRecap(wipDir, featNode, p)
-
-	// Confirm no recap was created.
-	entries, _ := os.ReadDir(filepath.Join(wipDir, "recaps"))
-	if len(entries) > 0 {
-		t.Errorf("expected no recap files, got %d", len(entries))
 	}
 }

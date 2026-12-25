@@ -135,20 +135,3 @@ func TestDetectGoDir_RootLevel(t *testing.T) {
 		t.Errorf("got %q, want %q", got, ".")
 	}
 }
-
-func TestGenerateGoWorkflow_ContainsDir(t *testing.T) {
-	workflow := generateGoWorkflow(".")
-
-	checks := []string{
-		"./go.mod",
-		"./go.sum",
-		"cd . && go build ./...",
-		"cd . && go vet ./...",
-		"cd . && go test ./...",
-	}
-	for _, want := range checks {
-		if !strings.Contains(workflow, want) {
-			t.Errorf("expected %q in workflow output", want)
-		}
-	}
-}

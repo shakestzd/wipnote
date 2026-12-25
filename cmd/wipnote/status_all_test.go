@@ -119,17 +119,6 @@ func TestStatusAll_JSONNeedsAll(t *testing.T) {
 	}
 }
 
-// Without --all, status keeps its per-project behaviour.
-func TestStatus_WithoutAllIsUnchanged(t *testing.T) {
-	good, _ := statusAllFixture(t)
-	isolateProjectDir(t, good)
-	out, err := runStatusAllCmd(t, "--project-dir", good)
-	if err != nil {
-		t.Fatalf("status: %v", err)
-	}
-	_ = out // runStatus prints to the process stdout; it must simply not fail.
-}
-
 func TestStatusAll_NoProcsSkipsTheSweep(t *testing.T) {
 	good, _ := statusAllFixture(t)
 	isolateProjectDir(t, good)

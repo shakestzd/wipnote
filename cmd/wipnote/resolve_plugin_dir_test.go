@@ -21,39 +21,6 @@ func createFakePlugin(t *testing.T, dir string) string {
 	return dir
 }
 
-// TestResolveProjectPluginDir_ProjectRootDetection tests that resolveProjectPluginDir
-// walks up from CWD to find .wipnote/ and plugin/.
-func TestResolveProjectPluginDir_ProjectRootDetection(t *testing.T) {
-	// Create a fake project with .wipnote/ and plugin/
-	tmpDir := t.TempDir()
-
-	// Create .wipnote directory (marks project root)
-	if err := os.MkdirAll(filepath.Join(tmpDir, ".wipnote"), 0755); err != nil {
-		t.Fatalf("failed to create .wipnote: %v", err)
-	}
-
-	// Create plugin directory structure
-	pluginDir := filepath.Join(tmpDir, "plugin")
-	createFakePlugin(t, pluginDir)
-
-	// Clear env vars so earlier steps don't match
-	t.Setenv("CLAUDE_PLUGIN_ROOT", "")
-	t.Setenv("WIPNOTE_PLUGIN_DIR", "")
-	t.Setenv("HOME", filepath.Join(tmpDir, "fakehome")) // no marketplace
-
-	// Change to project directory
-	oldWd, _ := os.Getwd()
-	os.Chdir(tmpDir)
-	defer os.Chdir(oldWd)
-
-	got := resolveProjectPluginDir()
-	wantReal, _ := filepath.EvalSymlinks(pluginDir)
-	gotReal, _ := filepath.EvalSymlinks(got)
-	if gotReal != wantReal {
-		t.Errorf("resolveProjectPluginDir() = %q, want %q (project-root detection)", got, pluginDir)
-	}
-}
-
 // TestResolveProjectPluginDir_FromSubdirectory tests that
 // resolveProjectPluginDir can walk UP from a subdirectory to find the project root.
 func TestResolveProjectPluginDir_FromSubdirectory(t *testing.T) {

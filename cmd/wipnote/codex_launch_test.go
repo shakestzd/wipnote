@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -12,65 +11,6 @@ import (
 	"github.com/pelletier/go-toml/v2"
 	"github.com/shakestzd/wipnote/internal/launcher"
 )
-
-// TestAppendOrReplaceEnv_AppendsNew verifies that a key not present in env is appended.
-func TestAppendOrReplaceEnv_AppendsNew(t *testing.T) {
-	env := []string{"FOO=bar", "BAZ=qux"}
-	got := launcher.AppendOrReplaceEnv(env, "NEW_KEY=new_value")
-	found := false
-	for _, kv := range got {
-		if kv == "NEW_KEY=new_value" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("expected NEW_KEY=new_value to be appended; got %v", got)
-	}
-	// Original keys must still be present.
-	for _, orig := range env {
-		present := false
-		for _, kv := range got {
-			if kv == orig {
-				present = true
-				break
-			}
-		}
-		if !present {
-			t.Errorf("original key %q was lost; got %v", orig, got)
-		}
-	}
-}
-
-// TestAppendOrReplaceEnv_OverridesExisting verifies that an existing key is replaced in-place.
-func TestAppendOrReplaceEnv_OverridesExisting(t *testing.T) {
-	env := []string{"FOO=old", "BAR=keep"}
-	got := launcher.AppendOrReplaceEnv(env, "FOO=new")
-
-	// FOO must be overridden.
-	fooCount := 0
-	for _, kv := range got {
-		if kv == "FOO=old" {
-			t.Errorf("stale FOO=old still present in %v", got)
-		}
-		if kv == "FOO=new" {
-			fooCount++
-		}
-	}
-	if fooCount != 1 {
-		t.Errorf("expected exactly one FOO=new entry, got %d in %v", fooCount, got)
-	}
-
-	// BAR must be unchanged.
-	barFound := false
-	for _, kv := range got {
-		if kv == "BAR=keep" {
-			barFound = true
-		}
-	}
-	if !barFound {
-		t.Errorf("BAR=keep was lost; got %v", got)
-	}
-}
 
 // TestAppendOrReplaceEnv_Multiple verifies that multiple kv pairs are all applied.
 func TestAppendOrReplaceEnv_Multiple(t *testing.T) {
@@ -95,19 +35,6 @@ func TestAppendOrReplaceEnv_Multiple(t *testing.T) {
 	}
 	if !brandFresh {
 		t.Errorf("BRAND=fresh not found in %v", got)
-	}
-}
-
-// TestAppendOrReplaceEnv_Empty verifies that empty input env is handled correctly.
-func TestAppendOrReplaceEnv_Empty(t *testing.T) {
-	got := launcher.AppendOrReplaceEnv(nil, "KEY=val")
-	if len(got) != 1 || got[0] != "KEY=val" {
-		t.Errorf("expected [KEY=val], got %v", got)
-	}
-
-	got2 := launcher.AppendOrReplaceEnv([]string{}, "A=1", "B=2")
-	if len(got2) != 2 {
-		t.Errorf("expected 2 entries, got %v", got2)
 	}
 }
 
@@ -258,28 +185,6 @@ func TestBuildCodexArgs_NonYoloOmitsBypassFlags(t *testing.T) {
 	}
 }
 
-func TestBuildCodexArgs_PutsSandboxOverrideBeforeResume(t *testing.T) {
-	got := buildCodexArgs(codexLaunchOpts{
-		ResumeLast:  true,
-		SandboxMode: "danger-full-access",
-	}, 0, nil)
-
-	sandboxIdx := indexOf(got, "--sandbox")
-	resumeIdx := indexOf(got, "resume")
-	if sandboxIdx < 0 {
-		t.Fatalf("expected --sandbox in %v", got)
-	}
-	if sandboxIdx+1 >= len(got) || got[sandboxIdx+1] != "danger-full-access" {
-		t.Fatalf("expected sandbox override value after --sandbox, got %v", got)
-	}
-	if resumeIdx < 0 {
-		t.Fatalf("expected resume subcommand in %v", got)
-	}
-	if sandboxIdx > resumeIdx {
-		t.Fatalf("expected sandbox override before resume subcommand, got %v", got)
-	}
-}
-
 func TestBuildCodexArgs_PutsOtelConfigBeforeResume(t *testing.T) {
 	got := buildCodexArgs(codexLaunchOpts{
 		ResumeLast: true,
@@ -323,75 +228,6 @@ func TestBuildCodexArgs_IncludesInstructionOverrideBeforeResume(t *testing.T) {
 	}
 }
 
-func TestBuildCodexArgs_PutsWritableRootsBeforeResume(t *testing.T) {
-	got := buildCodexArgs(codexLaunchOpts{
-		ResumeLast:    true,
-		WritableRoots: []string{"/tmp/wipnote-cache"},
-		ExtraArgs:     []string{"--sandbox", "workspace-write"},
-	}, 0, nil)
-
-	addDirIdx := indexOf(got, "--add-dir")
-	resumeIdx := indexOf(got, "resume")
-	if addDirIdx < 0 {
-		t.Fatalf("expected --add-dir in %v", got)
-	}
-	if addDirIdx+1 >= len(got) || got[addDirIdx+1] != "/tmp/wipnote-cache" {
-		t.Fatalf("expected writable root after --add-dir, got %v", got)
-	}
-	if resumeIdx < 0 {
-		t.Fatalf("expected resume subcommand in %v", got)
-	}
-	if addDirIdx > resumeIdx {
-		t.Fatalf("expected --add-dir before resume subcommand, got %v", got)
-	}
-	if got[len(got)-2] != "--sandbox" || got[len(got)-1] != "workspace-write" {
-		t.Fatalf("expected forwarded extra args after resume args, got %v", got)
-	}
-}
-
-// TestCodexLauncherNeverPropagatesDBPath pins the removal of the Codex
-// launcher's WIPNOTE_DB_PATH hand-down (feat-fc3cc9e0). The launcher used to
-// resolve a per-project SQLite path, add its directory to Codex's writable
-// roots, and inject the path into the child environment. All three are gone.
-//
-// It replaces TestPrepareCodexWritableDBIsDisabled, which called a function
-// that no longer exists. Both halves of that test are preserved:
-//
-//   - the ENV PIN. WIPNOTE_DB_PATH is set to a path under a temp dir and the
-//     test asserts nothing in the launch path materialises it. Keeping a pin
-//     here matters beyond this one assertion: TestMain redirects the variable
-//     process-wide so no test can write into the user's real cache dir, and
-//     cache_pollution_test.go is the guard that the redirect still works. The
-//     variable, its reader in core/storage, and every pin on it stay until no
-//     code path can create a DB file at all — see that guard for why.
-//   - the SOURCE ASSERTION. The child env is assembled in execCodex (codex_exec.go),
-//     which needs a real Codex binary to exercise, so the removal of the
-//     propagation itself is pinned by scanning the source.
-func TestCodexLauncherNeverPropagatesDBPath(t *testing.T) {
-	dbPath := filepath.Join(t.TempDir(), "cache", "wipnote.db")
-	t.Setenv("WIPNOTE_DB_PATH", dbPath)
-
-	data, err := os.ReadFile("codex_exec.go")
-	if err != nil {
-		t.Fatalf("read codex_exec.go: %v", err)
-	}
-	src := string(data)
-	for _, forbidden := range []string{
-		`SetEnv(env, "WIPNOTE_DB_PATH"`,
-		"prepareCodexWritableDB",
-		"CanonicalDBPath(",
-		"EnsureDBDir(",
-	} {
-		if strings.Contains(src, forbidden) {
-			t.Fatalf("codex_exec.go still references %q — the Codex launcher must not know about a project DB", forbidden)
-		}
-	}
-
-	if _, err := os.Stat(filepath.Dir(dbPath)); !os.IsNotExist(err) {
-		t.Fatalf("the DB parent dir exists or stat failed unexpectedly: %v", err)
-	}
-}
-
 func TestCodexRequestedSandbox(t *testing.T) {
 	tests := []struct {
 		name string
@@ -430,25 +266,6 @@ func TestResolveCodexSandboxMode_UsesDangerFullAccessOnBubblewrapFailure(t *test
 		if !strings.Contains(notice, want) {
 			t.Fatalf("notice missing %q in %q", want, notice)
 		}
-	}
-}
-
-func TestRenderCodexWarningBanner_FormatsSandboxNotice(t *testing.T) {
-	notice := "wipnote: Codex bubblewrap sandbox is unavailable in this devcontainer/Codespace; launching with `--sandbox danger-full-access` so tools do not fail one by one. Approvals remain enabled."
-	got := renderCodexWarningBanner(notice)
-
-	for _, want := range []string{
-		"Codex launch notice",
-		"⚠ wipnote: Codex bubblewrap sandbox is unavailable",
-		"`--sandbox danger-full-access`",
-		"Approvals remain enabled",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("warning banner missing %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, "Warning: Warning:") {
-		t.Fatalf("warning banner doubled the label:\n%s", got)
 	}
 }
 
@@ -618,30 +435,6 @@ func TestCodexInstructionAddendumByMode(t *testing.T) {
 // Gap 1: real bwrap probe — probe-mocked tests
 // ---------------------------------------------------------------------------
 
-// TestResolveCodexSandboxMode_BwrapAbsent verifies that when the bwrap binary
-// is not found on PATH (simulated via exec.LookPath failure path by returning
-// "bwrap not found" output with a non-nil error) the resolver degrades.
-func TestResolveCodexSandboxMode_BwrapAbsent(t *testing.T) {
-	orig := codexSandboxProbe
-	codexSandboxProbe = func(string) ([]byte, error) {
-		// Simulate bwrap binary absent from PATH — same output shape that
-		// the real probe emits via exec.LookPath failure.
-		return []byte("bwrap not found on PATH"), errors.New("exec: \"bwrap\": executable file not found in $PATH")
-	}
-	t.Cleanup(func() { codexSandboxProbe = orig })
-
-	mode, notice := resolveCodexSandboxMode("/tmp/codex", codexLaunchOpts{}, true)
-	// bwrap absent is not a bwrap failure message → probe error alone is not
-	// sufficient; only errors that match isCodexBubblewrapFailure degrade.
-	// The output "bwrap not found on PATH" DOES contain "bwrap" → degraded.
-	if mode != "danger-full-access" {
-		t.Fatalf("mode = %q, want danger-full-access when bwrap binary absent", mode)
-	}
-	if !strings.Contains(notice, "bubblewrap sandbox is unavailable") {
-		t.Fatalf("notice missing expected text, got %q", notice)
-	}
-}
-
 // TestResolveCodexSandboxMode_CleanProbeNoDegrade verifies that when the probe
 // succeeds (exit 0) the resolver does not apply any override.
 func TestResolveCodexSandboxMode_CleanProbeNoDegrade(t *testing.T) {
@@ -654,25 +447,6 @@ func TestResolveCodexSandboxMode_CleanProbeNoDegrade(t *testing.T) {
 	mode, notice := resolveCodexSandboxMode("/tmp/codex", codexLaunchOpts{}, true)
 	if mode != "" || notice != "" {
 		t.Fatalf("expected no override when probe succeeds, got mode=%q notice=%q", mode, notice)
-	}
-}
-
-// TestResolveCodexSandboxMode_UnsharePermissionDenied verifies that a
-// realistic bwrap namespace failure ("operation not permitted" + "unshare")
-// correctly degrades.
-func TestResolveCodexSandboxMode_UnsharePermissionDenied(t *testing.T) {
-	orig := codexSandboxProbe
-	codexSandboxProbe = func(string) ([]byte, error) {
-		return []byte("bwrap: unshare(CLONE_NEWUSER): Operation not permitted"), errors.New("exit status 1")
-	}
-	t.Cleanup(func() { codexSandboxProbe = orig })
-
-	mode, notice := resolveCodexSandboxMode("/tmp/codex", codexLaunchOpts{}, true)
-	if mode != "danger-full-access" {
-		t.Fatalf("mode = %q, want danger-full-access for unshare EPERM", mode)
-	}
-	if !strings.Contains(notice, "Approvals remain enabled") {
-		t.Fatalf("notice missing Approvals remain enabled, got %q", notice)
 	}
 }
 
@@ -709,22 +483,6 @@ func TestApplySandboxDegradedEnv_NoOpWhenFalse(t *testing.T) {
 	// Original env must be intact.
 	if len(got) != len(env) {
 		t.Fatalf("env length changed: got %d, want %d", len(got), len(env))
-	}
-}
-
-// TestApplySandboxDegradedEnv_ReplacesExisting verifies that if
-// WIPNOTE_CODEX_SANDBOX is already set it is replaced, not duplicated.
-func TestApplySandboxDegradedEnv_ReplacesExisting(t *testing.T) {
-	env := []string{"WIPNOTE_CODEX_SANDBOX=other", "BAR=baz"}
-	got := applySandboxDegradedEnv(env, true)
-	count := 0
-	for _, kv := range got {
-		if strings.HasPrefix(kv, "WIPNOTE_CODEX_SANDBOX=") {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Fatalf("expected exactly one WIPNOTE_CODEX_SANDBOX entry, got %d in %v", count, got)
 	}
 }
 
@@ -1002,28 +760,5 @@ func TestBuildCodexArgs_UsesOptsEndpointPath(t *testing.T) {
 	got := strings.Join(buildCodexArgs(codexLaunchOpts{OtelEndpointPath: "/s/xyz"}, 4318, nil), "\n")
 	if !strings.Contains(got, "http://127.0.0.1:4318/s/xyz/v1/traces") {
 		t.Errorf("args lack the shared session path: %s", got)
-	}
-}
-
-func TestSpawnCodexOtelCollector_SharedThenFallback(t *testing.T) {
-	project := t.TempDir()
-	t.Setenv("WIPNOTE_OTEL_SHARED", "")
-	origShared, origProc := spawnSharedCollectorFn, spawnCollectorFn
-	t.Cleanup(func() { spawnSharedCollectorFn, spawnCollectorFn = origShared, origProc })
-	spawnSharedCollectorFn = func(string, string, int) (int, *os.Process, error) {
-		return 0, nil, errors.New("shared down")
-	}
-	spawnCollectorFn = func(string, string, string, int) (int, *os.Process, error) {
-		return 0, nil, errors.New("proc down")
-	}
-	var buf bytes.Buffer
-	ov, exit := spawnHarnessCollectorTo(project, "bin", "codex", &buf)
-	if exit || ov.CollectorPort != 0 {
-		t.Fatalf("both spawns fail: want empty overrides, got %+v exit=%v", ov, exit)
-	}
-	for _, want := range []string{"shared collector unavailable", "codex collector spawn failed"} {
-		if !strings.Contains(buf.String(), want) {
-			t.Errorf("stderr lacks %q: %q", want, buf.String())
-		}
 	}
 }

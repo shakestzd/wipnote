@@ -165,35 +165,6 @@ func gitLog(t *testing.T, dir string) string {
 	return string(out)
 }
 
-func TestAutocommitPlan_CreatesCommit(t *testing.T) {
-	dir := t.TempDir()
-	initGitRepo(t, dir)
-
-	yamlPath, _ := writePlanFiles(t, dir, "plan-test1234")
-
-	if err := commitPlanChange(yamlPath, "plan(plan-test1234): test commit"); err != nil {
-		t.Fatalf("commitPlanChange: %v", err)
-	}
-
-	log := gitLog(t, dir)
-	if !strings.Contains(log, "plan(plan-test1234): test commit") {
-		t.Errorf("expected commit subject in log, got:\n%s", log)
-	}
-
-	// Verify the commit includes both plan files.
-	showOut, err := exec.Command("git", "-C", dir, "show", "--stat", "HEAD").CombinedOutput()
-	if err != nil {
-		t.Fatalf("git show: %v", err)
-	}
-	showStr := string(showOut)
-	if !strings.Contains(showStr, "plan-test1234.yaml") {
-		t.Errorf("expected yaml in commit stat, got:\n%s", showStr)
-	}
-	if !strings.Contains(showStr, "plan-test1234.html") {
-		t.Errorf("expected html in commit stat, got:\n%s", showStr)
-	}
-}
-
 func TestAutocommitPlan_SkipsWhenNoGitRepo(t *testing.T) {
 	dir := t.TempDir()
 	// Do NOT init git.

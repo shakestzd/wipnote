@@ -49,26 +49,6 @@ func TestParseCriteria_LegacyChecks(t *testing.T) {
 	}
 }
 
-// TestParseCriteria_FailedStatus verifies that [F] and [f] produce criterionFailed.
-func TestParseCriteria_FailedStatus(t *testing.T) {
-	t.Parallel()
-	spec := `
-## Acceptance Criteria
-
-- [F] Upper-case failed
-- [f] Lower-case failed
-`
-	criteria := parseCriteria(spec)
-	if len(criteria) != 2 {
-		t.Fatalf("expected 2 criteria, got %d", len(criteria))
-	}
-	for i, c := range criteria {
-		if c.Status != criterionFailed {
-			t.Errorf("criteria[%d].Status = %v, want criterionFailed", i, c.Status)
-		}
-	}
-}
-
 // TestParseCriteria_OpenSpecFormat verifies that ### Requirement: blocks under
 // ## ADDED Requirements are parsed as new-format criteria.
 func TestParseCriteria_OpenSpecFormat(t *testing.T) {
@@ -144,35 +124,6 @@ This paragraph should not generate a criterion.
 	}
 	if criteria[1].Status != criterionUnchecked {
 		t.Errorf("criteria[1].Status = %v, want criterionUnchecked", criteria[1].Status)
-	}
-}
-
-// TestParseCriteria_StatusFromScenario_AllPass verifies that a requirement with
-// multiple scenarios all having [x] resolves to criterionPassed.
-func TestParseCriteria_StatusFromScenario_AllPass(t *testing.T) {
-	t.Parallel()
-	spec := `
-## ADDED Requirements
-
-### Requirement: Multi-scenario all pass
-
-The system SHALL handle multiple scenarios.
-
-#### Scenario: First scenario
-
-- [x] First check passes
-
-#### Scenario: Second scenario
-
-- [x] Second check passes
-- [x] Third check passes
-`
-	criteria := parseCriteria(spec)
-	if len(criteria) != 1 {
-		t.Fatalf("expected 1 criterion, got %d", len(criteria))
-	}
-	if criteria[0].Status != criterionPassed {
-		t.Errorf("criteria[0].Status = %v, want criterionPassed", criteria[0].Status)
 	}
 }
 

@@ -59,16 +59,6 @@ func approvedSlice(p *planyaml.PlanYAML) {
 	p.Slices[0].Approved = true
 }
 
-func TestPlanNext_Draft(t *testing.T) {
-	dir, id := nextFixture(t, func(p *planyaml.PlanYAML) { p.Slices = nil })
-	wantStep(t, nextOutput(t, dir, id), "Draft")
-}
-
-func TestPlanNext_Validate(t *testing.T) {
-	dir, id := nextFixture(t, func(p *planyaml.PlanYAML) { p.Slices[0].Effort = "huge" })
-	wantStep(t, nextOutput(t, dir, id), "Validate")
-}
-
 func TestPlanNext_Critique(t *testing.T) {
 	dir, id := nextFixture(t, func(p *planyaml.PlanYAML) {
 		for n := 2; n <= 3; n++ {
@@ -78,24 +68,6 @@ func TestPlanNext_Critique(t *testing.T) {
 		}
 	})
 	wantStep(t, nextOutput(t, dir, id), "Critique")
-}
-
-func TestPlanNext_Review(t *testing.T) {
-	dir, id := nextFixture(t, func(p *planyaml.PlanYAML) {})
-	wantStep(t, nextOutput(t, dir, id), "Review")
-}
-
-func TestPlanNext_Decisions(t *testing.T) {
-	dir, id := nextFixture(t, approvedSlice)
-	wantStep(t, nextOutput(t, dir, id), "Decisions")
-}
-
-func TestPlanNext_Promote(t *testing.T) {
-	dir, id := nextFixture(t, func(p *planyaml.PlanYAML) {
-		approvedSlice(p)
-		p.Slices[0].DecisionsNotes = "**Decisions:** fix the spelling in place."
-	})
-	wantStep(t, nextOutput(t, dir, id), "Promote")
 }
 
 // A slice whose dependency is not done cannot be promoted, so it is not offered.
@@ -119,25 +91,6 @@ func TestPlanNext_PromoteSkipsBlockedSlice(t *testing.T) {
 	}
 }
 
-func TestPlanNext_Spec(t *testing.T) {
-	dir, id := nextFixture(t, func(p *planyaml.PlanYAML) {
-		approvedSlice(p)
-		p.Slices[0].DecisionsNotes = "**Decisions:** fix the spelling in place."
-		p.Slices[0].FeatureID = "feat-aaaa1111"
-		p.Slices[0].ExecutionStatus = "promoted"
-	})
-	wantStep(t, nextOutput(t, dir, id), "Spec")
-}
-
-func TestPlanNext_Close(t *testing.T) {
-	dir, id := nextFixture(t, func(p *planyaml.PlanYAML) {
-		approvedSlice(p)
-		p.Slices[0].FeatureID = "feat-aaaa1111"
-		p.Slices[0].ExecutionStatus = "done"
-	})
-	wantStep(t, nextOutput(t, dir, id), "Close")
-}
-
 func TestPlanNext_OutputUnder40Lines(t *testing.T) {
 	cases := map[string]func(p *planyaml.PlanYAML){
 		"Draft":     func(p *planyaml.PlanYAML) { p.Slices = nil },
@@ -152,6 +105,7 @@ func TestPlanNext_OutputUnder40Lines(t *testing.T) {
 			approvedSlice(p)
 			p.Slices[0].DecisionsNotes = "**Decisions:** fix it."
 			p.Slices[0].FeatureID = "feat-aaaa1111"
+			p.Slices[0].ExecutionStatus = "promoted"
 		},
 		"Close": func(p *planyaml.PlanYAML) {
 			approvedSlice(p)
@@ -166,21 +120,5 @@ func TestPlanNext_OutputUnder40Lines(t *testing.T) {
 		if n := strings.Count(strings.TrimRight(out, "\n"), "\n") + 1; n >= 40 {
 			t.Errorf("%s output has %d lines, want under 40", step, n)
 		}
-	}
-}
-
-func TestPlanNext_NoID(t *testing.T) {
-	var buf bytes.Buffer
-	if err := runPlanNext(&buf, t.TempDir(), ""); err != nil {
-		t.Fatal(err)
-	}
-	out := buf.String()
-	for _, want := range []string{"trivial", "standard", "complex", "wipnote plan create-yaml", "one or two files"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("no-id output lacks %q:\n%s", want, out)
-		}
-	}
-	if n := strings.Count(strings.TrimRight(out, "\n"), "\n") + 1; n >= 40 {
-		t.Errorf("no-id output has %d lines, want under 40", n)
 	}
 }

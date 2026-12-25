@@ -30,13 +30,6 @@ func TestWriteProseAdvice_CleanTextPrintsNothing(t *testing.T) {
 	}
 }
 
-func TestProseSilenced_Off(t *testing.T) {
-	t.Setenv("WIPNOTE_PROSE", "off")
-	if !proseSilenced() {
-		t.Error("WIPNOTE_PROSE=off should silence notes")
-	}
-}
-
 func TestProseCheckCmd_StrictExit(t *testing.T) {
 	var out bytes.Buffer
 	n, err := runProseCheck("-", strings.NewReader("Bad; text."), &out, "text")

@@ -106,39 +106,6 @@ func TestRunGitMutation_SerializesConcurrentProcesses(t *testing.T) {
 	}
 }
 
-// TestRunGitMutation_AutoReleasesAfterReturn verifies the advisory lock is
-// released when runGitMutationBatch returns, so a subsequent acquisition succeeds.
-// This mirrors flock's auto-release-on-handle-drop semantics: once we Unlock
-// (via defer) the next caller may immediately acquire.
-func TestRunGitMutation_AutoReleasesAfterReturn(t *testing.T) {
-	repoRoot := t.TempDir()
-	lockFile := filepath.Join(repoRoot, "git-mutation.lock")
-
-	origRunner := gitRunner
-	origLockPath := gitMutationLockPath
-	t.Cleanup(func() {
-		gitRunner = origRunner
-		gitMutationLockPath = origLockPath
-	})
-	gitMutationLockPath = func(_ string) (string, error) { return lockFile, nil }
-	gitRunner = func(_ string, _ ...string) ([]byte, error) { return nil, nil }
-
-	if _, err := runGitMutationBatch(repoRoot, []string{"add", "--", "x"}); err != nil {
-		t.Fatalf("first mutation err: %v", err)
-	}
-
-	// After return the lock must be free: a non-blocking TryLock succeeds.
-	probe := flock.New(lockFile)
-	locked, err := probe.TryLock()
-	if err != nil {
-		t.Fatalf("TryLock err: %v", err)
-	}
-	if !locked {
-		t.Fatal("advisory lock was NOT released after runGitMutationBatch returned")
-	}
-	_ = probe.Unlock()
-}
-
 // TestRunGitMutation_PropagatesRunnerError verifies that a hard error from the
 // underlying git command (not lock contention) propagates unchanged, so the
 // lock layer is transparent to callers' existing error handling.

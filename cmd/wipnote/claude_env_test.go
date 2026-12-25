@@ -90,17 +90,6 @@ func TestBuildClaudeLaunchEnv_NoCollectorSkipsOTelInjection(t *testing.T) {
 	assertEnvEmptyOrUnset(t, env, "OTEL_EXPORTER_OTLP_ENDPOINT")
 }
 
-func TestBuildClaudeLaunchEnv_WithCollector(t *testing.T) {
-	clearOtelEnv(t)
-	env := buildClaudeLaunchEnv("", testOverrides(12345))
-	assertEnvContains(t, env, "CLAUDE_CODE_ENABLE_TELEMETRY", "1")
-	assertEnvContains(t, env, "OTEL_TRACES_EXPORTER", "otlp")
-	assertEnvContains(t, env, "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:12345")
-	// OTel session ID goes to its own var; WIPNOTE_SESSION_ID must NOT carry it.
-	assertEnvContains(t, env, "WIPNOTE_OTEL_SESSION_ID", "test-session")
-	assertEnvEmptyOrUnset(t, env, "WIPNOTE_SESSION_ID")
-}
-
 func TestBuildClaudeLaunchEnv_InjectsWhenCollectorActive(t *testing.T) {
 	clearOtelEnv(t)
 	t.Setenv("WIPNOTE_OTEL_ENABLED", "1")

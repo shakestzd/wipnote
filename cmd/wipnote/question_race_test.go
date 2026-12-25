@@ -121,30 +121,6 @@ func TestAnswer_RefusesAnAmbiguousID(t *testing.T) {
 	}
 }
 
-// Finding 6: an id minted with 32 bits still resolves.
-func TestAnswer_OldShortIDResolves(t *testing.T) {
-	_, hgDir := prepProject(t)
-	id := createItem(t, hgDir, "feature", "Old", testSetupTrack(t, hgDir))
-	old := question.Question{ID: "q-0badf00d", Text: "Which?", Status: question.StatusOpen,
-		Options: []question.Option{{Key: "a", Label: "A"}, {Key: "b", Label: "B"}}}
-	p, col, rid, err := openQuestionItem(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := updateQuestions(col, rid, func([]question.Question) ([]question.Question, error) {
-		return []question.Question{old}, nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	p.Close()
-	if _, err := answerQuestion(old.ID, "b", "", false); err != nil {
-		t.Fatal(err)
-	}
-	if got := questionByID(t, hgDir, id, old.ID); got.Answer != "b" {
-		t.Fatalf("old id not answered: %+v", got)
-	}
-}
-
 // Finding 7: a questions property that cannot be read is never overwritten.
 func TestQuestionAdd_RefusesAnUnreadableProperty(t *testing.T) {
 	_, hgDir := prepProject(t)

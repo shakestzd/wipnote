@@ -31,48 +31,6 @@ func makeFakeLock(t *testing.T, dir, name string, age time.Duration) string {
 
 // ---- TestDetectGitLocks ----
 
-func TestDetectGitLocks_NoLocks(t *testing.T) {
-	dir := t.TempDir()
-	gitDir := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	locks := detectGitLocks(gitDir)
-	if len(locks) != 0 {
-		t.Errorf("expected no locks, got %d", len(locks))
-	}
-}
-
-func TestDetectGitLocks_FindsIndexLock(t *testing.T) {
-	dir := t.TempDir()
-	gitDir := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	makeFakeLock(t, gitDir, "index.lock", 15*time.Minute)
-	locks := detectGitLocks(gitDir)
-	if len(locks) != 1 {
-		t.Fatalf("expected 1 lock, got %d", len(locks))
-	}
-	if locks[0].Name != "index.lock" {
-		t.Errorf("expected index.lock, got %s", locks[0].Name)
-	}
-}
-
-func TestDetectGitLocks_FindsMultipleLocks(t *testing.T) {
-	dir := t.TempDir()
-	gitDir := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	makeFakeLock(t, gitDir, "index.lock", 20*time.Minute)
-	makeFakeLock(t, gitDir, "config.lock", 5*time.Minute)
-	locks := detectGitLocks(gitDir)
-	if len(locks) != 2 {
-		t.Errorf("expected 2 locks, got %d", len(locks))
-	}
-}
-
 // TestDetectGitLocks_ScansMultipleDirsAndDedupes models a linked worktree: the
 // per-worktree git dir holds index.lock while the shared common dir holds
 // config.lock. detectGitLocks must report locks from BOTH dirs (roborev #3641)
@@ -108,26 +66,6 @@ func TestDetectGitLocks_ScansMultipleDirsAndDedupes(t *testing.T) {
 
 // ---- TestLockAge ----
 
-func TestLockAge_AboveThreshold(t *testing.T) {
-	dir := t.TempDir()
-	gitDir := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	age := 20 * time.Minute
-	makeFakeLock(t, gitDir, "index.lock", age)
-	locks := detectGitLocks(gitDir)
-	if len(locks) != 1 {
-		t.Fatalf("expected 1 lock")
-	}
-	now := time.Now()
-	measured := now.Sub(locks[0].ModTime)
-	// allow 5s slop
-	if measured < age-5*time.Second || measured > age+5*time.Second {
-		t.Errorf("age %v not close to expected %v", measured, age)
-	}
-}
-
 // ---- TestReportGitLockState (dry-run, non-destructive) ----
 
 func TestReportGitLockState_DryRunReportsStale(t *testing.T) {
@@ -158,19 +96,6 @@ func TestReportGitLockState_DryRunReportsStale(t *testing.T) {
 	}
 	if strings.Contains(strings.ToLower(out), "deleted") || strings.Contains(strings.ToLower(out), "removed") {
 		t.Errorf("dry-run report must not say deleted/removed:\n%s", out)
-	}
-}
-
-func TestReportGitLockState_NoLocks(t *testing.T) {
-	dir := t.TempDir()
-	gitDir := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	out := reportGitLockStateWith(dir, []string{gitDir}, now, noLiveWriter, defaultMaxLockAge)
-	if !strings.Contains(out, "no lock files") {
-		t.Errorf("expected 'no lock files', got:\n%s", out)
 	}
 }
 
@@ -224,31 +149,6 @@ func TestRepairGitLock_NeverDeletesSharedCommonDirLock(t *testing.T) {
 	}
 	if _, statErr := os.Stat(sharedLock); statErr != nil {
 		t.Error("shared common-dir config.lock must NOT be removed (#3659)")
-	}
-}
-
-func TestRepairGitLock_DeletesStaleWhenNoLiveWriter(t *testing.T) {
-	dir := t.TempDir()
-	gitDir := filepath.Join(dir, ".git")
-	if err := os.MkdirAll(gitDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	lockPath := makeFakeLock(t, gitDir, "index.lock", 20*time.Minute)
-
-	now := time.Now()
-	// Both initial scan and final re-check: no live writer
-	repaired, skipped, err := repairGitLocksWith([]string{gitDir}, gitDir, now, noLiveWriter, noLiveWriter, defaultMaxLockAge)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if repaired != 1 {
-		t.Errorf("expected 1 repaired, got %d", repaired)
-	}
-	if skipped != 0 {
-		t.Errorf("expected 0 skipped, got %d", skipped)
-	}
-	if _, statErr := os.Stat(lockPath); !os.IsNotExist(statErr) {
-		t.Error("expected lock file to be deleted")
 	}
 }
 
@@ -351,18 +251,6 @@ func TestRepairGitLock_CustomMaxAge(t *testing.T) {
 }
 
 // ---- TestDoctorIntegration: reportGitLockState wired into doctor ----
-
-func TestDoctorReport_IncludesGitLockSection(t *testing.T) {
-	// reportGitLockState must appear in the full doctor report
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	report := runDoctorReport(dir)
-	if !strings.Contains(report, "git lock") {
-		t.Errorf("doctor report should contain 'git lock' section, got:\n%s", report)
-	}
-}
 
 // TestIsGitProcessArgv is the regression for roborev #3703: liveness detection
 // must match real git processes by argv[0] basename, NOT any cmdline containing

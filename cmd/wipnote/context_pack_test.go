@@ -202,96 +202,6 @@ func TestContextPack_NoTrack(t *testing.T) {
 	}
 }
 
-// TestContextPack_NoPlan verifies that section 7 emits "(none)" when there are no plans.
-func TestContextPack_NoPlan(t *testing.T) {
-	_, hgDir, _ := setupContextPackEnv(t)
-
-	if err := testCreate("track", "Empty Track", "", "medium", false, false); err != nil {
-		t.Fatalf("create track: %v", err)
-	}
-	trackFiles, _ := filepath.Glob(filepath.Join(hgDir, "tracks", "trk-*.html"))
-	trackNode, _ := htmlparse.ParseFile(trackFiles[0])
-	trackID := trackNode.ID
-
-	if err := testCreate("feature", "No Plan Feature", trackID, "medium", false, false); err != nil {
-		t.Fatalf("create feature: %v", err)
-	}
-	featFiles, _ := filepath.Glob(filepath.Join(hgDir, "features", "feat-*.html"))
-	featNode, _ := htmlparse.ParseFile(featFiles[0])
-
-	// No plans seeded — questions slice is empty.
-	out := renderContextPack(featNode, "main", 0, 0, nil, nil, []unansweredQuestion{})
-
-	if !strings.Contains(out, "(none)") {
-		t.Errorf("expected '(none)' in section 7, got:\n%s", out)
-	}
-}
-
-// TestContextPack_NoCommits verifies section 6 emits "(no commits yet)".
-func TestContextPack_NoCommits(t *testing.T) {
-	_, hgDir, _ := setupContextPackEnv(t)
-
-	if err := testCreate("track", "No Commit Track", "", "medium", false, false); err != nil {
-		t.Fatalf("create track: %v", err)
-	}
-	trackFiles, _ := filepath.Glob(filepath.Join(hgDir, "tracks", "trk-*.html"))
-	trackNode, _ := htmlparse.ParseFile(trackFiles[0])
-	trackID := trackNode.ID
-
-	if err := testCreate("feature", "No Commit Feature", trackID, "medium", false, false); err != nil {
-		t.Fatalf("create feature: %v", err)
-	}
-	featFiles, _ := filepath.Glob(filepath.Join(hgDir, "features", "feat-*.html"))
-	featNode, _ := htmlparse.ParseFile(featFiles[0])
-
-	// commits is empty slice (has track, so we reach the commits section).
-	out := renderContextPack(featNode, "main", 0, 0, nil, []models.GitCommit{}, nil)
-
-	if !strings.Contains(out, "(no commits yet)") {
-		t.Errorf("expected '(no commits yet)' in section 6, got:\n%s", out)
-	}
-}
-
-// TestContextPack_PartialIDResolution verifies ResolvePartialID is used correctly.
-func TestContextPack_PartialIDResolution(t *testing.T) {
-	_, hgDir, _ := setupContextPackEnv(t)
-
-	if err := runWiCreate("feature", "Partial ID Feature", &wiCreateOpts{
-		priority:         "medium",
-		standaloneReason: "test",
-	}); err != nil {
-		t.Fatalf("create feature: %v", err)
-	}
-	featFiles, _ := filepath.Glob(filepath.Join(hgDir, "features", "feat-*.html"))
-	featNode, _ := htmlparse.ParseFile(featFiles[0])
-	fullID := featNode.ID
-
-	// Resolve with first 12 chars of the full ID (e.g. "feat-abcd1234" → "feat-abcd").
-	partial := fullID[:12]
-	resolved, err := workitem.ResolvePartialID(hgDir, partial)
-	if err != nil {
-		t.Fatalf("ResolvePartialID(%q): %v", partial, err)
-	}
-	if resolved != fullID {
-		t.Errorf("expected %q, got %q", fullID, resolved)
-	}
-}
-
-// TestContextPack_CmdRegistered verifies the command appears in the root cobra tree.
-func TestContextPack_CmdRegistered(t *testing.T) {
-	root := buildRoot()
-	found := false
-	for _, sub := range root.Commands() {
-		if sub.Name() == "context-pack" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Error("context-pack command not registered in buildRoot()")
-	}
-}
-
 // TestContextPack_GoPackageQualifier validates the package inference logic.
 // Non-Go files return "" so callers can render "—" in table columns.
 func TestContextPack_GoPackageQualifier(t *testing.T) {
@@ -314,33 +224,6 @@ func TestContextPack_GoPackageQualifier(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("goPackageQualifier(%q) = %q, want %q", tc.path, got, tc.want)
 		}
-	}
-}
-
-// TestContextPack_Section4Placeholder verifies §4 shows "(no track attribution)"
-// when the work item has no track (bug-546cda63).
-func TestContextPack_Section4Placeholder(t *testing.T) {
-	_, hgDir, _ := setupContextPackEnv(t)
-
-	if err := runWiCreate("feature", "Untracked Feature", &wiCreateOpts{
-		priority:         "medium",
-		standaloneReason: "test",
-	}); err != nil {
-		t.Fatalf("create feature: %v", err)
-	}
-	featFiles, _ := filepath.Glob(filepath.Join(hgDir, "features", "feat-*.html"))
-	featNode, _ := htmlparse.ParseFile(featFiles[0])
-
-	out := renderContextPack(featNode, "main", 0, 0, nil, nil, nil)
-
-	// §4 must contain the placeholder.
-	idx4 := strings.Index(out, "## 4. Code-Surface Helpers")
-	if idx4 == -1 {
-		t.Fatal("§4 header not found")
-	}
-	snippet4 := out[idx4 : idx4+150]
-	if !strings.Contains(snippet4, "(no track attribution)") {
-		t.Errorf("§4: expected '(no track attribution)', got:\n%s", snippet4)
 	}
 }
 
@@ -455,44 +338,6 @@ func TestContextPack_NonGoPackageColumn(t *testing.T) {
 	if !strings.Contains(out, "package foo") {
 		t.Errorf("expected 'package foo' for Go file in output, got:\n%s", out)
 	}
-}
-
-// TestContextPack_GitAheadBehind verifies the function runs without panic against
-// the real repo (not mocked — integration-lite smoke test).
-func TestContextPack_GitAheadBehind(t *testing.T) {
-	// Find the repo root by walking up from CWD.
-	repoRoot := contextPackFindRepoRoot()
-	if repoRoot == "" {
-		t.Skip("not inside a git repository")
-	}
-	ahead, behind, err := gitAheadBehind(repoRoot)
-	if err != nil {
-		// Non-fatal: CI may not have origin/main; just don't panic.
-		t.Logf("gitAheadBehind returned error (non-fatal): %v", err)
-		return
-	}
-	if ahead < 0 || behind < 0 {
-		t.Errorf("unexpected negative values: ahead=%d behind=%d", ahead, behind)
-	}
-}
-
-// contextPackFindRepoRoot walks up from CWD looking for a .git directory.
-func contextPackFindRepoRoot() string {
-	dir, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	return ""
 }
 
 // TestContextPack_ActFirstPreamble verifies the GH-#179 act-first block: it

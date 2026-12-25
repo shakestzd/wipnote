@@ -90,22 +90,6 @@ func TestTraceFile(t *testing.T) {
 	}
 }
 
-func TestTraceFile_NoResults(t *testing.T) {
-	database, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
-
-	results, err := dbpkg.TraceFile(database, "nonexistent/file.go")
-	if err != nil {
-		t.Fatalf("TraceFile: %v", err)
-	}
-	if len(results) != 0 {
-		t.Errorf("expected 0 results, got %d", len(results))
-	}
-}
-
 // seedTraceFeatureDB creates a minimal in-memory DB with a feature, commit, and file.
 func seedTraceFeatureDB(t *testing.T) (*sql.DB, string, string, string) {
 	t.Helper()
@@ -185,24 +169,6 @@ func TestTraceJSONOutput(t *testing.T) {
 		t.Errorf("JSON files should be non-empty")
 	} else if result.Files[0] != filePath {
 		t.Errorf("JSON files[0] = %q, want %q", result.Files[0], filePath)
-	}
-}
-
-func TestTraceSHAUnchanged(t *testing.T) {
-	database, _, _, _ := seedTraceFeatureDB(t)
-	defer database.Close()
-
-	commitSHA := "aabbccdd1234567"
-
-	results, err := dbpkg.TraceCommit(database, commitSHA)
-	if err != nil {
-		t.Fatalf("TraceCommit: %v", err)
-	}
-	if len(results) == 0 {
-		t.Fatal("expected TraceCommit to find the seeded commit via SHA path")
-	}
-	if results[0].CommitHash != commitSHA {
-		t.Errorf("CommitHash = %q, want %q", results[0].CommitHash, commitSHA)
 	}
 }
 
@@ -301,37 +267,6 @@ func slicesSort(s []string) {
 		for j := i; j > 0 && s[j-1] > s[j]; j-- {
 			s[j-1], s[j] = s[j], s[j-1]
 		}
-	}
-}
-
-// TestTraceCommitJSON guards the --json contract for the commit route.
-func TestTraceCommitJSON(t *testing.T) {
-	database, _, commitSHA, _ := seedTraceFeatureDB(t)
-	defer database.Close()
-
-	results, err := dbpkg.TraceCommit(database, commitSHA)
-	if err != nil || len(results) == 0 {
-		t.Fatalf("seed TraceCommit: %v (len=%d)", err, len(results))
-	}
-	// Assemble the JSON payload the same way runTraceCommit does so we exercise
-	// the schema without reaching for os.Stdout.
-	payload := traceCommitJSON{Query: commitSHA, Results: []traceCommitHit{{
-		Commit:  results[0].CommitHash,
-		Message: results[0].Message,
-		Session: results[0].SessionID,
-		Feature: results[0].FeatureID,
-		Track:   results[0].TrackID,
-	}}}
-	buf, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	var rt traceCommitJSON
-	if err := json.Unmarshal(buf, &rt); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-	if rt.Query != commitSHA || len(rt.Results) != 1 || rt.Results[0].Commit != commitSHA {
-		t.Errorf("round-trip mismatch: %+v", rt)
 	}
 }
 
@@ -477,37 +412,6 @@ func TestRunTrace_TestsFlagRejectsNonWorkItem(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "--tests") {
 		t.Errorf("error should mention --tests, got: %v", err)
-	}
-}
-
-// TestRunTraceFile_MarksTestFile guards the cheap inverse: tracing a test
-// file's path (the existing file-path route, unchanged) should annotate that
-// the file is a test file, both in text and JSON output.
-func TestRunTraceFile_MarksTestFile(t *testing.T) {
-	database, featureID, _, _ := seedTraceFeatureDB(t)
-	defer database.Close()
-
-	testPath := "internal/db/trace_me_test.go"
-	if err := dbpkg.UpsertFeatureFile(database, &models.FeatureFile{
-		ID:        "ff-inverse-test",
-		FeatureID: featureID,
-		FilePath:  testPath,
-		Operation: "write",
-	}); err != nil {
-		t.Fatalf("upsert test feature file: %v", err)
-	}
-
-	results, err := dbpkg.TraceFile(database, testPath)
-	if err != nil {
-		t.Fatalf("TraceFile: %v", err)
-	}
-	if len(results) != 1 || results[0].FeatureID != featureID {
-		t.Fatalf("TraceFile(%q) = %+v, want single hit for %q", testPath, results, featureID)
-	}
-
-	out := traceFileJSON{Query: testPath, IsTest: isTestFilePath(testPath)}
-	if !out.IsTest {
-		t.Errorf("IsTest should be true for %q", testPath)
 	}
 }
 

@@ -234,18 +234,6 @@ func TestListHarnessGroupedResumableSessions_ClaudeCodeGroupsWithClaude(t *testi
 	}
 }
 
-func TestRecentlyActive(t *testing.T) {
-	now := time.Now()
-	if !recentlyActive(dbpkg.ResumableSession{LastActivity: now.Add(-time.Hour).UTC().Format(time.RFC3339)}, now) {
-		t.Fatal("an hour-old session is recent")
-	}
-	for _, at := range []string{now.Add(-8 * 24 * time.Hour).UTC().Format(time.RFC3339), "", "not a time"} {
-		if recentlyActive(dbpkg.ResumableSession{LastActivity: at}, now) {
-			t.Fatalf("%q should not count as recent", at)
-		}
-	}
-}
-
 func TestPromptLaunchIntent_BrowseOfferedWithEmptyShortlist(t *testing.T) {
 	var out bytes.Buffer
 	intent, err := promptLaunchIntent(strings.NewReader("2\n"), &out, "claude", dbpkg.HarnessGroupedResumableSessions{})

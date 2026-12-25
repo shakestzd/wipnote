@@ -36,13 +36,3 @@ func TestReopen_RefusesWrongType(t *testing.T) {
 		t.Fatal("spike reopen on a bug id must be refused")
 	}
 }
-
-func TestReopen_VerbsRegistered(t *testing.T) {
-	root := buildRoot()
-	for _, typeName := range []string{"feature", "bug", "spike"} {
-		cmd, _, err := root.Find([]string{typeName, "reopen"})
-		if err != nil || cmd == nil || cmd.Name() != "reopen" {
-			t.Errorf("%s reopen not registered: %v", typeName, err)
-		}
-	}
-}

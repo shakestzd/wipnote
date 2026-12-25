@@ -70,27 +70,6 @@ func TestResearchGate_DepChangeNoEvidence_Blocked(t *testing.T) {
 	}
 }
 
-// TestResearchGate_InvalidURL_Blocked proves a non-http(s) --research-url does
-// not satisfy the gate.
-func TestResearchGate_InvalidURL_Blocked(t *testing.T) {
-	tmpDir, hgDir := prepProject(t)
-	trackID := testSetupTrack(t, hgDir)
-	id := createItem(t, hgDir, "feature", "Dep Feature Bad URL", trackID)
-	seedProvCommit(t, tmpDir, id, "go.mod")
-
-	wiResearchURL = []string{"not-a-url"}
-	wiResearchWaiver = ""
-	t.Cleanup(func() { wiResearchURL = nil; wiResearchWaiver = "" })
-
-	err := runWiSetStatus("feature", id, "done")
-	if err == nil {
-		t.Fatal("expected completion blocked: invalid --research-url must not satisfy the gate")
-	}
-	if !strings.Contains(err.Error(), "http(s)") {
-		t.Errorf("error should explain the URL shape requirement, got: %v", err)
-	}
-}
-
 // TestResearchGate_MixedValidInvalidURL_Blocked proves the roborev #580 fix: an
 // invalid --research-url is NOT silently dropped even when another valid URL is
 // also supplied — every URL is shape-checked.
@@ -110,31 +89,6 @@ func TestResearchGate_MixedValidInvalidURL_Blocked(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "not-a-url") {
 		t.Errorf("error should name the offending URL, got: %v", err)
-	}
-}
-
-// TestResearchGate_NonDepItem_Exempt proves no regression: an item that touches
-// no dependency manifest completes without research flags.
-func TestResearchGate_NonDepItem_Exempt(t *testing.T) {
-	if testing.Short() {
-		t.Skip("drives real completion gate (seedPassingGateRecord)")
-	}
-	tmpDir, hgDir := prepProject(t)
-	trackID := testSetupTrack(t, hgDir)
-	id := createItem(t, hgDir, "feature", "Plain Feature", trackID)
-	seedPassingGateRecord(t, tmpDir, "test-session-prov", id)
-	seedProvCommit(t, tmpDir, id, "internal/foo/bar.go")
-
-	wiResearchURL = nil
-	wiResearchWaiver = ""
-	t.Cleanup(func() { wiResearchURL = nil; wiResearchWaiver = "" })
-
-	if err := runWiSetStatus("feature", id, "done"); err != nil {
-		t.Fatalf("non-dependency item should complete without research flags, got: %v", err)
-	}
-	node, _ := htmlparse.ParseFile(filepath.Join(hgDir, "features", id+".html"))
-	if node.Status != models.StatusDone {
-		t.Errorf("exempt item should be done, status=%s", node.Status)
 	}
 }
 

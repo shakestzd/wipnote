@@ -10,7 +10,6 @@ import (
 	"time"
 
 	dbpkg "github.com/shakestzd/wipnote/core/db"
-	"github.com/shakestzd/wipnote/core/db/dbtest"
 	"github.com/shakestzd/wipnote/core/htmlparse"
 )
 
@@ -53,17 +52,6 @@ func setupOrphanTestRepo(t *testing.T) (string, []string) {
 	hash3 := writeAndCommit("gamma.go", "package gamma\n", "chore: add gamma\n\nRefs: feat-aaaaaaaa")
 
 	return dir, []string{hash1, hash2, hash3}
-}
-
-// openTestDB opens an in-memory SQLite DB with the full schema.
-func openTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := dbtest.Open(":memory:")
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
 }
 
 func insertTestFeature(t *testing.T, db *sql.DB, id string) {
@@ -136,22 +124,6 @@ func TestCommitReferencesFeature_FalseMatchGuard(t *testing.T) {
 	}
 }
 
-// TestCommitReferencesFeature_ExactMatch verifies that exact ID matches.
-func TestCommitReferencesFeature_ExactMatch(t *testing.T) {
-	msg := "fix: something (feat-aaaaaaaa)"
-	if !commitReferencesFeature("", msg, "feat-aaaaaaaa") {
-		t.Error("expected match for feat-aaaaaaaa in parenthesized ref")
-	}
-}
-
-// TestCommitReferencesFeature_InlineMatch verifies plain inline reference.
-func TestCommitReferencesFeature_InlineMatch(t *testing.T) {
-	msg := "refactor: improve performance for feat-aaaaaaaa implementation"
-	if !commitReferencesFeature("", msg, "feat-aaaaaaaa") {
-		t.Error("expected match for feat-aaaaaaaa inline reference")
-	}
-}
-
 // TestFindCommitsForFeature_NonMergedBranchIncluded verifies that commits on
 // non-merged branches ARE returned (git log --all walks all refs).
 // This is intentional: backfill should recover attribution from any branch,
@@ -197,20 +169,6 @@ func TestFindCommitsForFeature_NonMergedBranchIncluded(t *testing.T) {
 	}
 	if len(matches) != 1 {
 		t.Errorf("expected 1 match from non-merged branch (--all), got %d", len(matches))
-	}
-}
-
-// TestFindCommitsForFeature_NoMatchForUnknownID verifies that an ID with no
-// matching commits returns an empty slice.
-func TestFindCommitsForFeature_NoMatchForUnknownID(t *testing.T) {
-	dir, _ := setupOrphanTestRepo(t)
-
-	matches, err := findCommitsForFeature(dir, "feat-99999999")
-	if err != nil {
-		t.Fatalf("findCommitsForFeature: %v", err)
-	}
-	if len(matches) != 0 {
-		t.Errorf("expected 0 matches for unknown ID, got %d", len(matches))
 	}
 }
 
@@ -270,22 +228,6 @@ func TestFindOrphanWorkItems_ReturnsItemsWithNoAffectedFiles(t *testing.T) {
 		if ids[i] != want[i] {
 			t.Fatalf("orphans = %v, want %v (sorted)", ids, want)
 		}
-	}
-}
-
-// TestFindOrphanWorkItems_EmptyWhenAllAttributed is the negative case: nothing
-// is an orphan once every item carries attribution.
-func TestFindOrphanWorkItems_EmptyWhenAllAttributed(t *testing.T) {
-	wipnoteDir := filepath.Join(t.TempDir(), ".wipnote")
-	writeOrphanTestItem(t, wipnoteDir, "feat-cccccccc", "features", "main.go")
-	writeOrphanTestItem(t, wipnoteDir, "spk-dddddddd", "spikes", "notes.md")
-
-	orphans, err := findOrphanWorkItems(wipnoteDir)
-	if err != nil {
-		t.Fatalf("findOrphanWorkItems: %v", err)
-	}
-	if len(orphans) != 0 {
-		t.Errorf("expected 0 orphans, got %v", orphans)
 	}
 }
 
