@@ -175,9 +175,6 @@ func (c shellCall) fileText() string {
 func readAll(dir string, files []string) string {
 	var b strings.Builder
 	for _, f := range files {
-		if rest, home := strings.CutPrefix(f, "~/"); home {
-			f = filepath.Join(os.Getenv("HOME"), rest)
-		}
 		b.WriteString("\n" + readText(joinDir(dir, f)))
 	}
 	return b.String()
@@ -219,12 +216,13 @@ func committedLines(call shellCall, before []shellCall) string {
 	if call.dir == "" {
 		return ""
 	}
+	named := expandHomes(call.operands)
 	text := ""
 	unstaged := func(dir string, files []string) {
 		text += "\n" + addedLines(dir, append([]string{"diff", "HEAD", "--"}, files...)...)
 	}
 	if len(call.operands) > 0 {
-		unstaged(call.dir, call.operands)
+		unstaged(call.dir, named)
 	}
 	switch {
 	case call.has("-a", "--all"):
@@ -236,17 +234,28 @@ func committedLines(call shellCall, before []shellCall) string {
 		if add.sub != "add" {
 			continue
 		}
-		if len(call.operands) > 0 && !call.has("-i", "--include") {
-			add.dir, add.operands = call.dir, call.operands // only these are committed
+		added := expandHomes(add.operands)
+		if len(named) > 0 && !call.has("-i", "--include") {
+			add.dir, added = call.dir, named // only these are committed
 		}
-		unstaged(add.dir, add.operands)
+		unstaged(add.dir, added)
 		if !add.has("-u", "--update") {
-			untracked := guardGit(add.dir, append([]string{"ls-files", "-o", "--exclude-standard", "-z", "--"}, add.operands...)...)
+			untracked := guardGit(add.dir, append([]string{"ls-files", "-o", "--exclude-standard", "-z", "--"}, added...)...)
 			files := strings.Split(strings.Trim(untracked, "\x00"), "\x00")
-			text += readAll(add.dir, files[:min(len(files), maxUntracked)])
+			for _, f := range files[:min(len(files), maxUntracked)] {
+				text += "\n" + readText(filepath.Join(add.dir, f)) // git's own path, so a ~ in it is a name
+			}
 		}
 	}
 	return text
+}
+
+func expandHomes(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		out[i] = expandHome(p)
+	}
+	return out
 }
 
 // checkPush refuses a push that would publish an id: in the name of a branch
