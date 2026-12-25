@@ -61,6 +61,7 @@ func runDoctorReport(repoRoot string) string {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "wipnote launcher doctor — %s\n\n", repoRoot)
 	reportGitState(&b, repoRoot)
+	reportIgnoredStore(&b, repoRoot)
 	reportWorktrees(&b, repoRoot)
 	reportGitLockState(&b, repoRoot)
 	reportSessionDivergence(&b, repoRoot)

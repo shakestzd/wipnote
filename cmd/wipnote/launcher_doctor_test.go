@@ -64,3 +64,36 @@ func TestLauncherDoctor_StaleWorktree(t *testing.T) {
 		t.Errorf("doctor should be non-destructive by default, got:\n%s", report)
 	}
 }
+
+// TestLauncherDoctor_ReportsIgnoredStore checks that `launcher doctor` names
+// the rule that ignores new store files, and stays quiet when a negation
+// re-includes them.
+func TestLauncherDoctor_ReportsIgnoredStore(t *testing.T) {
+	repoRoot, _ := setupIgnoredWipnoteRepo(t)
+	report := runDoctorReport(repoRoot)
+	for _, want := range []string{"IGNORED", ".gitignore:1:.wipnote/", ".wipnote/sessions/"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("doctor report should contain %q:\n%s", want, report)
+		}
+	}
+
+	negated := ".wipnote/*\n!.wipnote/features/\n!.wipnote/bugs/\n!.wipnote/spikes/\n!.wipnote/tracks/\n!.wipnote/plans/\n"
+	if err := os.WriteFile(filepath.Join(repoRoot, ".gitignore"), []byte(negated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if report := runDoctorReport(repoRoot); strings.Contains(report, "IGNORED") {
+		t.Errorf("re-included store files must not be reported as ignored:\n%s", report)
+	}
+}
+
+// TestLauncherDoctor_NoStoreNoIgnoreReport: a repo whose store is kept outside
+// it has no store files to commit, so an ignore rule there is not a fault.
+func TestLauncherDoctor_NoStoreNoIgnoreReport(t *testing.T) {
+	repoRoot, _ := setupIgnoredWipnoteRepo(t)
+	if err := os.RemoveAll(filepath.Join(repoRoot, ".wipnote")); err != nil {
+		t.Fatal(err)
+	}
+	if report := runDoctorReport(repoRoot); strings.Contains(report, "IGNORED") {
+		t.Errorf("no in-repo store, so nothing to report:\n%s", report)
+	}
+}

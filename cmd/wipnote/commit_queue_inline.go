@@ -68,8 +68,7 @@ func flushWorkItemIntentsInline(ob *commitqueue.Outbox, workItemID string, w io.
 // flushOwnIntentsAfterComplete is the deferred complete path's inline drain:
 // after the "complete" intent is recorded it is committed immediately so the
 // outbox is left empty for this item and no agent has to spend a tool call on
-// `commit-queue flush`. Non-fatal by construction — the intent stays queued on
-// failure exactly as before.
+// `commit-queue flush`. Non-fatal by construction.
 func flushOwnIntentsAfterComplete(wipnoteDir, id string, w io.Writer) {
 	repoRoot := filepath.Dir(wipnoteDir)
 	ob, err := openCommitOutbox(repoRoot)
@@ -77,7 +76,62 @@ func flushOwnIntentsAfterComplete(wipnoteDir, id string, w io.Writer) {
 		return
 	}
 	res := flushWorkItemIntentsInline(ob, id, w)
-	if res.Committed == 0 {
-		fmt.Fprintf(w, "artifact commit deferred by WIPNOTE_ARTIFACT_COMMIT_POLICY=defer for %s.\n  pending intent recorded; run: wipnote commit-queue flush\n", id)
+	reportUncommittedCompletion(ob, id, res, w)
+}
+
+// reportUncommittedCompletion names the command that can still commit id's
+// artifact when the inline drain did not. A flush only helps a queued intent. A
+// dead-lettered one has left the queue and needs a retry first (GH#172).
+//
+// Another process may have moved the intent to dead-letter before this drain
+// took the lock. So the answer comes from the queue files, not from res alone.
+func reportUncommittedCompletion(ob *commitqueue.Outbox, id string, res commitqueue.FlushResult, w io.Writer) {
+	if res.Committed > 0 {
+		return
 	}
+	if hasPendingIntentFor(ob, id) {
+		fmt.Fprintf(w, "artifact commit deferred by WIPNOTE_ARTIFACT_COMMIT_POLICY=defer for %s.\n  pending intent recorded; run: wipnote commit-queue flush\n", id)
+		return
+	}
+	intent, found := newestDeadLetterFor(ob, id)
+	if !found {
+		return
+	}
+	ignored := gitIgnoredIntentError(intent.RepoRoot, intent.RelPaths) != nil
+	if res.DeadLettered == 0 && !ignored && !intentArtifactDirty(intent) {
+		return // an old entry: the artifact has been committed since
+	}
+	cause := "its commit intent moved to dead-letter"
+	fix := "fix the failure that `wipnote commit-queue dead-letter list` shows"
+	if ignored {
+		cause = "git ignores its path, so a flush cannot commit it"
+		fix = "fix the ignore rule"
+	}
+	fmt.Fprintf(w, "artifact for %s is saved on disk but not committed: %s.\n"+
+		"  %s, then run: wipnote commit-queue dead-letter retry %s && wipnote commit-queue flush\n", id, cause, fix, id)
+}
+
+// newestDeadLetterFor returns the last intent dead-lettered for workItemID.
+func newestDeadLetterFor(ob *commitqueue.Outbox, workItemID string) (commitqueue.Intent, bool) {
+	dl, err := ob.DeadLettered()
+	if err != nil {
+		return commitqueue.Intent{}, false
+	}
+	match := workItemIntentMatcher(workItemID)
+	for n := len(dl) - 1; n >= 0; n-- {
+		if match(dl[n]) {
+			return dl[n], true
+		}
+	}
+	return commitqueue.Intent{}, false
+}
+
+// intentArtifactDirty reports whether any file the intent names is uncommitted.
+func intentArtifactDirty(i commitqueue.Intent) bool {
+	for _, rel := range i.RelPaths {
+		if artifactPathDirty(i.RepoRoot, filepath.Join(i.RepoRoot, rel)) {
+			return true
+		}
+	}
+	return false
 }

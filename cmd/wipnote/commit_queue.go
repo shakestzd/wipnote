@@ -120,7 +120,8 @@ func outboxCommitter(i commitqueue.Intent) error {
 			return nil // idempotent no-op (e.g. artifact already committed)
 		}
 		// GH#172: a path git ignores is a misconfiguration, not a poison
-		// commit — classify it so the flush neither counts nor dead-letters it.
+		// commit — classify it so the flush dead-letters it at once, with the
+		// rule as the reason, instead of retrying it.
 		if ignErr := gitIgnoredIntentError(i.RepoRoot, i.RelPaths); ignErr != nil {
 			return ignErr
 		}
@@ -199,15 +200,15 @@ func commitQueueFlushCmd() *cobra.Command {
 }
 
 // printIgnoredIntents prints one line per intent whose artifact path git
-// ignores (GH#172). These are left queued untouched by the flush, so without
-// this line the operator would only see "remaining=N" with no cause.
+// ignores (GH#172). The flush dead-letters these on the first attempt, so
+// without this line the operator would only see a count with no cause.
 func printIgnoredIntents(w io.Writer, ignored []commitqueue.IntentFailure) {
 	for _, f := range ignored {
 		label := f.Intent.WorkItemID
 		if label == "" {
 			label = strings.Join(f.Intent.RelPaths, ", ")
 		}
-		fmt.Fprintf(w, "  ignored by git, moved to dead-letter (clear with `wipnote commit-queue dead-letter clear`): %s: %v\n", label, f.Err)
+		fmt.Fprintf(w, "  ignored by git, moved to dead-letter: %s: %v\n", label, f.Err)
 	}
 }
 

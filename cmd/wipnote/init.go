@@ -85,28 +85,29 @@ func runInitInRepo() error {
 		return err
 	}
 
-	// GH#172: an over-broad repo-level .gitignore rule silently defeats
-	// every artifact commit; say so now rather than at the first stuck gate.
-	warnIfRepoGitignoreIgnoresWipnote(os.Stderr, cwd)
+	// GH#172: an ignore rule over the store silently defeats artifact
+	// commits; say so now rather than at the first stuck gate.
+	warnIfNewStoreIgnored(os.Stderr, cwd)
 
 	fmt.Printf("Initialized wipnote in %s\n", graphDir)
 	fmt.Println()
-	fmt.Println("  .wipnote/features/")
-	fmt.Println("  .wipnote/bugs/")
-	fmt.Println("  .wipnote/spikes/")
-	fmt.Println("  .wipnote/tracks/")
-	fmt.Println("  .wipnote/sessions/")
+	for _, f := range storeFolders {
+		if f.made {
+			fmt.Printf("  .wipnote/%s/\n", f.dir)
+		}
+	}
 	fmt.Println("  .wipnote/styles.css")
 	fmt.Println()
 	fmt.Println("Run 'wipnote status' to verify.")
 	return nil
 }
 
-var subdirs = []string{"features", "bugs", "spikes", "tracks", "sessions"}
-
 func createSubdirs(graphDir string) error {
-	for _, sub := range subdirs {
-		path := filepath.Join(graphDir, sub)
+	for _, f := range storeFolders {
+		if !f.made {
+			continue
+		}
+		path := filepath.Join(graphDir, f.dir)
 		if err := os.MkdirAll(path, 0o755); err != nil {
 			return fmt.Errorf("create directory %s: %w", path, err)
 		}

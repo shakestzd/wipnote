@@ -107,10 +107,10 @@ func pendingIntentRemediation(projectRoot string, pending []commitqueue.Intent) 
 func isWorkitemArtifactCommitIntent(intent commitqueue.Intent) bool {
 	for _, rel := range intent.RelPaths {
 		rel = normalizeIntentRelPath(rel)
-		if strings.HasPrefix(rel, ".wipnote/features/") ||
-			strings.HasPrefix(rel, ".wipnote/bugs/") ||
-			strings.HasPrefix(rel, ".wipnote/spikes/") {
-			return true
+		for _, f := range storeFolders {
+			if f.queued && strings.HasPrefix(rel, ".wipnote/"+f.dir+"/") {
+				return true
+			}
 		}
 	}
 	return false

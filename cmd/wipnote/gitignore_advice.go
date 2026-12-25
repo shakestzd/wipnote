@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"os"
@@ -9,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/internal/commitqueue"
 )
 
@@ -88,45 +88,62 @@ func warnIfIntentPathsIgnored(w io.Writer, repoRoot string, relPaths []string) {
 	}
 }
 
-// wipnoteIgnoreRules are the repo-level .gitignore lines that ignore the whole
-// .wipnote tree — including the work-item artifacts that must be committed.
-var wipnoteIgnoreRules = map[string]struct{}{
-	".wipnote": {}, ".wipnote/": {}, "/.wipnote": {}, "/.wipnote/": {},
-	".wipnote/*": {}, "/.wipnote/*": {}, "**/.wipnote": {}, "**/.wipnote/": {},
-	".wipnote/**": {}, "/.wipnote/**": {},
-}
-
-// repoGitignoreIgnoresWipnote scans <repoRoot>/.gitignore for a rule that
-// ignores the whole .wipnote tree and returns the offending line. A missing or
-// unreadable .gitignore is simply "no rule". It deliberately does not consult
-// git (init may run before `git init`), so it only sees the repo-level file —
-// which is where the over-broad rule lands in practice (GH#172).
-func repoGitignoreIgnoresWipnote(repoRoot string) (rule string, found bool) {
-	f, err := os.Open(filepath.Join(repoRoot, ".gitignore"))
-	if err != nil {
-		return "", false
+// warnIfNewStoreIgnored is init's warning that git ignores store folders whose
+// files must be committed (GH#172). It returns true when it printed one.
+func warnIfNewStoreIgnored(w io.Writer, repoRoot string) bool {
+	var ignored []ignoredStoreFolder
+	if isGitRepo(repoRoot) {
+		ignored = ignoredStoreFolders(repoRoot)
+	} else {
+		ignored = ignoredStoreFoldersBeforeGitInit(repoRoot)
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if _, hit := wipnoteIgnoreRules[line]; hit {
-			return line, true
-		}
-	}
-	return "", false
-}
-
-// warnIfRepoGitignoreIgnoresWipnote prints the init-time warning for an
-// over-broad repo-level .gitignore rule (GH#172). It returns true when a
-// warning was printed so callers/tests can assert on it.
-func warnIfRepoGitignoreIgnoresWipnote(w io.Writer, repoRoot string) bool {
-	rule, found := repoGitignoreIgnoresWipnote(repoRoot)
-	if !found {
+	if len(ignored) == 0 {
 		return false
 	}
-	fmt.Fprintf(w, "warning: .gitignore rule %q ignores the whole .wipnote/ tree, so work-item artifacts "+
-		"(features/, bugs/, spikes/, tracks/) can never be committed and every deferred artifact commit will be refused.\n  %s\n",
-		rule, wipnoteGitignoreAdvice)
+	fmt.Fprintln(w, "warning: git ignores these store folders, so new files in them can never be committed:")
+	for _, f := range ignored {
+		fmt.Fprintf(w, "  %s by git rule %s\n", f.path, f.rule)
+	}
+	fmt.Fprintf(w, "  %s\n", wipnoteGitignoreAdvice)
 	return true
+}
+
+// ignoredStoreFoldersBeforeGitInit answers for a folder that is not a git
+// repository yet. It copies the folder's .gitignore into a throwaway repository,
+// so git still applies the rules. Any error reads as "not ignored".
+func ignoredStoreFoldersBeforeGitInit(root string) []ignoredStoreFolder {
+	rules, err := os.ReadFile(filepath.Join(root, ".gitignore"))
+	if err != nil {
+		return nil
+	}
+	tmp, err := os.MkdirTemp("", "wipnote-ignore-probe-*")
+	if err != nil {
+		return nil
+	}
+	defer os.RemoveAll(tmp)
+	if os.WriteFile(filepath.Join(tmp, ".gitignore"), rules, 0o600) != nil ||
+		exec.Command("git", "init", "-q", tmp).Run() != nil {
+		return nil
+	}
+	return ignoredStoreFolders(tmp)
+}
+
+// reportIgnoredStore is `launcher doctor`'s check for the same fault. It prints
+// nothing when the store is healthy or lives outside the repo.
+func reportIgnoredStore(w io.Writer, repoRoot string) {
+	// The store may be the main checkout's, and a .wipnote/ here may hold only
+	// runtime files, so the store resolver decides which folder git must accept.
+	owner := paths.StoreOwnerFor(repoRoot)
+	if owner == "" || paths.IsExternalStore(owner) {
+		return
+	}
+	ignored := ignoredStoreFolders(owner)
+	if len(ignored) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "--- .wipnote store ---")
+	for _, f := range ignored {
+		fmt.Fprintf(w, "  IGNORED: new files in %s by git rule %s\n", f.path, f.rule)
+	}
+	fmt.Fprintf(w, "  remediation: %s\n\n", wipnoteGitignoreAdvice)
 }
