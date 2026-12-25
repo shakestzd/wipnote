@@ -796,3 +796,32 @@ func TestFlushIgnoredPathIsDeadLetteredOnFirstAttempt(t *testing.T) {
 		t.Fatalf("dead-letter should hold the ignored intent with its cause, got %+v", dl)
 	}
 }
+
+// TestAppendCoalescingKeepsUncoveredPaths: a newer intent that shares only one
+// of an older intent's paths takes over the others as well. Dropped, they would
+// never be committed. Left behind, they could be committed without the shared
+// path they belong with (bug-9967732a).
+func TestAppendCoalescingKeepsUncoveredPaths(t *testing.T) {
+	ob := NewOutbox(filepath.Join(t.TempDir(), "outbox.ndjson"))
+	const ledger, removed, other = ".wipnote/architecture.html", ".wipnote/arch/card.yaml", ".wipnote/features/feat-1.html"
+	for _, i := range []Intent{
+		{RepoRoot: "/r", RelPaths: []string{ledger, removed}, Message: "older"},
+		{RepoRoot: "/r", RelPaths: []string{other}, Message: "unrelated"},
+		{RepoRoot: "/r", RelPaths: []string{ledger}, Message: "newer"},
+	} {
+		if err := ob.AppendCoalescingByRelPath(i); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+	}
+
+	pending, err := ob.Pending()
+	if err != nil {
+		t.Fatalf("Pending: %v", err)
+	}
+	if len(pending) != 2 || pending[0].Message != "unrelated" || pending[1].Message != "newer" {
+		t.Fatalf("want the unrelated intent and the newer one, got %+v", pending)
+	}
+	if got := pending[1].RelPaths; len(got) != 2 || got[0] != ledger || got[1] != removed {
+		t.Errorf("the newer intent should hold both paths, got %v", got)
+	}
+}

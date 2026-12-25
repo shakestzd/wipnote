@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -108,6 +109,11 @@ func (o *Outbox) Append(i Intent) error {
 // "create" intent after a later "complete" write would commit the latest file
 // contents with a stale transition message. Coalescing keeps the queue honest:
 // the newest transition is the one that will be committed.
+//
+// An older intent that shares any path is absorbed whole: the new intent takes
+// over its other paths too. Paths queued together must be committed together, and
+// dropping the others would leave them uncommitted with nothing reported
+// (bug-9967732a).
 func (o *Outbox) AppendCoalescingByRelPath(i Intent) error {
 	if err := i.Validate(); err != nil {
 		return err
@@ -117,12 +123,15 @@ func (o *Outbox) AppendCoalescingByRelPath(i Intent) error {
 		if err != nil {
 			return err
 		}
-		keys := intentRelPathKeys(i)
 		kept := pending[:0]
 		for _, existing := range pending {
-			if !intentSharesRelPath(existing, keys) {
+			extra := relPathsNotIn(existing.RelPaths, intentRelPathKeys(i))
+			if len(extra) == len(existing.RelPaths) {
 				kept = append(kept, existing)
+				continue
 			}
+			// A full slice expression keeps the caller's array unchanged.
+			i.RelPaths = append(i.RelPaths[:len(i.RelPaths):len(i.RelPaths)], extra...)
 		}
 		kept = append(kept, i)
 		return o.rewrite(kept)
@@ -132,22 +141,27 @@ func (o *Outbox) AppendCoalescingByRelPath(i Intent) error {
 func intentRelPathKeys(i Intent) map[string]struct{} {
 	keys := make(map[string]struct{}, len(i.RelPaths))
 	for _, rel := range i.RelPaths {
-		keys[normaliseIntentRelPath(rel)] = struct{}{}
+		keys[NormalizeRelPath(rel)] = struct{}{}
 	}
 	return keys
 }
 
-func intentSharesRelPath(i Intent, keys map[string]struct{}) bool {
-	for _, rel := range i.RelPaths {
-		if _, ok := keys[normaliseIntentRelPath(rel)]; ok {
-			return true
+// relPathsNotIn returns the members of rels that keys does not hold.
+func relPathsNotIn(rels []string, keys map[string]struct{}) []string {
+	var out []string
+	for _, rel := range rels {
+		if _, ok := keys[NormalizeRelPath(rel)]; !ok {
+			out = append(out, rel)
 		}
 	}
-	return false
+	return out
 }
 
-func normaliseIntentRelPath(rel string) string {
-	return strings.ReplaceAll(filepath.ToSlash(filepath.Clean(rel)), "\\", "/")
+// NormalizeRelPath gives one spelling to every way of writing an intent path.
+// "./a", "a/./b" and backslashes all have to compare equal, so any code that
+// compares intent paths uses it.
+func NormalizeRelPath(rel string) string {
+	return path.Clean(strings.ReplaceAll(rel, "\\", "/"))
 }
 
 // Pending reads and returns all intents currently queued, in FIFO order. A
