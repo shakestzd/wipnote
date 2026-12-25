@@ -67,7 +67,7 @@ except `superseded` ones.
 ([herdr CLI reference](https://herdr.dev/docs/cli-reference/)). An agent is placed in the project
 whose folder holds its `foreground_cwd`, else its `cwd`: the deepest project folder, or the project
 whose main repository that folder is a linked worktree of. With neither, the agent is placed by the
-work item its label names (`<id>: <title>`, set by slice 2). An agent placed nowhere is not shown. Each open
+work item its label names (`<title> · <id>`). An agent placed nowhere is not shown. Each open
 claim episode whose root session has not ended (sessions ledger) is a `ledger` agent. A herdr agent
 is joined to the claim on the same work item; an unlabelled pane is joined to the one claim of its
 harness only when it is the only unlabelled pane of that harness. A session that crashed without

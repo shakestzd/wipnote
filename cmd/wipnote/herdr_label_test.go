@@ -92,7 +92,7 @@ func TestFeatureStart_LabelsHerdrPane(t *testing.T) {
 	if err := runWiSetStatus("feature", id, "in-progress"); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	want := "pane rename w1:p4 " + id + ": Label the pane"
+	want := "pane rename w1:p4 Label the pane · " + id
 	if got := herdrCalls(t, log); len(got) != 1 || got[0] != want {
 		t.Fatalf("herdr calls = %q, want [%q]", got, want)
 	}
@@ -151,8 +151,8 @@ func TestLabelHerdrPaneForWorkItem(t *testing.T) {
 		if len(got) != 1 || got[0] != want {
 			t.Fatalf("herdr calls = %q, want [%q]", got, want)
 		}
-		if !strings.HasSuffix(got[0], "…") {
-			t.Fatalf("long title not cut: %q", got[0])
+		if !strings.HasSuffix(got[0], "… · "+id) {
+			t.Fatalf("want a cut title and the whole id: %q", got[0])
 		}
 	})
 	t.Run("outside herdr", func(t *testing.T) {
@@ -191,7 +191,7 @@ func TestLaunchHerdrLabel_DoesNotBlockLaunch(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatalf("label call outlived its %s timeout", herdr.LabelTimeout)
 	}
-	if got := herdrCalls(t, log); len(got) != 1 || !strings.HasPrefix(got[0], "pane rename w1:p2 "+id+": ") {
+	if got := herdrCalls(t, log); len(got) != 1 || !strings.HasPrefix(got[0], "pane rename w1:p2 Label the pane · "+id) {
 		t.Fatalf("herdr calls = %q", got)
 	}
 }

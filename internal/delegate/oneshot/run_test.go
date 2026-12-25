@@ -293,17 +293,17 @@ func TestRun_CcxWaitSetting(t *testing.T) {
 	}
 }
 
-// A run with a work item names its pane "<id>: <title>" (herdr.WorkLabel);
+// A run with a work item names its pane "<title> · <id>" (herdr.WorkLabel);
 // without one it keeps the derived label; an explicit --label always wins.
 // Only the explicit label enters the ledger.
 func TestRun_WorkItemPaneLabel(t *testing.T) {
 	cases := []struct {
 		name, label, item, title, want string
 	}{
-		{"work item", "", "feat-1", "Label the pane", "feat-1: Label the pane"},
+		{"work item", "", "feat-1", "Label the pane", "Label the pane · feat-1"},
 		{"no work item", "", "", "", "cdx: list the files"},
 		{"explicit label wins", "nightly review", "feat-1", "Label the pane", "nightly review"},
-		{"long title cut", "", "feat-1", strings.Repeat("long title ", 8), "feat-1: " + strings.Repeat("long title ", 4)[:39] + "…"},
+		{"long title cut", "", "feat-1", strings.Repeat("long title ", 8), strings.Repeat("long title ", 4)[:38] + "… · feat-1"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
