@@ -11,11 +11,11 @@ import (
 )
 
 // defaultAutoCompactWindow is the --autocompact value wipnote passes to Claude
-// Code when nothing else says otherwise (feat-3fcabee6). Why: Claude Code
-// compacts 1M-context models at about 967K by default, cost per turn scales
-// with context, and compaction lands near 100K, so 300K leaves about 200K of
-// working room.
-const defaultAutoCompactWindow = "300k"
+// Code when nothing else says otherwise (feat-3fcabee6). Claude Code compacts
+// a little below the window, at about 367K for 400K. Its own auto default is
+// 400K too, but only from v2.1.334 and not in every kind of session, so the
+// launcher names the size.
+const defaultAutoCompactWindow = "400k"
 
 const (
 	autoCompactMinTokens = 100_000
