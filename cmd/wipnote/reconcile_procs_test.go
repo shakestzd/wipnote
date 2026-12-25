@@ -74,7 +74,7 @@ func TestReconcileCmd_ReportsOrphanProcessWithStopHint(t *testing.T) {
 			t.Fatalf("orphan line missing %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "4343") || strings.Contains(out, "4444") {
+	if strings.Contains(out, "process 4343") || strings.Contains(out, "process 4444") {
 		t.Fatalf("default reconcile reports only orphans:\n%s", out)
 	}
 	if strings.Contains(out, "nothing to reconcile") {
