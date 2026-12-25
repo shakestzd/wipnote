@@ -25,6 +25,7 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PLUGIN_JSON="$PROJECT_ROOT/plugin/.claude-plugin/plugin.json"
 MANIFEST_JSON="$PROJECT_ROOT/packages/plugin-core/manifest.json"
 MARKETPLACE_JSON="$PROJECT_ROOT/.claude-plugin/marketplace.json"
+CHANGELOG="$PROJECT_ROOT/CHANGELOG.md"
 GO_DIR="$PROJECT_ROOT"
 
 # Colors
@@ -122,9 +123,9 @@ if [[ "$BRANCH" != "main" ]]; then
     if ! confirm "Continue anyway?"; then exit 1; fi
 fi
 
-if [[ -n "$(git status --porcelain -- cmd/ internal/ go.mod plugin/hooks/hooks.json plugin/.claude-plugin)" ]]; then
+if [[ -n "$(git status --porcelain -- cmd/ internal/ go.mod plugin/hooks/hooks.json plugin/.claude-plugin CHANGELOG.md)" ]]; then
     warn "Uncommitted changes in source files"
-    git status --short -- cmd/ internal/ go.mod plugin/hooks plugin/.claude-plugin
+    git status --short -- cmd/ internal/ go.mod plugin/hooks plugin/.claude-plugin CHANGELOG.md
     if ! confirm "Continue anyway?"; then exit 1; fi
 fi
 
@@ -161,6 +162,31 @@ fi
 if $BUILD_ONLY; then
     echo -e "\n${GREEN}Build-only complete. All quality gates passed.${NC}"
     exit 0
+fi
+
+# ── Changelog ──────────────────────────────────────────────────
+
+# Runs before the version bump, and also when a retry finds the version bumped.
+if [[ -n "$VERSION" ]] && ! $DOCS_ONLY; then
+    step "Dating the changelog"
+
+    if grep -q "^## \[${VERSION//./\\.}\]" "$CHANGELOG"; then
+        ok "CHANGELOG.md already has $VERSION"
+    else
+        # What was unreleased is now this version, under a new empty heading.
+        TODAY="$(date +%Y-%m-%d)"
+        DATED="$(mktemp)"
+        awk -v heading="## [$VERSION] - $TODAY" \
+            '{ print } !done && $0 == "## [Unreleased]" { print "\n" heading; done = 1 } END { exit !done }' \
+            "$CHANGELOG" > "$DATED" || fail "CHANGELOG.md has no '## [Unreleased]' line to release"
+        if $DRY_RUN; then
+            ok "[dry-run] Would move the unreleased entries under $VERSION"
+        else
+            cat "$DATED" > "$CHANGELOG"
+            ok "CHANGELOG.md: the unreleased entries are now $VERSION"
+        fi
+        rm -f "$DATED"
+    fi
 fi
 
 # ── Version bump ───────────────────────────────────────────────
@@ -210,7 +236,7 @@ if $DRY_RUN; then
     fi
 else
     # Stage version files + regenerated port trees + any other tracked changes
-    git add "$PLUGIN_JSON" "$MANIFEST_JSON" "$MARKETPLACE_JSON" port/packages/codex-marketplace port/packages/antigravity-extension
+    git add "$PLUGIN_JSON" "$MANIFEST_JSON" "$MARKETPLACE_JSON" "$CHANGELOG" port/packages/codex-marketplace port/packages/antigravity-extension
 
     if git diff --cached --quiet; then
         ok "No changes to commit"
