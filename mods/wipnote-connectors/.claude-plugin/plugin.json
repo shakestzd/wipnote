@@ -1,0 +1,6 @@
+{
+  "name": "wipnote-connectors",
+  "version": "0.1.0",
+  "description": "Holds the claude.ai connectors back when a session starts and turns one on when Claude or the person asks for it.",
+  "types": "./types/index.d.ts"
+}
