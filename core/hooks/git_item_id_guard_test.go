@@ -196,3 +196,48 @@ func TestGitItemIDGuard_ReadsTheStagedLines(t *testing.T) {
 		t.Errorf("git.itemIds=true must switch the guard off, got %q", got)
 	}
 }
+
+// Agents write `cd ~/repo && git commit` often, and the guard must look in the
+// repo the shell would, not in a folder named ~.
+func TestGitItemIDGuard_FollowsTheHomeFolder(t *testing.T) {
+	repo, owner := quietProject(t)
+	t.Setenv("HOME", filepath.Dir(repo))
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(repo, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(cmd string, block bool) {
+		t.Helper()
+		if got := checkGitItemIDGuard(shellEvent("/", cmd), owner); (got != "") != block {
+			t.Errorf("%s: blocked=%v (%q), want %v", cmd, got != "", got, block)
+		}
+	}
+	write("~/a.go", "// see "+guardItem+"\n")
+	check("cd ~/repo && git add . && git commit -m ok", true) // a folder really named ~
+	check("cd ~/repo && git commit -m ok", false)
+	if err := os.RemoveAll(filepath.Join(repo, "~")); err != nil {
+		t.Fatal(err)
+	}
+
+	write("a.go", "// see "+guardItem+"\n")
+	check("cd ~/repo && git add ~/repo/a.go && git commit -m ok", true)
+	quietGit(t, repo, "add", "a.go")
+	check("cd ~/repo && git commit -m ok", true)
+	check("cd ~ && cd repo && git commit -m ok", true)
+	check("git -C ~/repo commit -m ok", true)
+	check("git -C ~/repo commit -m ok -- ~/repo/a.go", true)
+	quietGit(t, repo, "commit", "-q", "-m", "made where no hook runs")
+	check("cd ~/repo && git push origin main", true)
+
+	t.Setenv("HOME", "")
+	write("notes.md", guardItem+"\n")
+	if got := checkGitItemIDGuard(shellEvent(repo, "git commit --allow-empty -F ~/notes.md"), owner); got != "" {
+		t.Errorf("with no HOME, ~/notes.md is not the repo's notes.md, got %q", got)
+	}
+}

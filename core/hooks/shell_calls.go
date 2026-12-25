@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -99,11 +100,24 @@ func shellCalls(cmd, cwd string) []shellCall {
 	return calls
 }
 
+// joinDir resolves a path of a command run in cwd, as the shell does.
 func joinDir(cwd, dir string) string {
+	dir = expandHome(dir)
 	if filepath.IsAbs(dir) {
 		return dir
 	}
 	return filepath.Join(cwd, dir)
+}
+
+// expandHome replaces a leading ~ with the home folder. The words have lost
+// their quotes by now, so a quoted "~/x", which the shell leaves alone, is
+// expanded too. That matters only where a folder is really named ~.
+func expandHome(path string) string {
+	home := os.Getenv("HOME")
+	if home == "" || path != "~" && !strings.HasPrefix(path, "~/") {
+		return path
+	}
+	return filepath.Join(home, path[1:])
 }
 
 // parse sorts args into options and operands as git and gh do: a value follows
