@@ -253,6 +253,15 @@ func TestGitItemIDGuard_JudgesTheRepoTheShellIsIn(t *testing.T) {
 	quietGit(t, home, "init", "-q", "-b", "main", other)
 	quietGit(t, other, "commit", "-q", "--allow-empty", "-m", "first")
 	quietGit(t, repo, "worktree", "add", "-q", "-b", "login", worktree)
+	image := filepath.Join(worktree, guardItem+".png") // binary, so its patch has no lines
+	if err := os.WriteFile(image, []byte("\x00"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	quietGit(t, worktree, "add", image)
+	quietGit(t, worktree, "commit", "-q", "-m", "an image from before the rule")
+	if err := os.WriteFile(image, []byte("\x00\x01"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	for path, text := range map[string]string{
 		repo + "/a.go":                     "// see " + guardItem + "\n",
 		repo + "/sub/keep":                 "",
@@ -320,6 +329,17 @@ func TestGitItemIDGuard_JudgesTheRepoTheShellIsIn(t *testing.T) {
 		{other, "cd ../repo; cd ../other; cd ~-" + commit, true},
 
 		{worktree, "(cd ~/other && git add new.go) && git add ok.go" + commit, false},
+		{worktree, "git add ok.go" + commit + " -- " + worktree + "/ok.go", false},
+		{worktree, "git add ." + commit + " -- " + guardItem + ".md", true},
+		{worktree, "git add -n " + guardItem + ".md && git commit --allow-empty -m ok", false},
+		{worktree, "git commit -m ok -- " + guardItem + ".png", true},
+		{worktree, "git commit --allow-empty --mess " + guardItem, true},
+		{repo, "mkdir -p x/y && cd x/y" + commit, true}, // a folder of the same repo
+		{other, "mkdir x && cd x && git add ../new.go" + commit, true},
+		{repo, "git worktree add -q -b w wt && cd wt && git add -A" + commit, false}, // a stage of its own
+		{repo, "git clone -q ../other/.git && cd other" + commit, false},
+		{repo, "mkdir n && cd n && git init -q" + commit, false},
+		{repo, "git worktree add wt nosuchref; cd wt; git commit -m ok", true},
 	}
 	for _, c := range cases {
 		if got := checkGitItemIDGuard(shellEvent(c.dir, c.cmd), owner); (got != "") != c.block {
