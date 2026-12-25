@@ -18,7 +18,7 @@ import (
 const (
 	pendingTitleFile = ".pending-session-title"
 	// sessionTitleWidth matches the herdr pane label width.
-	sessionTitleWidth = 48
+	sessionTitleWidth = slug.TitleWidth
 )
 
 // MarkSessionTitlePending records that sessionID claimed itemID, so its next
@@ -49,12 +49,12 @@ func takePendingSessionTitle(wipnoteDir, sessionID string) string {
 	return strings.TrimSpace(string(data))
 }
 
-// pendingSessionTitle is the title for a marked claim: "<item-id> <title>",
+// pendingSessionTitle is the title for a marked claim: the item's title,
 // or "" when nothing is marked or the session no longer holds that item.
 func pendingSessionTitle(projectDir, sessionID, activeItem string) string {
 	id := takePendingSessionTitle(filepath.Join(projectDir, ".wipnote"), sessionID)
 	if id == "" || id != activeItem {
 		return ""
 	}
-	return slug.WorkTitle(id, " ", canonicalWorkItemTitle(projectDir, id), sessionTitleWidth)
+	return slug.WorkTitle(id, canonicalWorkItemTitle(projectDir, id), sessionTitleWidth)
 }

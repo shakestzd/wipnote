@@ -32,7 +32,7 @@ func promptTitle(t *testing.T, projectDir, sid string) string {
 }
 
 // TestUserPrompt_SessionTitleOnceAfterClaim: after a claim marks the session,
-// the next prompt sets sessionTitle to "<item-id> <title>", and only that
+// the next prompt sets sessionTitle to the item's title, and only that
 // one prompt does (plan-28b4a7f6 slice 15).
 func TestUserPrompt_SessionTitleOnceAfterClaim(t *testing.T) {
 	const sid = "aaaa4444-bbbb-cccc-dddd-eeee00007777"
@@ -43,7 +43,7 @@ func TestUserPrompt_SessionTitleOnceAfterClaim(t *testing.T) {
 	if err := MarkSessionTitlePending(projectDir, sid, "spk-0a0b0c0d"); err != nil {
 		t.Fatal(err)
 	}
-	if got := promptTitle(t, projectDir, sid); got != "spk-0a0b0c0d Research caching" {
+	if got := promptTitle(t, projectDir, sid); got != "Research caching" {
 		t.Fatalf("sessionTitle = %q", got)
 	}
 	if got := promptTitle(t, projectDir, sid); got != "" {
@@ -80,10 +80,10 @@ func TestMarkSessionTitlePending_NeedsSessionAndItem(t *testing.T) {
 // hookSpecificOutput.sessionTitle beside the context
 // (https://code.claude.com/docs/en/hooks, UserPromptSubmit decision control).
 func TestEmitClaudeUserPrompt_SessionTitle(t *testing.T) {
-	res := &HookResult{AdditionalContext: "ACTIVE: x", HookSpecificOutput: &HookSpecificOutput{SessionTitle: "feat-1 Title"}}
+	res := &HookResult{AdditionalContext: "ACTIVE: x", HookSpecificOutput: &HookSpecificOutput{SessionTitle: "Title"}}
 	out := decodeUserPrompt(t, res, time.Date(2026, 10, 4, 0, 0, 0, 0, time.UTC))
 	hso := out["hookSpecificOutput"].(map[string]any)
-	if hso["sessionTitle"] != "feat-1 Title" || !strings.HasSuffix(deliveredContext(t, out), "ACTIVE: x") {
+	if hso["sessionTitle"] != "Title" || !strings.HasSuffix(deliveredContext(t, out), "ACTIVE: x") {
 		t.Fatalf("hookSpecificOutput %v", hso)
 	}
 	if _, ok := out["sessionTitle"]; ok {
@@ -102,7 +102,7 @@ func TestEmitClaudeUserPrompt_SessionTitle(t *testing.T) {
 // reaches Codex.
 func TestEmitCodex_DropsSessionTitle(t *testing.T) {
 	var buf bytes.Buffer
-	res := &HookResult{AdditionalContext: "ACTIVE: x", HookSpecificOutput: &HookSpecificOutput{SessionTitle: "feat-1 Title"}}
+	res := &HookResult{AdditionalContext: "ACTIVE: x", HookSpecificOutput: &HookSpecificOutput{SessionTitle: "Title"}}
 	if err := emitCodexResponseForEvent(&buf, "UserPromptSubmit", res); err != nil {
 		t.Fatal(err)
 	}

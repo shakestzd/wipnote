@@ -25,7 +25,7 @@ func nextPromptTitle(t *testing.T, root, sid string) string {
 }
 
 // TestFeatureStart_RenamesSessionOnNextPrompt: a claim in a live session
-// renames it "<item-id> <title>" on the next prompt, once (plan-28b4a7f6
+// renames it after the item on the next prompt, once (plan-28b4a7f6
 // slice 15).
 func TestFeatureStart_RenamesSessionOnNextPrompt(t *testing.T) {
 	root, id := labelTestFeature(t, "Name sessions by work item")
@@ -36,7 +36,7 @@ func TestFeatureStart_RenamesSessionOnNextPrompt(t *testing.T) {
 	if err := wiSetStatusWithAgent("feature", id, "in-progress", sid, dbpkg.AgentRootSentinel); err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	if got, want := nextPromptTitle(t, root, sid), id+" Name sessions by work item"; got != want {
+	if got, want := nextPromptTitle(t, root, sid), "Name sessions by work item"; got != want {
 		t.Fatalf("sessionTitle = %q, want %q", got, want)
 	}
 	if got := nextPromptTitle(t, root, sid); got != "" {
@@ -71,11 +71,11 @@ func TestFeatureStart_DelegateWorkerKeepsSessionName(t *testing.T) {
 }
 
 // TestResolveSessionName_WorkItem: a fresh launch for a work item is named
-// <item-id>-<slug>; explicit --name, --resume and --continue keep theirs, and
+// after the item; explicit --name, --resume and --continue keep theirs, and
 // no item gives the old <project>-<timestamp> name.
 func TestResolveSessionName_WorkItem(t *testing.T) {
 	root, id := labelTestFeature(t, "Name sessions by work item")
-	want := id + "-name-sessions-by"
+	want := "Name sessions by work item"
 	if got := resolveSessionName("", "", false, root, id); got != want {
 		t.Fatalf("work item name = %q, want %q", got, want)
 	}
@@ -104,5 +104,18 @@ func TestDelegateSpawn_NameOptional(t *testing.T) {
 	_, err := execDelegate(t, "spawn", "--harness", "claude", "--work-item", "feat-0a1b2c3d")
 	if err == nil || !strings.Contains(err.Error(), "herdr") {
 		t.Fatalf("spawn without NAME: %v", err)
+	}
+}
+
+// TestYoloDefaultName_Feature: a yolo launch for a feature is named after the
+// feature; with nothing to work on it keeps a launch name the first prompt
+// replaces.
+func TestYoloDefaultName_Feature(t *testing.T) {
+	root, id := labelTestFeature(t, "Name sessions by work item")
+	if got := yoloDefaultName("", id, root); got != "Name sessions by work item" {
+		t.Fatalf("feature launch = %q", got)
+	}
+	if got := yoloDefaultName("", "", root); !defaultLaunchName.MatchString(got) {
+		t.Fatalf("item-less launch = %q, want a launch name", got)
 	}
 }

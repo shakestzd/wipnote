@@ -24,7 +24,11 @@ const (
 // title's whitespace collapsed, cut to LabelWidth runes (the last one an
 // ellipsis when cut). An empty title gives the id alone.
 func WorkLabel(id, title string) string {
-	return slug.WorkTitle(id, ": ", title, LabelWidth)
+	id = strings.TrimSpace(id)
+	if id == "" || strings.TrimSpace(title) == "" {
+		return id
+	}
+	return slug.Truncate(id+": "+slug.WorkTitle(id, title, 0), LabelWidth)
 }
 
 // LabelCallerPane sets the caller's pane label through c. Outside herdr,
