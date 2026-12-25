@@ -64,7 +64,7 @@ failure) and the run page. Then it closes and enriches the row and sweeps old ru
 
 | Flag | Meaning |
 |---|---|
-| `--label L` | Pane title. It is the only label the ledger keeps (q-label: explicit only). Without it the title is `<id>: <title>` of the run's work item (cut to 48 runes), or one derived from the prompt when there is none; that title goes only to the run folder's `label` file |
+| `--label L` | Pane title. It is the only label the ledger keeps (q-label: explicit only). Without it the title is `<title> · <id>` of the run's work item (cut to 48 runes), or one derived from the prompt when there is none; that title goes only to the run folder's `label` file |
 | `--work-item ID` | Work item for the row. Default: the caller's active claim |
 | `--no-pane` | Run headless even inside herdr |
 | `--container` | Run the tool in the project's own devcontainer (section 2.7) |
@@ -254,11 +254,14 @@ and `kept`. A worker spawned from a linked worktree likewise runs in it (WorkDir
 
 **Names by work item (slice 15).** Without NAME, spawn names the worker `<item-id>-<slug of the
 item title>`, cut to 32 characters on a word boundary (`core/slug.WorkerName`). That one name is
-the mailbox name, the ledger `name`, the Claude session name (`--name`) and the herdr agent name
-`list` sets. A given NAME is kept as is. `wipnote claude` names a fresh launch for a work item the
-same way; with no item it keeps `<project>-<timestamp>`, and `--name`, `--resume` and `--continue`
-keep their names. A root Claude session that later claims an item (`<kind> start`) is renamed
-`<item-id> <title>` (cut to 48) on its next prompt, once, through the UserPromptSubmit hook's
+the mailbox name, the ledger `name` and the herdr agent name
+`list` sets. A given NAME is kept as is. It is an address, not what a person reads: the Claude session
+name (`--name`) is `<parent> › <item title>`, with ` · NAME` after it when the caller chose NAME.
+`wipnote claude` names a fresh launch for a work item after the item's title. With no item it starts
+as `<project>-<timestamp>`, the first prompt renames it to that prompt's opening words, and the
+generated title replaces those. `--name`, `--resume` and `--continue` keep their names. A root
+Claude session that later claims an item (`<kind> start`) is renamed to the item's title (cut to
+48) on its next prompt, once, through the UserPromptSubmit hook's
 `hookSpecificOutput.sessionTitle` (code.claude.com/docs/en/hooks). The claim leaves a mark in
 `.wipnote/sessions/<sid>/`; the hook reads and removes it, and renames only while the session still
 holds that item. Subagents and delegate workers are never renamed by a claim.
