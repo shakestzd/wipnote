@@ -318,6 +318,8 @@ func TestGitItemIDGuard_JudgesTheRepoTheShellIsIn(t *testing.T) {
 		{repo, "pushd ../other && pushd / && pushd +1 && popd" + commit, true},
 		{repo, "pushd ../other; echo `popd; git commit -m ok`", true},
 		{other, "cd ../repo; cd ../other; cd ~-" + commit, true},
+
+		{worktree, "(cd ~/other && git add new.go) && git add ok.go" + commit, false},
 	}
 	for _, c := range cases {
 		if got := checkGitItemIDGuard(shellEvent(c.dir, c.cmd), owner); (got != "") != c.block {

@@ -216,8 +216,8 @@ func addedLines(dir string, args ...string) string {
 }
 
 // committedLines returns the lines the commit would add. A path given to the
-// commit is taken without staging it, and nothing else is. A `git add` earlier in the same line has
-// not run yet, so the files it names count too.
+// commit is taken without staging it, and nothing else is. A `git add` earlier in
+// the same line has not run yet, so the files it names in this repo count too.
 func committedLines(call shellCall, before []shellCall) string {
 	if call.dir == "" {
 		return ""
@@ -237,7 +237,7 @@ func committedLines(call shellCall, before []shellCall) string {
 		text += addedLines(call.dir, "diff", "--cached")
 	}
 	for _, add := range before {
-		if add.sub != "add" {
+		if add.sub != "add" || !sameWorktree(add.dir, call.dir) {
 			continue
 		}
 		added := expandHomes(add.operands)
@@ -254,6 +254,12 @@ func committedLines(call shellCall, before []shellCall) string {
 		}
 	}
 	return text
+}
+
+// sameWorktree reports whether two folders share a checkout, and so a stage.
+func sameWorktree(a, b string) bool {
+	top := func(dir string) string { return guardGit(dir, "rev-parse", "--show-toplevel") }
+	return a == b || top(a) == top(b)
 }
 
 func expandHomes(paths []string) []string {
