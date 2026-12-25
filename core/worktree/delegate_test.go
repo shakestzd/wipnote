@@ -140,3 +140,23 @@ func TestRemoveIfClean_KeepsCommitsOnDetachedHead(t *testing.T) {
 		t.Fatalf("worktree was removed: %v", err)
 	}
 }
+
+// Deleting a branch another worktree has checked out would leave that worktree
+// with no branch behind its HEAD.
+func TestRemoveIfClean_KeepsABranchCheckedOutElsewhere(t *testing.T) {
+	repo := newRepo(t)
+	p := filepath.Join(repo, ".claude", "worktrees", "w1")
+	sha, err := CreateOnNewBranch(repo, p, "delegate/w1", "HEAD", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, p, "switch", "-q", "-c", "other")
+	other := filepath.Join(repo, ".claude", "worktrees", "w2")
+	gitRun(t, repo, "worktree", "add", "-q", other, "delegate/w1")
+	if kept, why := RemoveIfClean(repo, p, "delegate/w1", sha); !kept || !strings.Contains(why, "checked out") {
+		t.Fatalf("kept=%v why=%q", kept, why)
+	}
+	if got := gitRun(t, other, "rev-parse", "HEAD"); strings.TrimSpace(got) != sha {
+		t.Fatalf("the other worktree lost its branch: %q", got)
+	}
+}

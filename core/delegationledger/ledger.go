@@ -2,6 +2,8 @@ package delegationledger
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 
 	"github.com/shakestzd/wipnote/core/htmlledger"
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // ledgerHeader and ledgerFooter bracket the row lines. They are byte-stable:
@@ -30,7 +33,10 @@ const ledgerFooter = `</tbody>
 
 // rowSelector: only rows of this table that carry a run id are records, so a
 // torn tail goquery renders as some other element is ignored.
-const rowSelector = `table[data-delegation-ledger] tbody tr[data-run-id]`
+const rowSelector = tableSelector + ` tbody tr[data-run-id]`
+
+// tableSelector is what makes a file this ledger.
+const tableSelector = `table[data-delegation-ledger]`
 
 var ledgerFormat = htmlledger.Format{
 	Name:        "delegationledger",
@@ -102,6 +108,41 @@ func ReadFile(path string) ([]Record, error) {
 	})
 	if err != nil {
 		return nil, err
+	}
+	sortRecords(records)
+	return records, nil
+}
+
+// ReadAllStrict is ReadAll for a caller that deletes on what it does not
+// find: a file that was cut off, a row that fails validation, or a link that
+// leads nowhere is an error.
+func (s *Store) ReadAllStrict() ([]Record, error) {
+	if there, err := paths.Present(s.path); err != nil || !there {
+		return nil, err
+	}
+	var records []Record
+	var bad []string
+	tables := 0
+	// The table, so a file without one is not an empty ledger, and every body
+	// row, so one that lost its run id is not passed over.
+	every := ledgerFormat
+	every.RowSelector = tableSelector + ", " + tableSelector + " tbody tr"
+	err := every.ReadCompleteRows(s.path, func(row *goquery.Selection) {
+		if goquery.NodeName(row) == "table" {
+			tables++
+		} else if r, ok := parseRow(row); ok {
+			records = append(records, r)
+		} else {
+			bad = append(bad, cmp.Or(htmlledger.Attr(row, "data-run-id"), "(no run id)"))
+		}
+	})
+	switch {
+	case err != nil:
+		return nil, err
+	case tables == 0:
+		return nil, fmt.Errorf("delegationledger: %s holds no ledger table", s.path)
+	case len(bad) > 0:
+		return nil, fmt.Errorf("delegationledger: %s: invalid rows: %s", s.path, strings.Join(bad, ", "))
 	}
 	sortRecords(records)
 	return records, nil

@@ -81,7 +81,7 @@ func TestClean_Matrix(t *testing.T) {
 	// Run from the "current" worktree: reuse the dirty-free ancestor? Use a separate one.
 	current, curBranch := addWT(t, repo, "aaaaaaa8")
 
-	dry, err := CleanWorktrees(repo, current, false)
+	dry, err := CleanWorktrees(repo, current, false, fixed(Guards{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestClean_Matrix(t *testing.T) {
 		}
 	}
 
-	if _, err := CleanWorktrees(repo, current, true); err != nil {
+	if _, err := CleanWorktrees(repo, current, true, fixed(Guards{})); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []string{ancestor, squash} {
@@ -159,7 +159,7 @@ func TestList_DetachedAndWorkItem(t *testing.T) {
 	path := filepath.Join(repo, ".claude", "worktrees", "det")
 	gitRun(t, repo, "worktree", "add", "-q", "--detach", path)
 	wt, _ := addWT(t, repo, "cccccccc")
-	entries, err := ListWorktrees(repo, repo)
+	entries, err := ListWorktrees(repo, repo, Guards{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestClean_KeepsDefaultBranchWorktree(t *testing.T) {
 	release := filepath.Join(repo, ".claude", "worktrees", "deploy-main")
 	gitRun(t, repo, "worktree", "add", "-q", release, "main")
 
-	entries, err := CleanWorktrees(repo, repo, true)
+	entries, err := CleanWorktrees(repo, repo, true, fixed(Guards{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestClean_KeepsBranchWithNoCommitsYet(t *testing.T) {
 	repo := newRepo(t)
 	fresh, _ := addWT(t, repo, "bbbbbbb1")
 
-	entries, err := CleanWorktrees(repo, repo, true)
+	entries, err := CleanWorktrees(repo, repo, true, fixed(Guards{}))
 	if err != nil {
 		t.Fatal(err)
 	}
