@@ -35,8 +35,15 @@ const (
 	// guards ask about (research happened, a screenshot was taken) are
 	// established early in a session and must not expire mid-session.
 	canonicalToolLogMaxBytes = 512 << 10
-	// canonicalToolLogTailBytes bounds a single read on the hot hook path.
-	canonicalToolLogTailBytes = 512 << 10
+	// guardOverrideLogReserve is room past the cap for GuardOverride records
+	// only: a long session fills its log, and an honoured kill switch must not
+	// go unrecorded there (bug-9ddaf8d7). Once the reserve is full too, the log
+	// already holds many of these records and takes no more.
+	guardOverrideLogReserve = 32 << 10
+	// canonicalToolLogTailBytes bounds a single read on the hot hook path. It
+	// covers the cap, the reserve and one record that crossed the end, so
+	// override records never push a session's early events out of the read.
+	canonicalToolLogTailBytes = canonicalToolLogMaxBytes + guardOverrideLogReserve + 8<<10
 	// canonicalToolFieldMax truncates each recorded string field.
 	canonicalToolFieldMax = 400
 )
@@ -85,7 +92,11 @@ func appendCanonicalToolEvent(projectDir, sessionID string, ev canonicalToolEven
 	if err != nil {
 		return
 	}
-	if info.Size() >= canonicalToolLogMaxBytes {
+	limit := int64(canonicalToolLogMaxBytes)
+	if ev.Tool == guardOverrideToolName {
+		limit += guardOverrideLogReserve
+	}
+	if info.Size() >= limit {
 		return
 	}
 	line, err := json.Marshal(ev)

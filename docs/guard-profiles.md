@@ -246,10 +246,12 @@ instead.
 Every tool call honoured under the switch is made visible:
 
 - a `wipnote: WARNING WIPNOTE_GUARDS_OFF=1 is set …` line on the hook's stderr,
-- a `[guard_override]` line in `.wipnote/debug.log`,
-- a `GuardOverride` check-point agent event (`tool_name = 'GuardOverride'`)
-  attributed to the session and its active work item, so "this work was done
-  with guards disabled" is part of the lineage.
+- a `[guard_override]` line in `.wipnote/debug.log`, when `WIPNOTE_DEBUG=1` is set,
+- a `GuardOverride` line in the session's tool log
+  (`.wipnote/sessions/<session>/tool-events.ndjson`) that names the tool and the
+  active work item, so "this work was done with guards disabled" is part of the
+  lineage. Overrides have room of their own past the log's size limit. When that
+  room is full as well, the log holds the earlier overrides and takes no more.
 
 Prefer the narrower, reviewable knobs where one exists (for example a
 `RESEARCH-WAIVER:` commit trailer) and unset the variable as soon as the
