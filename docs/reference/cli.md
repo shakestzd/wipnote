@@ -101,7 +101,7 @@ Commands for session management, analytics, and work item relationships.
 
 | Command | Usage | Description |
 |---------|-------|-------------|
-| `session list` | `wipnote session list` | List recorded sessions |
+| `session list` | `wipnote session list [--active] [--limit N] [--group track\|item\|family\|worker]` | List recorded sessions with their aliases. An open session with no event for 24 hours shows as `stale`, with the age of its newest event |
 | `session show` | `wipnote session show <id-or-alias>` | Display session details and tool calls |
 | `session alias set` | `wipnote session alias set <id-or-alias> <name>` | Name a session by hand and lock the name. The record lives in `.wipnote/session-aliases/`, which git ignores and only you can read |
 | `session alias show` | `wipnote session alias show <id-or-alias>` | Show a session's alias record |

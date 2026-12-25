@@ -80,7 +80,7 @@ func sessionArchiveCmd() *cobra.Command {
 	var dryRun bool
 
 	cmd := &cobra.Command{
-		Use:   "archive <session-id>",
+		Use:   "archive <id-or-alias>",
 		Short: "Archive a session's logs out of the hot path",
 		Long: `Move a session's events.ndjson into .wipnote/archive/<yyyy-mm>/<id>.tar.gz
 and its other files into .wipnote/session-files/<id>.tar.gz, then remove the
@@ -95,7 +95,7 @@ before the archive proceeds; otherwise the command reports an error so that no
 un-ingested data is lost.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return runSessionArchive(args[0], dryRun)
+			return withSessionID(args[0], func(id string) error { return runSessionArchive(id, dryRun) })
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false,
