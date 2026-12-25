@@ -171,40 +171,6 @@ func TestFailIfPendingDeferredArtifactCommits_PolicyNoneNeverBlocks(t *testing.T
 
 }
 
-func TestWarnIfRepoGitignoreIgnoresWipnote(t *testing.T) {
-	cases := []struct {
-		name      string
-		gitignore string // "" = no file
-		warn      bool
-	}{
-		{"no gitignore", "", false},
-		{"sessions only", "# ok\n.wipnote/sessions/\n*.log\n", false},
-		{"trailing slash", "node_modules/\n.wipnote/\n", true},
-		{"bare", ".wipnote\n", true},
-		{"anchored", "/.wipnote/\n", true},
-		{"star", ".wipnote/*\n!.wipnote/features/\n", true},
-		{"padded", "   .wipnote/   \n", true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			if tc.gitignore != "" {
-				if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte(tc.gitignore), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			var buf bytes.Buffer
-			got := warnIfRepoGitignoreIgnoresWipnote(&buf, root)
-			if got != tc.warn {
-				t.Fatalf("warned = %v, want %v (output %q)", got, tc.warn, buf.String())
-			}
-			if tc.warn && !strings.Contains(buf.String(), ".wipnote/sessions/") {
-				t.Fatalf("warning should suggest the sessions-only pattern, got %q", buf.String())
-			}
-		})
-	}
-}
-
 // TestCommitQueueFlush_PrintsIgnoredIntentPerLine drives the real flush
 // command against a repo that ignores .wipnote/ and asserts the intent is
 // dead-lettered on the first attempt and reported.
@@ -246,5 +212,178 @@ func TestCommitQueueFlush_PrintsIgnoredIntentPerLine(t *testing.T) {
 	// Sanity: git really does refuse the path, so the classification is honest.
 	if out, err := exec.Command("git", "-C", repoRoot, "add", "--", artifactRel).CombinedOutput(); err == nil {
 		t.Fatalf("expected git add to refuse the ignored path, got success:\n%s", out)
+	}
+}
+
+// redirectCommitOutbox points the commit outbox at a temp file for one test.
+func redirectCommitOutbox(t *testing.T) *commitqueue.Outbox {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "commit-outbox.ndjson")
+	orig := commitOutboxPath
+	commitOutboxPath = func(string) (string, error) { return path, nil }
+	t.Cleanup(func() { commitOutboxPath = orig })
+	return commitqueue.NewOutbox(path)
+}
+
+// completeIntent is the intent `complete` records for a feature artifact.
+func completeIntent(repoRoot, id string) commitqueue.Intent {
+	return commitqueue.Intent{
+		RepoRoot:   repoRoot,
+		RelPaths:   []string{filepath.Join(".wipnote", "features", id+".html")},
+		Message:    "wipnote: complete " + id,
+		WorkItemID: id,
+		Action:     "complete",
+	}
+}
+
+// flushAfterComplete runs the deferred complete path's drain and returns what
+// it printed.
+func flushAfterComplete(t *testing.T, repoRoot, id string) string {
+	t.Helper()
+	var out strings.Builder
+	flushOwnIntentsAfterComplete(filepath.Join(repoRoot, ".wipnote"), id, &out)
+	return out.String()
+}
+
+// TestFlushAfterComplete_IgnoredPathDoesNotSuggestFlush is the regression test
+// for bug-e59a0d57 (GH#172): `complete` moved the ignored intent to dead-letter
+// and then said "pending intent recorded; run: wipnote commit-queue flush", the
+// one command that cannot work and that had nothing left to flush.
+func TestFlushAfterComplete_IgnoredPathDoesNotSuggestFlush(t *testing.T) {
+	repoRoot, _ := setupIgnoredWipnoteRepo(t)
+	ob := redirectCommitOutbox(t)
+	if err := ob.Append(completeIntent(repoRoot, "feat-ignored")); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+
+	out := flushAfterComplete(t, repoRoot, "feat-ignored")
+
+	for _, wrong := range []string{"pending intent recorded", "run: wipnote commit-queue flush", "dead-letter clear"} {
+		if strings.Contains(out, wrong) {
+			t.Errorf("an ignored path must not be reported as %q:\n%s", wrong, out)
+		}
+	}
+	for _, want := range []string{".gitignore:1:.wipnote/", "wipnote commit-queue dead-letter retry feat-ignored"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output should name %q:\n%s", want, out)
+		}
+	}
+	if dl, _ := ob.DeadLettered(); len(dl) != 1 {
+		t.Fatalf("the intent must be kept in dead-letter, got %+v", dl)
+	}
+}
+
+// TestFlushAfterComplete_LastFailureNamesDeadLetter covers the same wrong
+// advice for an ordinary failure: once the intent has used its last attempt it
+// is no longer pending, so a flush would find nothing.
+func TestFlushAfterComplete_LastFailureNamesDeadLetter(t *testing.T) {
+	repoRoot := setupWorktreeGitRepo(t)
+	ob := redirectCommitOutbox(t)
+	in := completeIntent(repoRoot, "feat-missing") // no such file: git add fails
+	in.Attempts = commitqueue.MaxAttempts - 1
+	if err := ob.Append(in); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+
+	out := flushAfterComplete(t, repoRoot, "feat-missing")
+
+	if strings.Contains(out, "pending intent recorded") {
+		t.Errorf("a dead-lettered intent is not pending:\n%s", out)
+	}
+	if !strings.Contains(out, "wipnote commit-queue dead-letter retry feat-missing") {
+		t.Errorf("output should name the dead-letter remedy:\n%s", out)
+	}
+}
+
+// TestFlushAfterComplete_RetryableFailureStillSuggestsFlush keeps the flush
+// advice for the case it is right for: the intent is still queued.
+func TestFlushAfterComplete_RetryableFailureStillSuggestsFlush(t *testing.T) {
+	repoRoot := setupWorktreeGitRepo(t)
+	ob := redirectCommitOutbox(t)
+	if err := ob.Append(completeIntent(repoRoot, "feat-missing")); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+
+	out := flushAfterComplete(t, repoRoot, "feat-missing")
+
+	if !strings.Contains(out, "run: wipnote commit-queue flush") {
+		t.Errorf("a queued intent should still point at flush:\n%s", out)
+	}
+	if n, _ := ob.Depth(); n != 1 {
+		t.Fatalf("the intent must stay queued, depth = %d", n)
+	}
+}
+
+// TestFlushAfterComplete_AnotherFlushDeadLetteredFirst: a concurrent flush can
+// take the intent before the inline drain, which then finds an empty queue. The
+// artifact is still uncommitted, so complete must still name the retry.
+func TestFlushAfterComplete_AnotherFlushDeadLetteredFirst(t *testing.T) {
+	repoRoot, _ := setupIgnoredWipnoteRepo(t)
+	ob := redirectCommitOutbox(t)
+	if err := ob.Append(completeIntent(repoRoot, "feat-ignored")); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if _, err := ob.Flush(outboxCommitter, commitqueue.MaxAttempts); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+
+	if out := flushAfterComplete(t, repoRoot, "feat-ignored"); !strings.Contains(out, "dead-letter retry feat-ignored") {
+		t.Errorf("output should name the retry:\n%s", out)
+	}
+}
+
+// TestFlushAfterComplete_OldDeadLetterOfCommittedArtifact: an old dead-letter
+// entry is no fault once the artifact is committed, so nothing is printed.
+func TestFlushAfterComplete_OldDeadLetterOfCommittedArtifact(t *testing.T) {
+	repoRoot, artifactRel := setupIgnoredWipnoteRepo(t)
+	ob := redirectCommitOutbox(t)
+	if err := ob.Append(completeIntent(repoRoot, "feat-ignored")); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if _, err := ob.Flush(outboxCommitter, commitqueue.MaxAttempts); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	if out, err := exec.Command("git", "-C", repoRoot, "add", "-f", "--", artifactRel).CombinedOutput(); err != nil {
+		t.Fatalf("git add -f: %v\n%s", err, out)
+	}
+	gitMustCommitInitial(t, repoRoot)
+
+	if out := flushAfterComplete(t, repoRoot, "feat-ignored"); out != "" {
+		t.Errorf("a committed artifact needs no advice:\n%s", out)
+	}
+}
+
+// TestRetryAfterIgnoredStartCommitsCompletion follows the printed advice after
+// both the start and the complete intent were dead-lettered. The one commit git
+// gets must carry the latest transition.
+func TestRetryAfterIgnoredStartCommitsCompletion(t *testing.T) {
+	repoRoot, artifactRel := setupIgnoredWipnoteRepo(t)
+	ob := redirectCommitOutbox(t)
+	start := completeIntent(repoRoot, "feat-ignored")
+	start.Message, start.Action = "wipnote: start feat-ignored", "start"
+	for _, in := range []commitqueue.Intent{start, completeIntent(repoRoot, "feat-ignored")} {
+		if err := ob.Append(in); err != nil {
+			t.Fatalf("Append: %v", err)
+		}
+		if _, err := ob.Flush(outboxCommitter, commitqueue.MaxAttempts); err != nil {
+			t.Fatalf("Flush: %v", err)
+		}
+	}
+
+	if err := os.Remove(filepath.Join(repoRoot, ".gitignore")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ob.RetryDeadLetter("feat-ignored"); err != nil {
+		t.Fatalf("RetryDeadLetter: %v", err)
+	}
+	if _, err := ob.Flush(outboxCommitter, commitqueue.MaxAttempts); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	out, err := exec.Command("git", "-C", repoRoot, "log", "--format=%s", "--", artifactRel).Output()
+	if err != nil {
+		t.Fatalf("git log: %v", err)
+	}
+	if got := strings.TrimSpace(string(out)); got != "wipnote: complete feat-ignored" {
+		t.Errorf("artifact history = %q, want only the completion", got)
 	}
 }

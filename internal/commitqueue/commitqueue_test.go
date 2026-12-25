@@ -560,7 +560,7 @@ func TestRetryDeadLetterReEnqueuesAndResets(t *testing.T) {
 		t.Fatalf("expected 1 dead-lettered intent before retry, got %d", dlDepth)
 	}
 
-	n, err := o.RetryDeadLetter("poison")
+	n, _, err := o.RetryDeadLetter("poison")
 	if err != nil {
 		t.Fatalf("RetryDeadLetter: %v", err)
 	}
@@ -609,7 +609,7 @@ func TestRetryDeadLetterAllWhenIDEmpty(t *testing.T) {
 		t.Fatalf("expected 2 dead-lettered intents, got %d", dlDepth)
 	}
 
-	n, err := o.RetryDeadLetter("")
+	n, _, err := o.RetryDeadLetter("")
 	if err != nil {
 		t.Fatalf("RetryDeadLetter(\"\"): %v", err)
 	}
@@ -632,7 +632,7 @@ func TestRetryDeadLetterNoMatchIsNoOp(t *testing.T) {
 	_ = o.Append(sampleIntent("a"))
 	_, _ = o.Flush(func(Intent) error { return fmt.Errorf("boom") }, 1)
 
-	n, err := o.RetryDeadLetter("does-not-exist")
+	n, _, err := o.RetryDeadLetter("does-not-exist")
 	if err != nil {
 		t.Fatalf("RetryDeadLetter: %v", err)
 	}

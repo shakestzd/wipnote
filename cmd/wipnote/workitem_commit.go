@@ -469,12 +469,12 @@ func shellQuote(path string) string {
 // auto-committing only the rendered HTML would leave the authoritative YAML
 // out of sync (roborev #1662). Future work-item types must opt in explicitly.
 func shouldAutocommitWorkitemArtifact(typeName string) bool {
-	switch typeName {
-	case "feature", "bug", "spike":
-		return true
-	default:
-		return false
+	for _, f := range storeFolders {
+		if f.queued && f.itemType == typeName {
+			return true
+		}
 	}
+	return false
 }
 
 // actionFromStatus maps a wipnote work-item status value to the verb used in

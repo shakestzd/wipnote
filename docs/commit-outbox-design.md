@@ -83,8 +83,13 @@ Each intent carries an `attempts` counter. On commit failure the counter is
 incremented and the intent stays queued. Once `attempts` reaches `max-attempts`
 (default 5) the intent is moved to the dead-letter NDJSON sibling and dropped
 from pending. The drain continues with the next intent in the SAME pass, so one
-poison commit can never freeze the ordered queue. `commit-queue flush` and
-`commit-queue status` both surface the dead-letter depth.
+poison commit can never freeze the ordered queue. An intent whose path git
+ignores is the exception: its first attempt moves it to dead-letter, because a
+retry cannot help. `commit-queue flush` and `commit-queue status` both surface
+the dead-letter depth.
+
+`commit-queue dead-letter retry` queues only the newest intent for each file. An
+older one would commit the latest content under a stale message.
 
 ## `.gitignore` and `.wipnote/` — what may be ignored, what must be committed
 
@@ -105,11 +110,14 @@ Caveat: a trailing-slash `.wipnote/` rule stops git descending, so any `!`
 negation beneath it is silently ignored; only `.wipnote/*` lets a
 `!.wipnote/features/` negation apply.
 
-When wipnote detects an ignored artifact path it says so: `wipnote init` warns
-about an over-broad repo-level rule, the enqueue prints the matching rule, a
-flush reports the intent as `ignored` (it is neither retried nor
-dead-lettered — retrying cannot help), and `check --gate` prints the gitignore
-explanation instead of suggesting a flush.
+When wipnote detects an ignored artifact path it says so. `wipnote init
+--in-repo` and `wipnote launcher doctor` ask git about each work-item folder in
+the table's first row, and name every ignored folder with its rule. Under
+`WIPNOTE_ARTIFACT_COMMIT_POLICY=none` both check only `plans/`, because plan
+commands still commit. The enqueue prints the matching rule. A flush reports the intent as `ignored` and moves it to
+dead-letter. `complete` does the same and names the way back: fix the rule, run
+`wipnote commit-queue dead-letter retry <id>`, then flush.
+An ignored intent never blocks `check --gate`.
 
 ## CLI
 

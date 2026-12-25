@@ -35,7 +35,8 @@ func commitQueueDeadLetterCmd() *cobra.Command {
 		Aliases: []string{"deadletter", "dlq"},
 		Short:   "Inspect and remediate dead-lettered commit intents",
 		Long: `Intents that fail to commit MaxAttempts times in a row move from the
-pending outbox to the dead-letter log instead of retrying forever. This group
+pending outbox to the dead-letter log instead of retrying forever. An intent
+whose path git ignores moves there on its first attempt. This group
 answers "why is dead-letter-depth non-zero" and provides a remediation path:
 
   wipnote commit-queue dead-letter list             Inspect what's stuck and why
@@ -115,15 +116,18 @@ func commitQueueDeadLetterRetryCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			n, err := ob.RetryDeadLetter(id)
+			requeued, superseded, err := ob.RetryDeadLetter(id)
 			if err != nil {
 				return err
 			}
-			if n == 0 {
+			if requeued+superseded == 0 {
 				fmt.Fprintln(cmd.OutOrStdout(), "commit-queue dead-letter retry: no matching dead-lettered intent")
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "commit-queue dead-letter retry: re-enqueued %d intent(s)\n", n)
+			fmt.Fprintf(cmd.OutOrStdout(), "commit-queue dead-letter retry: re-enqueued %d intent(s)\n", requeued)
+			if superseded > 0 {
+				fmt.Fprintf(cmd.OutOrStdout(), "  dropped %d older intent(s): a newer one commits the same file\n", superseded)
+			}
 			return nil
 		},
 	}

@@ -210,6 +210,7 @@ wipnote launcher doctor
 | Check | Description |
 |-------|-------------|
 | Git state | Dirty main branch, ahead/behind origin |
+| In-repo store | Work-item folders under `.wipnote/` whose new files git ignores, with the rule (only `plans/` when `WIPNOTE_ARTIFACT_COMMIT_POLICY=none`, because plan commands still commit) |
 | Managed worktrees | Stale entries whose directory has been removed |
 | Session family | Legacy sessions (no family-id), canonical-root mismatch |
 | Rollout gate | Whether `WIPNOTE_ENFORCE_ISOLATION` is active |
