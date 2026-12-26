@@ -6,7 +6,8 @@
 //
 // archive: move a single session's events.ndjson into a compressed archive in
 //
-//	.wipnote/archive/<yyyy-mm>/, leaving it restorable via session restore.
+//	.wipnote/archive/<yyyy-mm>/ and its other files into .wipnote/session-files/,
+//	leaving both restorable via session restore.
 package main
 
 import (
@@ -79,11 +80,14 @@ func sessionArchiveCmd() *cobra.Command {
 	var dryRun bool
 
 	cmd := &cobra.Command{
-		Use:   "archive <session-id>",
+		Use:   "archive <id-or-alias>",
 		Short: "Archive a session's logs out of the hot path",
 		Long: `Move a session's events.ndjson into .wipnote/archive/<yyyy-mm>/<id>.tar.gz
-and remove the live session directory. The session remains restorable via
-'wipnote session restore <id>'.
+and its other files into .wipnote/session-files/<id>.tar.gz, then remove the
+live session directory. 'wipnote session restore <id>' brings both back.
+
+The other files can quote prompts and tool calls, so git ignores their folder
+and only you can read it.
 
 The active session is always excluded — attempting to archive it is an error.
 The indexer must have fully consumed events.ndjson (.index-offset == file size)
@@ -91,7 +95,7 @@ before the archive proceeds; otherwise the command reports an error so that no
 un-ingested data is lost.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			return runSessionArchive(args[0], dryRun)
+			return withSessionID(args[0], func(id string) error { return runSessionArchive(id, dryRun) })
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false,

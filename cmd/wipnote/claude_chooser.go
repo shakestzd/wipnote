@@ -16,6 +16,7 @@ import (
 	"github.com/shakestzd/wipnote/cmd/wipnote/launchtui"
 	"github.com/shakestzd/wipnote/core/agent"
 	dbpkg "github.com/shakestzd/wipnote/core/db"
+	"github.com/shakestzd/wipnote/core/sessionalias"
 	"github.com/shakestzd/wipnote/internal/launcher"
 )
 
@@ -111,6 +112,8 @@ func listGroupedResumableSessionsForRoot(projectRoot, canonicalRoot, harness str
 		return dbpkg.HarnessGroupedResumableSessions{}, err
 	}
 	defer db.Close()
+	// Aliases only decorate the rows, so an unreadable store leaves them out.
+	chooserAliases, _ = sessionalias.NewStore(wipnoteDir).All()
 	threshold := dbpkg.LivenessStalenessThreshold(root)
 	grouped, err := dbpkg.ListHarnessGroupedResumableSessions(db, threshold, harness)
 	if err != nil {
@@ -700,6 +703,17 @@ func currentSessionActionLabel(grouped dbpkg.HarnessGroupedResumableSessions) st
 	return "Resume this session"
 }
 
+// chooserAliases holds the alias records the picker rows are labelled from.
+var chooserAliases map[string]sessionalias.Record
+
+// aliasLabel is a session's alias with its short ID, or "" when it has none.
+func aliasLabel(sessionID string) string {
+	if a := chooserAliases[sessionID].Alias; a != "" {
+		return a + " (" + shortSessionID(sessionID) + ")"
+	}
+	return ""
+}
+
 // describeCurrentSession renders the body of the current-session slot: what the
 // session was about (its prompt in quotes, else its short id), the worktree it
 // ran in when that is not the project root, and when it was last active. It
@@ -707,7 +721,11 @@ func currentSessionActionLabel(grouped dbpkg.HarnessGroupedResumableSessions) st
 // active_work_items are mutable, and a stale attribution row should not make
 // the session look like a different bug or feature.
 func describeCurrentSession(row dbpkg.ResumableSession) string {
-	about := shortSessionID(row.LastSessionID)
+	alias := aliasLabel(row.LastSessionID)
+	about := ""
+	if alias == "" {
+		about = shortSessionID(row.LastSessionID)
+	}
 	if prompt := truncateTitle(row.PromptLabel, maxChooserPromptLen); prompt != "" {
 		about = `"` + prompt + `"`
 	}
@@ -715,7 +733,7 @@ func describeCurrentSession(row dbpkg.ResumableSession) string {
 	if wt := strings.TrimSpace(row.ExecWorktreePath); wt != "" {
 		worktree = "in " + filepath.Base(wt)
 	}
-	return joinChooserSegments(about, worktree, activityLabel(row))
+	return joinChooserSegments(alias, about, worktree, activityLabel(row))
 }
 
 // describeResumableSession renders a work-item row: the id, then its title (or
@@ -730,7 +748,7 @@ func describeResumableSession(row dbpkg.ResumableSession, sameHarness bool) stri
 	if !sameHarness {
 		from = "from " + formatHarnessName(row.Harness)
 	}
-	return row.WorkItemID + "  " + joinChooserSegments(about, from, activityLabel(row))
+	return row.WorkItemID + "  " + joinChooserSegments(about, aliasLabel(row.LastSessionID), from, activityLabel(row))
 }
 
 // activityLabel is a row's relative last-activity time, marked "live" when the

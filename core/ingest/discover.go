@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,6 +19,9 @@ type SessionFile struct {
 	Size         int64
 }
 
+// ErrNoClaudeProjects means Claude Code has never run for this user.
+var ErrNoClaudeProjects = errors.New("claude projects directory not found")
+
 // DiscoverSessions scans ~/.claude/projects/ for JSONL session files.
 // If projectFilter is non-empty, only files under matching project dirs are returned.
 func DiscoverSessions(projectFilter string) ([]SessionFile, error) {
@@ -28,7 +32,7 @@ func DiscoverSessions(projectFilter string) ([]SessionFile, error) {
 
 	projectsDir := filepath.Join(home, ".claude", "projects")
 	if _, err := os.Stat(projectsDir); os.IsNotExist(err) {
-		return nil, fmt.Errorf("claude projects directory not found at %s\nClaude Code must be installed and have been run at least once. Install from https://claude.ai/code", projectsDir)
+		return nil, fmt.Errorf("%w at %s\nClaude Code must be installed and have been run at least once. Install from https://claude.ai/code", ErrNoClaudeProjects, projectsDir)
 	}
 
 	var files []SessionFile

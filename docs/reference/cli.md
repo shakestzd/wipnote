@@ -101,11 +101,12 @@ Commands for session management, analytics, and work item relationships.
 
 | Command | Usage | Description |
 |---------|-------|-------------|
-| `session list` | `wipnote session list` | List recorded sessions |
-| `session show` | `wipnote session show <id>` | Display session details and tool calls |
-| `session alias set` | `wipnote session alias set <session-id> <name>` | Name a session by hand and lock the name. The record lives in `.wipnote/session-aliases/`, which git ignores and only you can read |
-| `session alias show` | `wipnote session alias show <session-id>` | Show a session's alias record |
-| `session alias unlock` | `wipnote session alias unlock <session-id>` | Let automatic naming change the alias again |
+| `session list` | `wipnote session list [--active] [--limit N] [--group track\|item\|family\|worker]` | List recorded sessions with their aliases. An open session with no event for 24 hours shows as `stale`, with the age of its newest event |
+| `session show` | `wipnote session show <id-or-alias>` | Display session details and tool calls |
+| `session alias set` | `wipnote session alias set <id-or-alias> <name>` | Name a session by hand and lock the name. The record lives in `.wipnote/session-aliases/`, which git ignores and only you can read |
+| `session alias show` | `wipnote session alias show <id-or-alias>` | Show a session's alias record |
+| `session alias unlock` | `wipnote session alias unlock <id-or-alias>` | Let automatic naming change the alias again |
+| `session organize` | `wipnote session organize [--apply] [--all]` | Propose an alias for every session. `--apply` writes them, and `--all` also lists unchanged and locked sessions. A transcript it cannot read is listed as `unread`, and the command exits with an error |
 | `analytics summary` | `wipnote analytics summary` | Work analytics overview |
 | `analytics velocity` | `wipnote analytics velocity` | Development velocity insights |
 | `link add` | `wipnote link add <from-id> <to-id> --type <type>` | Create a typed edge between work items |

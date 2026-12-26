@@ -126,12 +126,12 @@ func TestSessionListColumnsShowCallsAndLastCall(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			printSessionListHeader(&buf)
-			printSessionRow(&buf, s, tc.act, now)
-			out := buf.String()
-			lines := strings.Split(strings.TrimSpace(out), "\n")
+			list := &sessionList{aliasWidth: len("ALIAS"), now: now}
+			list.printHeader(&buf)
+			list.printRow(&buf, s, tc.act)
+			lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 			if len(lines) != 3 {
-				t.Fatalf("want header, rule, row; got:\n%s", out)
+				t.Fatalf("want header, rule, row; got:\n%s", buf.String())
 			}
 			for _, h := range []string{"SESSION", "AGENT", "STATUS", "STARTED", "DURATION", "CALLS", "LAST CALL"} {
 				if !strings.Contains(lines[0], h) {
@@ -139,12 +139,12 @@ func TestSessionListColumnsShowCallsAndLastCall(t *testing.T) {
 				}
 			}
 			fields := strings.Fields(lines[2])
-			// SESSION AGENT STATUS DATE TIME DURATION CALLS LAST-CALL...
-			if len(fields) < 7 {
+			// SESSION ALIAS AGENT STATUS DATE TIME DURATION CALLS LAST-CALL...
+			if len(fields) < 8 {
 				t.Fatalf("row has too few columns: %q", lines[2])
 			}
-			calls := fields[6]
-			last := strings.Join(fields[7:], " ")
+			calls := fields[7]
+			last := strings.Join(fields[8:], " ")
 			if calls != tc.wantCols[0] || last != tc.wantCols[1] {
 				t.Errorf("row columns: calls=%q last=%q want %v\nrow: %s", calls, last, tc.wantCols, lines[2])
 			}

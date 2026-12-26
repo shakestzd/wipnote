@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,14 +50,14 @@ func TestSessionShowListUseCanonicalLedger(t *testing.T) {
 		{
 			name: "runSessionList from ledger",
 			runFunc: func() error {
-				return runSessionList(false, 10)
+				return runSessionList(io.Discard, false, 10, "")
 			},
 			wantErrorMsg: "",
 		},
 		{
 			name: "runSessionList active-only from ledger",
 			runFunc: func() error {
-				return runSessionList(true, 5)
+				return runSessionList(io.Discard, true, 5, "")
 			},
 			wantErrorMsg: "",
 		},
