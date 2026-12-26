@@ -264,7 +264,7 @@ func guardRepo(t *testing.T) string {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	writeGuardFile(t, filepath.Join(root, ".git", "info", "exclude"), ".wipnote/\nwt/\n")
+	writeGuardFile(t, filepath.Join(root, ".git", "info", "exclude"), ".wipnote/\nwt/\nnotes.log\n")
 	// An item folder makes .wipnote/ a store; an empty one is a stray folder.
 	if err := os.MkdirAll(filepath.Join(root, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatal(err)
@@ -316,6 +316,19 @@ func TestWorktreeListCmd_WarnsOnBadItemFile(t *testing.T) {
 	}
 	if !strings.Contains(warn, "Warning:") || !strings.Contains(warn, "feat-aaaaaaa1.html") {
 		t.Errorf("warning = %q", warn)
+	}
+}
+
+func TestWorktreeCleanCmd_ArchivesIgnoredFilesInStore(t *testing.T) {
+	root := guardRepo(t)
+	writeGuardFile(t, filepath.Join(root, "wt", "notes.log"), "keep me")
+	out, _, err := runWorktreeCmd(worktreeCleanCmd(), "--yes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, _ := filepath.Glob(filepath.Join(root, ".wipnote", "archive", "worktrees", "wt-*.tar.gz"))
+	if len(found) != 1 || !strings.Contains(out, filepath.Base(found[0])) {
+		t.Errorf("archives = %v, output:\n%s", found, out)
 	}
 }
 

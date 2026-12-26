@@ -229,3 +229,32 @@ func TestClean_KeepsABranchThatMovedAfterTheLastCheck(t *testing.T) {
 	}
 	gitRun(t, repo, "cat-file", "-e", "refs/heads/"+branch+":late.txt")
 }
+
+func TestClean_KeepsBranchWithUnpushedCommits(t *testing.T) {
+	noGH(t)
+	repo := newRepo(t)
+	local, localBranch := addWT(t, repo, "fffffff1")
+	pushed, pushedBranch := addWT(t, repo, "fffffff2")
+	commitFile(t, local, "l.txt")
+	squashInto(t, repo, localBranch)
+	commitFile(t, pushed, "p.txt")
+	squashInto(t, repo, pushedBranch)
+	remote := t.TempDir()
+	gitRun(t, remote, "init", "-q", "--bare")
+	gitRun(t, repo, "remote", "add", "backup", remote)
+	gitRun(t, repo, "push", "-q", "backup", pushedBranch)
+	// Both changes are squashed into main, so both count as merged.
+	entries, err := CleanWorktrees(repo, repo, true, fixed(Guards{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{local, pushed} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("worktree %s still present: %+v", p, find(t, entries, p))
+		}
+	}
+	gitRun(t, repo, "rev-parse", "--verify", "refs/heads/"+localBranch)
+	if got := gitRun(t, repo, "branch", "--list", pushedBranch); got != "" {
+		t.Errorf("pushed branch kept: %q", got)
+	}
+}

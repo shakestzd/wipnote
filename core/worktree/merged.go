@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Merged states reported for a worktree's branch.
@@ -38,14 +40,18 @@ type Entry struct {
 	hidden     bool   // Tracked only because of edits git status leaves out
 	Reason     string `json:"reason"`
 	Action     string `json:"action,omitempty"`
+	Archive    string `json:"archive,omitempty"` // where its ignored files went
 	// RemovableUnknown is set when the guards could not be read, so
 	// Removable and Reason say nothing.
 	RemovableUnknown bool `json:"removable_unknown,omitempty"`
 }
 
-// ghMergedPR reports a merged PR for branch whose head equals tip. A var so
-// tests can stand in for the network.
-var ghMergedPR = defaultGhMergedPR
+// prLookup reports a merged PR for branch whose head equals tip. An error
+// means the question could not be asked, not that there is no such PR.
+type prLookup func(repoRoot, branch, tip string) (int, bool, error)
+
+// ghMergedPR is the lookup in use. A var so tests can stand in for the network.
+var ghMergedPR prLookup = defaultGhMergedPR
 
 var workItemRe = regexp.MustCompile(`\b(?:feat|bug|spk|trk)-[0-9a-f]{8}\b`)
 
@@ -67,18 +73,25 @@ func DefaultRef(repoRoot string) string {
 // matches: ancestry, a merge-tree equal to the default tree (squash), then a
 // merged GitHub PR whose head equals tip.
 func MergedState(repoRoot, defaultRef, branch, tip string) string {
+	state, _ := mergedState(repoRoot, defaultRef, branch, tip)
+	return state
+}
+
+// mergedState is MergedState with the reason the PR lookup could not be made.
+func mergedState(repoRoot, defaultRef, branch, tip string) (string, error) {
 	if defaultRef != "" {
 		if _, err := git(repoRoot, "merge-base", "--is-ancestor", tip, defaultRef); err == nil {
-			return MergedAncestor
+			return MergedAncestor, nil
 		}
 		if squashMerged(repoRoot, defaultRef, tip) {
-			return MergedSquash
+			return MergedSquash, nil
 		}
 	}
-	if n, ok := ghMergedPR(repoRoot, branch, tip); ok {
-		return fmt.Sprintf("merged (PR #%d)", n)
+	n, ok, err := ghMergedPR(repoRoot, branch, tip)
+	if ok {
+		return fmt.Sprintf("merged (PR #%d)", n), nil
 	}
-	return MergedNot
+	return MergedNot, err
 }
 
 func squashMerged(repoRoot, defaultRef, tip string) bool {
@@ -91,34 +104,46 @@ func squashMerged(repoRoot, defaultRef, tip string) bool {
 	return err == nil && tree != "" && tree == want
 }
 
-func defaultGhMergedPR(repoRoot, branch, tip string) (int, bool) {
-	if _, err := exec.LookPath("gh"); err != nil {
-		return 0, false
+// ghTimeout bounds one GitHub lookup.
+const ghTimeout = 30 * time.Second
+
+func defaultGhMergedPR(repoRoot, branch, tip string) (int, bool, error) {
+	if !githubRemote(repoRoot) {
+		return 0, false, nil // no GitHub remote, so no pull request
 	}
-	if url, err := git(repoRoot, "remote", "get-url", "origin"); err != nil || !strings.Contains(url, "github.com") {
-		return 0, false
+	if _, err := exec.LookPath("gh"); err != nil {
+		return 0, false, err
 	}
 	// Run in the repo so gh resolves its GitHub remote, not the caller's cwd.
-	cmd := exec.Command("gh", "pr", "list", "--head", branch, "--state", "merged",
+	// A stalled lookup fails, and a failed lookup keeps the branch.
+	ctx, cancel := context.WithTimeout(context.Background(), ghTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "gh", "pr", "list", "--head", branch, "--state", "merged",
 		"--json", "number,headRefOid")
 	cmd.Dir = repoRoot
 	out, err := cmd.Output()
 	if err != nil {
-		return 0, false
+		return 0, false, fmt.Errorf("gh pr list: %w", err)
 	}
 	var prs []struct {
 		Number     int    `json:"number"`
 		HeadRefOid string `json:"headRefOid"`
 	}
-	if json.Unmarshal(out, &prs) != nil {
-		return 0, false
+	if err := json.Unmarshal(out, &prs); err != nil {
+		return 0, false, fmt.Errorf("gh pr list: %w", err)
 	}
 	for _, pr := range prs {
 		if pr.HeadRefOid == tip {
-			return pr.Number, true
+			return pr.Number, true, nil
 		}
 	}
-	return 0, false
+	return 0, false, nil
+}
+
+// githubRemote reports whether origin is on GitHub, so it can have pull requests.
+func githubRemote(repoRoot string) bool {
+	url, err := git(repoRoot, "remote", "get-url", "origin")
+	return err == nil && strings.Contains(url, "github.com")
 }
 
 // ListWorktrees returns every worktree of the repo; cwd marks the current one.
@@ -133,6 +158,7 @@ func ListWorktrees(repoRoot, cwd string, guards Guards) ([]Entry, error) {
 	if top, err := git(cwd, "rev-parse", "--show-toplevel"); err == nil {
 		current = realPath(top)
 	}
+	linked := linkedPaths(entries)
 	for i := range entries {
 		e := &entries[i]
 		e.Main = i == 0
@@ -141,15 +167,21 @@ func ListWorktrees(repoRoot, cwd string, guards Guards) ([]Entry, error) {
 		e.WorkItem = guards.workItem(e)
 		e.held = guards.held(e)
 		inspectEntry(repoRoot, defaultRef, e)
+		if e.Removable {
+			if why := ignoredReason(e.Path, guards.StoreDir, linked); why != "" {
+				e.Removable, e.Reason = false, why
+			}
+		}
 	}
 	return entries, nil
 }
 
 func inspectEntry(repoRoot, defaultRef string, e *Entry) {
+	var prErr error
 	if e.Branch == "" {
 		e.Merged = MergedNoBranch
 	} else {
-		e.Merged = MergedState(repoRoot, defaultRef, e.Branch, e.Head)
+		e.Merged, prErr = mergedState(repoRoot, defaultRef, e.Branch, e.Head)
 		e.keep = protectReason(repoRoot, defaultRef, e)
 	}
 	if _, err := os.Stat(e.Path); err != nil {
@@ -164,6 +196,9 @@ func inspectEntry(repoRoot, defaultRef string, e *Entry) {
 	e.Tracked, e.Untracked, e.hidden = work.Tracked, work.Untracked, work.Hidden
 	e.Reason = keepReason(e)
 	e.Removable = e.Reason == ""
+	if prErr != nil && e.Reason == MergedNot {
+		e.Reason += " (" + prFailed(prErr) + ")"
+	}
 	if e.Removable {
 		e.Reason = "clean, " + e.Merged
 	}
@@ -218,7 +253,8 @@ func protectReason(repoRoot, defaultRef string, e *Entry) string {
 }
 
 // CleanWorktrees lists worktrees and, when apply is set, removes each
-// removable one and its local branch, then prunes. Never forces, never
+// removable one, then prunes. A branch is deleted only when its commits are
+// merged by ancestry, pushed, or the head of a merged PR. Never forces, never
 // touches remotes. load reads the guards: once for the list, and again before
 // each removal, so work that starts meanwhile is kept.
 func CleanWorktrees(repoRoot, cwd string, apply bool, load func() (Guards, error)) ([]Entry, error) {
@@ -233,32 +269,24 @@ func CleanWorktrees(repoRoot, cwd string, apply bool, load func() (Guards, error
 	if !apply {
 		return entries, nil
 	}
+	r := remover{repoRoot: repoRoot, defaultRef: DefaultRef(repoRoot), store: guards.StoreDir,
+		linked: linkedPaths(entries), load: load}
 	for i := range entries {
 		if entries[i].Removable {
-			removeEntry(repoRoot, &entries[i], load)
+			r.remove(&entries[i])
 		}
 	}
 	_, _ = git(repoRoot, "worktree", "prune")
 	return entries, nil
 }
 
-// beforeRemoval is a test seam: it runs after the last check.
-var beforeRemoval = func() {}
-
-func removeEntry(repoRoot string, e *Entry, load func() (Guards, error)) {
-	if why := recheck(e, load); why != "" {
-		e.Removable, e.Reason = false, why
-		return
+// linkedPaths is every worktree but the main checkout, which git lists first.
+func linkedPaths(entries []Entry) []string {
+	var linked []string
+	for _, e := range entries[min(1, len(entries)):] {
+		linked = append(linked, e.Path)
 	}
-	beforeRemoval()
-	if err := RemoveManagedWorktree(repoRoot, e.Path); err != nil {
-		e.Removable, e.Reason, e.Action = false, "remove failed: "+firstLine(err.Error()), "kept"
-		return
-	}
-	e.Action = "removed"
-	if why := deleteBranch(repoRoot, e.Branch, e.Head); why != "" {
-		e.Action = "removed (branch kept: " + why + ")"
-	}
+	return linked
 }
 
 func parseWorktreeList(out string) []Entry {

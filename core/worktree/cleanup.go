@@ -184,6 +184,12 @@ func SnapshotPreservedWorktree(repoRoot, worktreePath, workItemID string, state 
 // RemoveManagedWorktree removes a worktree without force. Git refuses one with
 // changes it can see, and this refuses one with edits git leaves out.
 func RemoveManagedWorktree(repoRoot, worktreePath string) error {
+	return removeManaged(repoRoot, worktreePath, func() error { return nil })
+}
+
+// removeManaged is RemoveManagedWorktree with a check of the caller's own. It
+// runs as the last step before git removes the worktree, and its error stops that.
+func removeManaged(repoRoot, worktreePath string, lastCheck func() error) error {
 	if repoRoot == "" || worktreePath == "" {
 		return fmt.Errorf("remove managed worktree: repoRoot and worktreePath are required")
 	}
@@ -197,6 +203,9 @@ func RemoveManagedWorktree(repoRoot, worktreePath string) error {
 			return fmt.Errorf("remove managed worktree %s: git status hides edits to %s (assume-unchanged or skip-worktree)",
 				worktreePath, strings.Join(hidden, ", "))
 		}
+	}
+	if err := lastCheck(); err != nil {
+		return err
 	}
 	cmd := exec.Command("git", "-C", repoRoot, "worktree", "remove", worktreePath)
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -40,6 +40,7 @@ func worktreeGuards(wipnoteDir string) (worktree.Guards, error) {
 		return worktree.Guards{}, err
 	}
 	return worktree.Guards{
+		StoreDir:    wipnoteDir,
 		ItemStatus:  func(id string) string { return items[id] },
 		BranchItems: func(branch string) []string { return branches[branch] },
 		WorkerHolding: func(path string) string {
