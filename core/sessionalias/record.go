@@ -41,6 +41,11 @@ type Record struct {
 	Worker    string    `json:"worker"`
 	// SourceAt is when the transcript title behind the alias was current.
 	SourceAt time.Time `json:"source_at,omitzero"`
+	// SourceLen is how much of that transcript was read, in bytes. A title line
+	// has no time, so the longer of two reads with one SourceAt is the newer.
+	SourceLen int64 `json:"source_len,omitzero"`
+	// Stale marks a name from a work item that was deleted. Any topic replaces it.
+	Stale bool `json:"stale,omitzero"`
 }
 
 // validate rejects a decoded file that is not a record, such as null or {}.

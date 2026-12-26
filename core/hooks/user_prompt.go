@@ -72,6 +72,7 @@ func userPromptResult(event *CloudEvent, projectDir, sessionID string) (*HookRes
 	} else {
 		_ = takePendingGeneratedTitle(projectDir, sessionID)
 	}
+	refreshAliasOnPrompt(event, projectDir, sessionID, promptSummary, title)
 	if title != "" {
 		result.HookSpecificOutput = &HookSpecificOutput{SessionTitle: title}
 	}

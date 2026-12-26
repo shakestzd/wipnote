@@ -61,13 +61,13 @@ func ParseFile(path string) (*ParseResult, error) {
 	}
 	defer f.Close()
 
-	info, _ := f.Stat()
 	result, err := parse(f)
 	if err != nil {
 		return nil, err
 	}
-	if info != nil {
-		result.FileSize = info.Size()
+	// What was read, not the size on disk: the session may still be writing.
+	if read, err := f.Seek(0, io.SeekCurrent); err == nil {
+		result.FileSize = read
 	}
 	return result, nil
 }

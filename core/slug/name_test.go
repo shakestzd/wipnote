@@ -50,3 +50,23 @@ func TestWorkTitle(t *testing.T) {
 		t.Fatalf("nothing to name = %q, want empty", got)
 	}
 }
+
+func TestCutWordsTreatsAnySpaceAsABoundary(t *testing.T) {
+	cases := []struct {
+		in    string
+		width int
+		want  string
+	}{
+		{"hello world\tmore", 11, "hello world"},
+		{"hello world\nmore", 11, "hello world"},
+		{"hello\tworld", 8, "hello"},
+		{"hello\nworld", 8, "hello"},
+		{"two words", 0, ""},
+		{"two words", -5, ""},
+	}
+	for _, c := range cases {
+		if got := slug.CutWords(c.in, c.width); got != c.want {
+			t.Errorf("CutWords(%q, %d) = %q, want %q", c.in, c.width, got, c.want)
+		}
+	}
+}

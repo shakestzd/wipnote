@@ -68,6 +68,9 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 
 	wireSessionFamily(projectDir, sessionID, s.AgentAssigned)
 	clearAnnouncedItem(projectDir, sessionID)
+	if !isSubagentEvent(event) {
+		RefreshSessionAlias(projectDir, sessionID, AliasHint{WorkItem: os.Getenv(LaunchWorkItemEnv), Role: workerRole(projectDir)})
+	}
 	res := sessionStartResultForSource(event.Source, projectDir, sessionID)
 	if rules := gitlink.RulesFor(projectDir); rules != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, rules)

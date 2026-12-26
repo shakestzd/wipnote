@@ -19,6 +19,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/secretscan"
+	"github.com/shakestzd/wipnote/core/slug"
 )
 
 // LaunchNameEnv carries the launch name the launcher passed as --name. It is
@@ -132,6 +133,11 @@ var secretWord = regexp.MustCompile(`(?i)(?:\b|_)(?:passw(?:or)?ds?|pwds?|passph
 // urlLogin finds a URL that carries a login ("postgres://user:x@host/db").
 var urlLogin = regexp.MustCompile(`://\S*@`)
 
+// holdsCredential reports text that may hold a credential.
+func holdsCredential(text string) bool {
+	return secretWord.MatchString(text) || urlLogin.MatchString(text) || secretscan.Match([]byte(text))
+}
+
 // promptTitleOf is the name a session carries until the model's title is
 // ready: its first prompt's opening words. A slash command, markup or a very
 // short prompt gives "", because none of them says what the work is. So does a
@@ -141,7 +147,7 @@ func promptTitleOf(prompt string) string {
 	if strings.HasPrefix(prompt, "/") || strings.HasPrefix(prompt, "<") {
 		return ""
 	}
-	if secretWord.MatchString(prompt) || urlLogin.MatchString(prompt) || secretscan.Match([]byte(prompt)) {
+	if holdsCredential(prompt) {
 		return ""
 	}
 	title := SanitizeGeneratedTitle(prompt, sessionTitleWidth)
@@ -240,18 +246,5 @@ func SanitizeGeneratedTitle(s string, width int) string {
 	}, line)
 	line = strings.Trim(strings.TrimPrefix(strings.TrimSpace(line), "Title:"), " '‘’")
 	line = strings.TrimRight(strings.Join(strings.Fields(line), " "), ".:;,!- ")
-	return cutWords(line, width)
-}
-
-// cutWords cuts s to at most width runes, at the last space when there is one.
-func cutWords(s string, width int) string {
-	r := []rune(s)
-	if width <= 0 || len(r) <= width {
-		return s
-	}
-	cut := string(r[:width])
-	if i := strings.LastIndex(cut, " "); i > 0 {
-		cut = cut[:i]
-	}
-	return strings.TrimRight(cut, ".:;,!- ")
+	return slug.CutWords(line, width)
 }

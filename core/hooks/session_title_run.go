@@ -73,6 +73,9 @@ func GenerateSessionTitle(ctx context.Context, job TitleJob, model TitleModel) e
 	if err != nil {
 		return err
 	}
+	if job.Source == TitleFromPrompt && repeatsCredential(out, input) {
+		return nil // the session keeps the name it has
+	}
 	if err := WritePendingGeneratedTitle(job.ProjectDir, job.SessionID, out); err != nil {
 		return err
 	}

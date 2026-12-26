@@ -1,9 +1,16 @@
 package slug
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
 
 // TitleWidth is the most runes a session title or pane label keeps.
 const TitleWidth = 48
+
+// TitleSep separates the parts of a session name: the title of the work from
+// the name its caller chose for the worker.
+const TitleSep = " · "
 
 // NameWidth is the most characters a worker or session name keeps, so a
 // pane list or session list shows it whole (plan-28b4a7f6 slice 15).
@@ -43,4 +50,32 @@ func WorkTitle(id, title string, width int) string {
 		label = Truncate(label, width)
 	}
 	return label
+}
+
+// ChosenName is name when a caller chose it, and "" when it is the name
+// WorkerName makes from the item, which only repeats the title beside it.
+func ChosenName(name, id, title string) string {
+	if name == WorkerName(id, title) {
+		return ""
+	}
+	return name
+}
+
+// CutWords cuts s to at most width runes, ending on a whole word when s has a
+// space to cut at. It marks no cut, unlike Truncate.
+func CutWords(s string, width int) string {
+	width = max(width, 0)
+	r := []rune(s)
+	if len(r) <= width {
+		return s
+	}
+	cut := string(r[:width])
+	if !unicode.IsSpace(r[width]) {
+		if i := strings.LastIndexFunc(cut, unicode.IsSpace); i > 0 {
+			cut = cut[:i]
+		}
+	}
+	return strings.TrimRightFunc(cut, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(".:;,!-·›", r)
+	})
 }
