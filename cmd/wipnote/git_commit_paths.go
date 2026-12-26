@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"os/exec"
+	"path/filepath"
 	"strings"
+
+	"github.com/shakestzd/wipnote/core/arch"
 )
 
 // git_commit_paths.go holds what every writer of store commits shares: which
@@ -37,6 +41,31 @@ func commitArgs(msg string, paths []string) []string {
 	return append([]string{"--literal-pathspecs", "commit", "-m", msg, "--"}, paths...)
 }
 
+// lostCard returns an error when committing paths would delete an old card file
+// whose card the ledger does not hold, such as after someone restored an earlier
+// ledger. That commit would leave a fresh checkout without the card.
+func lostCard(repoRoot string, paths []string) error {
+	name, err := arch.MissingCard(filepath.Join(repoRoot, ".wipnote"), paths, func(path string) []byte {
+		rel, err := filepath.Rel(repoRoot, path)
+		if err != nil {
+			return nil
+		}
+		content, err := exec.Command("git", "-C", repoRoot, "show", "HEAD:./"+filepath.ToSlash(rel)).Output()
+		if err != nil {
+			return nil
+		}
+		return append([]byte{}, content...) // an empty file is not a missing one
+	})
+	if err != nil {
+		return fmt.Errorf("check the removed card files: %w", err)
+	}
+	if name != "" {
+		return fmt.Errorf("architecture.html does not hold card %q, and this commit would delete its old file. "+
+			"Restore that file from git or put the card back in the ledger, then try again", name)
+	}
+	return nil
+}
+
 // commitFailure returns why paths are not committed after a git commit, or nil
 // when they are. out and err are the commit's own result. A commit that fails
 // because nothing was left to do is fine. A commit that succeeds is not enough: a
@@ -64,6 +93,10 @@ func commitFailure(repoRoot string, out []byte, err error, paths ...string) erro
 // command that wrote them (bug-365a84d9). label starts every message.
 func commitStorePaths(repoRoot, label, msg string, paths ...string) error {
 	_, err := withGitMutationLock(repoRoot, func() ([]byte, error) {
+		if err := lostCard(repoRoot, paths); err != nil {
+			fmt.Fprintf(stderr, "%s warning: %s not committed: %v\n", label, strings.Join(paths, ", "), err)
+			return nil, nil
+		}
 		stage, commit := commitPathspecs(repoRoot, paths)
 		if len(stage) > 0 {
 			if out, err := runGitWithLockRetry(repoRoot, addArgs(stage)...); err != nil {

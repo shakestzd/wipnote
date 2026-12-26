@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/shakestzd/wipnote/core/arch"
 	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/spf13/cobra"
 )
@@ -257,12 +258,19 @@ func dirtyStoreFiles(repoRoot string, statusFlags ...string) ([]string, error) {
 		rel := strings.TrimPrefix(e.Path, prefix)
 		// An excluded directory can appear as one entry with a trailing slash.
 		if strings.HasSuffix(rel, "/") || preMergeBackupRe.MatchString(rel) ||
-			isRuntimeStateFile(rel) || !isSyncAllowedPath(rel) {
+			isRuntimeStateFile(rel) || !(isSyncAllowedPath(rel) || isMigratedCardFile(repoRoot, rel)) {
 			continue
 		}
 		files = append(files, rel)
 	}
 	return files, nil
+}
+
+// isMigratedCardFile reports an old card file that is gone because its card moved
+// into the ledger. Its deletion belongs in the commit that holds the ledger. Any
+// other change under arch/ is left to its owner.
+func isMigratedCardFile(repoRoot, rel string) bool {
+	return arch.IsCardPath(filepath.Join(repoRoot, ".wipnote"), filepath.Join(repoRoot, rel)) && goneFromDisk(repoRoot, rel) && lostCard(repoRoot, []string{rel}) == nil
 }
 
 // syncCommitMessage builds the commit subject. When the batch is exactly one

@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/filelock"
 )
 
 // ---- helpers ----------------------------------------------------------------
@@ -900,5 +902,43 @@ func TestStore_Create_StampsNowWhenTimestampsUnset(t *testing.T) {
 	}
 	if got.UpdatedAt.Before(before) {
 		t.Errorf("UpdatedAt %v is before test-start %v", got.UpdatedAt, before)
+	}
+}
+
+// TestStore_OnCommitFiresForEveryWrite: each card write announces the ledger's
+// repo-relative path, after the ledger lock is released, and a rejected write
+// announces nothing (bug-9967732a).
+func TestStore_OnCommitFiresForEveryWrite(t *testing.T) {
+	wipnoteDir := filepath.Join(t.TempDir(), ".wipnote")
+	store, err := NewStore(wipnoteDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	OnCommit = func(dir string, rels []string, action string) {
+		filelock.Guard(LedgerPath(wipnoteDir))() // would block if still held
+		if dir != wipnoteDir {
+			t.Errorf("dir = %q, want %q", dir, wipnoteDir)
+		}
+		got = append(got, rels...)
+	}
+	t.Cleanup(func() { OnCommit = nil })
+
+	card := func() *Card {
+		return &Card{Name: "card-one", Kind: KindDecision, Body: "A decision.", CreatedBy: "test"}
+	}
+	if err := store.Create(card()); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := store.Create(card()); err == nil {
+		t.Fatal("a duplicate card should be rejected")
+	}
+	if err := store.Deprecate("card-one", ""); err != nil {
+		t.Fatalf("Deprecate: %v", err)
+	}
+
+	want := filepath.Join(".wipnote", LedgerFilename)
+	if len(got) != 2 || got[0] != want || got[1] != want {
+		t.Fatalf("announced %v, want %s twice (create, deprecate)", got, want)
 	}
 }

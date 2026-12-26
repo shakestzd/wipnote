@@ -59,6 +59,10 @@ type Card struct {
 	// Body is markdown content stored explicitly in the canonical HTML ledger and
 	// synthesized from the trailing markdown section in legacy/import frontmatter cards.
 	Body string `yaml:"body"`
+
+	// source is the content of the legacy file ParseFile read the card from. The
+	// store removes that file only while it still holds these bytes.
+	source []byte
 }
 
 // IsRetired reports whether the card has been superseded or explicitly retired.
@@ -81,6 +85,7 @@ func ParseFile(path string) (*Card, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse %s: %w", filepath.Base(path), err)
 	}
+	card.source = data
 	return card, nil
 }
 

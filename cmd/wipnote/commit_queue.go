@@ -115,6 +115,9 @@ func outboxCommitter(i commitqueue.Intent) error {
 		}
 		return nil
 	}
+	if err := lostCard(i.RepoRoot, i.RelPaths); err != nil {
+		return fmt.Errorf("commit-queue: %w", err)
+	}
 	var cmds [][]string
 	stage, commit := commitPathspecs(i.RepoRoot, i.RelPaths)
 	if len(stage) > 0 {

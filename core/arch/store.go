@@ -17,6 +17,16 @@ const (
 	legacyMDCardExt   = ".md"
 )
 
+// OnCommit, when non-nil, runs after a card write, with the wipnote directory,
+// the repo-relative paths that changed and a verb. The ledger is always the first
+// path. A legacy card file that the write removed is the second. They must be
+// committed together: the deletion alone would lose the card in a fresh checkout.
+//
+// The wipnote binary uses it to queue the files for commit. It is a package-level
+// seam, like claimledger.OnCommit, because core/ may not import
+// internal/commitqueue.
+var OnCommit func(wipnoteDir string, relPaths []string, action string)
+
 // Store manages import-compatible arch cards on disk under <wipnoteDir>/arch/.
 type Store struct {
 	dir        string // absolute path to .wipnote/arch/
@@ -139,6 +149,13 @@ func (s *Store) List(includeRetired bool) ([]*Card, error) {
 // has the exact same set of non-empty path globs (order-insensitive). Empty
 // glob sets are exempt.
 func (s *Store) Create(card *Card) error {
+	return s.CreateFromFile(card, "")
+}
+
+// CreateFromFile is Create for a card parsed from the legacy file at path. The
+// file does not count as a duplicate, and it is removed once the ledger holds the
+// card.
+func (s *Store) CreateFromFile(card *Card, path string) error {
 	if err := Validate(card); err != nil {
 		return err
 	}
@@ -147,7 +164,7 @@ func (s *Store) Create(card *Card) error {
 	} else if ok {
 		return fmt.Errorf("%w: %s", ErrDuplicateSlug, card.Name)
 	}
-	if _, err := s.resolveCardPath(card.Name); err == nil {
+	if existing, err := s.resolveCardPath(card.Name); err == nil && existing != path {
 		return fmt.Errorf("%w: %s", ErrDuplicateSlug, card.Name)
 	} else if err != nil && !errors.Is(err, ErrNotFound) {
 		return err
@@ -170,7 +187,7 @@ func (s *Store) Create(card *Card) error {
 	if card.UpdatedAt.IsZero() {
 		card.UpdatedAt = now
 	}
-	return s.write(card, "")
+	return s.write(card, path)
 }
 
 // findGlobSetDuplicate returns the slug of an existing active card of the
@@ -268,26 +285,54 @@ func (s *Store) Deprecate(slug, supersededBy string) error {
 	return s.write(card, existingPath)
 }
 
-// write upserts a card into the canonical HTML ledger and removes any migrated
-// legacy/import file when previousPath points at one.
+// write upserts a card into the canonical ledger, then removes the legacy or
+// import file it came from when previousPath names one. OnCommit hears of both in
+// one call, after the ledger's write lock is released.
 func (s *Store) write(card *Card, previousPath string) error {
+	removed, err := s.upsert(card, previousPath)
+	if err != nil && !errors.Is(err, errCardFileKept) {
+		return err
+	}
+	if OnCommit != nil {
+		wipnoteDir := filepath.Dir(s.ledgerPath)
+		base := filepath.Base(wipnoteDir)
+		relPaths := []string{filepath.Join(base, LedgerFilename)}
+		if removed {
+			relPaths = append(relPaths, filepath.Join(base, "arch", filepath.Base(previousPath)))
+		}
+		OnCommit(wipnoteDir, relPaths, "update")
+	}
+	return err
+}
+
+// upsert rewrites the canonical HTML ledger with card and removes the file at
+// previousPath, all under the write lock.
+func (s *Store) upsert(card *Card, previousPath string) (removed bool, err error) {
 	release := lockLedgerForWrite(s.ledgerPath)
 	defer release()
 
+	migrated := card.source
+	if previousPath != "" && migrated == nil {
+		// The caller built the card itself, so it replaces the file as it is now.
+		if migrated, err = os.ReadFile(previousPath); err != nil {
+			return false, fmt.Errorf("read legacy/import card: %w", err)
+		}
+	}
 	ledgerCards, err := s.ledgerCards()
 	if err != nil {
-		return err
+		return false, err
 	}
 	ledgerCards[card.Name] = card
 	if err := WriteLedger(s.ledgerPath, mapCardsToSlice(ledgerCards)); err != nil {
-		return err
+		return false, err
 	}
-	if previousPath != "" && previousPath != s.ledgerPath {
-		if err := os.Remove(previousPath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove legacy/import card: %w", err)
-		}
+	if previousPath == "" {
+		return false, nil
 	}
-	return nil
+	if err := removeMigratedFile(previousPath, migrated); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // lockLedgerForWrite serialises writers to the canonical architecture ledger

@@ -105,7 +105,9 @@ poison commit can never freeze the ordered queue. `commit-queue flush` and
 
 Every queued intent names a file that belongs in git: a work-item artifact, a
 ledger such as `architecture.html` or a file under `claims/` or `runs/`. A ledger
-intent has no work-item ID. An intent against a path git ignores can never
+intent has no work-item ID. An old card file under `arch/` that moved into the
+ledger is queued as a deletion, in the same intent as the ledger. Neither is
+committed without the other. An intent against a path git ignores can never
 succeed (GH#172). The privacy instinct behind ignoring
 `.wipnote/` is right — session transcripts contain prompts verbatim — but the
 rule must be targeted:
