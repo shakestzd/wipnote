@@ -35,9 +35,15 @@ func Resume(ctx context.Context, d Deps, o SpawnOptions, from string) (Spawned, 
 		return Spawned{}, checkWorktree(SpawnOptions{Worktree: true, ResumedFrom: from, Harness: o.Harness, Root: o.Root})
 	}
 	if err := resumeOptions(d, &o, from); err != nil {
+		dropWorktree(d, o)
 		return Spawned{}, err
 	}
-	return Spawn(ctx, d, o)
+	s, err := Spawn(ctx, d, o) // it drops the worktree itself when it fails
+	if err != nil {
+		return Spawned{}, err
+	}
+	s.Note = o.note
+	return s, nil
 }
 
 func resumeOptions(d Deps, o *SpawnOptions, from string) error {
@@ -71,6 +77,13 @@ func resumeOptions(d Deps, o *SpawnOptions, from string) error {
 	if info.Place == PlaceContainer {
 		o.Container, o.Root = true, info.Root
 	}
+	if info.Worktree == "" {
+		return nil
+	}
+	if err := restoreWorktree(d, o, old); err != nil {
+		return err
+	}
+	continueOrRestart(d, o)
 	return nil
 }
 
@@ -118,7 +131,8 @@ func resumeSource(d Deps, old delegationledger.Record) (Info, string, error) {
 	if !sessionToken.MatchString(sid) {
 		return Info{}, "", fmt.Errorf("%w: run %s's session id %q is not a plain id", ErrCannotResume, old.ID, sid)
 	}
-	if fi, err := os.Stat(info.Cwd); info.Cwd == "" || err != nil || !fi.IsDir() {
+	// A missing worktree is not a refusal here: restoreWorktree makes it again.
+	if fi, err := os.Stat(info.Cwd); (info.Worktree == "" || info.Cwd != info.Worktree) && (info.Cwd == "" || err != nil || !fi.IsDir()) {
 		return Info{}, "", fmt.Errorf("%w: run %s's working folder %q is gone; the session resumes only in the folder it ran in",
 			ErrCannotResume, old.ID, info.Cwd)
 	}
@@ -196,8 +210,8 @@ func runSessions(d Deps, r delegationledger.Record) []string {
 	if rf, info, err := loadInfo(d.Store, r.ID); err == nil {
 		evs, _ := rf.ReadEvents()
 		out = mergeSessions(out, factsOf(evs).sessions)
-		if info.ResumeSession != "" {
-			out = mergeSessions(out, []string{info.ResumeSession})
+		if sid := info.ResumeSession + info.ReplacedSession; sid != "" { // at most one is set
+			out = mergeSessions(out, []string{sid})
 		}
 	}
 	return out

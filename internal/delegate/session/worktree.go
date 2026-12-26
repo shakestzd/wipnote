@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/worktree"
 )
@@ -20,9 +19,9 @@ import (
 // ErrBadWorktree is every --worktree refusal. Test it with errors.Is.
 var ErrBadWorktree = errors.New("delegate: cannot use --worktree")
 
-// worktreeLock serialises worktree creation across spawn processes: git
-// takes its own locks, but two adds at once can still fail on the shared
-// config. Held for the add only.
+// worktreeLock serialises making, resuming and removing worktrees across
+// processes. A spawn or resume holds it until its run is recorded, so no other
+// process sees a checkout that seems to have no worker.
 const worktreeLock = "worktrees.lock"
 
 // wtInfo is a worktree worker's checkout: path, branch and the commit the
@@ -64,13 +63,20 @@ func checkWorktree(o SpawnOptions) error {
 
 // createWorktree makes the worker's checkout under the worktree lock and
 // points the spawn at it. Nothing else exists yet, so a failure leaves
-// nothing behind.
-func createWorktree(d Deps, o *SpawnOptions) error {
+// nothing behind. On success o.unlock holds the lock until the run is recorded.
+func createWorktree(d Deps, o *SpawnOptions) (err error) {
 	if err := os.MkdirAll(d.Store.Root(), 0o700); err != nil {
 		return fmt.Errorf("delegate: run store: %w", err)
 	}
-	release := filelock.Guard(filepath.Join(d.Store.Root(), worktreeLock))
-	defer release()
+	release, err := holdWorktrees(d)
+	if err != nil {
+		return refuseWorktree("%v", err)
+	}
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	base := o.Base
 	if base == "" {
 		base = "HEAD"
@@ -78,7 +84,6 @@ func createWorktree(d Deps, o *SpawnOptions) error {
 	code := paths.CodeRoot(o.Root) // the checkout belongs to the source repo, the run to the store
 	path, branch := WorktreePath(code, o.Name), WorktreeBranch(o.Name)
 	if o.WorkItem != "" && !gitlink.IDsAllowed(o.Root) { // the worker's name holds the item id
-		var err error
 		if branch, err = gitlink.NewBranch(o.Root, o.WorkItem, "delegate", base); err != nil {
 			return refuseWorktree("%v", err)
 		}
@@ -87,17 +92,64 @@ func createWorktree(d Deps, o *SpawnOptions) error {
 	if err != nil {
 		return refuseWorktree("%v", err)
 	}
-	o.wt = wtInfo{Path: path, Branch: branch, BaseSHA: sha}
+	o.wt, o.unlock = wtInfo{Path: path, Branch: branch, BaseSHA: sha}, release
 	o.Cwd, o.WorkDir, o.ProjectDir = path, path, o.Root
 	return nil
 }
 
 // dropWorktree removes a worktree this spawn just made, when the spawn
-// failed after making it. It is untouched, so it is clean.
-func dropWorktree(o SpawnOptions) {
-	if o.Worktree && o.wt.set() {
-		worktree.RemoveIfClean(paths.CodeRoot(o.Root), o.wt.Path, o.wt.Branch, o.wt.BaseSHA)
+// failed after making it. It is untouched, so it is clean. A branch that a
+// resume found stays: it can hold work, also when a remote has the commits.
+func dropWorktree(d Deps, o SpawnOptions) {
+	if o.unlock != nil {
+		o.unlock() // the spawn may still hold the lock taken below
 	}
+	if !(o.Worktree || o.restored) || !o.wt.set() {
+		return
+	}
+	release, err := holdWorktrees(d)
+	if err != nil {
+		return // without the lock nothing is removed
+	}
+	defer release()
+	if worktreeHolder(d, o.wt.Path, "") != "" {
+		return // another run took the folder since the lock was released
+	}
+	var record func(worktree.Removal) error
+	if o.restored {
+		record = func(r worktree.Removal) error { return recordBranch(d, o.ResumedFrom, r) }
+	}
+	remove := worktree.RemoveIfClean
+	if o.keepBranch {
+		remove = worktree.RemoveKeepingBranch
+	}
+	remove(paths.CodeRoot(o.ProjectDir), o.wt.Path, o.wt.Branch, o.wt.BaseSHA, d.StoreDir, record)
+}
+
+// holdSharedWorktree takes the worktrees lock for a worker that starts inside
+// another worker's checkout. A stop could else remove the folder after it looked
+// for other runs there and before this run is recorded.
+func holdSharedWorktree(d Deps, o *SpawnOptions) error {
+	dir := o.WorkDir
+	if dir == "" {
+		dir = o.Cwd
+	}
+	if o.unlock != nil || o.Root == "" || !dirIn(dir, filepath.Dir(WorktreePath(paths.CodeRoot(o.Root), "any"))) {
+		return nil
+	}
+	if err := os.MkdirAll(d.Store.Root(), 0o700); err != nil {
+		return fmt.Errorf("delegate: run store: %w", err)
+	}
+	release, err := holdWorktrees(d)
+	if err != nil {
+		return fmt.Errorf("delegate: the worktrees lock could not be taken: %w", err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		release()
+		return fmt.Errorf("delegate: the folder to work in cannot be used: %w", err)
+	}
+	o.unlock = release
+	return nil
 }
 
 // linkedDirs sets WorkDir and ProjectDir for a Claude worker spawned from a
@@ -141,20 +193,46 @@ func seedTrust(d Deps, o SpawnOptions) string {
 	return ""
 }
 
-// settleWorktree runs after a stop closed the worker: it removes the
-// worktree and branch when untouched, else keeps them and says where.
-func settleWorktree(res *StopResult, info Info) {
+// settleWorktree runs after a stop closed the worker: it removes a clean
+// worktree, and its branch unless that holds unmerged commits. A surviving
+// process keeps both.
+func settleWorktree(d Deps, res *StopResult, info Info) {
 	if info.Worktree == "" {
 		return
 	}
 	res.Worktree, res.Branch = info.Worktree, info.Branch
 	if len(res.Survivors) > 0 {
-		res.Kept = true
+		res.Kept, res.BranchKept = true, true
+		res.KeptWhy = "a process of the worker is still running, so the worktree and branch stay"
 		return
 	}
-	if kept, _ := worktree.RemoveIfClean(paths.CodeRoot(info.ProjectDir), info.Worktree, info.Branch, info.BaseSHA); kept {
-		res.Kept = true
+	release, err := holdWorktrees(d)
+	if err != nil {
+		res.Kept, res.BranchKept = true, true
+		res.KeptWhy = "the worktrees lock could not be taken, so the worktree and branch stay: " + err.Error()
 		return
 	}
-	res.WorktreeRemoved = true
+	defer release()
+	if why := worktreeHolder(d, info.Worktree, info.Run); why != "" {
+		res.Kept, res.BranchKept, res.KeptWhy = true, true, why
+		return
+	}
+	var noted error
+	r := worktree.RemoveIfClean(paths.CodeRoot(info.ProjectDir), info.Worktree, info.Branch, info.BaseSHA, d.StoreDir,
+		func(r worktree.Removal) error {
+			noted = recordBranch(d, info.Run, r)
+			return noted
+		})
+	res.Kept, res.WorktreeRemoved = r.Kept, !r.Kept
+	res.BranchKept, res.KeptWhy, res.Archive = r.BranchKept, r.Why, r.Archive
+	if r.BranchKept {
+		res.BranchTip = r.Tip
+	}
+	if noted != nil {
+		msg := "the branch's state could not be noted in the run: " + noted.Error()
+		if res.Why != "" {
+			msg = res.Why + "; " + msg
+		}
+		res.Why = msg
+	}
 }

@@ -35,6 +35,7 @@ func gitEnv(t *testing.T) (*env, *[]string) {
 	gitIn(t, e.dir, "add", "a.txt")
 	gitIn(t, e.dir, "commit", "-q", "-m", "init")
 	var mu sync.Mutex
+	e.deps.StoreDir = filepath.Join(e.dir, ".wipnote")
 	seeded := &[]string{}
 	e.deps.PreseedTrust = func(dir string) error {
 		mu.Lock()

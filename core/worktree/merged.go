@@ -215,7 +215,7 @@ func keepReason(e *Entry) string {
 	case e.Locked:
 		return "locked"
 	case e.hidden:
-		return "edits hidden by assume-unchanged or skip-worktree"
+		return hiddenReason
 	case e.Tracked:
 		return "tracked changes"
 	case e.Untracked:

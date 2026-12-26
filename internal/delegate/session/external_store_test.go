@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
@@ -57,6 +58,7 @@ func TestWorktree_ExternalStoreSplitsTheRoots(t *testing.T) {
 	if err := createWorktree(Deps{Store: store}, &o); err != nil {
 		t.Fatal(err)
 	}
+	o.unlock() // a spawn does this once its run is recorded
 	want := filepath.Join(repo, ".claude", "worktrees", "w1")
 	if o.wt.Path != want || o.Cwd != want || o.WorkDir != want {
 		t.Fatalf("checkout at %+v, want %s", o.wt, want)
@@ -78,7 +80,7 @@ func TestWorktree_ExternalStoreSplitsTheRoots(t *testing.T) {
 	}
 
 	var res StopResult
-	settleWorktree(&res, Info{ProjectDir: shadow, Worktree: want, Branch: o.wt.Branch, BaseSHA: o.wt.BaseSHA})
+	settleWorktree(Deps{Store: store, Ledger: delegationledger.NewStore(shadow + "/.wipnote")}, &res, Info{ProjectDir: shadow, Worktree: want, Branch: o.wt.Branch, BaseSHA: o.wt.BaseSHA})
 	if !res.WorktreeRemoved {
 		t.Fatalf("an untouched checkout was not removed: %+v", res)
 	}
@@ -100,6 +102,7 @@ func TestWorktree_InRepoStoreUnchanged(t *testing.T) {
 	if err := createWorktree(Deps{Store: store}, &o); err != nil {
 		t.Fatal(err)
 	}
+	o.unlock() // a spawn does this once its run is recorded
 	if o.wt.Path != filepath.Join(repo, ".claude", "worktrees", "w1") || o.ProjectDir != repo {
 		t.Fatalf("got %+v, project dir %s", o.wt, o.ProjectDir)
 	}

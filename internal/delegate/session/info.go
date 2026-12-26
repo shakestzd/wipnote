@@ -72,10 +72,16 @@ type Info struct {
 	ProjectDir string `json:"project_dir,omitempty"`
 	// Worktree, Branch and BaseSHA are a --worktree worker's own checkout,
 	// its new branch and the commit it was cut from. A resume of a stopped
-	// worker runs there when the folder is still present (feat-4310a889).
-	Worktree   string `json:"worktree,omitempty"`
-	Branch     string `json:"branch,omitempty"`
-	BaseSHA    string `json:"base_sha,omitempty"`
+	// worker runs there, recreated if stop removed it (feat-4310a889).
+	Worktree string `json:"worktree,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+	BaseSHA  string `json:"base_sha,omitempty"`
+	// BranchTip is where stop left Branch. ReplacedSession is the session a
+	// new conversation took over from, so it is not resumed twice.
+	BranchTip       string `json:"branch_tip,omitempty"`
+	ReplacedSession string `json:"replaced_session,omitempty"`
+	// BranchGone is why stop deleted Branch: "empty" or how it was merged.
+	BranchGone string `json:"branch_gone,omitempty"`
 	SessionID  string `json:"session_id,omitempty"`
 	Transcript string `json:"transcript,omitempty"`
 	Created    string `json:"created"`

@@ -81,8 +81,8 @@ func TestRemoveIfClean(t *testing.T) {
 		return p, sha
 	}
 	p, sha := mk("clean")
-	if kept, why := RemoveIfClean(repo, p, "delegate/clean", sha); kept {
-		t.Fatalf("clean worktree kept: %s", why)
+	if r := RemoveIfClean(repo, p, "delegate/clean", sha, storeOf(repo), nil); r.Kept || r.BranchKept {
+		t.Fatalf("clean worktree kept: %+v", r)
 	}
 	if _, err := os.Stat(p); err == nil {
 		t.Fatal("folder remains")
@@ -93,31 +93,94 @@ func TestRemoveIfClean(t *testing.T) {
 
 	p, sha = mk("dirty")
 	_ = os.WriteFile(filepath.Join(p, "a.txt"), []byte("changed\n"), 0o644)
-	if kept, why := RemoveIfClean(repo, p, "delegate/dirty", sha); !kept || !strings.Contains(why, "changes") {
-		t.Fatalf("dirty: kept=%v why=%q", kept, why)
+	if r := RemoveIfClean(repo, p, "delegate/dirty", sha, storeOf(repo), nil); !r.Kept || !r.BranchKept || !strings.Contains(r.Why, "changes") {
+		t.Fatalf("dirty: %+v", r)
 	}
 	p, sha = mk("untracked")
 	_ = os.WriteFile(filepath.Join(p, "new.txt"), []byte("x"), 0o644)
-	if kept, _ := RemoveIfClean(repo, p, "delegate/untracked", sha); !kept {
+	if r := RemoveIfClean(repo, p, "delegate/untracked", sha, storeOf(repo), nil); !r.Kept || !r.BranchKept || !strings.Contains(r.Why, "untracked") {
 		t.Fatal("untracked file removed")
 	}
-	p, sha = mk("committed")
-	_ = os.WriteFile(filepath.Join(p, "b.txt"), []byte("b"), 0o644)
-	gitRun(t, p, "add", ".")
-	gitRun(t, p, "commit", "-q", "-m", "work")
-	if kept, why := RemoveIfClean(repo, p, "delegate/committed", sha); !kept || !strings.Contains(why, "commit") {
-		t.Fatalf("committed: kept=%v why=%q", kept, why)
-	}
-	for _, n := range []string{"dirty", "untracked", "committed"} {
+	for _, n := range []string{"dirty", "untracked"} {
 		if _, err := os.Stat(filepath.Join(repo, ".claude", "worktrees", n)); err != nil {
 			t.Fatalf("%s was removed: %v", n, err)
 		}
 	}
 }
 
+// delegateWT makes a delegate worktree cut from HEAD.
+func delegateWT(t *testing.T, repo, name string) (path, base string) {
+	t.Helper()
+	path = filepath.Join(repo, ".claude", "worktrees", name)
+	base, err := CreateOnNewBranch(repo, path, "delegate/"+name, "HEAD", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, base
+}
+
+func commitWork(t *testing.T, dir, name, body string) string {
+	t.Helper()
+	full := filepath.Join(dir, name)
+	_ = os.MkdirAll(filepath.Dir(full), 0o755)
+	if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", "-f", name)
+	gitRun(t, dir, "commit", "-q", "-m", "work "+name)
+	return gitRun(t, dir, "rev-parse", "HEAD")
+}
+
+func hasBranch(repo, branch string) bool {
+	return exec.Command("git", "-C", repo, "rev-parse", "--verify", "-q", "refs/heads/"+branch).Run() == nil
+}
+
+func exists(path string) bool { _, err := os.Stat(path); return err == nil }
+
+func TestRemoveIfClean_UnmergedCommitsKeepOnlyTheBranch(t *testing.T) {
+	repo := newRepo(t)
+	p, base := delegateWT(t, repo, "w")
+	tip := commitWork(t, p, "b.txt", "b")
+	r := RemoveIfClean(repo, p, "delegate/w", base, storeOf(repo), nil)
+	if r.Kept || !r.BranchKept || r.Tip != tip || !strings.Contains(r.Why, "not pushed or in the default branch") {
+		t.Fatalf("%+v, want tip %s", r, tip)
+	}
+	if exists(p) || !hasBranch(repo, "delegate/w") {
+		t.Fatalf("folder %v branch %v", exists(p), hasBranch(repo, "delegate/w"))
+	}
+}
+
+func TestRemoveIfClean_MergedRemovesBoth(t *testing.T) {
+	repo := newRepo(t)
+	p, base := delegateWT(t, repo, "w")
+	commitWork(t, p, "b.txt", "b")
+	gitRun(t, repo, "merge", "-q", "--no-ff", "-m", "merge", "delegate/w")
+	if r := RemoveIfClean(repo, p, "delegate/w", base, storeOf(repo), nil); r.Kept || r.BranchKept {
+		t.Fatalf("%+v", r)
+	}
+	if exists(p) || hasBranch(repo, "delegate/w") {
+		t.Fatal("folder or branch remains")
+	}
+}
+
+// A branch with no commits of its own goes, even when its base is a branch
+// that was never merged.
+func TestRemoveIfClean_NoCommitsOnUnmergedBaseRemovesBoth(t *testing.T) {
+	repo := newRepo(t)
+	gitRun(t, repo, "checkout", "-q", "-b", "lane")
+	commitWork(t, repo, "lane.txt", "l")
+	p, base := delegateWT(t, repo, "w")
+	if r := RemoveIfClean(repo, p, "delegate/w", base, storeOf(repo), nil); r.Kept || r.BranchKept {
+		t.Fatalf("%+v", r)
+	}
+	if exists(p) || hasBranch(repo, "delegate/w") {
+		t.Fatal("folder or branch remains")
+	}
+}
+
 func TestRemoveIfClean_GoneIsNotKept(t *testing.T) {
 	repo := newRepo(t)
-	if kept, _ := RemoveIfClean(repo, filepath.Join(repo, "nope"), "delegate/nope", "abc"); kept {
+	if r := RemoveIfClean(repo, filepath.Join(repo, "nope"), "delegate/nope", "abc", storeOf(repo), nil); r.Kept || r.BranchKept {
 		t.Fatal("a missing worktree reported as kept")
 	}
 }
@@ -132,9 +195,9 @@ func TestRemoveIfClean_KeepsCommitsOnDetachedHead(t *testing.T) {
 	gitRun(t, path, "checkout", "-q", "--detach")
 	gitRun(t, path, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "only here")
 
-	kept, why := RemoveIfClean(repo, path, "delegate/d", base)
-	if !kept || !strings.Contains(why, "HEAD") {
-		t.Fatalf("kept = %v, why = %q; want the worktree kept", kept, why)
+	r := RemoveIfClean(repo, path, "delegate/d", base, storeOf(repo), nil)
+	if !r.Kept || !strings.Contains(r.Why, "HEAD") {
+		t.Fatalf("%+v; want the worktree kept", r)
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("worktree was removed: %v", err)
@@ -150,11 +213,11 @@ func TestRemoveIfClean_KeepsABranchCheckedOutElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, p, "switch", "-q", "-c", "other")
+	gitRun(t, p, "switch", "-q", "--detach")
 	other := filepath.Join(repo, ".claude", "worktrees", "w2")
 	gitRun(t, repo, "worktree", "add", "-q", other, "delegate/w1")
-	if kept, why := RemoveIfClean(repo, p, "delegate/w1", sha); !kept || !strings.Contains(why, "checked out") {
-		t.Fatalf("kept=%v why=%q", kept, why)
+	if r := RemoveIfClean(repo, p, "delegate/w1", sha, storeOf(repo), nil); !r.BranchKept || r.Kept || !strings.Contains(r.Why, "checked out") {
+		t.Fatalf("%+v; want only the branch kept", r)
 	}
 	if got := gitRun(t, other, "rev-parse", "HEAD"); strings.TrimSpace(got) != sha {
 		t.Fatalf("the other worktree lost its branch: %q", got)

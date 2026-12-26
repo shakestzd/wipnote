@@ -57,40 +57,69 @@ func (r remover) remove(e *Entry) {
 	}
 }
 
-// removeAside moves the worktree aside, checks it there and removes it. It
-// returns why the worktree stays, or "", and lost, why its archive is not safe.
-// After the move a program that uses the old path cannot add a file to what is
-// removed, and one that still has a file or folder open there keeps the worktree.
+// removeAside removes e's worktree and notes on e how far it got.
 func (r remover) removeAside(e *Entry, archive string) (why, lost string) {
-	aside, err := setAside(r.repoRoot, e.Path)
-	if err != nil {
-		return "cannot move it aside: " + firstLine(err.Error()), ""
-	}
-	held := heldArchive{path: archive}
-	if why = inUse(aside); why == "" {
-		why = movedSince(e, aside)
-	}
-	if why == "" {
-		held.read, why = unarchived(aside, archive)
-	}
-	if why == "" {
-		err := removeManaged(r.repoRoot, aside, held.hold)
-		if errors.Is(err, errArchiveLost) {
-			why = cannotArchive + firstLine(err.Error())
-		} else {
-			// Git may have deleted files even when it failed, so the archive stays.
-			e.Archive, lost = held.settle()
-			if err == nil {
-				return "", lost
-			}
-			e.Action, why = "kept", "remove failed: "+firstLine(err.Error())
+	o := removeAside(r.repoRoot, e.Path, &heldArchive{path: archive}, func(aside string) string { return movedSince(e, aside) })
+	if o.begun {
+		e.Archive = o.archive
+		if o.why != "" {
+			e.Action = "kept"
 		}
 	}
-	if err := putBack(r.repoRoot, aside, e.Path); err != nil {
-		why += fmt.Sprintf("; it is now at %s: %s", aside, firstLine(err.Error()))
-		e.Path, e.RelPath = aside, relTo(r.repoRoot, aside)
+	if o.at != e.Path {
+		e.Path, e.RelPath = o.at, relTo(r.repoRoot, o.at)
 	}
-	return why, lost
+	return o.why, o.lost
+}
+
+// asideResult is what removeAside did. why says why the worktree stays at the
+// path at, or is "". Once begun is set git may have deleted some files, so
+// archive, where their copy now is, must stay. lost says why that copy is not
+// safe, or is "".
+type asideResult struct {
+	at, why, archive, lost string
+	begun                  bool
+}
+
+// removeAside moves the worktree at path aside, checks it there and removes it.
+// keepWhy is asked at the new path. The ignored files there must match held,
+// whose path is "" when there were none. A nil held compares nothing, for a
+// keepWhy that judges the ignored files itself.
+// After the move a program that uses the old path cannot add a file to what is
+// removed, and one that still has a file or folder open there keeps the worktree.
+func removeAside(repoRoot, path string, held *heldArchive, keepWhy func(aside string) string) asideResult {
+	o := asideResult{at: path}
+	aside, err := setAside(repoRoot, path)
+	if err != nil {
+		o.why = "cannot move it aside: " + firstLine(err.Error())
+		return o
+	}
+	if o.why = inUse(aside); o.why == "" {
+		o.why = keepWhy(aside)
+	}
+	if held == nil {
+		held = &heldArchive{}
+	} else if o.why == "" {
+		held.read, o.why = unarchived(aside, held.path)
+	}
+	if o.why == "" {
+		err := removeManaged(repoRoot, aside, held.hold)
+		if errors.Is(err, errArchiveLost) {
+			o.why = cannotArchive + firstLine(err.Error())
+		} else {
+			o.begun = true
+			o.archive, o.lost = held.settle()
+			if err == nil {
+				return o
+			}
+			o.why = "remove failed: " + firstLine(err.Error())
+		}
+	}
+	if err := putBack(repoRoot, aside, path); err != nil {
+		o.why += fmt.Sprintf("; it is now at %s: %s", aside, firstLine(err.Error()))
+		o.at = aside
+	}
+	return o
 }
 
 // joinWhy joins two reasons, either of which may be empty.
