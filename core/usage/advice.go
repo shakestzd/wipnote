@@ -53,7 +53,7 @@ func ColdBlockMessage(ctx int64, oneHour bool, freshTokens int, handoffPath, pro
 	}
 	msg += "."
 	if promptPath != "" {
-		msg += " Your prompt is saved at " + promptPath + " and Fresh start puts it back."
+		msg += " Your prompt is saved at " + promptPath + " and Fresh start gives it to the new session."
 	}
 	return msg + " Send it again to resume here anyway. (switch off: usage.cold_resume_block=false)"
 }

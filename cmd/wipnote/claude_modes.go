@@ -216,7 +216,9 @@ func launchClaudeContinue(extraArgs []string, resumeID string) error {
 	})
 }
 
-func launchClaudeDefault(extraArgs []string, resumeID, name, workItem, workDir string, inPlace, noOrchestrator bool) error {
+// launchClaudeDefault is the plain `wipnote claude` launch. extraEnv is added
+// to the child's environment last.
+func launchClaudeDefault(extraArgs []string, resumeID, name, workItem, workDir string, inPlace, noOrchestrator bool, extraEnv ...string) error {
 	// The canonical main repo root when CWD is a linked worktree (slice-3),
 	// or a delegate worker's project when it runs in its own --work-dir;
 	// "" when no override is needed.
@@ -256,7 +258,7 @@ func launchClaudeDefault(extraArgs []string, resumeID, name, workItem, workDir s
 		ProjectRoot:        lctx.childDir,
 		WipnoteRoot:        lctx.wipnoteRoot,
 		Intent:             lctx.intentResult.intent,
-		ExtraEnv:           lctx.continueEnv,
+		ExtraEnv:           append(lctx.continueEnv, extraEnv...),
 		WorkItem:           lctx.intentResult.workItem,
 	})
 }

@@ -280,6 +280,23 @@ func (o OpenRuns) Interactive() []Record {
 	return out
 }
 
+// WorkersOf returns the sessions of callerSession's open interactive workers.
+// They share the caller's work item, so their claims are no collision with the
+// caller's. The feature start gate and the fresh start handover both ask here,
+// so the two cannot disagree on who is family.
+func (o OpenRuns) WorkersOf(callerSession string) map[string]bool {
+	workers := map[string]bool{}
+	for _, r := range o.Interactive() {
+		if callerSession == "" || r.CallerSession != callerSession {
+			continue
+		}
+		for _, sid := range r.WorkerSessions {
+			workers[sid] = true
+		}
+	}
+	return workers
+}
+
 // ByRunID returns the open row for runID.
 func (o OpenRuns) ByRunID(runID string) (Record, bool) {
 	if i := indexOf(o.rows, runID); i >= 0 {

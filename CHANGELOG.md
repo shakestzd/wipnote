@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Fresh start with handoff** (and `/fresh-start`) opens a new wipnote session in its own Herdr tab and keeps the old conversation. The new session starts with the full handoff and sends the held prompt first. Outside Herdr, or when Herdr refuses the tab, it runs `/clear` as before. When it is unclear whether the tab opened, it clears nothing and asks you to look for the tab. New commands behind it: `wipnote claude --handoff-from <session>` and `wipnote usage cold --fresh-start --new-session` (feat-6b8ad299). The new session also takes over the old session's work item claim, so it can edit at once (feat-094eceec).
+
 ### Fixed
 - The check that keeps work item ids out of git follows `cd --`, `cd -P`, `cd -`, a bare `cd`, `pushd` and `popd`, and returns to the right folder after `( ... )`. It no longer refuses a clean commit because of a file added in another repo, or because a commit path runs through a worktree folder named after an item.
 

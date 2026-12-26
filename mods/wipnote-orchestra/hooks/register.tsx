@@ -8,7 +8,7 @@ import type { Hint } from './agents'
 import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { BandData } from './band'
 import { drawBand } from './band'
-import { COLD_ARGV, COLD_EVERY_TICKS, drawCold, FRESH_ARGV, parseCold, parseFresh } from './cold'
+import { COLD_ARGV, COLD_EVERY_TICKS, drawCold, FRESH_ARGV, FRESH_TIMEOUT_MS, parseCold, parseFresh } from './cold'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
 import { applyWipnote, describeCall, modelLabel, parseItemJson, parseTrackText, pillIndent, showArgv, zoneOf } from './model'
 import type { OpenQuestion } from './questions'
@@ -94,27 +94,30 @@ async function refreshPrompt($: EngineInterface) {
 }
 
 /** Runs a read-only wipnote command as this session; a spawn failure or timeout is 'unavailable'. */
-async function wipnoteJSON($: EngineInterface, argv: string[]): Promise<CliResult> {
+async function wipnoteJSON($: EngineInterface, argv: string[], timeoutMs = CLI_TIMEOUT_MS): Promise<CliResult> {
   try {
     const sessionId = await $.session.id()
-    return cliResult(await $.process.run(argv, { timeoutMs: CLI_TIMEOUT_MS, env: { CLAUDE_CODE_SESSION_ID: sessionId } }))
+    return cliResult(await $.process.run(argv, { timeoutMs, env: { CLAUDE_CODE_SESSION_ID: sessionId } }))
   } catch {
     return cliResult(undefined)
   }
 }
 
-/** The fresh-start offer: shown while the cache is cold and the context large enough to pay for it. */
+/** The fresh-start offer: shown while the cache is cold and the context large enough to pay for it, until a new session took it. */
 async function refreshCold($: EngineInterface) {
   const r = await wipnoteJSON($, COLD_ARGV)
   const offer = r.ok ? parseCold(r.stdout) : null
-  await update($, cold, () => offer)
+  const taken = offer !== null && offer.gap !== '' && offer.gap === restart.openedGap
+  await update($, cold, () => (taken ? null : offer))
 }
 
 // The prompt the guard held, given back once /clear has started the fresh session. It is kept
 // for GIVE_BACK_MS only and dropped by the next turn, so an abandoned fresh start never fills a
-// later, unrelated session.
+// later, unrelated session. openedGap is the idle gap whose fresh start opened a new session.
 const GIVE_BACK_MS = 120_000
-const restart = { busy: false, prompt: '', at: 0 }
+/** Long enough to read and to look at the tabs. */
+const UNSURE_TOAST_MS = 15_000
+const restart = { busy: false, prompt: '', at: 0, openedGap: '' }
 
 async function giveBackPrompt($: EngineInterface) {
   const text = restart.prompt
@@ -124,20 +127,38 @@ async function giveBackPrompt($: EngineInterface) {
 }
 
 /**
- * Fresh start: write the handoff and take the held prompt (`wipnote usage cold --fresh-start`),
- * then /clear, so the next session picks up the handoff and no prompt wakes the cold one.
- * Where /clear cannot run from a mod, it is put in the prompt for one Enter.
+ * Fresh start: write the handoff and open a new session in its own tab (FRESH_ARGV). That session
+ * takes the handoff and the held prompt, and this conversation is kept. It is also kept when the
+ * command cannot say whether the tab opened. Only when no tab opened does the command give the held
+ * prompt back, and /clear starts the next session here. Where /clear cannot run from a mod, it is put
+ * in the prompt for one Enter.
  */
 async function freshStart($: EngineInterface) {
   if (restart.busy) return
   restart.busy = true
   try {
-    const r = await wipnoteJSON($, FRESH_ARGV)
-    if (!r.ok) {
-      $.ui.toast('Fresh start: wipnote could not write the handoff. Type /clear to start fresh anyway.')
+    const r = await wipnoteJSON($, FRESH_ARGV, FRESH_TIMEOUT_MS)
+    // A failed or cut-off call reads as '': uncertain, like a tab.new that never answered.
+    const got = parseFresh(r.ok ? r.stdout : '')
+    if (got.uncertain) {
+      // A /clear typed next means there was no tab: the held prompt then comes back here.
+      if (got.prompt !== '') {
+        restart.prompt = got.prompt
+        restart.at = await $.clock.now()
+      }
+      // Without a handoff /clear would start from nothing, so only another press is offered.
+      const next = got.handoff !== '' ? 'type /clear to start fresh here' : 'press the button again'
+      $.ui.toast(`Fresh start: the new session may have opened. Look for a new tab. If there is none, ${next}.`, {
+        timeoutMs: UNSURE_TOAST_MS,
+      })
       return
     }
-    const got = parseFresh(r.stdout)
+    if (got.opened !== '') {
+      restart.openedGap = got.gap
+      await update($, cold, () => null)
+      $.ui.toast('Fresh start: the new session opened in a new tab, and this one is kept.')
+      return
+    }
     if (got.handoff === '') {
       // No handoff (usage.handoff off, or the write failed): never /clear into nothing.
       if (got.prompt !== '') await $.prompt.fill({ text: got.prompt, mode: 'replace' }).catch(() => undefined)
@@ -409,7 +430,7 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
     await registerRunsCommand($)
     await $.command.register({
       name: 'fresh-start',
-      description: 'Fresh start: write the handoff, /clear, and give back the prompt the cold-resume guard held',
+      description: 'Fresh start: open a new session with the handoff and the held prompt in its own tab; outside Herdr, /clear into it',
     })
     void refreshCold($).catch(() => undefined)
     await refreshPrompt($).catch(() => undefined)

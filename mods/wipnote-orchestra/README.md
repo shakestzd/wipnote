@@ -71,9 +71,26 @@ Once the prompt cache has expired, the next prompt re-sends the whole context. E
 runs `wipnote usage cold --json`; while the cache is cold and the context is past
 `usage.cold_resume_min_context`, a row above the prompt shows what resuming costs and a
 **Fresh start with handoff** button. The button (or `/fresh-start`) runs
-`wipnote usage cold --fresh-start` (writes the handoff), then `/clear`: the new session picks up the
-handoff, and a prompt the usage guard held (`usage.cold_resume_block`) is put back in the prompt.
-Where a mod cannot run `/clear`, the button puts `/clear` in the prompt for one Enter instead.
+`wipnote usage cold --fresh-start --new-session`, which writes the handoff and opens a new session.
+
+- **In Herdr**: the new session opens in its own tab, in the same space and folder, and the tab is
+  shown. It starts with the handoff and sends the prompt the usage guard held
+  (`usage.cold_resume_block`) first. This conversation is not cleared. The row stays away until the
+  next idle gap.
+- **Outside Herdr, or when Herdr refuses the tab**: `/clear` runs here. The next session picks up the handoff,
+  and the held prompt is put back in the prompt. Where a mod cannot run `/clear`, the button puts
+  `/clear` in the prompt for one Enter instead.
+- **When it is unclear whether the tab opened** (Herdr did not answer, or the call failed): nothing is
+  cleared. A toast asks you to look for the new tab, and the held prompt stays saved. The row stays, so
+  you can press again. When the handoff was written you can also type `/clear`, and a `/clear` within
+  two minutes puts the held prompt back in the prompt.
+- **When no handoff was written**: nothing opens and nothing is cleared.
+
+The new session starts with a plain `wipnote claude`: launch flags of this one (`--auto`, `--dev`,
+yolo) are not carried over. The new session takes over this session's work item claim, in a new tab
+and after the button's `/clear`. To take the item back here, run `wipnote <kind> start <id> --force`.
+A claim stays here when an unrelated live session also holds the item. This session's own delegate
+workers may share it.
 
 ## Commands
 
@@ -96,7 +113,7 @@ hooks/band.tsx               the band's tree (pure: data + room → elements)
 hooks/model.ts               pure helpers: parsing (git, wipnote, hint), agents (by work item, needs a look, tally), run state, layout (wrap, fit), formatting (time, limits)
 hooks/runs.ts                delegate runs, pure: run folders, the delegations ledger, the project lookup, which runs show, the band's count
 hooks/runspane.tsx           the Runs pane's tree (pure: runs + open rows → elements)
-hooks/cold.tsx               the fresh-start row: `wipnote usage cold` parsing and the button
+hooks/cold.tsx               the fresh-start row: `wipnote usage cold` parsing, its argv and the button
 types/index.d.ts             $.state contract (PluginState['wipnote-orchestra'])
 tests/*.test.ts(x)           claude plugin test suites (pure helpers + mounted band on terminal and desktop)
 tests/memfs.ts               an in-memory $.fs for the run tests, logging every fs op
@@ -119,7 +136,7 @@ does not show there.
 
 ```bash
 claude plugin validate mods/wipnote-orchestra
-claude plugin test mods/wipnote-orchestra     # 91 tests
+claude plugin test mods/wipnote-orchestra     # 100 tests
 tsc -p mods/wipnote-orchestra                 # after a load lays .claude-plugin/types/
 ```
 

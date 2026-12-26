@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/harness"
+	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/internal/launcher"
 )
 
@@ -149,7 +150,12 @@ func buildClaudeLaunchEnv(wipnoteProjectDir string, overrides *otelEnvOverrides)
 // Every launcher's env builder goes through here (buildClaudeLaunchEnv for
 // claude/yolo/dev, withHarnessEnv for codex and antigravity), so this is the
 // one place to set lineage explicitly when a delegating caller knows it.
+//
+// It also drops an inherited WIPNOTE_HANDOFF_FROM and its prompt: a handoff is
+// for the one session it was launched for, and that launch adds the variables
+// afterwards.
 func withRootSessionEnv(env []string) []string {
+	env = removeEnv(removeEnv(env, hooks.HandoffFromEnv), hooks.HandoffPromptEnv)
 	return launcher.SetEnv(env, "WIPNOTE_NESTING_DEPTH", "0")
 }
 

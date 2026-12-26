@@ -71,7 +71,7 @@ func claudeCmd() *cobra.Command {
 	// Isolation flags (slice-2). --no-worktree and --in-place are mutually equivalent;
 	// --in-place is the preferred semantic name going forward.
 	var noWorktree, inPlace, noOrchestrator bool
-	var workItem, baseBranch, workDir string
+	var workItem, baseBranch, workDir, handoffFrom string
 
 	cmd := &cobra.Command{
 		Use:   "claude",
@@ -96,6 +96,8 @@ func claudeCmd() *cobra.Command {
 			effectiveInPlace := inPlace || noWorktree || workDir != ""
 			_ = baseBranch // reserved for slice-3+; accepted but not yet acted on
 			switch {
+			case handoffFrom != "":
+				return launchClaudeHandoff(args, handoffFrom, name, workItem, workDir, noOrchestrator)
 			case dev:
 				return launchClaudeDev(args, auto, resumeID, name, workItem, effectiveInPlace, continue_)
 			case auto:
@@ -120,6 +122,7 @@ func claudeCmd() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Session label shown in Claude TUI (default: <project>-<timestamp>)")
 	cmd.Flags().StringVar(&workItem, "work-item", "", "Work item ID for isolation planning (e.g. feat-15c458aa, trk-3719d8f3)")
 	addWorkDirFlag(cmd, &workDir)
+	addHandoffFromFlag(cmd, &handoffFrom)
 	cmd.Flags().BoolVar(&noOrchestrator, "no-orchestrator-prompt", false, "Leave out the orchestrator and research-routing system prompt (lean delegate workers)")
 	_ = cmd.Flags().MarkHidden("no-orchestrator-prompt")
 	cmd.Flags().StringVar(&baseBranch, "base", "", "Base branch for managed worktree (advanced; default: current HEAD)")
