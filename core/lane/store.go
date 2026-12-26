@@ -130,6 +130,20 @@ func (s *Store) writeLocked(path string, cur *models.Lane) error {
 	return nil
 }
 
+// NoteDeletedBranch records where itemID's branch was and what it tracked just
+// before completion deletes it. An empty tip clears both. An entry that is gone
+// is an error, since nothing would then remember the commit.
+func (s *Store) NoteDeletedBranch(laneID, itemID, tip, upstream string) error {
+	return s.Update(laneID, func(l *models.Lane) error {
+		it := l.Item(itemID)
+		if it == nil {
+			return fmt.Errorf("lane %s has no entry for %s", laneID, itemID)
+		}
+		it.DeletedTip, it.DeletedUpstream = tip, upstream
+		return nil
+	})
+}
+
 // Ensure opens a lane record for laneID on purpose, as `lane open <track>`
 // does, and marks it explicit so no failed start deletes it. created reports
 // whether this call wrote a new record; it is decided under the record lock.
@@ -279,6 +293,8 @@ func marshalItem(it models.LaneItem) []byte {
 	htmlledger.WriteAttr(&buf, "data-worktree", it.Worktree)
 	htmlledger.WriteAttr(&buf, "data-base-ref", it.BaseRef)
 	htmlledger.WriteAttr(&buf, "data-base-sha", it.BaseSHA)
+	htmlledger.WriteAttr(&buf, "data-deleted-tip", it.DeletedTip)
+	htmlledger.WriteAttr(&buf, "data-deleted-upstream", it.DeletedUpstream)
 	htmlledger.WriteAttr(&buf, "data-pull-request", pr)
 	htmlledger.WriteAttr(&buf, "data-land-stage", string(it.LandStage))
 	htmlledger.WriteAttr(&buf, "data-author-runs", jsonAttr(it.AuthorRuns, len(it.AuthorRuns) > 0))
@@ -347,14 +363,16 @@ func readFile(path string) (*models.Lane, error) {
 
 func parseItem(row *goquery.Selection) (models.LaneItem, error) {
 	it := models.LaneItem{
-		ItemID:    htmlledger.Attr(row, "data-item-id"),
-		Kind:      htmlledger.Attr(row, "data-kind"),
-		Branch:    htmlledger.Attr(row, "data-branch"),
-		Worktree:  htmlledger.Attr(row, "data-worktree"),
-		BaseRef:   htmlledger.Attr(row, "data-base-ref"),
-		BaseSHA:   htmlledger.Attr(row, "data-base-sha"),
-		LandStage: models.LandStage(htmlledger.Attr(row, "data-land-stage")),
-		StartedAt: parseTime(htmlledger.Attr(row, "data-started")),
+		ItemID:          htmlledger.Attr(row, "data-item-id"),
+		Kind:            htmlledger.Attr(row, "data-kind"),
+		Branch:          htmlledger.Attr(row, "data-branch"),
+		Worktree:        htmlledger.Attr(row, "data-worktree"),
+		BaseRef:         htmlledger.Attr(row, "data-base-ref"),
+		BaseSHA:         htmlledger.Attr(row, "data-base-sha"),
+		LandStage:       models.LandStage(htmlledger.Attr(row, "data-land-stage")),
+		DeletedTip:      htmlledger.Attr(row, "data-deleted-tip"),
+		DeletedUpstream: htmlledger.Attr(row, "data-deleted-upstream"),
+		StartedAt:       parseTime(htmlledger.Attr(row, "data-started")),
 
 		RollingBack:    htmlledger.Attr(row, "data-rolling-back") == "true",
 		RestorePending: htmlledger.Attr(row, "data-restore-pending") == "true",
