@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/shakestzd/wipnote/internal/commitqueue"
@@ -106,7 +104,7 @@ func pendingIntentRemediation(projectRoot string, pending []commitqueue.Intent) 
 
 func isWorkitemArtifactCommitIntent(intent commitqueue.Intent) bool {
 	for _, rel := range intent.RelPaths {
-		rel = normalizeIntentRelPath(rel)
+		rel = commitqueue.NormalizeRelPath(rel)
 		if strings.HasPrefix(rel, ".wipnote/features/") ||
 			strings.HasPrefix(rel, ".wipnote/bugs/") ||
 			strings.HasPrefix(rel, ".wipnote/spikes/") {
@@ -117,19 +115,9 @@ func isWorkitemArtifactCommitIntent(intent commitqueue.Intent) bool {
 }
 
 func deadLetteredArtifactIntentResolved(projectRoot string, intent commitqueue.Intent) bool {
-	if !isGitRepo(projectRoot) {
-		return false
-	}
+	paths := make([]string, 0, len(intent.RelPaths))
 	for _, rel := range intent.RelPaths {
-		rel = normalizeIntentRelPath(rel)
-		out, err := exec.Command("git", "-C", projectRoot, "status", "--porcelain", "--", rel).Output()
-		if err != nil || len(strings.TrimSpace(string(out))) > 0 {
-			return false
-		}
+		paths = append(paths, commitqueue.NormalizeRelPath(rel))
 	}
-	return true
-}
-
-func normalizeIntentRelPath(rel string) string {
-	return strings.ReplaceAll(filepath.ToSlash(rel), "\\", "/")
+	return requireCleanPaths(projectRoot, paths...) == nil
 }

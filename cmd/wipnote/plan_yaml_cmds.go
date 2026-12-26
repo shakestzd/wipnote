@@ -81,37 +81,9 @@ func commitPlanChange(planPath, message string) error {
 		htmlAbs = abs
 	}
 
-	// Stage both files then commit under ONE advisory-lock acquisition so the
-	// staged-index transaction cannot interleave with another wipnote git
-	// mutation (roborev #3713). Explicit absolute paths — never `git add -A`.
-	// Inside the lock we call runGitWithLockRetry directly (the external-writer
-	// backoff layer), not runGitMutationBatch (which would re-acquire the lock).
-	var resultErr error
-	_, lockErr := withGitMutationLock(repoRoot, func() ([]byte, error) {
-		if out, err := runGitWithLockRetry(repoRoot, "add", "--", addPlanPath, htmlAbs); err != nil {
-			resultErr = fmt.Errorf("autocommit: git add failed: %s: %w", strings.TrimSpace(string(out)), err)
-			return nil, err
-		}
-		// Commit. No --no-verify. Pre-commit hooks run.
-		commitOut, err := runGitWithLockRetry(repoRoot, "commit", "-m", message, "--", addPlanPath, htmlAbs)
-		if err != nil {
-			outStr := string(commitOut)
-			// "nothing to commit" (e.g. re-finalize with unchanged YAML) is a no-op.
-			if strings.Contains(outStr, "nothing to commit") || strings.Contains(outStr, "no changes added") {
-				return nil, nil
-			}
-			// Any other commit failure (hook rejection, locked index) is non-fatal:
-			// the mutation is persisted to disk; warn and let the command report
-			// success rather than rolling back on a git concern (Fix 1 of bug-365a84d9).
-			fmt.Fprintf(stderr, "autocommit warning: git commit failed (mutation persisted to disk — please commit manually): %s\n", strings.TrimSpace(outStr))
-		}
-		return nil, nil
-	})
-	// Propagate a lock-wrapper/callback error if none was captured (#3721).
-	if resultErr == nil {
-		resultErr = lockErr
-	}
-	return resultErr
+	// Explicit absolute paths — never `git add -A`. No --no-verify, so
+	// pre-commit hooks run.
+	return commitStorePaths(repoRoot, "autocommit", message, addPlanPath, htmlAbs)
 }
 
 // isGitRepo returns true if the given directory is inside a git repository.

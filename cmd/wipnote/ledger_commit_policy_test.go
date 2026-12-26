@@ -18,6 +18,9 @@ var ledgerPersistCases = []struct {
 	{"session", persistSessionLedgerWrite, ".wipnote/sessions-ledger.html"},
 	{"delegation", persistDelegationLedgerWrite, ".wipnote/delegations-ledger.html"},
 	{"gate", persistGateLedgerWrite, ".wipnote/gate-ledger.html"},
+	{"arch", func(wipnoteDir, relPath, action string) {
+		persistArchLedgerWrite(wipnoteDir, []string{relPath}, action)
+	}, ".wipnote/architecture.html"},
 }
 
 // ledgerPolicyRepo builds a real git repo outside any test-scratch path guard,

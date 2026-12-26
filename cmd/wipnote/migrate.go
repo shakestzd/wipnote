@@ -121,62 +121,51 @@ func runArchCardMigration(wipnoteDir string, dryRun bool) (migrated, skipped, er
 	}
 
 	for _, path := range mdFiles {
-		card, parseErr := corearch.ParseFile(path)
-		if parseErr != nil {
-			errCount++
-			fmt.Printf("  arch-cards  %s: ERROR parsing: %v\n", filepath.Base(path), parseErr)
-			continue
-		}
-
-		// Emit advisory path warnings (non-blocking).
-		if ws := corearch.ValidatePaths(card.Paths); len(ws) > 0 {
-			for _, w := range ws {
-				fmt.Printf("  arch-cards  %s: WARNING %s\n", card.Name, w)
-			}
-		}
-
-		if ledgerSlugs[card.Name] {
-			skipped++
-			fmt.Printf("  arch-cards  %s: skipped (already in ledger)\n", card.Name)
-			continue
-		}
-
-		if dryRun {
-			fmt.Printf("  arch-cards  %s: would-migrate -> architecture.html\n", card.Name)
+		switch migrateArchCard(store, path, ledgerSlugs, dryRun) {
+		case archCardMigrated:
 			migrated++
-			continue
-		}
-
-		// Remove the .md BEFORE store.Create so the store's duplicate-file
-		// check does not mistake the source .md for a pre-existing card.
-		mdContent, readErr := os.ReadFile(path)
-		if readErr != nil {
+		case archCardSkipped:
+			skipped++
+		default:
 			errCount++
-			fmt.Printf("  arch-cards  %s: ERROR reading .md for backup: %v\n", card.Name, readErr)
-			continue
 		}
-		if removeErr := os.Remove(path); removeErr != nil && !os.IsNotExist(removeErr) {
-			errCount++
-			fmt.Printf("  arch-cards  %s: ERROR removing .md before create: %v\n", card.Name, removeErr)
-			continue
-		}
-
-		createErr := store.Create(card)
-		if createErr != nil {
-			// Restore the .md so the operator can retry.
-			if restoreErr := os.WriteFile(path, mdContent, 0o644); restoreErr != nil {
-				fmt.Printf("  arch-cards  %s: ERROR %v (also failed to restore .md: %v)\n", card.Name, createErr, restoreErr)
-			} else {
-				fmt.Printf("  arch-cards  %s: ERROR %v (.md restored)\n", card.Name, createErr)
-			}
-			errCount++
-			continue
-		}
-
-		migrated++
-		ledgerSlugs[card.Name] = true
-		fmt.Printf("  arch-cards  %s: migrated\n", card.Name)
 	}
-
 	return migrated, skipped, errCount, nil
+}
+
+type archCardOutcome int
+
+const (
+	archCardFailed archCardOutcome = iota
+	archCardSkipped
+	archCardMigrated
+)
+
+// migrateArchCard moves one .md card into the ledger and prints its outcome. It
+// adds the card to ledgerSlugs, the slugs the ledger already holds.
+func migrateArchCard(store *corearch.Store, path string, ledgerSlugs map[string]bool, dryRun bool) archCardOutcome {
+	card, err := corearch.ParseFile(path)
+	if err != nil {
+		fmt.Printf("  arch-cards  %s: ERROR parsing: %v\n", filepath.Base(path), err)
+		return archCardFailed
+	}
+	// Advisory path warnings (non-blocking).
+	for _, w := range corearch.ValidatePaths(card.Paths) {
+		fmt.Printf("  arch-cards  %s: WARNING %s\n", card.Name, w)
+	}
+	if ledgerSlugs[card.Name] {
+		fmt.Printf("  arch-cards  %s: skipped (already in ledger)\n", card.Name)
+		return archCardSkipped
+	}
+	if dryRun {
+		fmt.Printf("  arch-cards  %s: would-migrate -> architecture.html\n", card.Name)
+		return archCardMigrated
+	}
+	if err := store.CreateFromFile(card, path); err != nil {
+		fmt.Printf("  arch-cards  %s: ERROR %v\n", card.Name, err)
+		return archCardFailed
+	}
+	ledgerSlugs[card.Name] = true
+	fmt.Printf("  arch-cards  %s: migrated\n", card.Name)
+	return archCardMigrated
 }

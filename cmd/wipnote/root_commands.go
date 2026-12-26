@@ -19,6 +19,7 @@ func initLedgerCommitSeams() {
 	initDelegationLedgerCommitSeam()
 	initRunLedgerCommitSeam()
 	initLaneCommitSeam()
+	initArchLedgerCommitSeam()
 }
 
 // researchItemCmd is the spike or bug command with its reset, reopen,
