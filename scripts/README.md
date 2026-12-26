@@ -32,7 +32,8 @@ These thin shell helpers manage worktrees after they exist:
 
 ```bash
 scripts/worktree-status.sh              # Show all worktrees
-scripts/worktree-cleanup.sh <name>      # Remove a worktree
+wipnote worktree clean                  # Preview worktrees to remove
+wipnote worktree sweep                  # Preview merged branches to delete
 ```
 
 ## Devcontainer

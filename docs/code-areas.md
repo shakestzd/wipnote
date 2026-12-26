@@ -1791,7 +1791,6 @@ _depends on local feature_files state that the canonical `.wipnote/*.html` does 
 - scripts/stress-launch.sh
 - scripts/stress-sqlite-busy.sh
 - scripts/verify-versions.sh
-- scripts/worktree-cleanup.sh
 - scripts/worktree-status.sh
 - site/404.html
 - site/assets/apple-touch-icon.jpg

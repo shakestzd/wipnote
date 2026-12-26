@@ -129,10 +129,10 @@ func prFailed(err error) string {
 	return "cannot check for a merged pull request: " + firstLine(err.Error())
 }
 
-// deleteBranch deletes branch only while it is still at tip and no worktree
-// has it checked out. It returns why the branch stays, or "". The checkout list
-// is read as the last step before the delete. A git checkout run outside
-// wipnote in that last instant is an accepted limit.
+// deleteBranch deletes branch only while it is still at tip and no worktree has
+// it checked out or is rebasing or bisecting it. It returns why the branch
+// stays, or "". The worktrees are read as the last step before the delete. A git
+// checkout run outside wipnote in that last instant is an accepted limit.
 func deleteBranch(repoRoot, branch, tip string) string {
 	list, err := git(repoRoot, "worktree", "list", "--porcelain")
 	if err != nil {
@@ -142,6 +142,9 @@ func deleteBranch(repoRoot, branch, tip string) string {
 		if e.Branch == branch {
 			return "another worktree has the branch checked out"
 		}
+	}
+	if why := midOperation(repoRoot, branch); why != "" {
+		return why
 	}
 	// update-ref compares the old value, so a commit made since the check stays.
 	if err := DeleteBranchAt(repoRoot, branch, tip); err != nil {
