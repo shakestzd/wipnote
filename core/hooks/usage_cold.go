@@ -14,8 +14,9 @@ import (
 // The cold-resume guard: once the prompt cache has expired, the next call
 // re-sends the whole context. The first prompt of each idle gap is held
 // (usage.cold_resume_block) and saved, so nothing is spent until the user
-// picks a fresh start (the orchestra mod's button, or /clear) or sends it
-// again. `wipnote usage cold` reports the same state to the mod.
+// picks a fresh start (the orchestra mod's button, which opens a new session
+// in its own tab or falls back to /clear) or sends it again. `wipnote usage
+// cold` reports the same state to the mod.
 
 const coldPromptFile = "cold-prompt.md"
 
@@ -66,14 +67,37 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 }
 
 // PrepareFreshStart writes the handoff the next session picks up after
-// /clear and takes the held prompt, so it is given back once. It returns
+// /clear and takes the held prompt it returns, so it is given back once. It returns
 // the status with Handoff set ("" when handoffs are off or the write failed).
 func PrepareFreshStart(projectDir, sessionID, transcript string, now time.Time) ColdStatus {
+	st := FreshStartHandoff(projectDir, sessionID, transcript, now)
+	DropReturnedPrompt(projectDir, st)
+	return st
+}
+
+// DropReturnedPrompt removes the held prompt that st gives back. A prompt st
+// does not contain stays on disk: nobody has it yet.
+func DropReturnedPrompt(projectDir string, st ColdStatus) {
+	if st.Prompt == "" {
+		return
+	}
+	path, err := sessionFilePath(projectDir, st.Session, coldPromptFile)
+	if err != nil {
+		return
+	}
+	if data, err := os.ReadFile(path); err == nil && string(data) == st.Prompt {
+		_ = os.Remove(path)
+	}
+}
+
+// FreshStartHandoff writes the handoff as PrepareFreshStart does and leaves
+// the held prompt in place, for a new session that has yet to take it. The
+// handoff is marked, so the session that takes it also takes the claim.
+func FreshStartHandoff(projectDir, sessionID, transcript string, now time.Time) ColdStatus {
 	st := ColdResumeStatus(projectDir, sessionID, transcript, now)
 	if st.Context > 0 && usage.LoadConfig(projectDir).Handoff {
-		st.Handoff = writeUsageHandoff(projectDir, sessionID, st.Context)
+		st.Handoff = writeHandoff(projectDir, sessionID, st.Context, true)
 	}
-	dropHeldPrompt(projectDir, sessionID)
 	return st
 }
 
@@ -135,7 +159,7 @@ func interactiveSession() bool {
 // heldPrompt returns the prompt held in the idle gap that began at last,
 // or "": a prompt held in an earlier gap was answered or abandoned.
 func heldPrompt(projectDir, sessionID string, last time.Time) string {
-	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) || sessionID == "." || sessionID == ".." {
+	if !usableSessionID(sessionID) {
 		return ""
 	}
 	path := filepath.Join(projectDir, ".wipnote", "sessions", sessionID, coldPromptFile)
@@ -150,7 +174,7 @@ func heldPrompt(projectDir, sessionID string, last time.Time) string {
 	return string(data)
 }
 
-// dropHeldPrompt removes the held prompt once it was sent or given back.
+// dropHeldPrompt removes the held prompt once it was sent again here.
 func dropHeldPrompt(projectDir, sessionID string) {
 	if path, err := sessionFilePath(projectDir, sessionID, coldPromptFile); err == nil {
 		_ = os.Remove(path)

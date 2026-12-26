@@ -79,6 +79,8 @@ export type ColdState = {
   label: string
   /** The prompt the cold-resume guard held, if any. */
   prompt: string
+  /** When the cache expired: the same for the whole idle gap, '' when unknown. */
+  gap: string
 }
 
 declare module 'claude-code' {

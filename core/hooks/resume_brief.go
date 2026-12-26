@@ -45,6 +45,11 @@ func loadResumeState(projectDir, sessionID string) *resumeState {
 	if id == "" {
 		return nil
 	}
+	return resumeStateOf(projectDir, id)
+}
+
+// resumeStateOf reads what the brief says about work item id.
+func resumeStateOf(projectDir, id string) *resumeState {
 	st := &resumeState{ID: id}
 	node := canonicalWorkItemNode(projectDir, id)
 	if node == nil {

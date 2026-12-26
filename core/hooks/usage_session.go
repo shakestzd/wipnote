@@ -3,6 +3,7 @@ package hooks
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,56 +38,69 @@ type handoffRecord struct {
 	Path     string    `json:"path"`
 	Context  int64     `json:"context,omitempty"`
 	Consumed string    `json:"consumed_by,omitempty"`
+	// Fresh: written because a fresh start was asked for, so the session after
+	// the /clear also takes the work item claim.
+	Fresh bool `json:"fresh_start,omitempty"`
 }
 
 func handoffsLog(projectDir string) string {
 	return filepath.Join(usageStoreDir(projectDir), "usage", usageHandoffsName)
 }
 
-func appendHandoffRecord(projectDir string, r handoffRecord) {
+func appendHandoffRecord(projectDir string, r handoffRecord) error {
 	if containerwrite.Active() {
-		return // a container worker writes only its own files; this log is shared
+		return nil // a container worker writes only its own files; this log is shared
 	}
 	p := handoffsLog(projectDir)
-	if os.MkdirAll(filepath.Dir(p), 0o755) != nil {
-		return
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
 	}
 	data, err := json.Marshal(r)
 	if err != nil {
-		return
+		return err
 	}
 	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return
+		return err
 	}
-	_, _ = f.Write(append(data, '\n'))
-	_ = f.Close()
+	_, err = f.Write(append(data, '\n'))
+	return errors.Join(err, f.Close())
 }
 
 // writeUsageHandoff writes the session's handoff brief and records it. It
 // returns the file's path, or "" when it could not be written.
 func writeUsageHandoff(projectDir, sessionID string, ctx int64) string {
+	return writeHandoff(projectDir, sessionID, ctx, false)
+}
+
+// writeHandoff is writeUsageHandoff; fresh marks a handoff that a fresh start
+// asked for.
+func writeHandoff(projectDir, sessionID string, ctx int64, fresh bool) string {
 	item := canonicalFamilyActiveWorkItem(projectDir, sessionID)
-	body := renderUsageHandoff(projectDir, sessionID, item, ctx)
+	body := renderUsageHandoff(projectDir, sessionID, item, BuildResumeBrief(projectDir, sessionID), ctx)
 	if err := writeSessionFile(projectDir, sessionID, usageHandoffFile, []byte(body)); err != nil {
 		LogError("usage-handoff", sessionID, fmt.Sprintf("write handoff: %v", err))
 		return ""
 	}
 	path, _ := sessionFilePath(projectDir, sessionID, usageHandoffFile)
-	appendHandoffRecord(projectDir, handoffRecord{Time: time.Now().UTC(), Session: sessionID,
-		Family: agent.SessionFamilyFor(projectDir, sessionID), Item: item, Path: path, Context: ctx})
+	// A handoff that is not in the log is never picked up, so it counts as not written.
+	if err := appendHandoffRecord(projectDir, handoffRecord{Time: time.Now().UTC(), Session: sessionID,
+		Family: agent.SessionFamilyFor(projectDir, sessionID), Item: item, Path: path, Context: ctx, Fresh: fresh}); err != nil {
+		LogError("usage-handoff", sessionID, fmt.Sprintf("record handoff: %v", err))
+		return ""
+	}
 	usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionHandoff, Subject: item, Path: path})
 	return path
 }
 
-// renderUsageHandoff reuses the compaction resume brief and adds the files
-// the session changed.
-func renderUsageHandoff(projectDir, sessionID, item string, ctx int64) string {
+// renderUsageHandoff wraps brief, a compaction resume brief, and adds the
+// files the session changed.
+func renderUsageHandoff(projectDir, sessionID, item, brief string, ctx int64) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Handoff from session %s\n", sessionID[:minSessionLen(sessionID)])
 	fmt.Fprintf(&b, "Written %s at %s tokens of context so a fresh session can continue cheaply.\n\n",
 		time.Now().Format("2006-01-02 15:04"), usage.HumanTokens(float64(ctx)))
-	if brief := BuildResumeBrief(projectDir, sessionID); brief != "" {
+	if brief != "" {
 		b.WriteString(strings.Replace(brief, "Your context was compacted.", "The last session handed this off to keep context small.", 1))
 		b.WriteString("\n")
 	} else if item == "" {
@@ -194,7 +208,8 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 }
 
 // usageSessionStart is the model-visible context the usage levers add at a
-// startup or /clear: the previous session's handoff and the delegation hint.
+// startup or /clear: a handoff (the previous session's, or the one the
+// launcher named) and the delegation hint.
 // Resume and compact are left alone (their injected text is pinned).
 func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
 	if event == nil || event.Harness != HarnessClaude || isSubagentEvent(event) || (event.Source != "startup" && event.Source != "clear" && event.Source != "") {
@@ -202,10 +217,8 @@ func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
 	}
 	cfg := usage.LoadConfig(projectDir)
 	var parts []string
-	if cfg.Handoff {
-		if h := pickUpHandoff(projectDir, sessionID, event.Source == "clear", time.Now()); h != "" {
-			parts = append(parts, h)
-		}
+	if h := startupHandoff(event, projectDir, sessionID, cfg, time.Now()); h != "" {
+		parts = append(parts, h)
 	}
 	if cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
 		usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionDelegate})
@@ -229,22 +242,45 @@ func pickUpHandoff(projectDir, sessionID string, afterClear bool, now time.Time)
 		return ""
 	}
 	if !afterClear {
-		what := "the last session"
-		if rec.Item != "" {
-			what += " on " + rec.Item
-		}
-		return fmt.Sprintf("A handoff from %s is at %s. Read it instead of re-reading files if you continue that work.", what, rec.Path)
+		return handoffPointer("the last session", rec)
 	}
-	body := renderUsageHandoff(projectDir, rec.Session, rec.Item, rec.Context)
+	return joinSessionStartContext(consumeHandoff(projectDir, sessionID, rec, false, now))
+}
+
+// handoffPointer is the one line that says where rec's brief is.
+func handoffPointer(from string, rec handoffRecord) string {
+	if rec.Item != "" {
+		from += " on " + rec.Item
+	}
+	return fmt.Sprintf("A handoff from %s is at %s. Read it instead of re-reading files if you continue that work.", from, rec.Path)
+}
+
+// consumeHandoff marks rec consumed by sessionID and moves the source's work
+// item claims to it. named says that the launcher named the source session. It
+// returns the sentence about the claims, or "", and rec's brief in full,
+// re-rendered so work done since it was written is in it. When another session
+// took rec first, it returns only a pointer to the brief.
+func consumeHandoff(projectDir, sessionID string, rec handoffRecord, named bool, now time.Time) (claim, brief string) {
+	err := consumeOnce(projectDir, sessionID, rec, now)
+	if errors.Is(err, errHandoffTaken) {
+		return "", handoffPointer("session "+rec.Session, rec)
+	}
+	var handover claimHandover
+	if err == nil {
+		handover = planClaimHandover(projectDir, sessionID, rec, named)
+	}
+	// Rendered before the claims move, and from the claim that moves: the
+	// source may have ended, and then it has no active item to render.
+	resume := BuildResumeBrief(projectDir, rec.Session)
+	if item := handover.activeItem(); item != "" {
+		resume = renderResumeBrief(resumeStateOf(projectDir, item))
+	}
+	body := renderUsageHandoff(projectDir, rec.Session, rec.Item, resume, rec.Context)
 	if writeSessionFile(projectDir, rec.Session, usageHandoffFile, []byte(body)) != nil {
-		data, err := os.ReadFile(rec.Path)
-		if err != nil {
-			return ""
-		}
+		data, _ := os.ReadFile(rec.Path)
 		body = string(data)
 	}
-	appendHandoffRecord(projectDir, handoffRecord{Time: now.UTC(), Session: rec.Session, Path: rec.Path, Consumed: sessionID})
-	return clip(body, usageHandoffMax)
+	return handover.move(), clip(body, usageHandoffMax)
 }
 
 // readHandoffLog returns each session's newest handoff and when a handoff

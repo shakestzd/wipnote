@@ -94,10 +94,16 @@ func PostCompact(event *CloudEvent, projectDir string) (*HookResult, error) {
 	return &HookResult{}, nil
 }
 
+// usableSessionID reports whether an id names one folder under the sessions
+// folder.
+func usableSessionID(id string) bool {
+	return id != "" && !strings.ContainsAny(id, `/\`) && id != "." && id != ".."
+}
+
 // sessionFilePath is where a session's own files live, or an error for a
 // session id that would leave the sessions folder.
 func sessionFilePath(projectDir, sessionID, name string) (string, error) {
-	if sessionID == "" || strings.ContainsAny(sessionID, `/\`) || sessionID == "." || sessionID == ".." {
+	if !usableSessionID(sessionID) {
 		return "", fmt.Errorf("unusable session id %q", sessionID)
 	}
 	dir := filepath.Join(projectDir, ".wipnote", "sessions", sessionID)

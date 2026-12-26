@@ -19,13 +19,15 @@ type usageColdOpts struct {
 	session    string
 	transcript string
 	fresh      bool
+	newSession bool
 	jsonOut    bool
 }
 
 // usageColdCmd reports whether a session's prompt cache has expired and,
 // with --fresh-start, prepares the fresh start the orchestra mod's button
-// runs: it writes the handoff the session after /clear picks up and hands
-// back the prompt the cold-resume guard held.
+// runs: it writes the handoff the next session picks up and hands back the
+// prompt the cold-resume guard held. With --new-session it also opens that
+// session in a new herdr tab, so this one is kept.
 func usageColdCmd() *cobra.Command {
 	var o usageColdOpts
 	cmd := &cobra.Command{
@@ -37,13 +39,26 @@ the prompt the cold-resume guard held, if any.
 
   --fresh-start   write the handoff the next session picks up after /clear
                   and take the held prompt (it is returned once)
+  --new-session   with --fresh-start: open a new herdr tab running
+                  ` + "`wipnote claude --handoff-from <session>`" + `, which takes the
+                  handoff and the held prompt; this session is kept. "opened"
+                  names the new terminal. It is empty when no tab was opened,
+                  and then the result is the same as without this flag. With
+                  "uncertain" the tab may exist: look for it, and the held
+                  prompt stays where it is
 
 The session defaults to $CLAUDE_CODE_SESSION_ID.`,
-		RunE: func(_ *cobra.Command, _ []string) error { return runUsageCold(os.Stdout, o, time.Now()) },
+		RunE: func(_ *cobra.Command, _ []string) error {
+			if o.newSession && !o.fresh {
+				return errors.New("--new-session needs --fresh-start")
+			}
+			return runUsageCold(os.Stdout, o, time.Now())
+		},
 	}
 	cmd.Flags().StringVar(&o.session, "session", "", "Claude Code session id (default $CLAUDE_CODE_SESSION_ID)")
 	cmd.Flags().StringVar(&o.transcript, "transcript", "", "Transcript path (default: found by session id)")
 	cmd.Flags().BoolVar(&o.fresh, "fresh-start", false, "Write the handoff and take the held prompt")
+	cmd.Flags().BoolVar(&o.newSession, "new-session", false, "With --fresh-start: open the new session in a new herdr tab")
 	cmd.Flags().BoolVar(&o.jsonOut, "json", false, "Output JSON")
 	return cmd
 }
@@ -63,14 +78,32 @@ func runUsageCold(w io.Writer, o usageColdOpts, now time.Time) error {
 	cwd, _ := os.Getwd()
 	projectDir := hooks.ResolveProjectDir(cwd, sid)
 	var st hooks.ColdStatus
-	if o.fresh {
+	switch {
+	case o.newSession:
+		ns := startNewSession(projectDir, sid, transcript, now)
+		if o.jsonOut {
+			return json.NewEncoder(w).Encode(ns)
+		}
+		if ns.Opened != "" {
+			fmt.Fprintln(w, "new session opened in "+ns.Opened)
+			return nil
+		}
+		fmt.Fprintln(w, "no new session opened: "+ns.OpenError)
+		st = ns.ColdStatus
+	case o.fresh:
 		st = hooks.PrepareFreshStart(projectDir, sid, transcript, now)
-	} else {
+	default:
 		st = hooks.ColdResumeStatus(projectDir, sid, transcript, now)
 	}
 	if o.jsonOut {
 		return json.NewEncoder(w).Encode(st)
 	}
+	printColdStatus(w, st)
+	return nil
+}
+
+// printColdStatus is the text form of a cold status.
+func printColdStatus(w io.Writer, st hooks.ColdStatus) {
 	switch {
 	case st.FreshStart:
 		fmt.Fprintln(w, st.Label)
@@ -87,7 +120,6 @@ func runUsageCold(w io.Writer, o usageColdOpts, now time.Time) error {
 	if st.Prompt != "" {
 		fmt.Fprintln(w, "held prompt:\n"+st.Prompt)
 	}
-	return nil
 }
 
 // findTranscript returns <root>/<project folder>/<session>.jsonl, or "".

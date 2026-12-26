@@ -10,8 +10,9 @@ test('a cold session worth a fresh start is offered with its label and held prom
     context: 240000,
     label: 'cache cold · resuming ~300k units · fresh start ~38k',
     prompt: 'keep going',
+    warm_until: '2026-12-26T12:00:00Z',
   })
-  expect(parseCold(out)).toEqual({ label: 'cache cold · resuming ~300k units · fresh start ~38k', prompt: 'keep going' })
+  expect(parseCold(out)).toEqual({ label: 'cache cold · resuming ~300k units · fresh start ~38k', prompt: 'keep going', gap: '2026-12-26T12:00:00Z' })
 })
 
 test('a warm cache, a small context or unreadable output offers nothing', async () => {
@@ -21,7 +22,16 @@ test('a warm cache, a small context or unreadable output offers nothing', async 
 })
 
 test('a fresh start returns the handoff and the held prompt, or empty strings', async () => {
-  expect(parseFresh(JSON.stringify({ prompt: 'keep going', handoff: '/p/handoff.md' }))).toEqual({ handoff: '/p/handoff.md', prompt: 'keep going' })
-  expect(parseFresh(JSON.stringify({ prompt: 'keep going' }))).toEqual({ handoff: '', prompt: 'keep going' })
-  expect(parseFresh('')).toEqual({ handoff: '', prompt: '' })
+  const none = { handoff: '', prompt: '', opened: '', uncertain: false, gap: '' }
+  expect(parseFresh(JSON.stringify({ prompt: 'keep going', handoff: '/p/handoff.md' }))).toEqual({ ...none, handoff: '/p/handoff.md', prompt: 'keep going' })
+  expect(parseFresh(JSON.stringify({ prompt: 'keep going' }))).toEqual({ ...none, prompt: 'keep going' })
+  expect(parseFresh(JSON.stringify({ handoff: '/p/handoff.md', opened: 't9', warm_until: 'g' }))).toEqual({
+    ...none,
+    handoff: '/p/handoff.md',
+    opened: 't9',
+    gap: 'g',
+  })
+  expect(parseFresh(JSON.stringify({ handoff: '/p/handoff.md', opened: '', uncertain: true }))).toEqual({ ...none, handoff: '/p/handoff.md', uncertain: true })
+  // A reply that cannot be read says nothing about the tab, so it is not a "not opened".
+  for (const bad of ['', 'null', '[]', '{"handoff":']) expect(parseFresh(bad)).toEqual({ ...none, uncertain: true })
 })

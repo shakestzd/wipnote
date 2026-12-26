@@ -40,9 +40,15 @@ func TestSpawn_ScrubsInheritedSessionEnv(t *testing.T) {
 	inherited := []string{
 		"PATH=/usr/bin", "HOME=/h", "WIPNOTE_PARENT_SESSION=sess-caller", "WIPNOTE_PARENT_EVENT=ev-1",
 		"WIPNOTE_NESTING_DEPTH=1", "WIPNOTE_SESSION_ID=sess-caller", "WIPNOTE_AGENT_ID=agent-x",
+		"WIPNOTE_CONTINUE_HANDOFF_B64=eA==", "WIPNOTE_CONTINUED_FROM=s0", "WIPNOTE_HANDOFF_FROM=s0", "WIPNOTE_HANDOFF_PROMPT=p",
 		"WIPNOTE_SESSION_FAMILY_ID=fam", RunEnv + "=dlg-000000000000", CallerEnv + "=old", "WIPNOTE_OTEL_ENABLED=0",
 	}
 	env := BootEnv(inherited, "dlg-0123456789ab", "sess-caller")
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "WIPNOTE_CONTINUE") || strings.HasPrefix(kv, "WIPNOTE_HANDOFF_") {
+			t.Fatalf("a worker inherits another session's continuation: %s", kv)
+		}
+	}
 	for _, kv := range inherited {
 		k, _, _ := strings.Cut(kv, "=")
 		if slices.Contains(ScrubbedEnv, k) && slices.Contains(env, kv) {
