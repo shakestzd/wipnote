@@ -127,12 +127,18 @@ func readStartupLoad(path string) (startupLoad, error) {
 	if f.Launch.Claude.Startup == nil {
 		return load, nil
 	}
-	if string(f.Launch.Claude.Startup) == "null" {
+	return decodeStartupLoad(f.Launch.Claude.Startup)
+}
+
+// decodeStartupLoad decodes the value of launch.claude.startup and checks it.
+func decodeStartupLoad(raw json.RawMessage) (startupLoad, error) {
+	var load startupLoad
+	if string(raw) == "null" {
 		return load, errors.New("it is null")
 	}
 	// Decoding skips a null, so its key would look applied.
 	var keys map[string]json.RawMessage
-	if err := json.Unmarshal(f.Launch.Claude.Startup, &keys); err != nil {
+	if err := json.Unmarshal(raw, &keys); err != nil {
 		return load, err
 	}
 	for k, v := range keys {
@@ -140,7 +146,7 @@ func readStartupLoad(path string) (startupLoad, error) {
 			return load, fmt.Errorf("%s is null", k)
 		}
 	}
-	dec := json.NewDecoder(strings.NewReader(string(f.Launch.Claude.Startup)))
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields() // a misspelled key must not look applied
 	if err := dec.Decode(&load); err != nil {
 		return startupLoad{}, err

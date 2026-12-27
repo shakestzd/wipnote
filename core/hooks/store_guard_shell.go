@@ -66,6 +66,8 @@ func (s *shellScanner) scanAll() []shellSimpleCommand {
 }
 
 // scanList reads commands up to the end of input or an unmatched ")".
+//
+// wipnote:size-ok: one switch on the next character, with one short case per shell token.
 func (s *shellScanner) scanList() {
 	b := &shellCommandBuilder{}
 	for s.pos < len(s.src) {
