@@ -59,6 +59,8 @@ var valueOptions = map[string]string{
 // each in the folder that `cd` and `git -C` put it in. A command that may run in
 // several folders is there once for each, the likeliest last. The sub of a gh
 // command is two words.
+//
+// wipnote:size-ok: one pass over a command's words; each step consumes the words the last one left.
 func shellCalls(cmd string, cwds ...string) []shellCall {
 	var calls []shellCall
 	source := shellSource{line: cmd, dirs: cwds}
