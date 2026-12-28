@@ -50,7 +50,8 @@ func (st *LiveState) FillFromTail(t TailState, now time.Time) {
 		return
 	}
 	if !st.Known {
-		st.Context, st.Known = t.Context(), true
+		st.Context = t.Context()
+		st.Known = st.Context > 0 // unknown after a compaction without a size
 	}
 	if !st.CacheKnown && !t.Last.Time.IsZero() {
 		st.CacheKnown, st.OneHour = true, t.OneHour

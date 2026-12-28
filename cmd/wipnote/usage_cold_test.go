@@ -42,3 +42,16 @@ func TestUsageCold_FindsTranscriptAndReportsJSON(t *testing.T) {
 		t.Errorf("status: %+v", st)
 	}
 }
+
+func TestPrintColdStatus_UnknownSize(t *testing.T) {
+	for ctx, want := range map[int64]string{
+		0:      "cache cold, context size unknown\n",
+		30_000: "cache cold, context 30k tokens: below the fresh-start threshold\n",
+	} {
+		var out bytes.Buffer
+		printColdStatus(&out, hooks.ColdStatus{Cold: true, Context: ctx})
+		if out.String() != want {
+			t.Errorf("context %d: got %q, want %q", ctx, out.String(), want)
+		}
+	}
+}

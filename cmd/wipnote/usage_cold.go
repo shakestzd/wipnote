@@ -121,6 +121,8 @@ func printColdStatus(w io.Writer, st hooks.ColdStatus) {
 	switch {
 	case st.FreshStart:
 		fmt.Fprintln(w, st.Label)
+	case st.Cold && st.Context <= 0:
+		fmt.Fprintln(w, "cache cold, context size unknown")
 	case st.Cold:
 		fmt.Fprintf(w, "cache cold, context %s tokens: below the fresh-start threshold\n", usage.HumanTokens(float64(st.Context)))
 	case !st.WarmUntil.IsZero():

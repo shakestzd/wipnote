@@ -28,10 +28,18 @@ type TailState struct {
 	Found   bool
 	OneHour bool // a recent call wrote to the 1-hour cache
 	Partial bool // the budget ran out before Calls calls were found
+
+	compacted  bool  // the context was compacted after Last
+	postTokens int64 // its size after that; 0 when the transcript does not say
 }
 
-// Context is the session's current context in tokens.
-func (s TailState) Context() int64 { return s.Last.Context() }
+// Context is the session's current context in tokens, 0 when unknown.
+func (s TailState) Context() int64 {
+	if s.compacted {
+		return s.postTokens // Last describes a context that is gone
+	}
+	return s.Last.Context()
+}
 
 // IsSubagentTranscript reports whether path is a subagent's own transcript
 // (…/subagents/agent-*.jsonl). Those never trigger main-session actions.
@@ -57,11 +65,18 @@ func Tail(path string, b TailBudget) (TailState, error) {
 	start := time.Now()
 	t := tailReader{f: f, pos: info.Size(), chunk: 256 << 10}
 	seen := map[string]bool{}
+	calls, boundary := false, false // what was found so far
 	for read := int64(0); read < b.MaxBytes && time.Since(start) < b.Deadline; {
 		lines, n, done := t.next()
 		read += n
 		for _, line := range lines {
-			if collectTailCall(&st, seen, line) && len(seen) >= b.Calls {
+			if !boundary { // only the newest boundary counts
+				boundary = st.noteCompaction(line)
+			}
+			if !calls { // older calls must not change st
+				calls = collectTailCall(&st, seen, line) && len(seen) >= b.Calls
+			}
+			if calls && boundary {
 				return st, nil
 			}
 		}
@@ -69,8 +84,29 @@ func Tail(path string, b TailBudget) (TailState, error) {
 			return st, nil
 		}
 	}
-	st.Partial = true
+	st.Partial = !calls
 	return st, nil
+}
+
+var compactMarker = []byte(`"compact_boundary"`)
+
+// noteCompaction reports whether line is a main-chain compaction, and records
+// it when it came after st.Last. Claude Code may write the kept calls again
+// after the boundary, so a call that follows it can still be older.
+func (st *TailState) noteCompaction(line []byte) bool {
+	if !bytes.Contains(line, compactMarker) {
+		return false
+	}
+	r := gjson.ParseBytes(line)
+	if r.Get("type").String() != "system" || r.Get("subtype").String() != "compact_boundary" || r.Get("isSidechain").Bool() {
+		return false
+	}
+	at, _ := time.Parse(time.RFC3339Nano, r.Get("timestamp").String())
+	kept := !st.Last.Time.IsZero() && st.Last.Time.Before(at)
+	if !st.Found || kept {
+		st.compacted, st.postTokens = true, r.Get("compactMetadata.postTokens").Int()
+	}
+	return true
 }
 
 // collectTailCall folds one line into st. It reports whether the line was a

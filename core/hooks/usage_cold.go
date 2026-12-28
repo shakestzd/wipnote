@@ -95,7 +95,8 @@ func DropReturnedPrompt(projectDir string, st ColdStatus) {
 // handoff is marked, so the session that takes it also takes the claim.
 func FreshStartHandoff(projectDir, sessionID, transcript string, now time.Time) ColdStatus {
 	st := ColdResumeStatus(projectDir, sessionID, transcript, now)
-	if st.Context > 0 && usage.LoadConfig(projectDir).Handoff {
+	// WarmUntil is set when a last call was found; the size can be unknown.
+	if !st.WarmUntil.IsZero() && usage.LoadConfig(projectDir).Handoff {
 		st.Handoff = writeHandoff(projectDir, sessionID, st.Context, true)
 	}
 	return st

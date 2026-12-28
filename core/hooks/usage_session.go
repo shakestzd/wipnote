@@ -98,8 +98,11 @@ func writeHandoff(projectDir, sessionID string, ctx int64, fresh bool) string {
 func renderUsageHandoff(projectDir, sessionID, item, brief string, ctx int64) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Handoff from session %s\n", sessionID[:minSessionLen(sessionID)])
-	fmt.Fprintf(&b, "Written %s at %s tokens of context so a fresh session can continue cheaply.\n\n",
-		time.Now().Format("2006-01-02 15:04"), usage.HumanTokens(float64(ctx)))
+	size := "" // unknown after a compaction that did not record it
+	if ctx > 0 {
+		size = " at " + usage.HumanTokens(float64(ctx)) + " tokens of context"
+	}
+	fmt.Fprintf(&b, "Written %s%s so a fresh session can continue cheaply.\n\n", time.Now().Format("2006-01-02 15:04"), size)
 	if brief != "" {
 		b.WriteString(strings.Replace(brief, "Your context was compacted.", "The last session handed this off to keep context small.", 1))
 		b.WriteString("\n")
