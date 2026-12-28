@@ -11,6 +11,7 @@ import (
 	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/worktree"
+	"github.com/shakestzd/wipnote/internal/delegate/codex"
 )
 
 // Parallel worktree workers (feat-4310a889): spawn --worktree gives a worker
@@ -48,14 +49,16 @@ func refuseWorktree(why string, a ...any) error {
 // checkWorktree is spawn's --worktree refusals, before anything is made.
 func checkWorktree(o SpawnOptions) error {
 	switch {
+	case o.parallel() && o.Harness == HarnessCodex && len(codex.ChangeDirs(o.Extra)) > 0:
+		// -C would run Codex in another folder while the launcher grants the
+		// project's git and store folders.
+		return refuseWorktree("it cannot be combined with -C or --cd; the worker runs in its own checkout")
 	case !o.Worktree:
 		return nil
 	case o.Container:
 		return refuseWorktree("it cannot be combined with --container; a devcontainer worker runs in the container's own folder, not a host checkout")
 	case o.ResumedFrom != "":
 		return refuseWorktree("it cannot be combined with --resume; a resume runs in the folder the old worker ran in")
-	case o.Harness != HarnessClaude && o.Harness != HarnessAntigravity:
-		return refuseWorktree("it is for Claude and Antigravity workers; the Codex launcher is not set up to run a worker in a folder apart from the project root")
 	case o.Root == "":
 		return refuseWorktree("the project root is unknown")
 	}
@@ -102,9 +105,20 @@ func dropWorktree(o SpawnOptions) {
 
 // linkedDirs sets WorkDir and ProjectDir for a Claude worker spawned from a
 // folder other than the wipnote root (a linked worktree): it runs where its
-// caller runs, while hooks and the ledger stay on the root.
+// caller runs, while hooks and the ledger stay on the root. A Codex worker
+// does so only from a linked worktree: its sandbox writes the folder it runs
+// in, so a folder of the main checkout would narrow what it may edit.
 func linkedDirs(o *SpawnOptions) {
-	if o.WorkDir != "" || o.Root == "" || o.Harness != HarnessClaude || o.Container || o.ResumedFrom != "" {
+	if o.WorkDir != "" || o.Root == "" || o.Container || o.ResumedFrom != "" {
+		return
+	}
+	switch o.Harness {
+	case HarnessClaude:
+	case HarnessCodex:
+		if _, err := worktree.LinkedCheckout(paths.CodeRoot(o.Root), o.Cwd); err != nil {
+			return
+		}
+	default:
 		return
 	}
 	if cwd, root := realPath(o.Cwd), realPath(o.Root); o.Cwd != "" && cwd != root {
@@ -130,6 +144,8 @@ func seedTrust(d Deps, o SpawnOptions) string {
 		// to run an agent there, so it is trusted before boot (bug-dbcf915b).
 		seed, dir = d.PreseedAgyTrust, o.Cwd
 	default:
+		// Codex needs no seed for a worktree: it looks up trust for the main
+		// repository's root when the folder has no entry of its own.
 		return ""
 	}
 	if seed == nil || dir == "" {

@@ -272,6 +272,41 @@ unchanged. `stop` removes the worktree and branch only when untouched (no change
 files, no commits past the recorded base) and never forces; else it reports `worktree`, `branch`
 and `kept`. A worker spawned from a linked worktree likewise runs in it (WorkDir = cwd).
 
+**Codex in a worktree (feat-5f366a39).** Boot passes the folder to `wipnote codex --worktree`, on
+spawn and resume. Hooks, ledger, claims and store stay on the project root. A Codex worker runs in
+its caller's folder only when that folder is in a linked worktree.
+
+Codex's `workspace-write` sandbox writes the folder it starts in and keeps git's folders read-only.
+The launcher adds these `--add-dir` roots for a delegate worker in a linked worktree:
+
+- the project's `.wipnote/` (or the external store),
+- `objects/`, `refs/` and `logs/` in the repository's common git dir,
+- the worktree's own git dir, `worktrees/<name>`,
+- the top of the checkout, when the worker starts in a folder inside it.
+
+git names these folders, and the checkout must be in `git worktree list` for the project, or nothing
+is added. The git dir's `gitdir` file must name that checkout's `.git` file. No git root is added
+when `objects/`, `refs/` or `logs/` is a symlink. `spawn` refuses `-C` and `--cd` with `--worktree`,
+and the launcher adds nothing when one names a folder outside the checkout. A missing `logs/` folder is created first, unless the choice is read-only. A read-only choice (the review profile,
+`--sandbox read-only`, a read-only Codex config) drops every added root. A worker in the main
+checkout gets no git root.
+
+Limits:
+
+- The worker can move or delete other local branches, tags and remote-tracking refs stored as files,
+  and can rewrite their reflogs.
+- It can write its worktree's git dir, including `commondir` and `gitdir` (and `config.worktree` where
+  `extensions.worktreeConfig` is on). That affects git commands run in that checkout later, the
+  unsandboxed ones that resume and stop run included.
+- It cannot write `packed-refs`, so it cannot delete or repack a packed ref. `git commit` can print
+  `Unable to create '.../packed-refs.lock': Operation not permitted` and still commit.
+- A reftable repository gets no git root, so its worker cannot commit.
+- A custom Codex permission profile is not read for what it allows; only `read-only` in its name
+  counts as a read-only choice.
+- Folder trust: Codex looks up trust for the folder, then for the main repository's root, so a new
+  worktree asks nothing when the project is already marked. In an unmarked project Codex asks, as it
+  does at the root.
+
 | Exit | When |
 |---|---|
 | 0 | spawn, list and tree succeeded; stop closed the pane |
