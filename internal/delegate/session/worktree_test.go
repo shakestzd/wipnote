@@ -378,10 +378,4 @@ func TestSpawnWorktree_AntigravityRunsInItsOwnCheckout(t *testing.T) {
 	if !strings.Contains(args, `--settings {"trustedWorkspaces":["`+s.Worktree+`"]}`) {
 		t.Fatalf("session trust names another folder: %s", args)
 	}
-	// Codex still has no launcher support for a folder apart from the root.
-	o = e.wtOpts("w2")
-	o.Harness, o.Profile = HarnessCodex, ""
-	if _, err := Spawn(context.Background(), e.deps, o); !errors.Is(err, ErrBadWorktree) || !strings.Contains(err.Error(), "Codex launcher") {
-		t.Fatalf("codex: %v", err)
-	}
 }

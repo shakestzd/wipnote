@@ -80,12 +80,17 @@ work item defaults to the caller's active claim; spawn refuses without one.
 Because each worker has its own checkout, several workers may share one work item
 (without --worktree there is one live worker per item). The cap of 6 still holds.
 Use it when workers edit overlapping files; each branch is merged on its own.
-A taken name or branch refuses the spawn. It is for Claude and Antigravity workers and refuses
---container and --resume. delegate stop removes the worktree and branch when they
+A taken name or branch refuses the spawn. It refuses --container and --resume, and a Codex -C or --cd. delegate stop removes the worktree and branch when they
 have no changes, no untracked files and no commits; otherwise it keeps them and
 reports {worktree, branch, kept}. A resume of a stopped worktree worker runs in its
 worktree while that folder still exists. A worker spawned from a linked worktree
 runs in that worktree.
+
+A Codex worker in a worktree may also write the project's store and, so it can
+commit, git's objects, refs and logs folders and the worktree's own git dir, never
+git's config, hooks or info. It can therefore move other local branches. A
+read-only sandbox choice grants none of this, and a reftable repository gets no
+git folder.
 
 --container starts the worker in the project's own devcontainer: the boot in
 the pane runs devcontainer up, then devcontainer exec --workspace-folder <root>
