@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -77,14 +78,14 @@ func BootArgv(exe string, info Info, brief string) []string {
 		// it once agy shows its input box.
 		brief = ""
 	}
-	trust := agyTrustArgs(info)
-	if brief != "" || len(trust) > 0 || len(info.Args) > 0 || len(info.Flags) > 0 {
+	own := append(agyTrustArgs(info), codexUpdateArgs(info)...)
+	if brief != "" || len(own) > 0 || len(info.Args) > 0 || len(info.Flags) > 0 {
 		argv = append(argv, "--")
 	}
 	if brief != "" {
 		argv = append(argv, brief)
 	}
-	argv = append(argv, trust...)
+	argv = append(argv, own...)
 	// The prompt goes before the launch args: a variadic flag such as
 	// --mcp-config would read a later prompt as one of its values.
 	return append(append(argv, info.Args...), info.Flags...)
@@ -102,6 +103,22 @@ func agyTrustArgs(info Info) []string {
 		return nil
 	}
 	return []string{"--settings", string(js)}
+}
+
+// codexUpdateArgs turns Codex's update check off: its question opens before the
+// first prompt, and nobody watches a worker's pane to answer it
+// (bug-784a3444). A key the caller set wins.
+func codexUpdateArgs(info Info) []string {
+	const key = "check_for_update_on_startup"
+	if info.Harness != HarnessCodex {
+		return nil
+	}
+	for _, u := range flagUnits(HarnessCodex, append(slices.Clone(info.Args), info.Flags...)) {
+		if u.name == "c:"+key {
+			return nil
+		}
+	}
+	return []string{"-c", key + "=false"}
 }
 
 // NoOrchestratorFlag is the launcher flag that leaves the orchestrator and

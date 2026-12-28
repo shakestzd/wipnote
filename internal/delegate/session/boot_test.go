@@ -76,7 +76,7 @@ func TestSpawn_WorkerShardIsOwnRoot(t *testing.T) {
 		t.Fatalf("argv %q", argv)
 	}
 	info.Harness = HarnessCodex
-	if argv := BootArgv("/bin/wipnote", info, ""); !slices.Equal(argv, []string{"/bin/wipnote", "codex", "--in-place"}) {
+	if argv := BootArgv("/bin/wipnote", info, ""); !slices.Equal(argv, []string{"/bin/wipnote", "codex", "--in-place", "--", "-c", "check_for_update_on_startup=false"}) {
 		t.Fatalf("argv %q", argv)
 	}
 	// No --settings and no parent session: the launcher makes a root session.

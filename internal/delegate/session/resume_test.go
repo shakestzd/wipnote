@@ -122,7 +122,7 @@ func TestResume_CodexUsesResumeID(t *testing.T) {
 	r.Brief = ""
 	_, info := resume(t, e, r, "w1")
 	argv := BootArgv("/bin/wipnote", info, "")
-	if want := []string{"/bin/wipnote", "codex", "--in-place", "--resume", "thr-1"}; !slices.Equal(argv, want) {
+	if want := []string{"/bin/wipnote", "codex", "--in-place", "--resume", "thr-1", "--", "-c", "check_for_update_on_startup=false"}; !slices.Equal(argv, want) {
 		t.Fatalf("argv %q, want %q", argv, want)
 	}
 	// Other side: a brief cannot be given to codex resume (unverified), so
