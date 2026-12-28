@@ -8,6 +8,8 @@ import type { Elements } from './register'
 
 export const COLD_ARGV = ['wipnote', 'usage', 'cold', '--json']
 export const FRESH_ARGV = ['wipnote', 'usage', 'cold', '--fresh-start', '--new-session', '--json']
+/** FRESH_ARGV with the prompt box's text on stdin: a process list shows argv, never stdin. */
+export const FRESH_DRAFT_ARGV = ['wipnote', 'usage', 'cold', '--fresh-start', '--new-session', '--draft-stdin', '--json']
 /** Longer than wipnote's own limit for opening a tab (openTabBudget, 20 s): a call cut off here could leave a tab this mod never hears of. */
 export const FRESH_TIMEOUT_MS = 45_000
 /** How often (in band ticks, one a second) the cold check runs. */
@@ -27,8 +29,9 @@ export function parseCold(stdout: string): ColdState | null {
 /**
  * What FRESH_ARGV returns, each '' when absent: the handoff it wrote, the held prompt, the new session's
  * terminal and the idle gap. uncertain: the new tab may exist, so this conversation must not be cleared.
+ * draftSaved: the new session gets the draft. draftFile: the copy wipnote keeps for it.
  */
-export type FreshStart = { handoff: string; prompt: string; opened: string; uncertain: boolean; gap: string }
+export type FreshStart = { handoff: string; prompt: string; opened: string; uncertain: boolean; gap: string; draftSaved: boolean; draftFile: string }
 
 export function parseFresh(stdout: string): FreshStart {
   let st: Record<string, unknown> = { uncertain: true } // a reply that cannot be read does not say that no tab opened
@@ -39,7 +42,66 @@ export function parseFresh(stdout: string): FreshStart {
     // stays uncertain
   }
   const text = (key: string) => (typeof st[key] === 'string' ? (st[key] as string) : '')
-  return { handoff: text('handoff'), prompt: text('prompt'), opened: text('opened'), uncertain: st.uncertain === true, gap: text('warm_until') }
+  return {
+    handoff: text('handoff'),
+    prompt: text('prompt'),
+    opened: text('opened'),
+    uncertain: st.uncertain === true,
+    gap: text('warm_until'),
+    draftSaved: st.draft_saved === true,
+    draftFile: text('draft_file'),
+  }
+}
+
+/** The person's own text in the prompt box: blank text and the commands of a fresh start are not. */
+export function draftOf(box: string): string {
+  return /^\s*(\/(clear|fresh-start)\s*)?$/.test(box) ? '' : box
+}
+
+// How the box shows what it holds only by reference, in Claude Code 2.1.358. As text it says nothing.
+const ATTACHED = /\[(?:(?:Pasted text|Image|\.\.\.Truncated text|\u2726 Team setup guide) #\d+|\u29C9 )/
+
+/** Whether the box holds an image or folded pasted text, which cannot be carried as text. */
+export const hasAttachment = (box: string) => ATTACHED.test(box)
+
+/** The draft this mod kept (or '') and the one in the box as one text, without repeating either. */
+export function joinDrafts(kept: string, own: string): string {
+  if (kept.includes(own)) return kept
+  return own.includes(kept) ? own : `${kept}\n\n${own}`
+}
+
+/**
+ * The fill that adds `kept`, each text once, to what the box holds, or null when nothing is missing. It never replaces
+ * the person's own text, unless `kept` has it as a paragraph: that would drop what an attachment's mark stands for, and what was typed since the read.
+ */
+export function putBack(box: string, kept: string[]): { text: string; mode: 'replace' | 'append' } | null {
+  const own = draftOf(box)
+  const all = [own, ...kept].map(t => t.trim())
+  const missing = kept.filter((t, i) => t.trim() !== '' && all.indexOf(t.trim()) === i + 1).join('\n\n')
+  if (missing === '') return null
+  return own === '' || `\n\n${missing}\n\n`.includes(`\n\n${own}\n\n`) ? { text: missing, mode: 'replace' } : { text: `\n\n${missing}`, mode: 'append' }
+}
+
+/** The command for one launch's draft file, typed in session `from`. With no flag it hands the draft over, once. */
+export const draftArgv = (from: string, file: string, ...flag: ('--filled' | '--unclaimed')[]) => [
+  'wipnote',
+  'usage',
+  'draft',
+  '--from',
+  from,
+  '--file',
+  file,
+  ...flag,
+]
+
+/** The draft `wipnote usage draft` hands over, or '' when there is none. */
+export function parseDraft(stdout: string): string {
+  try {
+    const st = JSON.parse(stdout) as { draft?: unknown }
+    return typeof st.draft === 'string' ? st.draft : ''
+  } catch {
+    return ''
+  }
 }
 
 /** The row: the cost, a held-prompt note, and the Fresh start button. */

@@ -414,6 +414,16 @@ func MainRepoRoot(dir string) string {
 	return s.MainRoot
 }
 
+// CheckoutRoot is the root of the worktree dir is in, or "" where MainRepoRoot
+// is "". For a submodule it is the superproject's worktree that holds it.
+func CheckoutRoot(dir string) string {
+	s, ok := scopeOf(dir)
+	if !ok {
+		return ""
+	}
+	return s.TopLevel
+}
+
 // ErrNoStore marks a folder no store serves where wipnote did not make one: the
 // app home, a passive caller that never makes stores, or a store that could not
 // be made. Commands must not make .wipnote/ on first write, or fall back to a

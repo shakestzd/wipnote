@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -178,5 +179,53 @@ esac
 		if !strings.Contains(all, want) {
 			t.Errorf("herdr calls miss %q:\n%s", want, all)
 		}
+	}
+}
+
+// A tab is named after a work item, so its name can hold anything a title can.
+const quotedName = `Fix the "login" page's $HOME; a=b, c`
+
+var quotedSpec = TabSpec{Name: quotedName, Key: "s1-7", Cwd: "/repo", Argv: []string{"/bin/wipnote", "claude", "--name", quotedName}}
+
+func TestOpenTab_QuotedNameThroughTheApp(t *testing.T) {
+	_, log := installHC(t, runReply)
+	app := installApp(t, log, `echo '{"pane":"p9","terminal":"t9"}'`)
+	if _, err := OpenTab(bg, coreEnv(), quotedSpec); err != nil {
+		t.Fatal(err)
+	}
+	var args struct {
+		Name string
+		Argv []string
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(calls(t, app)[0], "do tab.new ")), &args); err != nil {
+		t.Fatal(err)
+	}
+	if args.Name != quotedName || args.Argv[3] != quotedName {
+		t.Errorf("tab.new args = %+v", args)
+	}
+}
+
+func TestOpenTab_QuotedNameThroughTheShell(t *testing.T) {
+	_, log := installHC(t, `case "$1" in
+get) echo '{"address":"t1","state":"live","labels":{"herdr.space":"s3"}}';;
+run) echo '{"address":"t8","state":"live"}';;
+*) echo '{}';;
+esac`)
+	if _, err := OpenTab(bg, coreEnv(), quotedSpec); err != nil {
+		t.Fatal(err)
+	}
+	line := ""
+	for _, l := range calls(t, log) {
+		if rest, ok := strings.CutPrefix(l, "send t8 "); ok {
+			line = strings.TrimSuffix(rest, " --json") // hc's own flag
+		}
+		// The label's value is an id: a title in it could end the value early.
+		if strings.HasPrefix(l, "run") && !strings.Contains(l, "--label herdr.tab=wipnote-fix-the-login-page-s-home-a-b-c-s1-7") {
+			t.Errorf("tab id in %q", l)
+		}
+	}
+	out, err := exec.Command("/bin/sh", "-c", `printf '%s\n' `+line).Output()
+	if want := "/bin/wipnote\nclaude\n--name\n" + quotedName + "\n"; err != nil || string(out) != want {
+		t.Errorf("the shell reads %q, %v, want %q", out, err, want)
 	}
 }

@@ -72,18 +72,23 @@ runs `wipnote usage cold --json`; while the cache is cold and the context is pas
 `usage.cold_resume_min_context`, a row above the prompt shows what resuming costs and a
 **Fresh start with handoff** button. The button (or `/fresh-start`) runs
 `wipnote usage cold --fresh-start --new-session`, which writes the handoff and opens a new session.
+Text you typed and did not send (the draft) goes along. It is never sent for you.
 
 - **In Herdr**: the new session opens in its own tab, in the same space and folder, and the tab is
-  shown. It starts with the handoff and sends the prompt the usage guard held
-  (`usage.cold_resume_block`) first. This conversation is not cleared. The row stays away until the
-  next idle gap.
+  shown. The tab and the session have one name: the title of the work item you go on with, else this
+  session's name. It starts with the handoff and sends the prompt the usage guard held
+  (`usage.cold_resume_block`) first. The draft appears in its prompt box, unsent, and leaves this box
+  once the tab has opened, unless you typed something else since. This conversation is not cleared. The row stays away until the next idle gap.
 - **Outside Herdr, or when Herdr refuses the tab**: `/clear` runs here. The next session picks up the handoff,
-  and the held prompt is put back in the prompt. Where a mod cannot run `/clear`, the button puts
-  `/clear` in the prompt for one Enter instead.
+  and the held prompt and the draft are put back in the prompt. Where a mod cannot run `/clear`, the
+  button puts `/clear` in the prompt for one Enter instead, and the draft comes back after it.
 - **When it is unclear whether the tab opened** (Herdr did not answer, or the call failed): nothing is
-  cleared. A toast asks you to look for the new tab, and the held prompt stays saved. The row stays, so
-  you can press again. When the handoff was written you can also type `/clear`, and a `/clear` within
-  two minutes puts the held prompt back in the prompt.
+  cleared. A toast asks you to look for the new tab, the held prompt stays saved and the draft stays in
+  the box. The row stays, so you can press again. When the handoff was written you can also type `/clear`,
+  which puts the draft back in the prompt, and the held prompt too within two minutes.
+- **When the draft holds an image or folded pasted text** (`[Image #1]`, `[Pasted text #1]`): it cannot
+  be carried as text, so it stays in this box and the toast says so. If no tab opened either, nothing is
+  cleared.
 - **When no handoff was written**: nothing opens and nothing is cleared.
 
 The new session starts with a plain `wipnote claude`: launch flags of this one (`--auto`, `--dev`,

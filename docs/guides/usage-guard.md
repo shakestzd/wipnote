@@ -101,12 +101,33 @@ The orchestra band's Fresh start button and `/fresh-start` run
 
 - In an hc terminal or a herdr pane, it writes the handoff and opens a new tab
   in the same space and folder. The tab runs
-  `wipnote claude --handoff-from <session>`. The old session stays open.
+  `wipnote claude --handoff-from <session> --name <name>`. The old session stays
+  open. The tab has the same name: the title of the work item the handoff
+  resumes, else the old session's name, else `<project>-<date-time>`.
+  When the shell has moved into another project, such as a nested repository,
+  the tab opens in the linked worktree the session last worked in, or else at
+  the project's root.
 - Anywhere else, or when Herdr refuses the tab, `opened` is empty and
   `open_error` says why. The button then runs `/clear`, as `--fresh-start` alone
   expects.
 - When Herdr does not say whether the tab opened, `uncertain` is true. The
   button clears nothing and asks you to look for the tab.
+
+Text you typed in the prompt box and did not send goes to the new session's box,
+still unsent. The button adds `--draft-stdin` and passes the text on stdin, so it
+never shows in a process list. wipnote keeps it in
+`.wipnote/sessions/<session>/draft-prompt.<id>.md`, which only you can read. Each
+launch has its own file. The tab learns its name from `--handoff-draft`. The
+new session takes the text once with
+`wipnote usage draft --from <session> --file <name>`. It fills the box, or tries
+again each second while a dialog hides it. Then wipnote deletes the file.
+
+The button empties the old box only after the tab opened, and only if the box
+still holds exactly the text it read. After `/clear` the held prompt and the draft
+come back to the box, and wipnote deletes the file if no session took it. When the
+new session dies, or you switch it to another conversation before the box has the
+text, the file stays in the old session's folder. A draft with an image or folded
+pasted text stays in the old box.
 
 `wipnote claude --handoff-from <session>` also works by hand. It starts a new
 session in place, in the current checkout, without the launch chooser. The

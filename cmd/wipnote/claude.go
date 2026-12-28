@@ -71,7 +71,8 @@ func claudeCmd() *cobra.Command {
 	// Isolation flags (slice-2). --no-worktree and --in-place are mutually equivalent;
 	// --in-place is the preferred semantic name going forward.
 	var noWorktree, inPlace, noOrchestrator bool
-	var workItem, baseBranch, workDir, handoffFrom string
+	var workItem, baseBranch, workDir string
+	var handoffFrom handoffSource
 
 	cmd := &cobra.Command{
 		Use:   "claude",
@@ -96,7 +97,7 @@ func claudeCmd() *cobra.Command {
 			effectiveInPlace := inPlace || noWorktree || workDir != ""
 			_ = baseBranch // reserved for slice-3+; accepted but not yet acted on
 			switch {
-			case handoffFrom != "":
+			case handoffFrom.session != "":
 				return launchClaudeHandoff(args, handoffFrom, name, workItem, workDir, noOrchestrator)
 			case dev:
 				return launchClaudeDev(args, auto, resumeID, name, workItem, effectiveInPlace, continue_)

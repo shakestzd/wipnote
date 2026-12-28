@@ -45,7 +45,7 @@ top work items, calls per session and the biggest tool outputs.
 	cmd.Flags().BoolVar(&o.thisProject, "this-project", false, "Only this project's transcripts")
 	cmd.Flags().IntVar(&o.top, "top", 10, "How many sessions and outputs to list")
 	cmd.Flags().StringVar(&o.root, "transcripts", "", "Transcript folder (default ~/.claude/projects)")
-	cmd.AddCommand(usageColdCmd())
+	cmd.AddCommand(usageColdCmd(), usageDraftCmd())
 	return cmd
 }
 

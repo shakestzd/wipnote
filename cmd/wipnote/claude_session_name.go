@@ -2,8 +2,12 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode"
 
+	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/slug"
 )
 
@@ -50,6 +54,32 @@ func workItemSessionName(projectRoot, workItem string) string {
 		id, title = workItemTitle(filepath.Join(root, ".wipnote"), workItem)
 	}
 	return slug.WorkTitle(id, title, slug.TitleWidth)
+}
+
+// handoffSessionName names the session that continues session sid: after the
+// work item its handoff resumes, else as sid is called, else by default. A
+// default name of sid says nothing about the work, so it is not kept.
+func handoffSessionName(projectDir, sid, transcript string) string {
+	if item := hooks.HandoffItem(projectDir, sid); item != "" {
+		id, title := workItemTitle(filepath.Join(projectDir, ".wipnote"), item)
+		return slug.WorkTitle(id, printable(title), slug.TitleWidth)
+	}
+	old := slug.WorkTitle("", printable(lastAgentName(transcript)), slug.TitleWidth)
+	if old != "" && !defaultLaunchName.MatchString(old) {
+		return old
+	}
+	return defaultSessionName(paths.CodeRoot(projectDir))
+}
+
+// printable makes each control character a space. Without the Herdr app the
+// name is typed into a shell, where quotes do not stop one from acting as a key.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, " "))
 }
 
 // defaultSessionName builds a default session label: <project-slug>-<timestamp>.

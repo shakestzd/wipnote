@@ -40,6 +40,12 @@ func OfferHandoff(projectDir, source string, now time.Time) error {
 	return nil
 }
 
+// HandoffItem is the work item the newest handoff of session source resumes, or "".
+func HandoffItem(projectDir, source string) string {
+	newest, _ := readHandoffLog(projectDir)
+	return newest[source].Item
+}
+
 // handoffFromEnv is the source session of this start, or "". Only a startup
 // counts: the variable lives as long as the session's process, and a /clear or
 // a resume in it must not take the brief. A delegate worker has its own brief.

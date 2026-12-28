@@ -21,6 +21,8 @@ type usageColdOpts struct {
 	fresh      bool
 	newSession bool
 	jsonOut    bool
+	draftStdin bool
+	stdin      io.Reader // where draftStdin reads the draft
 }
 
 // usageColdCmd reports whether a session's prompt cache has expired and,
@@ -46,12 +48,19 @@ the prompt the cold-resume guard held, if any.
                   and then the result is the same as without this flag. With
                   "uncertain" the tab may exist: look for it, and the held
                   prompt stays where it is
+  --draft-stdin   with --new-session: read the unsent text of this session's
+                  prompt box from stdin, for the new session's box. With
+                  "draft_saved" and a tab that opened, it is on its way there
 
 The session defaults to $CLAUDE_CODE_SESSION_ID.`,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			if o.newSession && !o.fresh {
 				return errors.New("--new-session needs --fresh-start")
 			}
+			if o.draftStdin && !o.newSession {
+				return errors.New("--draft-stdin needs --new-session")
+			}
+			o.stdin = os.Stdin
 			return runUsageCold(os.Stdout, o, time.Now())
 		},
 	}
@@ -59,6 +68,7 @@ The session defaults to $CLAUDE_CODE_SESSION_ID.`,
 	cmd.Flags().StringVar(&o.transcript, "transcript", "", "Transcript path (default: found by session id)")
 	cmd.Flags().BoolVar(&o.fresh, "fresh-start", false, "Write the handoff and take the held prompt")
 	cmd.Flags().BoolVar(&o.newSession, "new-session", false, "With --fresh-start: open the new session in a new herdr tab")
+	cmd.Flags().BoolVar(&o.draftStdin, "draft-stdin", false, "With --new-session: read the prompt box's unsent text from stdin")
 	cmd.Flags().BoolVar(&o.jsonOut, "json", false, "Output JSON")
 	return cmd
 }
@@ -80,7 +90,11 @@ func runUsageCold(w io.Writer, o usageColdOpts, now time.Time) error {
 	var st hooks.ColdStatus
 	switch {
 	case o.newSession:
-		ns := startNewSession(projectDir, sid, transcript, now)
+		draft := ""
+		if o.draftStdin {
+			draft = readDraft(o.stdin)
+		}
+		ns := startNewSession(projectDir, sid, transcript, draft, now)
 		if o.jsonOut {
 			return json.NewEncoder(w).Encode(ns)
 		}

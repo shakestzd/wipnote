@@ -130,7 +130,7 @@ func writeEnvVars(sessionID, projectDir, harness string) {
 	}
 	if os.Getenv(HandoffFromEnv) != "" {
 		// The handoff is this session's: a claude started from its shell must not take it.
-		lines = append(lines, "export "+HandoffFromEnv+"=", "export "+HandoffPromptEnv+"=")
+		lines = append(lines, "export "+HandoffFromEnv+"=", "export "+HandoffPromptEnv+"=", "export "+HandoffDraftEnv+"=")
 	}
 	f.WriteString(strings.Join(lines, "\n") + "\n")
 }

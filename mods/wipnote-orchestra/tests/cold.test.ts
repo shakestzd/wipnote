@@ -22,7 +22,7 @@ test('a warm cache, a small context or unreadable output offers nothing', async 
 })
 
 test('a fresh start returns the handoff and the held prompt, or empty strings', async () => {
-  const none = { handoff: '', prompt: '', opened: '', uncertain: false, gap: '' }
+  const none = { handoff: '', prompt: '', opened: '', uncertain: false, gap: '', draftSaved: false, draftFile: '' }
   expect(parseFresh(JSON.stringify({ prompt: 'keep going', handoff: '/p/handoff.md' }))).toEqual({ ...none, handoff: '/p/handoff.md', prompt: 'keep going' })
   expect(parseFresh(JSON.stringify({ prompt: 'keep going' }))).toEqual({ ...none, prompt: 'keep going' })
   expect(parseFresh(JSON.stringify({ handoff: '/p/handoff.md', opened: 't9', warm_until: 'g' }))).toEqual({
@@ -32,6 +32,12 @@ test('a fresh start returns the handoff and the held prompt, or empty strings', 
     gap: 'g',
   })
   expect(parseFresh(JSON.stringify({ handoff: '/p/handoff.md', opened: '', uncertain: true }))).toEqual({ ...none, handoff: '/p/handoff.md', uncertain: true })
+  expect(parseFresh(JSON.stringify({ opened: 't9', draft_saved: true, draft_file: 'f' }))).toEqual({
+    ...none,
+    opened: 't9',
+    draftSaved: true,
+    draftFile: 'f',
+  })
   // A reply that cannot be read says nothing about the tab, so it is not a "not opened".
   for (const bad of ['', 'null', '[]', '{"handoff":']) expect(parseFresh(bad)).toEqual({ ...none, uncertain: true })
 })
