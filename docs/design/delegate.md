@@ -234,7 +234,8 @@ survivors[], why}`; `why` always names the reason when the pane stays open. The 
 closes after its last worker. When a pinned worker's pane id now holds another terminal, stop types
 nothing and closes nothing, and the row closes as gone. The name check and the row open run under one
 project-wide lock (`.wipnote/delegate/names.lock`), so concurrent spawns of one name from any callers
-yield one worker.
+yield one worker. A close takes the same lock while it closes the row and then the worker's claims, so
+a `spawn --resume` of that session starts only after both and keeps its own claim.
 
 **Parallel worktree workers (feat-4310a889).** `spawn --worktree [--base REF]` creates a git
 worktree at `<root>/.claude/worktrees/<name>` on a new branch `delegate/<name>` before placing the
@@ -286,7 +287,8 @@ live NAME, a swept run folder, no recorded session id, a gone working folder, `-
 Slice 16 adds the claim rules of section 5 of [delegate-history.md](delegate-history.md): spawn also refuses a second live worker on the same
 work item (its id resolved first, after a resume's default), the brief and every sent task begin
 with the worker's own claim line, and list, stop, wait and spawn close a lost worker (folded first,
-like every close) with its run folder finished and its claim episodes expired.
+like every close) with its run folder finished and its claim episodes expired. After a clean stop the
+worker's SessionEnd closes its episodes as abandoned; Antigravity sends none, so stop closes them.
 
 **Worker setup (feat-d6db84fc).** A Claude worker starts lean, and the delegator chooses its setup per
 task; spawn never infers it from the brief. `--profile` is one of `simple` (haiku, low), `standard`

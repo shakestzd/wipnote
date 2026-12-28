@@ -63,12 +63,12 @@ func warnLiveDelegation(w io.Writer, wipnoteDir, workItemID string) {
 	}
 }
 
-// expireDelegateWorkerClaims is the delegate verbs' worker-loss close: one
-// lost worker session's episodes end as expired, nobody else's.
-func expireDelegateWorkerClaims(wipnoteDir string) func(sessionID string) {
-	return func(sessionID string) {
-		if _, err := hooks.CloseClaimEpisodesForSession(wipnoteDir, sessionID, claimledger.OutcomeExpired); err != nil {
-			claimLedgerWarn("expire claims of lost worker session %s: %v", sessionID, err)
+// closeDelegateWorkerClaims is the delegate verbs' claim close: one worker
+// session's episodes end with outcome, nobody else's.
+func closeDelegateWorkerClaims(wipnoteDir string) func(sessionID string, outcome claimledger.Outcome) {
+	return func(sessionID string, outcome claimledger.Outcome) {
+		if _, err := hooks.CloseClaimEpisodesForSession(wipnoteDir, sessionID, outcome); err != nil {
+			claimLedgerWarn("close claims of worker session %s as %s: %v", sessionID, outcome, err)
 		}
 	}
 }

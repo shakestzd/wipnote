@@ -318,7 +318,7 @@ func delegateSessionDeps(wipnoteDir string) (session.Deps, herdr.Env, error) {
 		return session.Deps{}, herdr.Env{}, err
 	}
 	d := session.Deps{Store: store, Ledger: delegationledger.NewStore(wipnoteDir),
-		Claims: claimLedgerStore(wipnoteDir), ExpireClaims: expireDelegateWorkerClaims(wipnoteDir),
+		Claims: claimLedgerStore(wipnoteDir), CloseClaims: closeDelegateWorkerClaims(wipnoteDir),
 		ResolveWorkItem: func(id string) (string, error) { return resolveSpawnWorkItem(wipnoteDir, id) }}
 	env := herdr.EnvFrom(os.Getenv)
 	if env.InHerdr {

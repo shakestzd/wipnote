@@ -102,10 +102,11 @@ type Deps struct {
 	// is not a survivor.
 	ProcStart     func(pid int) (string, bool)
 	ContainerPids func(ctx context.Context, root, run string) ([]container.Proc, error)
-	// ExpireClaims closes one worker session's open claim episodes as
-	// expired, and no other session's (slice 16). The worker-loss path calls
-	// it once the pane is gone; nil skips it.
-	ExpireClaims func(sessionID string)
+	// CloseClaims closes one worker session's open claim episodes with
+	// outcome, and no other session's (slice 16): expired for a lost worker,
+	// abandoned for a stopped one whose harness sends no SessionEnd. Nil
+	// falls back to Claims.
+	CloseClaims func(sessionID string, outcome claimledger.Outcome)
 	// ResolveWorkItem turns a spawn's work-item id or prefix into the
 	// canonical id, after a resume's default and before the one-worker-per-
 	// item check (slice 16); nil keeps the id as given.
@@ -117,6 +118,11 @@ type Deps struct {
 	// Antigravity worker starts there; nil skips it.
 	PreseedAgyTrust func(dir string) error
 }
+
+// sendsSessionEnd reports a harness whose own SessionEnd hook closes its claim
+// episodes. The Antigravity plugin has no such hook (the SessionEnd targets in
+// packages/plugin-core/manifest.json).
+func sendsSessionEnd(harness string) bool { return harness != HarnessAntigravity }
 
 func (d Deps) now() time.Time {
 	if d.Now != nil {

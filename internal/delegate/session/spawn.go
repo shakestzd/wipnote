@@ -263,9 +263,16 @@ func checkSpawn(d Deps, o SpawnOptions) error {
 
 // namesLock is the project-wide lock that makes the name check and the
 // ledger open one step, so two spawns of one name (from any callers) cannot
-// both pass the check. It is held for the check and the open only, never
-// across placing or booting the pane.
+// both pass the check. A close holds it too, for the row and the worker's claims
+// (closeRowAndClaims). It is never held across placing or booting the pane.
 const namesLock = "names.lock"
+
+// lockNames takes namesLock and returns its release. A variable so a test can
+// see a caller wait for it. The workers lock (withWorkers) is taken before
+// this one, never while holding it.
+var lockNames = func(store *runstore.Store) func() {
+	return filelock.Guard(filepath.Join(store.Root(), namesLock))
+}
 
 // claimName checks that the name and the work item are free (checkLive: one
 // live worker per item, slice 16) and opens the run, under namesLock.
@@ -274,7 +281,7 @@ func claimName(ctx context.Context, d Deps, o SpawnOptions) (Info, *runstore.Run
 	if err := os.MkdirAll(d.Store.Root(), 0o700); err != nil {
 		return Info{}, nil, nil, fmt.Errorf("delegate: run store: %w", err)
 	}
-	releaseNames := filelock.Guard(filepath.Join(d.Store.Root(), namesLock))
+	releaseNames := lockNames(d.Store)
 	defer releaseNames()
 	if err := checkSessionFree(d, o.ResumedFrom, o.ResumeSession); err != nil {
 		return Info{}, nil, nil, err // the resume refusal names the run to resume instead

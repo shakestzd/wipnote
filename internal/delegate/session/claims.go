@@ -98,12 +98,12 @@ func checkLive(ctx context.Context, d Deps, o SpawnOptions) ([]lostWorker, error
 		rf, info, err := loadInfo(d.Store, r.ID)
 		if err == nil && info.Pane != "" {
 			if ob, _ := observe(ctx, d, rf, info); workerLost(ob) {
-				closeLost(d, r, rf)
+				closeLostLocked(d, r, rf)
 				lost = append(lost, lostWorker{info, ob})
 				continue
 			}
 		} else if d.now().Sub(r.Started) > paneWindow { // never placed: its spawn died
-			closeLost(d, r, rf)
+			closeLostLocked(d, r, rf)
 			continue
 		}
 		if sameName {
@@ -120,21 +120,44 @@ func checkLive(ctx context.Context, d Deps, o SpawnOptions) ([]lostWorker, error
 // sessions, only that session's. A row someone else closed first (a stop
 // always wins) is left as it is. The orchestrator's episode is never touched.
 func closeLost(d Deps, r delegationledger.Record, rf *runstore.RunFolder) {
-	closed, err := closeWorkerRow(d, r.ID, delegationledger.EndGone)
-	if err != nil || !closed {
-		return
-	}
-	if rf != nil {
-		_ = rf.Finish(1, d.now())
-	}
-	expireWorkerClaims(d, r, rf)
+	defer lockNames(d.Store)()
+	closeLostLocked(d, r, rf)
 }
 
-// expireWorkerClaims closes as expired the episodes of every session the run
+// closeLostLocked is closeLost for a caller that holds namesLock (checkLive).
+func closeLostLocked(d Deps, r delegationledger.Record, rf *runstore.RunFolder) {
+	closed, err := closeRowAndClaimsLocked(d, r, rf, delegationledger.EndGone, nil, claimledger.OutcomeExpired)
+	if err == nil && closed && rf != nil {
+		_ = rf.Finish(1, d.now())
+	}
+}
+
+// closeRowAndClaims closes the row and, only when this call closed it, the
+// worker's episodes with outcome ("" leaves them to the harness's SessionEnd).
+// Both happen under namesLock. A resume opens its row under that lock and needs
+// the old row closed, so its worker starts only after the old claims ended.
+// Without the lock a resume could land between the two, and this close would
+// end the claim of the resumed worker, which has the same session id
+// (bug-d0c4cc4e). Comparing start times would not do: the resumed worker reuses
+// an episode that is still open.
+func closeRowAndClaims(d Deps, r delegationledger.Record, rf *runstore.RunFolder, reason string, exit *int, outcome claimledger.Outcome) (bool, error) {
+	defer lockNames(d.Store)()
+	return closeRowAndClaimsLocked(d, r, rf, reason, exit, outcome)
+}
+
+func closeRowAndClaimsLocked(d Deps, r delegationledger.Record, rf *runstore.RunFolder, reason string, exit *int, outcome claimledger.Outcome) (bool, error) {
+	closed, err := closeWorkerRowAs(d, r.ID, reason, exit)
+	if err == nil && closed && outcome != "" {
+		closeWorkerClaims(d, r, rf, outcome)
+	}
+	return closed, err
+}
+
+// closeWorkerClaims closes with outcome the episodes of every session the run
 // used: those in worker_sessions and those bound in events that no list has
 // moved into the ledger yet (the worker claims before that).
-func expireWorkerClaims(d Deps, r delegationledger.Record, rf *runstore.RunFolder) {
-	if d.ExpireClaims == nil && d.Claims == nil {
+func closeWorkerClaims(d Deps, r delegationledger.Record, rf *runstore.RunFolder, outcome claimledger.Outcome) {
+	if d.CloseClaims == nil && d.Claims == nil {
 		return
 	}
 	sessions := r.WorkerSessions
@@ -144,10 +167,10 @@ func expireWorkerClaims(d Deps, r delegationledger.Record, rf *runstore.RunFolde
 		}
 	}
 	for _, sid := range sessions {
-		if d.ExpireClaims != nil {
-			d.ExpireClaims(sid)
+		if d.CloseClaims != nil {
+			d.CloseClaims(sid, outcome)
 			continue
 		}
-		_, _ = d.Claims.CloseAllForSession(sid, sid, claimledger.OutcomeExpired, d.now())
+		_, _ = d.Claims.CloseAllForSession(sid, sid, outcome, d.now())
 	}
 }
