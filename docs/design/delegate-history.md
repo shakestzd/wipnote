@@ -82,6 +82,9 @@ fixed.
   - the caller is a worker (`WIPNOTE_DELEGATE_RUN` names an open row) and the episode is held by that
     row's `caller_session` or its root (the worker can claim beside the orchestrator).
 
+  A fresh start adds the new session to `later_callers` of the old session's open rows. The rules
+  above treat each later caller as they treat `caller_session`. The old session stays a caller too.
+
   An unrelated live session is still refused. An unreadable delegations ledger fails open.
 - **Concurrency (q-concurrent-workers: one worker per item in v1; `spawn --worktree` lifts it, since each worker has its own checkout).** `spawn` refuses when an open
   interactive row for the item has a live worker (its pane lives, or its run folder cannot be
@@ -157,7 +160,8 @@ No absolute host path, user name or home folder enters a ledger row. The writer 
 (`oneshot` or `interactive`), `harness` (`claude`, `claude-print`, `codex`, `codex-review`, `ccx`),
 `name`, `label`, `work_item`, `link` (`tag` or `sid`), `caller_session`, `worker_sessions` (the
 harness's own ids, oldest first), `host` (`host` or `container`), `started`, `ended`, `exit`,
-`end_reason` (`exit`, `stop`, `pane_closed`, `gone`, `imported`), usage counts and `resumed_from`.
+`end_reason` (`exit`, `stop`, `pane_closed`, `gone`, `imported`), usage counts, `resumed_from` and
+`later_callers` (the sessions that took over from `caller_session` by a fresh start, oldest first).
 
 **Readers** (slice 13): `wipnote lineage <work-item>` and `wipnote feature show <id>` list the item's
 rows (`delegations[]` in `lineage --json`), and `wipnote lineage dlg-<id>` shows one run. Each row

@@ -198,6 +198,45 @@ func applyEnrichment(r *Record, e Enrichment) bool {
 	return changed
 }
 
+// AddCaller records that next took over from caller: it becomes a caller of
+// every open run that works for caller. Closed runs keep their history.
+func (s *Store) AddCaller(caller, next string) error {
+	if caller == "" || next == "" || caller == next {
+		return nil
+	}
+	if containerwrite.Active() {
+		return ErrContainerWorker
+	}
+	release := filelock.Guard(s.path)
+	defer release()
+
+	records, err := s.ReadAll()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for i := range records {
+		r := &records[i]
+		callers := r.Callers()
+		if !r.IsOpen() || !slices.Contains(callers, caller) || slices.Contains(callers, next) {
+			continue
+		}
+		r.LaterCallers = append(r.LaterCallers, next)
+		if err := r.Validate(); err != nil {
+			return err
+		}
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	if err := writeAllLocked(s.path, records); err != nil {
+		return err
+	}
+	s.notify("delegation caller")
+	return nil
+}
+
 // update is the read-modify-write under the guard. mutate reports whether it
 // changed the row; an unchanged row is not rewritten. The mutated row is
 // validated before anything is written.
@@ -280,14 +319,15 @@ func (o OpenRuns) Interactive() []Record {
 	return out
 }
 
-// WorkersOf returns the sessions of callerSession's open interactive workers.
+// WorkersOf returns the sessions of callerSession's open interactive workers,
+// those it took over by a fresh start included.
 // They share the caller's work item, so their claims are no collision with the
 // caller's. The feature start gate and the fresh start handover both ask here,
 // so the two cannot disagree on who is family.
 func (o OpenRuns) WorkersOf(callerSession string) map[string]bool {
 	workers := map[string]bool{}
 	for _, r := range o.Interactive() {
-		if callerSession == "" || r.CallerSession != callerSession {
+		if callerSession == "" || !slices.Contains(r.Callers(), callerSession) {
 			continue
 		}
 		for _, sid := range r.WorkerSessions {

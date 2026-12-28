@@ -505,3 +505,45 @@ func TestLedger_ReasoningTokensRoundTrip(t *testing.T) {
 		t.Fatalf("pre-column row read back %+v", got)
 	}
 }
+
+// TestLedger_AddCaller: a session that takes over becomes a caller of the
+// other one's open runs, through a chain of takeovers, and of no other run.
+func TestLedger_AddCaller(t *testing.T) {
+	s := testStore(t)
+	open := interactiveRow("dlg-000000000001", "feat-00000001", t0)
+	open.WorkerSessions = []string{"worker-1"}
+	shut := interactiveRow("dlg-000000000002", "feat-00000001", t0.Add(time.Minute))
+	foreign := interactiveRow("dlg-000000000003", "feat-00000001", t0.Add(2*time.Minute))
+	foreign.CallerSession = "caller-x"
+	for _, r := range []Record{open, shut, foreign} {
+		mustOpen(t, s, r)
+	}
+	if err := s.Close(shut.ID, CloseInfo{Ended: t0.Add(time.Hour), Reason: EndStop}); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range [][2]string{{"caller-1", "caller-2"}, {"caller-1", "caller-2"}, {"caller-2", "caller-3"}, {"", "caller-4"}, {"caller-1", ""}} {
+		if err := s.AddCaller(step[0], step[1]); err != nil {
+			t.Fatalf("AddCaller%v: %v", step, err)
+		}
+	}
+	got, err := s.ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open.LaterCallers = []string{"caller-2", "caller-3"}
+	if !reflect.DeepEqual(got[0], open) {
+		t.Errorf("open row:\n got %+v\nwant %+v", got[0], open)
+	}
+	if len(got[1].LaterCallers) != 0 || len(got[2].LaterCallers) != 0 {
+		t.Errorf("a closed or a foreign run changed hands: %+v", got[1:])
+	}
+	runs, _ := s.ReadOpen()
+	for _, caller := range []string{"caller-1", "caller-2", "caller-3"} {
+		if w := runs.WorkersOf(caller); len(w) != 1 || !w["worker-1"] {
+			t.Errorf("WorkersOf(%s) = %v, want worker-1", caller, w)
+		}
+	}
+	if err := s.AddCaller("caller-1", "/home/alice/s"); err == nil {
+		t.Error("a host path was stored as a caller")
+	}
+}

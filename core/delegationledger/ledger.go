@@ -18,7 +18,7 @@ const ledgerHeader = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Delegation Runs</title></head><body>
 <main>
 <table data-delegation-ledger="true">
-<thead><tr><th>Run</th><th>Mode</th><th>Harness</th><th>Name</th><th>Label</th><th>Work Item</th><th>Link</th><th>Caller Session</th><th>Worker Sessions</th><th>Host</th><th>Started</th><th>Ended</th><th>Exit</th><th>End Reason</th><th>Input</th><th>Cached</th><th>Output</th><th>Reasoning</th><th>Resumed From</th><th>Model</th><th>Setup</th></tr></thead>
+<thead><tr><th>Run</th><th>Mode</th><th>Harness</th><th>Name</th><th>Label</th><th>Work Item</th><th>Link</th><th>Caller Session</th><th>Worker Sessions</th><th>Host</th><th>Started</th><th>Ended</th><th>Exit</th><th>End Reason</th><th>Input</th><th>Cached</th><th>Output</th><th>Reasoning</th><th>Resumed From</th><th>Model</th><th>Setup</th><th>Later Callers</th></tr></thead>
 <tbody>
 `
 
@@ -68,6 +68,7 @@ func columns(r Record) []column {
 		{"resumed-from", r.ResumedFrom},
 		{"model", r.Model},
 		{"setup", r.Setup},
+		{"later-callers", strings.Join(r.LaterCallers, " ")},
 	}
 }
 
@@ -117,6 +118,9 @@ func parseRow(row *goquery.Selection) (Record, bool) {
 	}
 	if len(r.WorkerSessions) == 0 {
 		r.WorkerSessions = nil
+	}
+	if later := strings.Fields(a("later-callers")); len(later) > 0 {
+		r.LaterCallers = later
 	}
 	var err error
 	if r.Started, err = ParseTime(a("started")); err != nil {

@@ -20,10 +20,10 @@ const delegateRunEnv = session.RunEnv
 // slice 16, q-claim-handoff answered co-claim-gate):
 //
 //   - the caller is an orchestrator: every session in worker_sessions of an
-//     open interactive row whose caller_session is the caller;
+//     open interactive row the caller began or took over by a fresh start;
 //   - the caller is a worker: runID (its WIPNOTE_DELEGATE_RUN) names an open
-//     interactive row, whose caller_session and worker sessions (the same
-//     worker before a /clear) are family.
+//     interactive row, whose callers and worker sessions (the same worker
+//     before a /clear) are family.
 //
 // The env var is trusted only when it names an open interactive row, as
 // --force is trusted: the gate is cooperative. ok is false when the ledger
@@ -38,11 +38,11 @@ func delegationFamily(wipnoteDir, callerSessionID, runID string) (map[string]boo
 		for _, sid := range r.WorkerSessions {
 			family[sid] = true
 		}
-		if r.CallerSession != "" {
-			family[r.CallerSession] = true
+		for _, caller := range r.Callers() {
+			family[caller] = true
 			// With spawn --worktree two workers of one caller can hold one item,
 			// and neither may be refused by the other's claim.
-			maps.Copy(family, open.WorkersOf(r.CallerSession))
+			maps.Copy(family, open.WorkersOf(caller))
 		}
 	}
 	return family, true

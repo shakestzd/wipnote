@@ -400,3 +400,51 @@ func TestSpawn_SameItemSiblingBoundBySessionStart(t *testing.T) {
 		t.Fatal("a foreign session was let in")
 	}
 }
+
+// bug-0ceccad1: after a fresh start the old session's worker and the new
+// session are family in both directions, so neither start needs --force.
+func TestFreshStart_OldWorkerAndNewSessionAreFamily(t *testing.T) {
+	const next = "019ee378-abcd-7000-8000-00000000d0c2"
+	dir := newDelegateClaimDir(t)
+	project := filepath.Dir(dir)
+	t.Setenv("HOME", t.TempDir())
+	item := `<html><body><article id="` + dgItem + `" data-type="feature" data-status="in-progress"><header><h1>T</h1></header></article></body></html>`
+	transcript := filepath.Join(project, "sess.jsonl")
+	line := `{"type":"assistant","timestamp":"` + time.Now().UTC().Format(time.RFC3339Nano) +
+		`","message":{"id":"m","usage":{"input_tokens":0,"cache_read_input_tokens":240000,"output_tokens":1}}}` + "\n"
+	if err := os.MkdirAll(filepath.Join(dir, "features"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{filepath.Join(dir, "features", dgItem+".html"): item, transcript: line} {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dgOpenEpisode(t, dir, dgCaller)
+	dgOpenEpisode(t, dir, dgWorker)
+	run := dgOpenRow(t, dir, delegationledger.ModeInteractive, dgCaller, dgWorker)
+
+	if st := hooks.PrepareFreshStart(project, dgCaller, transcript, time.Now()); st.Handoff == "" {
+		t.Fatal("no handoff written")
+	}
+	t.Setenv(hooks.HandoffFromEnv, dgCaller)
+	if _, err := hooks.SessionStart(&hooks.CloudEvent{SessionID: next, CWD: project,
+		HookEventName: "SessionStart", Source: "startup"}, project); err != nil {
+		t.Fatal(err)
+	}
+	if !dgEpisodeOpen(t, dir, next) || dgEpisodeOpen(t, dir, dgCaller) {
+		t.Fatal("the claim did not move to the new session")
+	}
+
+	if err := checkLiveCollisionGate(dir, dgItem, next); err != nil {
+		t.Errorf("the new session was refused: %v", err)
+	}
+	// Other side: an unrelated session is still refused.
+	if got := dgForeign(t, dir, dgOther); !got[next] || !got[dgWorker] {
+		t.Errorf("an unrelated session sees %v foreign, want both", got)
+	}
+	t.Setenv(delegateRunEnv, run)
+	if err := checkLiveCollisionGate(dir, dgItem, dgWorker); err != nil {
+		t.Errorf("the old worker was refused: %v", err)
+	}
+}
