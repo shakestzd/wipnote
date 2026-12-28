@@ -99,7 +99,7 @@ Flags that wipnote does not define go to Codex as written, for example
 when it comes before a Codex subcommand. Every word from a Codex subcommand
 on goes to Codex: "wipnote codex review --base main".
 
-A plain launch adds --approve-for-me, Codex's automatic approval review in
+A plain launch, or a delegated worker, adds --approve-for-me, Codex's automatic approval review in
 the workspace-write sandbox. wipnote leaves it out when you chose a sandbox or
 an approval policy yourself, on the line or in your Codex config.
 

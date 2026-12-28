@@ -59,24 +59,63 @@ func TestApproveForMe_KeepsUserChoices(t *testing.T) {
 	}
 }
 
-// A delegated worker keeps the mode its recipe gives it. wipnote's own resume
-// puts the flag after the subcommand and the id, where Codex 0.172.0 lists it
-// (`codex resume --help`).
-func TestApproveForMe_DelegateWorkerAndResumePlacement(t *testing.T) {
+// A delegated worker starts in automatic approval mode like a plain launch
+// (owner decision 2026-12-28, bug-9ebfb576), and every choice its caller made
+// still wins. The store stays a writable root beside the preset.
+func TestApproveForMe_DelegateWorker(t *testing.T) {
 	t.Setenv("HC_TERMINAL_ID", "")
+	project := t.TempDir()
+	const listed = "      --approve-for-me\n"
+	untrusted := map[string]string{"config.toml": "[projects.\"" + project + "\"]\ntrust_level = \"untrusted\"\n"}
+	for _, tt := range []struct {
+		name      string
+		args      []string
+		resume    string
+		home      map[string]string
+		help      string
+		wantFlag  bool
+		wantRoots bool
+	}{
+		{"spawn", []string{"the brief", "--model", "o3"}, "", nil, listed, true, true},
+		{"resume", nil, "abc", nil, listed, true, true},
+		{"resume with the old run's flags", []string{"--model", "o3"}, "abc", nil, listed, true, true},
+		{"older Codex", []string{"the brief"}, "", nil, "no such flag", false, true},
+		{"review profile", []string{"the brief", "--sandbox", "read-only"}, "", nil, listed, false, false},
+		{"container opt-in", []string{"--sandbox", "danger-full-access", "the brief"}, "", nil, listed, false, true},
+		{"approval policy flag", []string{"the brief", "-a", "never"}, "", nil, listed, false, true},
+		{"approval policy override", []string{"the brief", "-c", "approval_policy=never"}, "", nil, listed, false, true},
+		{"sandbox override", []string{"the brief", "-c", "sandbox_mode=read-only"}, "", nil, listed, false, false},
+		{"untrusted project", []string{"the brief"}, "", untrusted, listed, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			isolateCodexHome(t, tt.home)
+			t.Setenv(hooks.DelegateRunEnv, "dlg-1") // isolateCodexHome clears it
+			stubCodexHelp(t, tt.help, nil)
+			opts := codexLaunchOpts{ExtraArgs: tt.args, ResumeID: tt.resume, ProjectRoot: project, WritableRoots: []string{"/store"}}
+			applyCodexHostFlags("codex", &opts)
+			argv := buildCodexArgs(opts, 0, nil)
+			if got := slices.Contains(argv, "--approve-for-me"); got != tt.wantFlag {
+				t.Errorf("--approve-for-me passed = %v, want %v (argv %q)", got, tt.wantFlag, argv)
+			}
+			if got := storeWritable(t, argv); got != tt.wantRoots {
+				t.Errorf("store passed as a writable folder = %v, want %v (argv %q)", got, tt.wantRoots, argv)
+			}
+			// Codex refuses the preset beside --sandbox.
+			if tt.wantFlag && slices.Contains(argv, "--sandbox") {
+				t.Errorf("argv = %q, want no --sandbox beside the preset", argv)
+			}
+		})
+	}
+}
+
+// wipnote's own resume puts the flag after the subcommand and the id, where
+// Codex 0.172.0 lists it (`codex resume --help`).
+func TestApproveForMe_ResumePlacement(t *testing.T) {
+	t.Setenv("HC_TERMINAL_ID", "")
+	t.Setenv(hooks.DelegateRunEnv, "")
 	isolateCodexHome(t, nil)
 	stubCodexHelp(t, "      --approve-for-me\n", nil)
-	project := t.TempDir()
-
-	t.Setenv(hooks.DelegateRunEnv, "dlg-1")
-	worker := codexLaunchOpts{ExtraArgs: []string{"the brief", "--model", "o3"}, ProjectRoot: project, WritableRoots: []string{"/store"}}
-	applyCodexHostFlags("codex", &worker)
-	if argv := buildCodexArgs(worker, 0, nil); slices.Contains(argv, codexApproveForMe) {
-		t.Errorf("a delegated worker got --approve-for-me: %q", argv)
-	}
-
-	t.Setenv(hooks.DelegateRunEnv, "")
-	resume := codexLaunchOpts{ResumeID: "abc", ProjectRoot: project, WritableRoots: []string{"/store"}}
+	resume := codexLaunchOpts{ResumeID: "abc", ProjectRoot: t.TempDir(), WritableRoots: []string{"/store"}}
 	applyCodexHostFlags("codex", &resume)
 	argv := buildCodexArgs(resume, 0, nil)
 	at, flag := slices.Index(argv, "resume"), slices.Index(argv, codexApproveForMe)

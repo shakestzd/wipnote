@@ -46,7 +46,9 @@ func TestRun_CodexSandboxLadder(t *testing.T) {
 		t.Fatalf("default argv %q, want exec ... --sandbox read-only", argv)
 	}
 	o.Sandbox.Write = true
-	if argv, _ := argvOf(t, p, o); sandboxOf(argv) != "workspace-write" {
+	// Codex refuses --approve-for-me beside --sandbox, and codex exec never
+	// asks for approval, so the ladder's flag stands alone.
+	if argv, _ := argvOf(t, p, o); sandboxOf(argv) != "workspace-write" || slices.Contains(argv, "--approve-for-me") {
 		t.Fatalf("--write argv %q", argv)
 	}
 	t.Setenv("STUB_STDOUT", fixture(t, "claude_print.jsonl"))

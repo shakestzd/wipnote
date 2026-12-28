@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/shakestzd/wipnote/core/hooks"
 )
 
 // The flags wipnote adds to a Codex launch on its own account. Each one is
@@ -75,14 +73,14 @@ const codexApproveForMe = "--approve-for-me"
 // The flag selects the workspace-write sandbox, so it is also left out where
 // wipnote itself picked a sandbox, and for Codex subcommands that open no
 // session. It returns a note when it adds the flag.
+//
+// A delegated worker gets the same default. Nobody watches it, so an approval
+// prompt would stop it until a person finds its pane (bug-9ebfb576, owner
+// decision 2026-12-28, which replaces the earlier rule on feat-c1c93fd2). The
+// review profile and a devcontainer worker name their own --sandbox, so they
+// never get the flag.
 func applyCodexApproveForMe(help func() (string, error), opts *codexLaunchOpts) string {
 	if opts.Yolo || opts.SandboxMode != "" || codexBypassesSandbox(opts.ExtraArgs) {
-		return ""
-	}
-	// A delegated worker runs with nobody watching it. It keeps the mode its
-	// caller's recipe gives it, and never gets this default (owner decision
-	// on feat-c1c93fd2).
-	if os.Getenv(hooks.DelegateRunEnv) != "" {
 		return ""
 	}
 	// Flag-like words after a forwarded "--" are prompt text to Codex. The
