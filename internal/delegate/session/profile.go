@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -116,7 +117,16 @@ type Setup struct {
 	UserRules    bool     `json:"user_rules,omitempty"`
 	ProjectRules bool     `json:"project_rules,omitempty"`
 	CacheTTL     string   `json:"cache_ttl,omitempty"`
+	// Settings is who wrote the worker's --settings: settingsCaller or
+	// settingsWipnote. A resume builds only wipnote's again. "" is a run with
+	// none, or one from before this record.
+	Settings string `json:"settings,omitempty"`
 }
+
+const (
+	settingsCaller  = "caller"
+	settingsWipnote = "wipnote"
+)
 
 // String is the ledger's setup column: names only.
 func (s Setup) String() string {
@@ -144,7 +154,7 @@ func (s Setup) String() string {
 // setup is the Setup a spawn chose.
 func (o SpawnOptions) setup() Setup {
 	return Setup{Profile: o.Profile, Model: o.Model, Effort: o.Effort, Tools: o.Tools, MCP: o.MCP,
-		Plugins: o.Plugins, UserRules: o.UserRules, ProjectRules: o.ProjectRules, CacheTTL: o.CacheTTL}
+		Plugins: o.Plugins, UserRules: o.UserRules, ProjectRules: o.ProjectRules, CacheTTL: o.CacheTTL, Settings: o.settings}
 }
 
 // applyProfile merges a profile with a spawn's flags into the options harnessFlags
@@ -238,13 +248,13 @@ func (c ClaudeConfig) ProfileTable() []ProfileRow {
 	return rows
 }
 
-// reviewWideningFlags are passthrough flags that change what a Claude worker
-// may do. The review profile refuses them (bug-9f3b580f) because each one can
-// give back a tool that writes files.
+// reviewWideningFlags are passthrough flags, by flagUnit name, that change what
+// a worker may do. The review profile refuses them (bug-9f3b580f) because each
+// one can give back a tool that writes files.
 var reviewWideningFlags = map[string][]string{
-	HarnessClaude: {"--tools", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools",
-		"--permission-mode", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions"},
-	HarnessCodex: {"--sandbox", "-s", "--full-auto", "--dangerously-bypass-approvals-and-sandbox"},
+	HarnessClaude: {"tools", "allowedTools", "disallowedTools",
+		"permission-mode", "dangerously-skip-permissions", "allow-dangerously-skip-permissions"},
+	HarnessCodex: flagGroups[HarnessCodex][0],
 }
 
 // checkReviewExtra refuses a flag after -- that would widen the review
@@ -253,9 +263,9 @@ func checkReviewExtra(o SpawnOptions) error {
 	if o.Profile != ProfileReview {
 		return nil
 	}
-	for _, f := range reviewWideningFlags[o.Harness] {
-		if hasFlag(o.Extra, f) {
-			return fmt.Errorf("%w: %s is refused on the review profile, which is read-only; use another profile or drop the flag", ErrBadSetup, f)
+	for _, u := range flagUnits(o.Harness, o.Extra) {
+		if slices.Contains(reviewWideningFlags[o.Harness], u.name) {
+			return fmt.Errorf("%w: %s is refused on the review profile, which is read-only; use another profile or drop the flag", ErrBadSetup, strings.Join(u.words, " "))
 		}
 	}
 	return nil

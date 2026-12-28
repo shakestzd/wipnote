@@ -61,8 +61,15 @@ type SpawnOptions struct {
 	Extra, Flags  []string
 	// Full turns the lean Claude defaults off (see LeanFlags). Lean is what
 	// harnessFlags decided, which a resume inherits; inherited marks a resume
-	// that chose nothing and so keeps the old run's Flags as they are.
+	// whose Flags inheritSetup already made from the old run's.
 	Full, Lean, inherited bool
+	// oldFlags and newTools are the caller's flags of the old run and the tools
+	// a resume adds, when it rebuilds a Claude worker's flags (see carriedFlags).
+	oldFlags, newTools []string
+	// oldDenied are the MCP servers that run's generated settings denied, and
+	// settings says who wrote --settings (see Setup.Settings).
+	oldDenied []string
+	settings  string
 	// Profile names the worker's profile ("" is the default); Tools, MCP and
 	// Plugins add built-in tools, MCP servers and plugins to it; UserRules
 	// keeps ~/.claude/CLAUDE.md. Claude only (see applyProfile, LeanFlags).
