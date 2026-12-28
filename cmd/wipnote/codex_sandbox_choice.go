@@ -28,6 +28,7 @@ type codexSandboxLayer struct {
 	Profile            string
 	Profiles           map[string]codexSandboxLayer
 	Trust              map[string]string // project path to trust_level
+	WritableRoots      []string          // the workspace-write folders; nil when the key is absent
 	Unreadable         bool              // the file exists and is not valid TOML
 }
 
@@ -46,13 +47,15 @@ func readCodexSandboxLayer(path string) codexSandboxLayer {
 	if err := toml.Unmarshal(data, &raw); err != nil {
 		return codexSandboxLayer{Unreadable: true}
 	}
-	return codexSandboxLayerFrom(raw)
+	return codexSandboxLayerFrom(raw, filepath.Dir(path))
 }
 
-func codexSandboxLayerFrom(raw map[string]any) codexSandboxLayer {
+// codexSandboxLayerFrom reads one decoded config file from the folder dir.
+func codexSandboxLayerFrom(raw map[string]any, dir string) codexSandboxLayer {
 	l := codexSandboxLayer{
 		SandboxMode:        codexConfigWord(raw, "sandbox_mode"),
 		DefaultPermissions: codexConfigWord(raw, "default_permissions"),
+		WritableRoots:      codexLayerRoots(raw, dir),
 	}
 	_, policy := raw["approval_policy"]
 	_, reviewer := raw["approvals_reviewer"]
@@ -62,7 +65,7 @@ func codexSandboxLayerFrom(raw map[string]any) codexSandboxLayer {
 		l.Profiles = map[string]codexSandboxLayer{}
 		for name, v := range profiles {
 			if table, ok := v.(map[string]any); ok {
-				l.Profiles[name] = codexSandboxLayerFrom(table)
+				l.Profiles[name] = codexSandboxLayerFrom(table, dir)
 			}
 		}
 	}
@@ -154,8 +157,9 @@ func readCodexSandboxChoice(opts codexLaunchOpts) codexSandboxChoice {
 // codexSourcedLayer is one Codex config layer and the words that name it in a
 // note.
 type codexSourcedLayer struct {
-	layer  codexSandboxLayer
-	source string
+	layer      codexSandboxLayer
+	source     string
+	projectDir string // the folder that holds a project's .codex, or ""
 }
 
 // codexConfigLayers returns the config layers that apply to this launch,
@@ -167,12 +171,17 @@ func codexConfigLayers(opts codexLaunchOpts, overrides map[string]string) (layer
 	user = readCodexSandboxLayer(codexHomeConfigPath())
 	system := readCodexSandboxLayer(codexSystemConfigPath)
 	launchDir = codexLaunchDir(opts)
-	add := func(l codexSandboxLayer, source string) { layers = append(layers, codexSourcedLayer{l, source}) }
+	add := func(l codexSandboxLayer, source string) {
+		layers = append(layers, codexSourcedLayer{layer: l, source: source})
+	}
 	if profile := firstNonEmpty(codexProfileFromArgs(opts.ExtraArgs), overrides["profile"], user.Profile, system.Profile); profile != "" {
 		add(readCodexSandboxLayer(filepath.Join(home, profile+".config.toml")), "profile "+profile)
 		add(user.Profiles[profile], "profile "+profile)
 	}
-	add(readCodexSandboxLayer(filepath.Join(launchDir, ".codex", "config.toml")), "the project's .codex/config.toml")
+	for _, dir := range codexProjectDirs(launchDir) {
+		add(readCodexSandboxLayer(filepath.Join(dir, ".codex", "config.toml")), "the project's .codex/config.toml")
+		layers[len(layers)-1].projectDir = dir
+	}
 	add(user, "your Codex config")
 	add(system, codexSystemConfigPath)
 	return layers, user, launchDir
@@ -208,25 +217,106 @@ func codexApprovalChosen(opts codexLaunchOpts) bool {
 // sandbox flag (probed with an isolated CODEX_HOME). Only a project with no
 // entry gets the read-only default that refuses it, so an entry settles the
 // question and its absence leaves it open.
+//
+// Entries nest. Codex 0.178.0 reads the launch folder's entry, then the one of
+// the project root, then the main repo's (decision_for_dir in
+// codex-rs/config/src/loader/mod.rs), so this does too. An entry on any other
+// parent counts last, nearest first.
 func codexTrustChoice(user codexSandboxLayer, launchDir string) codexSandboxChoice {
-	dir := resolvedPath(launchDir)
-	for path, level := range user.Trust {
-		p := resolvedPath(path)
-		if level == "" || (dir != p && !strings.HasPrefix(dir, p+string(filepath.Separator))) {
-			continue
-		}
+	order := append(codexTrustDirs(launchDir), withParents(resolvedPath(launchDir))...)
+	if level := codexTrustLevel(user, order); level != "" {
 		return codexSandboxChoice{Set: true, Trust: true, Untrusted: level != "trusted", Source: "project marked " + level}
 	}
 	return codexSandboxChoice{}
 }
 
-// codexLaunchDir is the folder Codex starts in.
-func codexLaunchDir(opts codexLaunchOpts) string {
-	if dir := firstNonEmpty(opts.WorktreeRoot, opts.ProjectRoot); dir != "" {
-		return dir
+// codexTrustLevel is the level of the first of dirs that has a trust entry.
+func codexTrustLevel(user codexSandboxLayer, dirs []string) string {
+	levels := map[string]string{}
+	for path, level := range user.Trust {
+		// One folder under two names: the untrusted entry wins.
+		if p := resolvedPath(path); level != "" && (levels[p] == "" || levels[p] == "trusted") {
+			levels[p] = level
+		}
 	}
-	dir, _ := os.Getwd()
-	return dir
+	for _, dir := range dirs {
+		if levels[dir] != "" {
+			return levels[dir]
+		}
+	}
+	return ""
+}
+
+// codexTrustDirs is the folders whose entry Codex reads for dir: dir, its
+// project root and the main repo.
+func codexTrustDirs(dir string) []string {
+	dirs := codexProjectDirs(dir)
+	root := dirs[len(dirs)-1]
+	order := []string{dirs[0], root}
+	if common, err := gitCommonDir(root); err == nil && filepath.Base(common) == ".git" {
+		order = append(order, filepath.Dir(common))
+	}
+	return order
+}
+
+// codexProjectDirs is the launch folder and its parents up to the project root,
+// nearest first: the folders whose .codex/config.toml Codex reads. The root is
+// the nearest folder with a .git file, or a .git folder that holds HEAD.
+// Without one it is the launch folder.
+func codexProjectDirs(launchDir string) []string {
+	dirs := withParents(resolvedPath(launchDir))
+	for i, dir := range dirs {
+		dotGit := filepath.Join(dir, ".git")
+		info, err := os.Stat(dotGit)
+		if err == nil && info.IsDir() {
+			_, err = os.Stat(filepath.Join(dotGit, "HEAD"))
+		}
+		if err == nil {
+			return dirs[:i+1]
+		}
+	}
+	return dirs[:1]
+}
+
+// withParents is dir and every folder above it, nearest first.
+func withParents(dir string) []string {
+	out := []string{dir}
+	for filepath.Dir(dir) != dir {
+		dir = filepath.Dir(dir)
+		out = append(out, dir)
+	}
+	return out
+}
+
+// codexLaunchDir is the folder Codex works in: the -C folder when the launch
+// names one, because Codex reads that folder's config and trust entry.
+func codexLaunchDir(opts codexLaunchOpts) string {
+	dir := firstNonEmpty(opts.WorktreeRoot, opts.ProjectRoot)
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	cd := codexCdFromArgs(opts.ExtraArgs)
+	if cd == "" || filepath.IsAbs(cd) {
+		return firstNonEmpty(cd, dir)
+	}
+	return filepath.Join(dir, cd)
+}
+
+// codexCdFromArgs returns the -C or --cd folder in args, or "".
+func codexCdFromArgs(args []string) string {
+	for i, a := range args {
+		switch {
+		case a == "--":
+			return ""
+		case (a == "-C" || a == "--cd") && i+1 < len(args):
+			return args[i+1]
+		case strings.HasPrefix(a, "--cd="):
+			return strings.TrimPrefix(a, "--cd=")
+		case strings.HasPrefix(a, "-C") && len(a) > 2:
+			return strings.TrimPrefix(strings.TrimPrefix(a, "-C"), "=")
+		}
+	}
+	return ""
 }
 
 func resolvedPath(path string) string {
@@ -251,8 +341,8 @@ func codexPresetFlag(args []string) string {
 }
 
 // codexConfigOverrides collects the key=value overrides in args, in each
-// spelling Codex accepts: -c K=V, -cK=V, --config K=V and --config=K=V, with
-// optional spaces round "=" and quotes round V. A later override replaces an
+// spelling Codex accepts: -c K=V, -cK=V, -c=K=V, --config K=V and
+// --config=K=V, with optional spaces round "=" and quotes round V. A later override replaces an
 // earlier one, as it does in Codex.
 func codexConfigOverrides(args []string) map[string]string {
 	out := map[string]string{}
@@ -269,7 +359,7 @@ func codexConfigOverrides(args []string) map[string]string {
 		case strings.HasPrefix(a, "--config="):
 			kv = strings.TrimPrefix(a, "--config=")
 		case strings.HasPrefix(a, "-c") && !strings.HasPrefix(a, "--"):
-			kv = strings.TrimPrefix(a, "-c")
+			kv = strings.TrimPrefix(strings.TrimPrefix(a, "-c"), "=")
 		}
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			out[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"'`)

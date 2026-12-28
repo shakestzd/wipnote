@@ -41,8 +41,8 @@ type codexLaunchOpts struct {
 	// SandboxMode overrides Codex's default sandbox selection for this launch.
 	// Empty means inherit Codex's own config/default behavior.
 	SandboxMode string
-	// WritableRoots are passed to Codex before any subcommand so resumed
-	// sessions and spawned subagents inherit required writable directories.
+	// WritableRoots are extra folders the session and its subagents may write:
+	// --add-dir for a new session, a config list for a resume (codexResumeArgs).
 	WritableRoots []string
 	// NoDaemon passes --no-daemon. applyCodexHostFlags sets it in an hc
 	// terminal when the installed Codex accepts the flag.
@@ -261,7 +261,11 @@ func buildCodexArgs(opts codexLaunchOpts, otelPort int, instructionArgs []string
 	} else if opts.SandboxMode != "" {
 		args = append(args, "--sandbox", opts.SandboxMode)
 	}
-	for _, root := range opts.WritableRoots {
+	extra, addDirs := opts.ExtraArgs, opts.WritableRoots
+	if codexResumes(opts) {
+		extra, addDirs = codexResumeArgs(opts), nil
+	}
+	for _, root := range addDirs {
 		if root != "" {
 			args = append(args, "--add-dir", root)
 		}
@@ -273,6 +277,6 @@ func buildCodexArgs(opts codexLaunchOpts, otelPort int, instructionArgs []string
 		args = append(args, "resume", "--last")
 	}
 
-	args = append(args, opts.ExtraArgs...)
+	args = append(args, extra...)
 	return args
 }
