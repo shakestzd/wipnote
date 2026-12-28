@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
@@ -80,6 +81,7 @@ func delegateBootPlan(ctx context.Context, runID string) ([]string, []string, er
 	if err != nil {
 		return nil, nil, err
 	}
+	info = session.AgyAutoMode(info, oneshot.AntigravitySettingsPath(), agyHelpFn)
 	argv := session.BootArgv(exe, info, string(brief))
 	return argv, session.BootEnv(os.Environ(), runID, os.Getenv(session.CallerEnv)), nil
 }

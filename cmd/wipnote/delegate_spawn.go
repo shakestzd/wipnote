@@ -105,8 +105,18 @@ session, and a Codex resume with a brief.
 --effort its reasoning effort. Other harness flags go after --, such as
 --mcp-config m.json --strict-mcp-config --allowedTools mcp__x__y. A flag that
 ends the interactive session or sets its identity (-p, --resume, --session-id,
---name) is refused. A resume with none of these keeps the old run's. The model
+--name) is refused. A resume keeps the old run's setup and changes only what you
+give: --model on a review worker leaves it read-only. A new access flag after --
+replaces the old one, and --profile starts a new setup. The model
 is recorded on the run's ledger row.
+
+A Codex worker starts with --approve-for-me and an Antigravity worker with
+--mode auto, on a spawn and on a resume, because nobody watches the pane to answer
+an approval prompt. An action that still needs a person can still stop it. Your own choice after -- wins (Codex --sandbox, -a or a -c
+override; agy --mode, --sandbox or --dangerously-skip-permissions), and so does
+one in your Codex or agy settings. A Codex or agy too old for the flag starts
+without it. --profile review and a Codex worker in the devcontainer keep their
+own sandbox.
 
 A Claude worker starts lean, and YOU choose its setup per task:
 --profile simple (haiku, low effort: small, well-defined work), standard (sonnet,
@@ -127,8 +137,7 @@ An unknown profile, server or plugin refuses the spawn and lists the valid ones.
 Your own profiles go in ~/.wipnote/config.json under delegate.claude.profiles
 (model, effort, tools, mcp, plugins, userRules, projectRules, cacheTTL), and delegate.claude.defaultProfile
 picks the default. A --tools, --chrome, --settings or --strict-mcp-config after
--- replaces its default (your --settings replaces the whole overlay). A resume
-that gives none of these keeps the old run's setup. The result shows profile,
+-- replaces its default (your --settings replaces the whole overlay). The result shows profile,
 model, effort, tools, mcp, plugins and cacheTTL. Codex workers (which refuse these flags)
 and delegate run are unchanged.
 

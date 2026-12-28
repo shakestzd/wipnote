@@ -110,6 +110,12 @@ A probe that times out does not refuse. `codex review` runs as given. The thread
 `thread.started` goes into the row's worker sessions, and the last `turn.completed` usage fills
 input, cached, output and reasoning.
 
+One-shot runs get no automatic approval flag (bug-9ebfb576), because none of them waits for a person.
+`codex exec` never asks for approval, so a blocked command fails and the run goes on. Codex also
+refuses `--approve-for-me` next to the `--sandbox` the ladder always passes. `agy --print` denies an
+action that needs approval, names it on stderr and goes on. With no saved `agentMode` it already
+runs in auto mode where the account has it. `--mode auto` would override a saved one.
+
 Planned changes to `run`:
 
 - `--tools`, `--plugin`, `--mcp`: widen the lean default profile by named items. Planned (slice 27).
@@ -194,6 +200,24 @@ into: the row closes as gone.
 session env (`WIPNOTE_PARENT_SESSION`, `WIPNOTE_PARENT_EVENT`, `WIPNOTE_NESTING_DEPTH`, the
 session and agent ids, `WIPNOTE_PROJECT_DIR`, and stale delegate variables), and execs
 `wipnote claude --in-place --name NAME -- <brief>` or `wipnote codex --in-place -- <brief>`.
+
+**Automatic approval (bug-9ebfb576, owner decision 2026-12-28).** Nobody watches a worker, so an
+approval prompt stops it until a person finds its pane. Automatic approval makes that rarer, not impossible. A Codex worker starts with
+`--approve-for-me` and an Antigravity worker with `--mode auto`, on a spawn and on a resume. This
+replaces the earlier rule that kept workers out of the default.
+
+- Codex: the `wipnote codex` launcher adds the flag, by the same rules as a plain launch
+  (`applyCodexApproveForMe`). It selects the workspace-write sandbox, and the launcher still passes an
+  app-owned store as `--add-dir`. The git folder is not a writable root, with this flag or without it:
+  Codex keeps `.git` read-only, so a commit needs an approval, which the automatic reviewer decides.
+- Antigravity: `boot` adds the flag (`session.AgyAutoMode`) and does not record it in `session.json`, so a
+  resume that keeps the old run's flags never passes it twice.
+- An explicit choice wins. For Codex that is `--sandbox`, `-a` or a `-c` override. For agy it is
+  `--mode`, `--sandbox` or `--dangerously-skip-permissions`. So does one in the user's settings: a Codex sandbox, approval policy
+  or untrusted project, or an `agentMode` in the agy settings file.
+- A Codex or agy whose `--help` does not list the flag (for agy, the value `auto`) starts without it.
+- The review profile keeps `--sandbox read-only` and refuses a flag that widens it. A Codex worker in
+  the devcontainer keeps `--sandbox danger-full-access`.
 
 **Bind.** A worker's SessionStart, UserPromptSubmit, Stop, SubagentStart and SubagentStop hooks
 append one line each to `events-<session>.ndjson` in the run folder when `WIPNOTE_DELEGATE_RUN`
@@ -283,6 +307,15 @@ NAME's recorded cwd and place, with NAME's harness and work item unless given. T
 `resumed_from` = NAME's run id; the old row stays closed. It refuses, before anything is written, a
 live NAME, a swept run folder, no recorded session id, a gone working folder, `--harness` or
 `--container` that disagree with the old run, a run already resumed, and a Codex resume with a brief.
+
+A resume keeps the old run's profile and flags and changes only what it was given
+(`session.inheritSetup`), so `--model` on a review worker leaves it read-only. A new access flag after
+`--` replaces the old one, and a new `--profile` starts a new setup.
+New `--tools` lift an old `--disallowedTools` entry only when they name that exact tool, so
+`Bash(git push *)` stays. `--tool`, `--mcp`, `--plugin`,
+`--cache-ttl` and the rules flags rebuild a Claude worker's generated flags and keep the caller's own.
+The caller's own `--settings` replaces the file that all of these but `--tool` write to. Such a resume is
+refused unless it passes `--settings` again.
 
 Slice 16 adds the claim rules of section 5 of [delegate-history.md](delegate-history.md): spawn also refuses a second live worker on the same
 work item (its id resolved first, after a resume's default), the brief and every sent task begin

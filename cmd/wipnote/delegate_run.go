@@ -52,9 +52,11 @@ overrides ccxRunsDir.
 agy -p (the Antigravity CLI, also as antigravity --print) runs as given on the host:
 its text answer is the result, its progress the log, and no token usage is
 recorded. wipnote adds no sandbox or mode flag, so pass agy's own --mode plan or
---sandbox for a read-only run. --write and --container are refused for it.
+--sandbox for a read-only run. agy never waits for approval in a print run: it
+denies the action, names it on stderr and goes on. --write and --container are refused for it.
 
-codex exec runs with --sandbox read-only, or workspace-write with --write.
+codex exec runs with --sandbox read-only, or workspace-write with --write. It
+never asks for approval: a blocked command fails and Codex goes on.
 danger-full-access is passed, with a warning, only on a host listed in
 delegate.codex.dangerFullAccessHosts in ~/.wipnote/config.json. When Codex's
 bwrap sandbox fails on this host (a cached probe; see wipnote delegate
