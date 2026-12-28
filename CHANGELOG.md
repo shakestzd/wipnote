@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **Fresh start** takes the unsent text of the prompt box along. It appears in the new session's prompt box, still unsent, and leaves the old box only once the new tab opened. After the `/clear` fallback it comes back together with the held prompt. A draft with an image or folded pasted text stays where it is, and the toast says so.
 - **Fresh start** names the new tab and its session after the work item the handoff resumes. Without one it takes the old session's name. Every such tab was called `fresh-start` before, so several could not be told apart.
+- `wipnote delegate stop` closes the claim of an Antigravity worker it stopped. Antigravity sends no session-end event, so the claim stayed open and the item still looked held.
+- A delegate worker resumed while `stop`, `list` or `wait` is still closing its old run keeps its claim. The close could end the resumed worker's claim, because both use the same session.
 - The check that keeps work item ids out of git follows `cd --`, `cd -P`, `cd -`, a bare `cd`, `pushd` and `popd`, and returns to the right folder after `( ... )`. It no longer refuses a clean commit because of a file added in another repo, or because a commit path runs through a worktree folder named after an item.
 
 ## [0.103.0] - 2026-12-25

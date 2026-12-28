@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
@@ -137,7 +138,9 @@ func survivors(d Deps, info Info, procs []recorded) []Survivor {
 }
 
 // endStop ends a stopped worker's run: as stop, or as gone (its claims
-// expired) when its harness had already exited, as every loss does.
+// expired) when its harness had already exited, as every loss does. After a
+// clean stop the harness's SessionEnd closes the claims as abandoned; stop does
+// it for a harness that sends none, or they would stay open for ever.
 func endStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, ob Observation, res *StopResult, exit *int) {
 	reason := delegationledger.EndStop
 	if workerLost(ob) {
@@ -148,11 +151,14 @@ func endStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstor
 		// the harness before this look.
 		reason = delegationledger.EndExit
 	}
-	if finishStop(ctx, d, rf, info, res, reason, exit) && workerLost(ob) {
-		if exit == nil {
-			res.Why = ob.GoneWhy + "; the pane was closed, and the run is closed as gone and its claims as expired"
-		}
-		expireWorkerClaims(d, r, rf)
+	var claims claimledger.Outcome
+	if workerLost(ob) {
+		claims = claimledger.OutcomeExpired
+	} else if !sendsSessionEnd(info.Harness) {
+		claims = claimledger.OutcomeAbandoned
+	}
+	if finishStop(ctx, d, r, rf, info, res, reason, exit, claims) && workerLost(ob) && exit == nil {
+		res.Why = ob.GoneWhy + "; the pane was closed, and the run is closed as gone and its claims as expired"
 	}
 }
 
@@ -168,9 +174,7 @@ func stopUnreachable(ctx context.Context, d Deps, r delegationledger.Record, rf 
 		return
 	}
 	res.Why = ob.GoneWhy + " already; the run is closed as gone and its claims as expired"
-	if finishStop(ctx, d, rf, info, res, delegationledger.EndGone, nil) {
-		expireWorkerClaims(d, r, rf)
-	}
+	finishStop(ctx, d, r, rf, info, res, delegationledger.EndGone, nil, claimledger.OutcomeExpired)
 	settleWorktree(res, info)
 }
 
@@ -269,11 +273,12 @@ func procNames(pi herdr.ProcessInfo) string {
 }
 
 // finishStop drops the pane from the workers tab (closing the tab after the
-// last worker) and closes the ledger row. Only when this call closed the row
+// last worker) and closes the ledger row with the worker's claims (see
+// closeRowAndClaims for claims ""). Only when this call closed the row
 // is the run folder finished, so a concurrent close (a list or wait that saw
 // the worker gone) keeps its own end; res.Ended is the row's end as it
 // stands. It reports whether this call closed the row.
-func finishStop(ctx context.Context, d Deps, rf *runstore.RunFolder, info Info, res *StopResult, reason string, exit *int) bool {
+func finishStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, res *StopResult, reason string, exit *int, claims claimledger.Outcome) bool {
 	_ = withWorkers(d.Store, func(w *Workers) error {
 		closed, err := release(ctx, d.Herdr, w, herdr.PaneID(info.Pane))
 		res.TabClosed = closed
@@ -282,7 +287,7 @@ func finishStop(ctx context.Context, d Deps, rf *runstore.RunFolder, info Info, 
 		}
 		return nil
 	})
-	closed, err := closeWorkerRowAs(d, info.Run, reason, exit)
+	closed, err := closeRowAndClaims(d, r, rf, reason, exit, claims)
 	if err != nil && res.Why == "" {
 		res.Why = "the delegations ledger could not close the run: " + err.Error()
 	}

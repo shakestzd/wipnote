@@ -20,12 +20,12 @@ import (
 // worker's episodes close as expired. The claim gate itself is tested in
 // cmd/wipnote/claim_ledger_delegate_test.go.
 
-// withClaims wires the expired close to the real claim ledger in the env's
+// withClaims wires the claim close to the real claim ledger in the env's
 // temp project.
 func withClaims(e *env) *claimledger.Store {
 	wipnoteDir := filepath.Join(e.dir, ".wipnote")
-	e.deps.ExpireClaims = func(sid string) {
-		_, _ = hooks.CloseClaimEpisodesForSession(wipnoteDir, sid, claimledger.OutcomeExpired)
+	e.deps.CloseClaims = func(sid string, outcome claimledger.Outcome) {
+		_, _ = hooks.CloseClaimEpisodesForSession(wipnoteDir, sid, outcome)
 	}
 	return claimledger.NewStore(wipnoteDir)
 }
@@ -227,6 +227,66 @@ func TestStop_WorkerEpisodeAbandonedBySessionEnd(t *testing.T) {
 	}
 	if ep := episodeOf(t, claims, "sid-w1", "feat-0a1b2c3d"); ep.Outcome != claimledger.OutcomeAbandoned {
 		t.Fatalf("episode %+v", ep)
+	}
+}
+
+// agyWorker spawns a running Antigravity worker, bound to sid, that holds a
+// claim on its item, with a harness that exits on the exit command.
+func agyWorker(t *testing.T, e *env, claims *claimledger.Store, name, sid string) Spawned {
+	t.Helper()
+	o := e.opts(name)
+	o.Harness, o.Profile = HarnessAntigravity, ""
+	s, err := Spawn(context.Background(), e.deps, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.herdr.exitOnEnter = true
+	e.herdr.setRunning(PaneOf(s), herdr.Proc{PID: 4242, Name: "agy"})
+	e.herdr.pane(PaneOf(s)).styled = agyScreen(t, "idle")
+	e.event(s.Run, sid, runstore.KindSessionStart)
+	claim(t, claims, sid, o.WorkItem)
+	return s
+}
+
+// Antigravity sends no SessionEnd, so a clean stop closes the worker's
+// episodes itself, with the outcome that hook writes for the others.
+func TestStop_AntigravityWorkerEpisodeClosedByStop(t *testing.T) {
+	e := newEnv(t)
+	claims := withClaims(e)
+	s := agyWorker(t, e, claims, "w1", "sid-w1")
+	agyWorker(t, e, claims, "w2", "sid-w2")
+	e.event(s.Run, "sid-w1-clear", runstore.KindSessionStart) // a second session, after /clear
+	claim(t, claims, "sid-w1-clear", "feat-0a1b2c3d")
+	claim(t, claims, "sess-caller", "feat-0a1b2c3d")
+	if res := stop(t, e, "w1"); !res.PaneClosed || res.Ended != delegationledger.EndStop {
+		t.Fatalf("stop %+v", res)
+	}
+	for _, sid := range []string{"sid-w1", "sid-w1-clear"} {
+		if ep := episodeOf(t, claims, sid, "feat-0a1b2c3d"); ep.IsOpen() || ep.Outcome != claimledger.OutcomeAbandoned {
+			t.Errorf("stopped worker's episode of %s: open %v, outcome %q, want closed as abandoned", sid, ep.IsOpen(), ep.Outcome)
+		}
+	}
+	// Other side: the caller and another worker keep theirs.
+	if !episodeOf(t, claims, "sess-caller", "feat-0a1b2c3d").IsOpen() || !episodeOf(t, claims, "sid-w2", "feat-0a1b2c3dw2").IsOpen() {
+		t.Fatal("stop closed an episode that was not the stopped worker's")
+	}
+}
+
+// A row someone else closed while stop waited keeps that close, claims included.
+func TestStop_AntigravityConcurrentCloseKeepsClaims(t *testing.T) {
+	e := newEnv(t)
+	claims := withClaims(e)
+	s := agyWorker(t, e, claims, "w1", "sid-w1")
+	e.herdr.onEnter = func() {
+		if _, err := closeWorkerRow(e.deps, s.Run, delegationledger.EndGone); err != nil {
+			t.Error(err)
+		}
+	}
+	if res := stop(t, e, "w1"); !res.PaneClosed || res.Ended != delegationledger.EndGone {
+		t.Fatalf("stop %+v", res)
+	}
+	if !episodeOf(t, claims, "sid-w1", "feat-0a1b2c3d").IsOpen() {
+		t.Fatal("a stop that did not close the row closed the worker's episode")
 	}
 }
 

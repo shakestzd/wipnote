@@ -88,11 +88,15 @@ fixed.
   read). A row whose pane is gone goes through the worker-loss path first. One-shot runs do not
   claim and do not count.
 - **Stop.** The worker's own SessionEnd closes its episode as `abandoned`; the row records
-  `end_reason=stop`.
+  `end_reason=stop`. Antigravity sends no SessionEnd, so `stop` closes that worker's episodes itself,
+  also as `abandoned`, when it is the one that closed the row.
 - **Crash or lost pane.** When herdr reports the pane absent (or holding another terminal), `list`,
   `stop` and `spawn` close the row as `gone`, then close only that worker's sessions' episodes as
   `expired` (`worker_sessions` plus sessions bound in events that no `list` has moved yet). The
   caller's episode is never touched. `wipnote claims reconcile` stays the backstop.
+- **Resume during a close.** Every close that ends the claims itself holds `names.lock` from the row to
+  the last claim. A resume opens its row under that lock, so its worker cannot claim in between and
+  lose the claim to the close.
 - **wait timeout.** It changes no claim.
 - **Orchestrator ends first.** Its SessionEnd closes only its own rows; workers keep their claims.
 - **Completion.** Whoever completes the item closes every open episode on it. So stop the worker
