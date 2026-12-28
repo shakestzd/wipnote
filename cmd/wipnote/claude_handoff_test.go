@@ -103,6 +103,7 @@ func TestTakeHandoff_SaysWhenItCannotJudgeThePrompt(t *testing.T) {
 func TestHandoffFrom_NeverReachesNestedLaunches(t *testing.T) {
 	t.Setenv("WIPNOTE_HANDOFF_FROM", handoffSID)
 	t.Setenv("WIPNOTE_HANDOFF_PROMPT", "cold-prompt.claimed-1-1.md")
+	t.Setenv("WIPNOTE_HANDOFF_DRAFT", "draft-prompt.1.md")
 	for name, env := range map[string][]string{
 		"claude": buildClaudeLaunchEnv(t.TempDir(), nil),
 		"codex":  withHarnessEnv(os.Environ(), harnessCodex),
@@ -200,7 +201,7 @@ func TestLaunchClaudeHandoff_StartsClaudeWithPromptAndSource(t *testing.T) {
 	rec := fakeClaudeOnPath(t)
 	handoffLaunchEnv(t, dir)
 
-	if err := launchClaudeHandoff(nil, handoffSID, "", "", "", true); err != nil {
+	if err := launchClaudeHandoff(nil, handoffSource{session: handoffSID, draft: "draft-prompt.1.md"}, "", "", "", true); err != nil {
 		t.Fatal(err)
 	}
 	read := func(name string) string {
@@ -220,6 +221,9 @@ func TestLaunchClaudeHandoff_StartsClaudeWithPromptAndSource(t *testing.T) {
 	env := read("env")
 	if !strings.Contains(env, "WIPNOTE_HANDOFF_FROM="+handoffSID+"\n") {
 		t.Errorf("claude's environment does not name the source:\n%s", env)
+	}
+	if !strings.Contains(env, "WIPNOTE_HANDOFF_DRAFT=draft-prompt.1.md\n") {
+		t.Errorf("claude's environment does not name its draft:\n%s", env)
 	}
 	for _, leaked := range []string{"WIPNOTE_DELEGATE_RUN=dlg-", "WIPNOTE_CONTINUE_HANDOFF_B64=b", "WIPNOTE_CONTINUED_FROM=other"} {
 		if strings.Contains(env, leaked) {
@@ -262,7 +266,7 @@ func TestLaunchClaudeHandoff_RestoresThePromptWhenClaudeNeverStarts(t *testing.T
 	dir, _ := handoffProject(t, "keep going")
 	handoffLaunchEnv(t, dir)
 	t.Setenv("PATH", "/usr/bin:/bin") // no claude here
-	if err := launchClaudeHandoff(nil, handoffSID, "", "", "", true); err == nil {
+	if err := launchClaudeHandoff(nil, handoffSource{session: handoffSID}, "", "", "", true); err == nil {
 		t.Fatal("launched without claude")
 	}
 	if data, err := os.ReadFile(heldFile(dir)); err != nil || string(data) != "keep going" {

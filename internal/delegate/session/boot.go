@@ -18,7 +18,7 @@ var ScrubbedEnv = []string{
 	"WIPNOTE_AGENT_ID", "WIPNOTE_AGENT_TYPE", "WIPNOTE_CONTINUED_FROM", "WIPNOTE_HARNESS",
 	"WIPNOTE_PROJECT_DIR", RunEnv, CallerEnv,
 	// Another session's continuation: the launcher sets its own when it resumes.
-	"WIPNOTE_CONTINUE_HANDOFF_B64", "WIPNOTE_HANDOFF_FROM", "WIPNOTE_HANDOFF_PROMPT",
+	"WIPNOTE_CONTINUE_HANDOFF_B64", "WIPNOTE_HANDOFF_FROM", "WIPNOTE_HANDOFF_PROMPT", "WIPNOTE_HANDOFF_DRAFT",
 }
 
 // BootEnv returns environ without ScrubbedEnv, plus the worker's run and,

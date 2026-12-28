@@ -113,7 +113,8 @@ func TestWriteEnvVars_ClearsHandoffFromForChildren(t *testing.T) {
 	t.Setenv("WIPNOTE_HANDOFF_FROM", "old")
 	writeEnvVars("new", dir, "claude")
 	data, err := os.ReadFile(envFile)
-	if err != nil || !strings.Contains(string(data), "export WIPNOTE_HANDOFF_FROM=\n") || !strings.Contains(string(data), "export WIPNOTE_HANDOFF_PROMPT=\n") {
+	if err != nil || !strings.Contains(string(data), "export WIPNOTE_HANDOFF_FROM=\n") || !strings.Contains(string(data), "export WIPNOTE_HANDOFF_PROMPT=\n") ||
+		!strings.Contains(string(data), "export WIPNOTE_HANDOFF_DRAFT=\n") {
 		t.Fatalf("env file does not clear the variable: %v %q", err, data)
 	}
 }

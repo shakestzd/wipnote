@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/tidwall/gjson"
 )
 
 // TailBudget bounds a tail read: hooks and the status line call it on every
@@ -93,6 +95,50 @@ func collectTailCall(st *TailState, seen map[string]bool, line []byte) bool {
 		st.OneHour = true
 	}
 	return true
+}
+
+// folderBudget bounds LastFolder. A person waits for it once, and the folder
+// may be recorded far from the end.
+var folderBudget = TailBudget{MaxBytes: 256 << 20, Deadline: 2 * time.Second}
+
+// LastFolder returns the newest folder the session itself worked in that keep
+// accepts, or "". Folders of its subagents do not count. keep is asked once
+// for each folder, and not at all after the deadline, because it may be slow.
+func LastFolder(path string, keep func(dir string) bool) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return ""
+	}
+	start := time.Now()
+	expired := func() bool { return time.Since(start) >= folderBudget.Deadline }
+	t := tailReader{f: f, pos: info.Size(), chunk: 256 << 10}
+	asked := map[string]bool{"": true}
+	for read := int64(0); read < folderBudget.MaxBytes && !expired(); {
+		lines, n, done := t.next()
+		read += n
+		for _, line := range lines {
+			r := gjson.GetManyBytes(line, "cwd", "isSidechain")
+			dir := r[0].String()
+			if r[1].Bool() || asked[dir] {
+				continue
+			}
+			if expired() {
+				return ""
+			}
+			if asked[dir] = true; keep(dir) {
+				return dir
+			}
+		}
+		if done {
+			break
+		}
+	}
+	return ""
 }
 
 // maxTailLine is the longest line kept while reading backwards. Assistant

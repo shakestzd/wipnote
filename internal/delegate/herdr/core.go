@@ -26,6 +26,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/shakestzd/wipnote/core/slug"
 )
 
 // Labels on terminals delegate starts. The Herdr app mod reads the last two.
@@ -174,7 +176,8 @@ func (c *Core) startShell(ctx context.Context, cwd, space, tab string) (PaneID, 
 // terminal is simply the caller's child, and the returned id only marks the
 // record.
 func (c *Core) TabCreate(ctx context.Context, workspace, label, cwd string) (TabID, PaneID, error) {
-	tab := "wipnote-" + label + "-" + c.workersTabKey(ctx)
+	// The id is a label value, so it holds the label as a slug. The app shows the label itself.
+	tab := "wipnote-" + slug.Make(label, slug.NameWidth) + "-" + c.workersTabKey(ctx)
 	pane, err := c.startShell(ctx, cwd, workspace, tab)
 	if err != nil {
 		return "", "", err
