@@ -30,28 +30,36 @@ var reservedFlags = map[string]map[string]string{
 	},
 }
 
-// harnessFlags turns a spawn's choices into the flags boot passes. A resume
-// that chooses nothing keeps the flags resumeOptions copied from the old run,
-// so a worker on a cheap model does not come back on the default one. A Claude
-// worker gets its profile (the user's choice, else the default) and the lean
-// flags unless the profile is full.
-func harnessFlags(ctx context.Context, o *SpawnOptions) error {
-	if err := checkSetup(*o); err != nil {
-		return err
-	}
-	if o.inherited || (len(o.Flags) > 0 && o.Effort == "" && len(o.Extra) == 0) {
-		return nil
-	}
+// checkExtra refuses a reserved flag after -- and a model given twice.
+func checkExtra(o SpawnOptions) error {
 	for _, f := range o.Extra {
 		name, _, _ := strings.Cut(f, "=")
 		if why, ok := reservedFlags[o.Harness][name]; ok {
 			return fmt.Errorf("%w: %s (%s): wipnote runs this worker interactively and tracks its session; use delegate run or delegate spawn --resume", ErrBadFlag, name, why)
 		}
 	}
-	inExtra := FlagValue(o.Extra)
-	if o.Model != "" && inExtra != "" {
+	if inExtra := FlagValue(o.Extra); o.Model != "" && inExtra != "" {
 		return fmt.Errorf("%w: the model is given twice: --model %s and %s after --", ErrBadFlag, o.Model, inExtra)
 	}
+	return nil
+}
+
+// harnessFlags turns a spawn's choices into the flags boot passes. A resume
+// keeps the flags inheritSetup made from the old run's, so a worker on a cheap
+// model or a read-only sandbox does not come back on the default one. A Claude
+// worker gets its profile (the user's choice, else the default) and the lean
+// flags unless the profile is full.
+func harnessFlags(ctx context.Context, o *SpawnOptions) error {
+	if err := checkSetup(*o); err != nil {
+		return err
+	}
+	if err := checkExtra(*o); err != nil {
+		return err
+	}
+	if o.inherited || (len(o.Flags) > 0 && o.Effort == "" && len(o.Extra) == 0) {
+		return nil
+	}
+	inExtra := FlagValue(o.Extra)
 	if o.Harness == HarnessClaude {
 		name, p, err := o.Config.Resolve(o.Profile)
 		if err != nil {
@@ -68,10 +76,14 @@ func harnessFlags(ctx context.Context, o *SpawnOptions) error {
 	if err := checkReviewExtra(*o); err != nil {
 		return err
 	}
+	o.Extra = append(o.carriedFlags(), o.Extra...)
 	flags := modelEffortFlags(o)
 	o.Flags = append(flags, o.Extra...)
 	if o.Harness == HarnessCodex && o.Profile == ProfileReview {
 		o.Flags = append(o.Flags, "--sandbox", string(codex.ReadOnly))
+	}
+	if o.Harness == HarnessClaude && hasFlag(o.Extra, "--settings") {
+		o.settings = settingsCaller
 	}
 	if o.Harness == HarnessClaude && !o.Full {
 		if err := o.addLeanFlags(ctx); err != nil {
@@ -126,8 +138,11 @@ func (o *SpawnOptions) addLeanFlags(ctx context.Context) error {
 		roots = []string{root, o.Cwd}
 	}
 	spec := LeanSpec{Home: home, UserRules: o.UserRules, RulesRoots: roots, Tools: o.Tools, Disallowed: o.Disallowed, Plugins: plugins,
-		Deny: plan.Deny, Open: plan.Open, MCP: len(o.MCP) > 0, CacheTTL: o.CacheTTL}
+		Deny: unionNames(plan.Deny, o.oldDenied), Open: plan.Open, MCP: len(o.MCP) > 0, CacheTTL: o.CacheTTL}
 	o.Flags = append(o.Flags, LeanFlags(o.Extra, spec)...)
+	if o.settings == "" {
+		o.settings = settingsWipnote
+	}
 	if len(plan.Servers) > 0 {
 		o.mcpConfig, err = json.Marshal(map[string]any{"mcpServers": plan.Servers})
 	}
