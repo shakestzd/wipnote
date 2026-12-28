@@ -111,11 +111,23 @@ type Record struct {
 	// Setup is a Claude worker's chosen profile and capabilities, as
 	// "profile=simple;effort=low;tools=Grep;mcp=Notion;plugins=x" (names only).
 	Setup string
+	// LaterCallers are the sessions that took over from CallerSession by a
+	// fresh start, oldest first. CallerSession stays the one that began the run.
+	LaterCallers []string
 }
 
 // IsOpen reports whether the run has no recorded end. An imported row
 // (end_reason=imported) is closed even when orch left no end time.
 func (r Record) IsOpen() bool { return r.Ended.IsZero() && r.EndReason == "" }
+
+// Callers returns every session the run works for: the one that began it, then
+// each that took over from it.
+func (r Record) Callers() []string {
+	if r.CallerSession == "" {
+		return r.LaterCallers
+	}
+	return append([]string{r.CallerSession}, r.LaterCallers...)
+}
 
 // LastWorkerSession returns the newest worker session id, or "".
 func (r Record) LastWorkerSession() string {
@@ -203,12 +215,14 @@ func (r Record) checkHostPaths() error {
 	fields := map[string]string{
 		"name": r.Name, "label": r.Label, "caller_session": r.CallerSession,
 	}
-	for i, s := range r.WorkerSessions {
-		// The column is space-separated, so an id must be one token.
-		if s == "" || strings.ContainsAny(s, " \t\r\n") {
-			return fmt.Errorf("delegationledger: run %s: worker session %q is not one token", r.ID, s)
+	for column, ids := range map[string][]string{"worker_sessions": r.WorkerSessions, "later_callers": r.LaterCallers} {
+		for i, s := range ids {
+			// The column is space-separated, so an id must be one token.
+			if s == "" || strings.ContainsAny(s, " \t\r\n") {
+				return fmt.Errorf("delegationledger: run %s: %s id %q is not one token", r.ID, column, s)
+			}
+			fields[fmt.Sprintf("%s[%d]", column, i)] = s
 		}
-		fields[fmt.Sprintf("worker_sessions[%d]", i)] = s
 	}
 	for field, v := range fields {
 		if err := hostpath.Check(field, v); err != nil {

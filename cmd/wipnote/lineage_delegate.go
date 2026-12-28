@@ -171,7 +171,7 @@ func claimsFor(run delegationledger.Record, eps []claimledger.Episode) []lineage
 		if e.IsOpen() {
 			c.Outcome = "open"
 		}
-		if callerOverlaps(run.CallerSession, e, eps) {
+		if callerOverlaps(run.Callers(), e, eps) {
 			c.CoClaim = run.ID
 		}
 		out = append(out, c)
@@ -179,13 +179,10 @@ func claimsFor(run delegationledger.Record, eps []claimledger.Episode) []lineage
 	return out
 }
 
-// callerOverlaps reports whether the caller held w's work item while w was open.
-func callerOverlaps(caller string, w claimledger.Episode, eps []claimledger.Episode) bool {
-	if caller == "" {
-		return false
-	}
+// callerOverlaps reports whether a caller held w's work item while w was open.
+func callerOverlaps(callers []string, w claimledger.Episode, eps []claimledger.Episode) bool {
 	for _, c := range eps {
-		if c.ID == w.ID || c.WorkItemID != w.WorkItemID || (c.SessionID != caller && c.RootSessionID != caller) {
+		if c.ID == w.ID || c.WorkItemID != w.WorkItemID || (!slices.Contains(callers, c.SessionID) && !slices.Contains(callers, c.RootSessionID)) {
 			continue
 		}
 		if c.StartedAt.Before(endOrForever(w)) && w.StartedAt.Before(endOrForever(c)) {

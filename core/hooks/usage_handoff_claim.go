@@ -134,12 +134,16 @@ func (h claimHandover) activeItem() string {
 	return h.claims[len(h.claims)-1].WorkItemID
 }
 
-// move closes each claim of the source and opens it for the new session, and
-// returns the sentence that says so, or "". It goes from newest to oldest and
-// stops at the first failure, so a claim given back is still the source's
-// newest. The new start times keep the order of the old ones, because the
-// newest open claim is the active item.
+// move takes over the source's workers, then closes each claim of the source
+// and opens it for the new session, and returns the sentence that says so, or
+// "". It goes from newest to oldest and stops at the first failure, so a claim
+// given back is still the source's newest. The new start times keep the order
+// of the old ones, because the newest open claim is the active item.
 func (h claimHandover) move() string {
+	if h.store == nil {
+		return "" // nothing was due to move
+	}
+	h.adoptWorkers()
 	var moved []string
 	base := time.Now().UTC()
 	for i := len(h.claims) - 1; i >= 0; i-- {
@@ -159,6 +163,16 @@ func (h claimHandover) move() string {
 	// The sentence below names the item, so the first prompt need not.
 	claimAnnouncedItem(h.projectDir, h.sessionID, moved[0])
 	return handoverSentence(h.source, moved)
+}
+
+// adoptWorkers makes the new session a caller of the source's open runs, so
+// the source's workers and the new session are family at the `feature start`
+// gate. It runs before the claims move, so a worker never meets a claim of a
+// stranger, and also when no claim moves: the workers still change hands.
+func (h claimHandover) adoptWorkers() {
+	if err := delegationledger.NewStore(filepath.Join(h.projectDir, ".wipnote")).AddCaller(h.source, h.sessionID); err != nil {
+		LogError("handoff-claim", h.sessionID, fmt.Sprintf("take the workers of %s: %v", h.source, err))
+	}
 }
 
 // moveOne moves one claim and reports whether the new session now holds it.
