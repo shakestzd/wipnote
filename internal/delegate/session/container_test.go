@@ -125,8 +125,8 @@ func TestSpawn_ContainerRefusesBeforeWriting(t *testing.T) {
 		t.Fatal(err)
 	}
 	i := slices.Index(argv, "wipnote")
-	if i < 0 || !slices.Equal(argv[i:i+6], []string{"wipnote", "codex", "--in-place", "--", "--sandbox", "danger-full-access"}) {
-		t.Errorf("codex boot argv %q: want wipnote codex --in-place -- --sandbox danger-full-access", argv)
+	if i < 0 || !slices.Equal(argv[i:i+8], []string{"wipnote", "codex", "--in-place", "--", "-c", "check_for_update_on_startup=false", "--sandbox", "danger-full-access"}) {
+		t.Errorf("codex boot argv %q: want wipnote codex --in-place -- -c check_for_update_on_startup=false --sandbox danger-full-access", argv)
 	}
 
 	e3, _, _ := containerEnv(t)

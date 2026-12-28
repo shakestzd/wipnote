@@ -156,15 +156,16 @@ func mapMCPConfig(m container.Mapper, flags []string) ([]string, error) {
 // host opted in at spawn), so the launcher's own fallback never decides.
 func containerArgv(info Info, brief string) []string {
 	flags := info.Flags
+	if info.Harness == HarnessCodex {
+		info.Flags = []string{"--sandbox", string(codex.DangerFullAccess)}
+		if brief != "" {
+			info.Flags = append(info.Flags, brief)
+		}
+		info.Flags = append(info.Flags, flags...)
+		return BootArgv("wipnote", info, "")
+	}
 	info.Flags = nil // they follow the brief, as on the host
 	argv := BootArgv("wipnote", info, "")
-	if info.Harness == HarnessCodex {
-		argv = append(argv, "--", "--sandbox", string(codex.DangerFullAccess))
-		if brief != "" {
-			argv = append(argv, brief)
-		}
-		return append(argv, flags...)
-	}
 	if brief != "" || len(flags) > 0 {
 		argv = append(argv, "--")
 	}
