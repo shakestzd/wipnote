@@ -14,7 +14,8 @@ set -euo pipefail
 #   --no-confirm    Skip all confirmation prompts
 #   --dry-run       Show what would happen without executing
 #   --build-only    Only run quality gates (skip git/release)
-#   --docs-only     Only commit and push (skip tag/release)
+#   --docs-only     Commit only the staged docs/, README.md and CHANGELOG.md,
+#                   then push (no tag or release)
 #
 # The GitHub Actions workflow (release-go.yml) handles GoReleaser
 # automatically when a v* tag is pushed — this script does NOT
@@ -27,6 +28,7 @@ MANIFEST_JSON="$PROJECT_ROOT/packages/plugin-core/manifest.json"
 MARKETPLACE_JSON="$PROJECT_ROOT/.claude-plugin/marketplace.json"
 CHANGELOG="$PROJECT_ROOT/CHANGELOG.md"
 GO_DIR="$PROJECT_ROOT"
+. "$SCRIPT_DIR/release-commit.sh"
 
 # Colors
 RED='\033[0;31m'
@@ -55,7 +57,7 @@ for arg in "$@"; do
             echo "  --no-confirm  Skip confirmation prompts"
             echo "  --dry-run     Show what would happen"
             echo "  --build-only  Only run quality gates"
-            echo "  --docs-only   Only commit and push (no tag/release)"
+            echo "  --docs-only   Commit only staged docs, README.md, CHANGELOG.md and push"
             exit 0
             ;;
         *)
@@ -119,8 +121,14 @@ fi
 # Check git state
 BRANCH=$(git branch --show-current)
 if [[ "$BRANCH" != "main" ]]; then
+    # A push sends the checked-out commit to origin/main, so off main it would
+    # publish that branch's commits. No flag or prompt overrides this.
+    if ! $DRY_RUN && ! $BUILD_ONLY; then
+        ON="branch $BRANCH"
+        [[ -n "$BRANCH" ]] || ON="a detached HEAD"
+        fail "Pushes run from main only, and this is $ON. Switch to main, or use --dry-run or --build-only."
+    fi
     warn "Not on main branch (on: $BRANCH)"
-    if ! confirm "Continue anyway?"; then exit 1; fi
 fi
 
 if [[ -n "$(git status --porcelain -- cmd/ internal/ go.mod plugin/hooks/hooks.json plugin/.claude-plugin CHANGELOG.md)" ]]; then
@@ -230,33 +238,43 @@ fi
 step "Git commit and push"
 
 if $DRY_RUN; then
-    ok "[dry-run] Would commit version bump and push to origin/main"
+    if $DOCS_ONLY; then
+        ok "[dry-run] Would commit the staged docs, README.md and CHANGELOG.md and push to origin/main"
+    else
+        ok "[dry-run] Would commit version bump and push to origin/main"
+    fi
     if ! $DOCS_ONLY && [[ -n "$VERSION" ]]; then
         ok "[dry-run] Would tag v$VERSION"
     fi
 else
-    # Stage version files + regenerated port trees + any other tracked changes
-    git add "$PLUGIN_JSON" "$MANIFEST_JSON" "$MARKETPLACE_JSON" "$CHANGELOG" port/packages/codex-marketplace port/packages/antigravity-extension
-
-    if git diff --cached --quiet; then
-        ok "No changes to commit"
+    # Commit only this run's own files: the version files, changelog and port
+    # trees, or for --docs-only the docs already staged. Anything else that is
+    # staged, also by another process during this run, stays staged.
+    if $DOCS_ONLY; then
+        docs_commit || fail "docs commit failed; nothing was pushed"
     else
-        git commit -m "release: v$VERSION"
+        release_commit "release: v$VERSION" \
+            "$PLUGIN_JSON" "$MANIFEST_JSON" "$MARKETPLACE_JSON" "$CHANGELOG" \
+            port/packages/codex-marketplace port/packages/antigravity-extension \
+            || fail "release commit failed; nothing was tagged or pushed"
+    fi
+    if $RELEASE_COMMITTED; then
         ok "Committed"
+    else
+        ok "No changes to commit"
     fi
 
     if ! $DOCS_ONLY && [[ -n "$VERSION" ]]; then
-        git tag "v$VERSION"
+        git tag "v$VERSION" "$RELEASE_SHA"
         ok "Tagged v$VERSION"
     fi
 
-    # Push main branch and only the specific new tag. Pushing --tags broadcasts
-    # every local tag and fails the whole script when historical tags already
-    # exist on the remote (bug-b0264f1b). Push the exact new ref by name.
+    # Local refs can move after validation. Publish main and the release tag
+    # atomically from the checked SHA and exclude unrelated tags on both paths.
     if ! $DOCS_ONLY && [[ -n "$VERSION" ]]; then
-        git push origin main "v$VERSION"
+        git push --atomic --no-follow-tags origin "$RELEASE_SHA:refs/heads/main" "$RELEASE_SHA:refs/tags/v$VERSION"
     else
-        git push origin main
+        git push --no-follow-tags origin "$RELEASE_SHA:refs/heads/main"
     fi
     ok "Pushed to origin/main"
 fi
