@@ -290,6 +290,28 @@ project-wide lock (`.wipnote/delegate/names.lock`), so concurrent spawns of one 
 yield one worker. A close takes the same lock while it closes the row and then the worker's claims, so
 a `spawn --resume` of that session starts only after both and keeps its own claim.
 
+**Who ends a run.** A process that ends a run says so with a file in the run folder,
+`ending-<pid>@<start time>-<n>`, and removes it at the end. `stop` holds one while it works, and
+`delegate run` holds one for its interactive Claude worker from the spawn until the row is closed.
+While that process lives, no other command closes the run as lost. One that finds the worker
+gone leaves the row, the claims and the pane alone. One rule decides this (`workerLost`), and `list`,
+`wait`, the name and item checks of `spawn`, its sweep and `stop` follow it:
+
+- `list` shows `done` for an answered task, else `gone`, and the row stays open.
+- `wait` reports `done` for an answered task. Else it looks again until the row closes and reports that
+  end. After 30 seconds (`endingSettle`) it reports `gone` and closes nothing.
+- `spawn` refuses the name and the item as it does for a live worker, and `send` refuses.
+- A second `stop` waits, at most its `--wait`, for the first to close the run and reports that end.
+  Past that time it ends the run itself, as `stop`.
+- `delegate run` still sees that its worker is gone. It closes an answered run with exit 0 and an
+  unanswered one as gone.
+
+A process that was killed blocks nothing: its pid and start time no longer match a live process, so the
+run closes as lost. The same holds where the system names no process, and for an older wipnote, which
+writes no file. A `stop` whose pane is gone while it waits ends the run at once with its own reason.
+Any other failed look at the pane says nothing. A `stop` that typed no exit command closes the worker's
+claims itself, because no SessionEnd is certain then.
+
 **Parallel worktree workers (feat-4310a889).** `spawn --worktree [--base REF]` creates a git
 worktree at `<root>/.claude/worktrees/<name>` on a new branch `delegate/<name>` before placing the
 worker, under `.wipnote/delegate/worktrees.lock`, and runs the worker there through `--work-dir`
@@ -446,7 +468,8 @@ marks the message `hinted`. A failed hint keeps the task in the inbox (`hinted: 
 **wait** needs `--timeout` and settles, in this order: a closed row (`stopped`, or `gone` for
 `end_reason=gone`) at once; a lost pane (`gone`: the row closes as gone only if still open, and only
 the worker sessions' own claim episodes are expired; a harness that exited in a live pane counts
-the same); the current task's result file (`done`, even
+the same, and a run that another process is ending is left to it, see **Who ends a run**); the
+current task's result file (`done`, even
 with silent hooks or a turn stuck at working, D1 and D1b); a pending ask (`asks`, with the rows of
 `questions`, D7); a folder-trust dialog (`blocked`, even before the first task is acked); then the
 predicate's `ready`, `idle_no_result` or `idle_shell`. While the newest task is not acked, the hook
@@ -482,7 +505,10 @@ close the shell. The real end is a second `tool_end` with no mark. Two things wr
 
 - The Stop or UserPromptSubmit hook that reads the shell's task-notification in the transcript,
   whatever its status. UserPromptSubmit writes its `prompt` event first, so a woken worker never
-  looks idle in between. A worker's Stop reads up to 256MB of new transcript.
+  looks idle in between. A worker's Stop reads up to 256MB of new transcript. A nested harness can
+  resume the worker's own session and share its transcript. Its hooks do not read it: the worker's next
+  Stop or prompt does. The session is the nested harness's own only when every event in its events file
+  is `nested`. In any other case, and when that file is missing or over 8MB, the worker reads.
 - The `TaskStop` call that ended the shell. Claude sends no notification then, so the event names the
   `task`.
 
