@@ -8,6 +8,8 @@ This repo is tracked by wipnote. Its core job is **causal lineage**: `wipnote li
 - Name the item in every subagent brief, and in every commit subject or a `Refs: <id>` trailer. Where this session's context says to keep wipnote out of git history, leave the ID out of commits, branches, pull requests and code.
 - A code comment that cites an item id also states the reason in plain words. Bad: `// See bug-eb141e88.`
 - When the work is done: `wipnote check --gate --work-item <id>`, then `wipnote feature complete <id>` as a separate call. Add `--learning "<fact>"` for a durable lesson.
+- Record what you verified, what failed, what you decided, and the next action with `wipnote note` before stopping.
+  A fresh worker needed eight commands to find finished work.
 
 ## Orchestrate
 

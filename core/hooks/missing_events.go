@@ -41,6 +41,9 @@ func Stop(event *CloudEvent) (*HookResult, error) {
 	if block := stopQuestionNudge(event, projectDir, sessionID); block != nil {
 		return block, nil
 	}
+	if block := stopProgressNudge(event, projectDir, sessionID); block != nil {
+		return block, nil
+	}
 	// A handoff the first time context reaches each usage threshold; the note
 	// is user-only (systemMessage), so it costs no context.
 	return &HookResult{Continue: true, SystemMessage: usageHandoffOnStop(event, projectDir, sessionID)}, nil
