@@ -331,7 +331,7 @@ func locateWipnoteDir(create bool) (string, error) {
 	root, err := paths.ResolveProjectDir(paths.ProjectDirOptions{
 		ExplicitDir: projectDirFlag,
 	})
-	if err != nil {
+	if err != nil && !(create && missingStoreIsHere(root, err)) {
 		return "", err
 	}
 	// Never hand back a path without a store: it would make .wipnote/ appear in

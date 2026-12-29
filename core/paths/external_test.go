@@ -209,7 +209,7 @@ func TestHome_NeverAProjectStore(t *testing.T) {
 		t.Error("--project-dir $HOME accepted")
 	}
 	t.Setenv("WIPNOTE_PROJECT_DIR", home)
-	if got := resolveAt(t, sub); got == home {
+	if _, err := paths.ResolveProjectDir(paths.ProjectDirOptions{EventCWD: sub}); err == nil {
 		t.Error("WIPNOTE_PROJECT_DIR=$HOME accepted")
 	}
 	t.Setenv("WIPNOTE_PROJECT_DIR", "")
@@ -395,7 +395,7 @@ func TestResolve_EnvAndFlagValidateShadow(t *testing.T) {
 		t.Fatal("--project-dir accepted a shadow root whose code root is gone")
 	}
 	other := t.TempDir()
-	if got := resolveAt(t, other); got == root {
+	if _, err := paths.ResolveProjectDir(paths.ProjectDirOptions{EventCWD: other}); err == nil {
 		t.Fatal("env value accepted a shadow root whose code root is gone")
 	}
 }

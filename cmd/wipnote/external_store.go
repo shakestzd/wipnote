@@ -139,13 +139,28 @@ func ensureLauncherStore() error {
 		return nil
 	}
 	root, err := paths.ResolveProjectDir(paths.ProjectDirOptions{})
-	if err != nil || paths.IsStoreOwner(root) {
+	if err != nil && !missingStoreIsHere(root, err) {
+		return err
+	}
+	if paths.IsStoreOwner(root) {
 		return nil
 	}
 	if _, err = ensureExternalStore(cwd, paths.OriginLauncher); err != nil {
 		return fmt.Errorf("create store: %w", err)
 	}
 	return nil
+}
+
+// missingStoreIsHere reports a resolver error that only says the working
+// folder's own project has no store yet: the environment names that project.
+// Making its store then picks no other project.
+func missingStoreIsHere(named string, err error) bool {
+	cwd, werr := os.Getwd()
+	if werr != nil || !errors.Is(err, paths.ErrNoStore) {
+		return false
+	}
+	root := paths.MainRepoRoot(cwd)
+	return sameFolder(named, cwd) || (root != "" && root == paths.MainRepoRoot(named))
 }
 
 // launcherMayCreateStore: a real launch of a top-level harness command. Dry
