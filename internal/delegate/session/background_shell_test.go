@@ -45,7 +45,8 @@ func TestFactsOf_BackgroundShell(t *testing.T) {
 	stop, prompt := kindEv(runstore.KindStop), kindEv(runstore.KindPrompt)
 	own, second := bgStart("tu-1", "b1", ""), bgStart("tu-2", "b2", "")
 	sub := bgStart("tu-3", "b3", "agent-a")
-	cleared := one(runstore.Event{Kind: runstore.KindSessionStart, SID: "sid-2"},
+	cleared := one(runstore.Event{Kind: runstore.KindSessionEnd, SID: "sid-1", Summary: "clear"},
+		runstore.Event{Kind: runstore.KindSessionStart, SID: "sid-2"},
 		runstore.Event{Kind: runstore.KindPrompt, SID: "sid-2"}, runstore.Event{Kind: runstore.KindStop, SID: "sid-2"})
 	cases := []struct {
 		name string

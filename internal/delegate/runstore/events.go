@@ -66,6 +66,9 @@ type Event struct {
 	// Task is the harness's background task id: on a marked tool_end the
 	// shell that started, on any other one the shell or subagent that ended.
 	Task string `json:"task,omitempty"`
+	// Origin says whose hook wrote the event: OriginWorker, OriginNested, or
+	// "" when the hook could not tell and in files of an older wipnote.
+	Origin string `json:"origin,omitempty"`
 	// Writer is the file the event was read from; it is not stored.
 	Writer string `json:"-"`
 }

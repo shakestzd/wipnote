@@ -155,16 +155,16 @@ func closeRowAndClaimsLocked(d Deps, r delegationledger.Record, rf *runstore.Run
 
 // closeWorkerClaims closes with outcome the episodes of every session the run
 // used: those in worker_sessions and those bound in events that no list has
-// moved into the ledger yet (the worker claims before that).
+// moved into the ledger yet (the worker claims before that). A nested
+// session's episodes are left alone, also when an older wipnote put its id in
+// worker_sessions.
 func closeWorkerClaims(d Deps, r delegationledger.Record, rf *runstore.RunFolder, outcome claimledger.Outcome) {
 	if d.CloseClaims == nil && d.Claims == nil {
 		return
 	}
 	sessions := r.WorkerSessions
 	if rf != nil {
-		if evs, err := rf.ReadEvents(); err == nil {
-			sessions = mergeSessions(sessions, factsOf(evs).sessions)
-		}
+		sessions = readRun(rf, infoOf(rf, r)).sessions(sessions)
 	}
 	for _, sid := range sessions {
 		if d.CloseClaims != nil {

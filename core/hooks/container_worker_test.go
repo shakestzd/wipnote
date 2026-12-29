@@ -93,6 +93,7 @@ func ownFile(rel, sid string) bool {
 	case strings.HasPrefix(rel, runPrefix):
 		name := strings.TrimPrefix(rel, runPrefix)
 		return name == "events-"+sid+".ndjson" || name == "session-"+sid+".json" ||
+			name == delegateHarnessFile || strings.HasPrefix(name, "nested-") ||
 			strings.HasPrefix(name, "claims/sess-"+sid+".html")
 	case rel == ".wipnote/sessions/"+sid+".html", strings.HasPrefix(rel, ".wipnote/sessions/"+sid+"/"):
 		return true

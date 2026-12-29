@@ -224,6 +224,35 @@ append one line each to `events-<session>.ndjson` in the run folder when `WIPNOT
 names a run folder. The hook takes no lock and fails open. The next `list` moves bound sessions
 (one more after each `/clear`) into the row's `worker_sessions`.
 
+**Nested sessions.** A session that a worker's tool call starts (`claude -p`,
+`codex exec`, `agy -p`) inherits the run environment, so its hooks write into the same run folder.
+Each event therefore carries an `origin`:
+
+- `delegate boot` writes `boot` to `harness.proc`. The next harness that runs a hook is the worker, and
+  its process (pid and start time) replaces that word. A person can run the boot line again in the pane
+  after the harness quit, while the row is open. The run then goes on in the new process.
+- `worker`: the hook runs under that process. This holds for a new session too.
+- `nested`: the hook runs under another harness process while the pinned one still runs. Such a hook
+  binds no session, acks no task, saves no reply and claims no launch item. It also creates an empty file
+  `nested-<pid>-<start>`. That process stays nested when the worker is gone, whatever session id it
+  uses. No other process does, so a new worker can resume a session that a nested harness used.
+- No origin: the hook could not tell. The pinned process is gone, the run began under an older wipnote,
+  or the hook cannot read the process table. A hook wrapped in a program that `core/procid` does not
+  know as a launcher also gets none, or in rare cases a wrong one. These limits are accepted.
+
+One rule reads this for every reader, `runstore.WorkerEvents`. It drops nested events whole. An event
+with no origin counts when its session is the worker's: the pinned or first one, or one that took over.
+A wrong "nested" would leave the worker stuck, so without evidence against it a new session takes over.
+
+| Harness | A new session in the worker's own process | What an event with no origin goes by |
+|---|---|---|
+| Claude 2.1.358 | `/clear`: `session_end` `clear`, then a start. `/branch`: `session_end` `resume`, then a start. A compaction: a start with the same id | A start after `clear` or `resume` takes over. Any other start during a turn or an open tool call is nested |
+| Codex 0.178.0 | `/new`, `/clear`: a start at the next prompt. The old session's `session_end` comes later, with no useful reason | A start during an open tool call is nested. Any other takes over |
+| Antigravity 1.6.4 | `/clear`: a start at the next prompt. No `session_end`, and no `stop` for a turn it cut off | As Codex |
+
+Without an origin, a Codex or agy worker that was interrupted inside a tool call and then cleared is
+taken for nested.
+
 **list** prints open runs (all with `--all`). An interactive run's state comes from one
 predicate (D2): `gone`, `blocked` (a folder-trust dialog, named by its labels; delegate presses no
 key on it), `starting` (no session bound), `question`, `working` (a prompt event with no stop
@@ -464,7 +493,7 @@ notification, or at the `TaskStop` that names it. Claude can report no end for s
 older versions one could outlive its subagent. It does not hold the worker then.
 
 A shell that a person stops in Claude's own task view can leave no trace. The worker then stays at
-`idle_shell` until its next session starts. A `session_start` with a new id (`/clear`) starts the
+`idle_shell` until its next session starts. A `session_start` of the worker with a new id (`/clear`) starts the
 shell state over. One with the same id, after a compaction, does not. Codex and Antigravity fire PostToolUse at the shell's real
 end, so theirs carry no mark.
 
@@ -506,7 +535,7 @@ override or a docker command. There is no second-account gate.
 - **Inside:** the worker carries `WIPNOTE_DELEGATE_PLACE=container`, `WIPNOTE_DELEGATE_RUN` and
   `WIPNOTE_DELEGATE_CALLER`. Its hooks write only files it alone owns in its run folder, each replaced
   by rename (`core/containerwrite`): `events-<session>.ndjson`, `session-<session>.json` (its
-  sessions-ledger row and family entry), `gate-<id>.json` (gate runs, which its own completion gate
+  sessions-ledger row and family entry), `harness.proc` and `nested-<pid>-<start>` (section 2.5), `gate-<id>.json` (gate runs, which its own completion gate
   also reads), and its own claim shard. It never writes the sessions, gate or delegations ledger,
   the family index, `.active-session` or `.wipnote/.gitignore`.
 - **Fold:** every close of a container worker's row (stop, wait's or list's loss close, spawn's

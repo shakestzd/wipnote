@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
@@ -70,6 +71,7 @@ func delegateBootPlan(ctx context.Context, runID string) ([]string, []string, er
 	if err != nil {
 		return nil, nil, err
 	}
+	hooks.ExpectDelegateHarness(rf.Dir())
 	if info.Place == session.PlaceContainer {
 		return containerBootPlan(ctx, store, info)
 	}

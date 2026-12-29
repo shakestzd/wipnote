@@ -92,6 +92,10 @@ func TestDelegateBoot_ExecsLauncherWithBrief(t *testing.T) {
 	if _, err := execDelegate(t, "boot", row.ID); err != nil {
 		t.Fatal(err)
 	}
+	// The next harness that runs a hook is the worker.
+	if pin, _ := os.ReadFile(filepath.Join(rf.Dir(), "harness.proc")); string(pin) != "boot\n" {
+		t.Errorf("harness.proc %q, want boot to announce its harness", pin)
+	}
 	if len(gotArgv) < 2 || gotArgv[1] != "claude" || gotArgv[len(gotArgv)-1] != "the brief\n" {
 		t.Fatalf("argv %q", gotArgv)
 	}

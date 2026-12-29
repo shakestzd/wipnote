@@ -64,7 +64,7 @@ func List(ctx context.Context, d Deps, all bool) ([]Row, error) {
 
 func listRow(ctx context.Context, d Deps, r delegationledger.Record) Row {
 	row := Row{Run: r.ID, Mode: r.Mode, Name: r.Name, Harness: r.Harness, Model: r.Model, WorkItem: r.WorkItem,
-		Sessions: r.WorkerSessions, Open: r.IsOpen(), CallerSession: r.CallerSession}
+		Open: r.IsOpen(), CallerSession: r.CallerSession}
 	if !r.Started.IsZero() {
 		row.Started = r.Started.UTC().Format(time.RFC3339)
 	}
@@ -76,6 +76,7 @@ func listRow(ctx context.Context, d Deps, r delegationledger.Record) Row {
 	} else {
 		workerRow(ctx, d, r, &row)
 	}
+	row.Sessions = ownSessions(d, r)
 	row.Group, _ = GroupOf(row.State)
 	row.Worktree, row.Branch = checkout(d, r.ID)
 	return row
@@ -114,8 +115,7 @@ func workerRow(ctx context.Context, d Deps, r delegationledger.Record, row *Row)
 	writeObserved(rf, rd)
 	if len(f.sessions) > 0 {
 		if _, err := d.Ledger.Enrich(r.ID, delegationledger.Enrichment{WorkerSessions: f.sessions}); err == nil {
-			row.Sessions = mergeSessions(r.WorkerSessions, f.sessions)
-			r.WorkerSessions = row.Sessions
+			r.WorkerSessions = mergeSessions(r.WorkerSessions, f.sessions)
 		}
 	}
 	if workerLost(o) {

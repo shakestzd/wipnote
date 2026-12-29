@@ -19,7 +19,8 @@ import (
 // or stop moves the session into the ledger's worker_sessions.
 //
 // It is on every hook's hot path, so it does one directory read, a bounded
-// tail read per events file and one append, takes no lock, and fails open:
+// tail read per events file, a look at its few parent processes and one
+// append, takes no lock, and fails open:
 // any problem writes nothing and returns.
 
 // DelegateRunEnv names the delegate run a worker session belongs to.
@@ -68,6 +69,7 @@ type delegateLine struct {
 
 	Background bool   `json:"background,omitempty"`
 	Task       string `json:"task,omitempty"`
+	Origin     string `json:"origin,omitempty"` // delegate_origin.go
 }
 
 // RecordDelegateEvent appends ev to the worker's events file when this
@@ -88,7 +90,7 @@ func RecordDelegateEvent(projectDir string, ev DelegateEvent) {
 	line := delegateLine{V: 1, TS: time.Now().UTC().Format(time.RFC3339Nano), Run: run, Kind: ev.Kind,
 		SID: ev.SID, AgentID: ev.AgentID, AgentType: ev.AgentType, Tool: ev.Tool, ToolUseID: ev.ToolUseID,
 		Summary: boundSummary(ev.Summary), Asks: ev.Asks,
-		Background: ev.Background, Task: ev.Task}
+		Background: ev.Background, Task: ev.Task, Origin: delegateOrigin(dir)}
 	seq, torn := delegateNextSeq(dir, path)
 	line.Seq = seq
 	data, err := json.Marshal(line)
@@ -123,11 +125,10 @@ func delegateNextSeq(dir, own string) (seq int64, torn bool) {
 	}
 	var top int64
 	for _, e := range entries {
-		n := e.Name()
-		if !e.Type().IsRegular() || !strings.HasPrefix(n, "events-") || !strings.HasSuffix(n, ".ndjson") {
+		if !isDelegateEventsFile(e) {
 			continue
 		}
-		path := filepath.Join(dir, n)
+		path := filepath.Join(dir, e.Name())
 		tail := readDelegateTail(path)
 		if path == own && len(tail) > 0 && tail[len(tail)-1] != '\n' {
 			torn = true
@@ -174,6 +175,9 @@ func recordDelegateHook(event *CloudEvent, projectDir, sessionID, kind string) {
 		return
 	}
 	RecordDelegateEvent(projectDir, DelegateEvent{Kind: kind, SID: sessionID, AgentID: event.AgentID, AgentType: event.AgentType})
+	if delegateNested(projectDir) {
+		return
+	}
 	if kind == "session_start" {
 		bindDelegateSession(projectDir, sessionID)
 	}

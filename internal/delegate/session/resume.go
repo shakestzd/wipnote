@@ -99,8 +99,7 @@ func resumeSource(d Deps, old delegationledger.Record) (Info, string, error) {
 		return Info{}, "", fmt.Errorf("%w: run %s's folder was swept or is unreadable, and its cwd and place are recorded only there (%v)",
 			ErrCannotResume, old.ID, err)
 	}
-	evs, _ := rf.ReadEvents()
-	sessions := mergeSessions(old.WorkerSessions, factsOf(evs).sessions)
+	sessions := readRun(rf, info).sessions(old.WorkerSessions)
 	if len(sessions) == 0 && info.ResumeSession != "" {
 		// A resumed run stopped before its bind was seen still continues
 		// the session it was started on.
@@ -190,8 +189,7 @@ func checkSessionFree(d Deps, from, sid string) error {
 func runSessions(d Deps, r delegationledger.Record) []string {
 	out := r.WorkerSessions
 	if rf, info, err := loadInfo(d.Store, r.ID); err == nil {
-		evs, _ := rf.ReadEvents()
-		out = mergeSessions(out, factsOf(evs).sessions)
+		out = readRun(rf, info).sessions(out)
 		if info.ResumeSession != "" {
 			out = mergeSessions(out, []string{info.ResumeSession})
 		}

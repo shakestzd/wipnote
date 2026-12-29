@@ -55,8 +55,7 @@ func runQuestions(d Deps, r delegationledger.Record) ([]Question, error) {
 	if err != nil {
 		return nil, err
 	}
-	evs, _ := rf.ReadEvents()
-	return pendingQuestions(d.Store, r.Name, r.ID, factsOf(evs)), nil
+	return pendingQuestions(d.Store, r.Name, r.ID, readRun(rf, infoOf(rf, r)).facts), nil
 }
 
 func pendingQuestions(store *runstore.Store, name, run string, f eventFacts) []Question {
