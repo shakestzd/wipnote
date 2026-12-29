@@ -111,7 +111,7 @@ func bootstrapSessionStart(event *CloudEvent, projectDir string, s *models.Sessi
 	// The session HTML lives under .wipnote/sessions/, gitignored and pruned on
 	// a retention timer, so it cannot be what an implemented_in edge resolves
 	// against. The ledger can.
-	recordSessionLedgerOpen(projectDir, s)
+	recordSessionLedgerOpen(projectDir, s, event)
 
 	// Propagate session ID to downstream hooks while git is running. The
 	// .active-session entry is tagged with THIS event's harness so a later

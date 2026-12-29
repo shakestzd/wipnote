@@ -1,6 +1,7 @@
 // Package sessionledger is the canonical, git-tracked record that a session
 // EXISTED — the durable half of a session's identity, separated from its
 // ephemeral telemetry.
+// Older writers drop both transcript attributes on rewrite, so readers derive missing pointers.
 //
 // # Why it exists
 //
@@ -167,6 +168,11 @@ type Record struct {
 	// Harness is the CLI that ran the session (claude, codex, …). Empty means
 	// unknown; it is never an agent identity such as "human".
 	Harness string
+
+	// Older sessions may have no native transcript pointer.
+	HarnessSessionID      string
+	TranscriptPath        string
+	TranscriptFromPayload bool // Input only. Only a hook payload can replace a recorded path.
 	// ProjectDir is the repo-relative project path, normalized by core/paths so
 	// rows stay stable across worktrees and machines. Absolute host paths must
 	// never reach a canonical artifact.

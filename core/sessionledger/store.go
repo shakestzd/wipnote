@@ -144,8 +144,8 @@ func (s *Store) open(r Record, mayResume bool) (bool, error) {
 				return false, err
 			}
 		}
-		// The one thing a start may still fix is a harness a late writer guessed.
-		return resumed, s.correctHarnessLocked(existing, found, r.Harness)
+		// A late writer or older client may have left the pointer incomplete.
+		return resumed, s.correctHarnessLocked(existing, found, r)
 	}
 
 	if err := appendRowLocked(s.path, r); err != nil {
@@ -160,11 +160,27 @@ func (s *Store) open(r Record, mayResume bool) (bool, error) {
 // such as "human" or "claude-code" from an older late writer), and harness is
 // a real one. A row that already names a harness is never retagged: the first
 // real harness recorded is the true one (bug-5333ea49). Caller holds the lock.
-func (s *Store) correctHarnessLocked(records []Record, idx int, harness string) error {
-	if !IsHarness(harness) || IsHarness(records[idx].Harness) {
+func (s *Store) correctHarnessLocked(records []Record, idx int, incoming Record) error {
+	row := &records[idx]
+	changed := false
+	if IsHarness(incoming.Harness) && !IsHarness(row.Harness) {
+		row.Harness = incoming.Harness
+		changed = true
+	}
+	if row.Harness == incoming.Harness && incoming.HarnessSessionID != "" {
+		if row.HarnessSessionID == "" {
+			row.HarnessSessionID = incoming.HarnessSessionID
+			changed = true
+		}
+		if row.HarnessSessionID == incoming.HarnessSessionID && incoming.TranscriptPath != "" &&
+			(row.TranscriptPath == "" || incoming.TranscriptFromPayload) && row.TranscriptPath != incoming.TranscriptPath {
+			row.TranscriptPath = incoming.TranscriptPath
+			changed = true
+		}
+	}
+	if !changed {
 		return nil
 	}
-	records[idx].Harness = harness
 	if err := writeAllLocked(s.path, records); err != nil {
 		return err
 	}
@@ -398,7 +414,7 @@ func describeSource(s EndSource) string {
 
 // readLocked reads the ledger while the caller holds the write guard.
 func (s *Store) readLocked() ([]Record, error) {
-	recs, err := ReadFile(s.path)
+	recs, err := readStored(s.path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, nil

@@ -34,16 +34,21 @@ import (
 // Best-effort and silent, like every other canonical-artifact write on this
 // hook: a session must not fail to start because history could not be written,
 // and Claude Code treats any hook stderr as a hook failure.
-func recordSessionLedgerOpen(projectDir string, s *models.Session) {
+func recordSessionLedgerOpen(projectDir string, s *models.Session, event *CloudEvent) {
 	if projectDir == "" || s == nil || s.SessionID == "" || s.IsSubagent {
 		return
 	}
 	store := sessionledger.NewStore(filepath.Join(projectDir, ".wipnote"))
+	harness := activeSessionHarness(event)
+	path, explicit := sessionTranscriptPath(harness, event, projectDir)
 	written, err := store.Open(sessionledger.Record{
-		SessionID:  s.SessionID,
-		Harness:    s.Harness,
-		ProjectDir: s.ProjectDir,
-		StartedAt:  s.CreatedAt,
+		SessionID:             s.SessionID,
+		Harness:               harness,
+		HarnessSessionID:      event.SessionID,
+		TranscriptPath:        path,
+		TranscriptFromPayload: explicit,
+		ProjectDir:            s.ProjectDir,
+		StartedAt:             s.CreatedAt,
 	})
 	if err != nil {
 		debugLog(projectDir, "[session-ledger] open %s: %v", s.SessionID[:minLen(s.SessionID, 8)], err)

@@ -322,3 +322,30 @@ func TestOnCommitFiresWithARepoRelativePath(t *testing.T) {
 			gotRel, want)
 	}
 }
+
+func TestPortableTranscript(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, p := range []string{filepath.Join(home, "custom.jsonl"), "/Users/private/custom.jsonl"} {
+		s := testStore(t)
+		if _, err := s.Open(Record{SessionID: sidA, Harness: "antigravity", HarnessSessionID: "native", TranscriptPath: p, StartedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+		b, err := os.ReadFile(s.Path())
+		if err != nil {
+			t.Fatal(err)
+		}
+		inside := strings.HasPrefix(p, home)
+		if strings.Contains(string(b), p) || strings.Contains(string(b), "data-transcript-path=") != inside || inside && !strings.Contains(string(b), "~/custom.jsonl") {
+			t.Errorf("unsafe or missing path for %s", p)
+		}
+		r := mustGet(t, s, sidA)
+		want := p
+		if !inside {
+			want = filepath.Join(home, ".gemini/antigravity-cli/brain/native/.system_generated/logs/transcript.jsonl")
+		}
+		if r.HarnessSessionID != "native" || r.TranscriptPath != want {
+			t.Error(r)
+		}
+	}
+}

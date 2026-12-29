@@ -62,6 +62,12 @@ func marshalRow(r Record) []byte {
 	htmlledger.WriteAttr(&buf, "id", r.SessionID)
 	htmlledger.WriteAttr(&buf, "data-session-id", r.SessionID)
 	htmlledger.WriteAttr(&buf, "data-harness", r.Harness)
+	if r.HarnessSessionID != "" {
+		htmlledger.WriteAttr(&buf, "data-harness-session-id", r.HarnessSessionID)
+	}
+	if path := portablePath(r.TranscriptPath); path != "" {
+		htmlledger.WriteAttr(&buf, "data-transcript-path", path)
+	}
 	htmlledger.WriteAttr(&buf, "data-project", r.ProjectDir)
 	htmlledger.WriteAttr(&buf, "data-start", FormatTime(r.StartedAt))
 	endStr := ""
@@ -104,6 +110,22 @@ func marshalRow(r Record) []byte {
 // failing the whole file, so one bad row can never hide every other session.
 // This matches the claim ledger's and the archive ledger's behaviour.
 func ReadFile(path string) ([]Record, error) {
+	rows, err := readStored(path)
+	for i := range rows {
+		r := &rows[i]
+		if r.TranscriptPath == "" {
+			id := r.HarnessSessionID
+			if id == "" {
+				id = r.SessionID
+			}
+			r.TranscriptPath = DeriveTranscriptPath(r.Harness, id, r.ProjectDir)
+		}
+	}
+	return rows, err
+}
+
+// Writers must not persist guesses made while reading historical rows.
+func readStored(path string) ([]Record, error) {
 	fsprobe.Touch(fsprobe.OpRead, path)
 	var c rowCollector
 	if err := ledgerFormat.ReadRows(path, c.add); err != nil {
@@ -114,11 +136,13 @@ func ReadFile(path string) ([]Record, error) {
 
 func parseRow(row *goquery.Selection) (Record, bool) {
 	r := Record{
-		SessionID:   strings.TrimSpace(htmlledger.Attr(row, "data-session-id")),
-		Harness:     strings.TrimSpace(htmlledger.Attr(row, "data-harness")),
-		ProjectDir:  strings.TrimSpace(htmlledger.Attr(row, "data-project")),
-		ArchivePath: strings.TrimSpace(htmlledger.Attr(row, "data-archive")),
-		Host:        strings.TrimSpace(htmlledger.Attr(row, "data-host")),
+		HarnessSessionID: htmlledger.Attr(row, "data-harness-session-id"),
+		TranscriptPath:   expandPath(htmlledger.Attr(row, "data-transcript-path")),
+		SessionID:        strings.TrimSpace(htmlledger.Attr(row, "data-session-id")),
+		Harness:          strings.TrimSpace(htmlledger.Attr(row, "data-harness")),
+		ProjectDir:       strings.TrimSpace(htmlledger.Attr(row, "data-project")),
+		ArchivePath:      strings.TrimSpace(htmlledger.Attr(row, "data-archive")),
+		Host:             strings.TrimSpace(htmlledger.Attr(row, "data-host")),
 	}
 	started, err := ParseTime(htmlledger.Attr(row, "data-start"))
 	if err != nil {
