@@ -79,6 +79,9 @@ type Info struct {
 	SessionID  string `json:"session_id,omitempty"`
 	Transcript string `json:"transcript,omitempty"`
 	Created    string `json:"created"`
+	// agyRules are agy's permission rules for this start only (AgyWorkerGrant).
+	// They are never saved: a resume works them out again.
+	agyRules AgyRules
 }
 
 // Pin is the herdr pin of the worker's agent (pane plus pinned terminal).

@@ -83,6 +83,10 @@ func delegateBootPlan(ctx context.Context, runID string) ([]string, []string, er
 	if err != nil {
 		return nil, nil, err
 	}
+	info, note := session.AgyWorkerGrant(info, filepath.Dir(wipnoteDir), oneshot.AntigravitySettingsPath())
+	if note != "" {
+		fmt.Fprintln(os.Stderr, note)
+	}
 	info = session.AgyAutoMode(info, oneshot.AntigravitySettingsPath(), agyHelpFn)
 	argv := session.BootArgv(exe, info, string(brief))
 	return argv, session.BootEnv(os.Environ(), runID, os.Getenv(session.CallerEnv)), nil
