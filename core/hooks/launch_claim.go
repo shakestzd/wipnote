@@ -33,6 +33,9 @@ func ClaimLaunchWorkItem(projectDir, sessionID string) {
 	if agent.DetectEnvHarness() != agent.HarnessAntigravity {
 		return
 	}
+	if delegateNested(projectDir) {
+		return // an agy that a worker's tool call started inherits the item, not the claim
+	}
 	store := claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))
 	episodes, err := store.ReadShard(sessionID)
 	if err != nil {

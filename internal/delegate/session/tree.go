@@ -70,17 +70,16 @@ func Tree(d Deps, caller string) ([]CallerNode, error) {
 
 func runNode(store *runstore.Store, r delegationledger.Record) RunNode {
 	n := RunNode{Run: r.ID, Mode: r.Mode, Name: r.Name, Harness: r.Harness, WorkItem: r.WorkItem, Open: r.IsOpen(), Workers: []WorkerNode{}}
-	var evs []runstore.Event
+	var view runView
 	rf, err := store.Run(r.ID)
 	if err == nil {
-		evs, _ = rf.ReadEvents()
+		view = readRun(rf, infoOf(rf, r))
 	}
 	n.State = treeState(rf, r)
 	n.Group, _ = GroupOf(n.State)
-	sessions := mergeSessions(r.WorkerSessions, factsOf(evs).sessions)
-	for _, sid := range sessions {
+	for _, sid := range view.sessions(r.WorkerSessions) {
 		var own []runstore.Event
-		for _, ev := range evs {
+		for _, ev := range view.events {
 			if ev.SID == sid {
 				own = append(own, ev)
 			}

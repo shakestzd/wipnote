@@ -49,8 +49,7 @@ func RunAsks(d Deps, name string) (RunAsksOut, error) {
 	}
 	answers := answerTexts(mb)
 	if rf, err := d.Store.Run(r.ID); err == nil {
-		evs, _ := rf.ReadEvents()
-		out.Asks = hookAsks(evs, answers)
+		out.Asks = hookAsks(readRun(rf, infoOf(rf, r)).events, answers)
 	}
 	msgs, _ := mb.Read(runstore.Inbox)
 	for _, m := range msgs {

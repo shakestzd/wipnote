@@ -66,7 +66,7 @@ func TestDelegateEvents_StopRecordsTurnEndOnly(t *testing.T) {
 	}
 	for k := range lines[1] {
 		switch k {
-		case "v", "seq", "ts", "run", "kind", "sid":
+		case "v", "seq", "ts", "run", "kind", "sid", "origin":
 		default:
 			t.Fatalf("stop line carries %q: %v", k, lines[1])
 		}

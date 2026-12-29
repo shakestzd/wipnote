@@ -184,3 +184,20 @@ func TestClaudeRun_ProjectDirPassed(t *testing.T) {
 		t.Fatalf("argv %q", argv)
 	}
 }
+
+// The one-shot reader follows the origin its hooks recorded,
+// under the same rule as the readers of an interactive worker.
+func TestViewEvents_RecordedOriginDecides(t *testing.T) {
+	ev := func(sid, kind, origin string) runstore.Event {
+		return runstore.Event{SID: sid, Kind: kind, Origin: origin}
+	}
+	evs := []runstore.Event{ev("own", "session_start", "worker"), ev("own", "prompt", "worker"),
+		ev("own", "session_start", "nested"), ev("own", "stop", "nested"), ev("n", "session_start", "nested"), ev("n", "error", "nested")}
+	if v := viewEvents(evs, "own"); !v.running || v.ended || v.failure != "" {
+		t.Fatalf("nested events counted: %+v", v)
+	}
+	evs = append(evs, ev("next", "session_start", "worker"), ev("next", "prompt", "worker"), ev("next", "stop", "worker"))
+	if v := viewEvents(evs, "own"); !v.ended || v.running {
+		t.Fatalf("a new session of the same process is the worker's: %+v", v)
+	}
+}

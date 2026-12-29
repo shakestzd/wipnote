@@ -74,25 +74,13 @@ func (g *idleGrace) over(res session.WaitResult, ev eventView, now time.Time, gr
 	return now.Sub(g.since) >= grace
 }
 
-// Only the worker's own session counts: the pinned --session-id, and the
-// session that follows it after /clear (its SessionEnd says "clear", then a
-// new session starts). Any other session writing into the run folder (a
-// nested claude run from a tool call inherits the run env) is ignored.
+// viewEvents reads the events of the worker alone (runstore.WorkerEvents);
+// own is the run's pinned --session-id.
 func viewEvents(evs []runstore.Event, own string) eventView {
 	var v eventView
-	owned, cleared := map[string]bool{own: true}, false
-	for _, ev := range evs {
-		if !owned[ev.SID] {
-			if cleared && ev.Kind == runstore.KindSessionStart {
-				owned[ev.SID], cleared = true, false
-			} else {
-				continue
-			}
-		}
+	mine, _ := runstore.WorkerEvents(evs, runstore.Worker{Session: own, Harness: session.HarnessClaude})
+	for _, ev := range mine {
 		v.take(ev)
-		if ev.Kind == runstore.KindSessionEnd && ev.Summary == "clear" {
-			cleared = true
-		}
 	}
 	return v
 }
