@@ -23,6 +23,33 @@ func workIn(t *testing.T, dir string) {
 	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 }
 
+// runFrom runs a copy of sleep that lies in dir, with another working
+// directory, until the test ends.
+func runFrom(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS != "linux" {
+		t.Skip("macOS does not run a copy of a system program")
+	}
+	sleep, err := exec.LookPath("sleep")
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := filepath.Join(dir, "sleep")
+	if err := os.WriteFile(cp, program, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(cp, "60")
+	cmd.Dir = t.TempDir()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
+}
+
 // A program that is still at work in the worktree can write after every other
 // check, so it keeps the worktree.
 func TestClean_KeepsAWorktreeThatAProgramHasOpen(t *testing.T) {
@@ -39,6 +66,9 @@ func TestClean_KeepsAWorktreeThatAProgramHasOpen(t *testing.T) {
 		},
 		"a working directory": func(t *testing.T, path string) {
 			workIn(t, filepath.Join(path, "build"))
+		},
+		"a running program's own file": func(t *testing.T, path string) {
+			runFrom(t, filepath.Join(path, "build"))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

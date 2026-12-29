@@ -7,9 +7,13 @@ import (
 	"strings"
 )
 
-// programUsing names a program with an open file or working directory whose path
-// holds mark, or returns "". It skips a process it may not read, such as one of
-// another user, and one that ends meanwhile.
+// programUsing names a program that runs from, has open or works in a path that
+// holds mark, or returns "". It skips a process that ends meanwhile.
+//
+// Limit: it also skips a process whose /proc links it may not read, such as one
+// of another user, and says nothing about it. A worktree that only such a
+// process uses can therefore be removed. Treating every unreadable process as a
+// user of the folder would block each removal on a shared machine.
 func programUsing(mark string) (string, error) {
 	procs, err := os.ReadDir("/proc")
 	if err != nil {
@@ -24,7 +28,7 @@ func programUsing(mark string) (string, error) {
 			continue
 		}
 		dir := filepath.Join("/proc", p.Name())
-		links := []string{filepath.Join(dir, "cwd"), filepath.Join(dir, "root")}
+		links := []string{filepath.Join(dir, "cwd"), filepath.Join(dir, "root"), filepath.Join(dir, "exe")}
 		fds, _ := os.ReadDir(filepath.Join(dir, "fd"))
 		for _, fd := range fds {
 			links = append(links, filepath.Join(dir, "fd", fd.Name()))
