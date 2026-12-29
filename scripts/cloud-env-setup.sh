@@ -32,8 +32,8 @@
 
 set -uo pipefail
 
-# The pinned release. Move it deliberately, to a version whose assets exist.
-WIPNOTE_PIN="0.85.0"
+# The pinned release. deploy-all.sh moves it to each new version.
+WIPNOTE_PIN="0.105.0"
 
 tmp="" # the download folder, removed on exit
 RELEASE_BASE_DEFAULT="https://github.com/shakestzd/wipnote/releases/download"

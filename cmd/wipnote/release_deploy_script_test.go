@@ -38,6 +38,7 @@ func newDeployRepo(t *testing.T) deployRepo {
 	for _, name := range []string{"plugin/.claude-plugin/plugin.json", "packages/plugin-core/manifest.json", ".claude-plugin/marketplace.json"} {
 		d.write(name, "{\n  \"version\": \"1.0.0\"\n}\n")
 	}
+	d.write("scripts/cloud-env-setup.sh", "#!/bin/sh\nWIPNOTE_PIN=\"1.0.0\"\n# WIPNOTE_PIN=\"x\" stays\n")
 	d.write("CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n- a change\n")
 	d.write("port/packages/codex-marketplace/a.md", "a\n")
 	d.write("port/packages/antigravity-extension/a.md", "a\n")

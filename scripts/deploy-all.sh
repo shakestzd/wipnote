@@ -27,6 +27,7 @@ PLUGIN_JSON="$PROJECT_ROOT/plugin/.claude-plugin/plugin.json"
 MANIFEST_JSON="$PROJECT_ROOT/packages/plugin-core/manifest.json"
 MARKETPLACE_JSON="$PROJECT_ROOT/.claude-plugin/marketplace.json"
 CHANGELOG="$PROJECT_ROOT/CHANGELOG.md"
+CLOUD_SETUP="$PROJECT_ROOT/scripts/cloud-env-setup.sh"
 GO_DIR="$PROJECT_ROOT"
 . "$SCRIPT_DIR/release-commit.sh"
 
@@ -197,6 +198,25 @@ if [[ -n "$VERSION" ]] && ! $DOCS_ONLY; then
     fi
 fi
 
+# ── Cloud installer pin ────────────────────────────────────────
+
+# Like the changelog, this also runs when a retry finds the version bumped.
+if [[ -n "$VERSION" ]] && ! $DOCS_ONLY; then
+    step "Moving the cloud installer's pin"
+
+    PINNED="$(mktemp)"
+    awk -v pin="WIPNOTE_PIN=\"$VERSION\"" \
+        '/^WIPNOTE_PIN="/ { print pin; done = 1; next } { print } END { exit !done }' \
+        "$CLOUD_SETUP" > "$PINNED" || fail "$CLOUD_SETUP has no WIPNOTE_PIN line to move"
+    if $DRY_RUN; then
+        ok "[dry-run] Would move the cloud installer's pin to $VERSION"
+    else
+        cat "$PINNED" > "$CLOUD_SETUP"
+        ok "cloud-env-setup.sh installs $VERSION"
+    fi
+    rm -f "$PINNED"
+fi
+
 # ── Version bump ───────────────────────────────────────────────
 
 if [[ -n "$VERSION" && "$VERSION" != "$CURRENT_VERSION" ]]; then
@@ -247,14 +267,15 @@ if $DRY_RUN; then
         ok "[dry-run] Would tag v$VERSION"
     fi
 else
-    # Commit only this run's own files: the version files, changelog and port
-    # trees, or for --docs-only the docs already staged. Anything else that is
-    # staged, also by another process during this run, stays staged.
+    # Commit only this run's own files: the version files, changelog, cloud
+    # installer and port trees, or for --docs-only the docs already staged.
+    # Anything else that is staged, also by another process during this run,
+    # stays staged.
     if $DOCS_ONLY; then
         docs_commit || fail "docs commit failed; nothing was pushed"
     else
         release_commit "release: v$VERSION" \
-            "$PLUGIN_JSON" "$MANIFEST_JSON" "$MARKETPLACE_JSON" "$CHANGELOG" \
+            "$PLUGIN_JSON" "$MANIFEST_JSON" "$MARKETPLACE_JSON" "$CHANGELOG" "$CLOUD_SETUP" \
             port/packages/codex-marketplace port/packages/antigravity-extension \
             || fail "release commit failed; nothing was tagged or pushed"
     fi
