@@ -1,0 +1,6 @@
+{"data":{"repository":{"pullRequest":{
+  "headRefOid":"2222222222222222222222222222222222222222","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY",
+  "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":false,"endCursor":"K2"},"nodes":[
+    {"__typename":"StatusContext","context":"ci/legacy","state":"ERROR","targetUrl":"https://ci.example.test/1","createdAt":"2026-10-20T10:00:00Z","commit":{"oid":"2222222222222222222222222222222222222222"}}
+  ]}}}}]}
+}}}}

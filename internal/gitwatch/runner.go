@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -40,6 +41,13 @@ type ExecRunner struct {
 
 // Run implements Runner.
 func (r ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byte, []byte, int, error) {
+	var stdout bytes.Buffer
+	stderr, code, err := r.exec(ctx, &stdout, name, args...)
+	return stdout.Bytes(), stderr, code, err
+}
+
+// exec runs the command with its output going to stdout.
+func (r ExecRunner) exec(ctx context.Context, stdout io.Writer, name string, args ...string) ([]byte, int, error) {
 	timeout := r.Timeout
 	if timeout <= 0 {
 		timeout = DefaultTimeout
@@ -47,25 +55,25 @@ func (r ExecRunner) Run(ctx context.Context, name string, args ...string) ([]byt
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	var stdout, stderr bytes.Buffer
+	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = r.Dir
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdout, cmd.Stderr = stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
 	if ctx.Err() != nil {
-		return stdout.Bytes(), stderr.Bytes(), -1, fmt.Errorf("%s: %w", name, ctx.Err())
+		return stderr.Bytes(), -1, fmt.Errorf("%s: %w", name, ctx.Err())
 	}
 	var exitErr *exec.ExitError
 	switch {
 	case err == nil:
-		return stdout.Bytes(), stderr.Bytes(), 0, nil
+		return stderr.Bytes(), 0, nil
 	case errors.As(err, &exitErr):
-		return stdout.Bytes(), stderr.Bytes(), exitErr.ExitCode(), nil
+		return stderr.Bytes(), exitErr.ExitCode(), nil
 	case errors.Is(err, exec.ErrNotFound), errors.Is(err, os.ErrNotExist):
-		return nil, nil, -1, fmt.Errorf("%s not found: %w", name, ErrNotAvailable)
+		return nil, -1, fmt.Errorf("%s not found: %w", name, ErrNotAvailable)
 	default:
-		return nil, nil, -1, fmt.Errorf("run %s: %w", name, err)
+		return nil, -1, fmt.Errorf("run %s: %w", name, err)
 	}
 }
 

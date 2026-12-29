@@ -1,0 +1,7 @@
+{"data":{"repository":{"pullRequest":{
+  "reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":"T2"},"nodes":[
+    {"id":"PRRT_late","isResolved":false,"isOutdated":false,"path":"late.go","line":3,
+     "comments":{"pageInfo":{"hasNextPage":false,"endCursor":"C9"},"nodes":[
+       {"id":"PRRC_9","url":"https://github.com/acme/widgets/pull/42#discussion_r9","body":"Late thread.","author":{"__typename":"User","login":"mallory"}}]}}
+  ]}
+}}}}
