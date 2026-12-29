@@ -92,6 +92,17 @@ git's config, hooks or info. It can therefore move other local branches. A
 read-only sandbox choice grants none of this, and a reftable repository gets no
 git folder.
 
+An Antigravity worker gets the same, for its own session only: it may write the
+store's .wipnote folder and, in a worktree, those same git folders. It cannot write
+the config.worktree, commondir, gitdir or modules of its git dir, nor the git
+repository that holds an app-owned store. Your saved agy permission rules still
+apply. agy's sandbox also hides what the worker may not write, so it may read the
+rest of the project's git folder, config included, which every commit needs. A
+remote URL in that config can hold a credential. --mode plan or --sandbox after --,
+or a read-only mode or sandbox saved in your agy settings, grants none of this. A
+spawn saves the folder's trust in your agy settings, and no rules. A worker at a
+permission prompt reads as blocked: answer it in the pane.
+
 --container starts the worker in the project's own devcontainer: the boot in
 the pane runs devcontainer up, then devcontainer exec --workspace-folder <root>
 wipnote claude|codex. spawn still returns at once. It refuses without

@@ -347,3 +347,19 @@ func TestResume_RefusesAReservedFlag(t *testing.T) {
 		t.Fatal("a resume took codex exec")
 	}
 }
+
+// agy takes the next word as a flag's value, whatever it looks like. Read as a
+// flag of its own, it cost a resume the read-only choice it was given or kept.
+func TestChangeFlags_AgyValueThatLooksLikeAFlag(t *testing.T) {
+	for _, c := range []struct{ name, old, given, want string }{
+		{"a value in the old flags", "--add-dir --sandbox", "--sandbox", "--add-dir --sandbox --sandbox"},
+		{"a value in the new flags", "--mode plan", "--add-dir --mode", "--mode plan --add-dir --mode"},
+		{"a real replacement", "--mode plan --model a", "--mode=auto", "--model a --mode=auto"},
+		{"a flag agy may learn later", "--brand-new x --model a", "--brand-new y", "--model a --brand-new y"},
+	} {
+		got := changeFlags(HarnessAntigravity, strings.Fields(c.old), strings.Fields(c.given), nil)
+		if strings.Join(got, " ") != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

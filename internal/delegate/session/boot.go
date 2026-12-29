@@ -1,7 +1,6 @@
 package session
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -79,7 +78,7 @@ func BootArgv(exe string, info Info, brief string) []string {
 		// it once agy shows its input box.
 		brief = ""
 	}
-	own := append(agyTrustArgs(info), codexUpdateArgs(info)...)
+	own := append(agySessionArgs(info), codexUpdateArgs(info)...)
 	if brief != "" || len(own) > 0 || len(info.Args) > 0 || len(info.Flags) > 0 {
 		argv = append(argv, "--")
 	}
@@ -92,18 +91,15 @@ func BootArgv(exe string, info Info, brief string) []string {
 	return append(append(argv, info.Args...), info.Flags...)
 }
 
-// agyTrustArgs trusts the worker's folder for this agy session only: agy
-// never saves --settings (verified on agy 1.5.20, bug-dbcf915b). It covers a
-// spawn whose settings-file seed failed. No folder means no flag.
-func agyTrustArgs(info Info) []string {
+// agySessionArgs are the settings of this agy session only: agy never saves
+// --settings (verified on agy 1.5.20). They trust the worker's folder, which
+// covers a spawn whose settings-file seed failed, and carry the rules of
+// AgyWorkerGrant. No folder means no flag.
+func agySessionArgs(info Info) []string {
 	if info.Harness != HarnessAntigravity || info.Cwd == "" {
 		return nil
 	}
-	js, err := json.Marshal(map[string][]string{"trustedWorkspaces": {info.Cwd}})
-	if err != nil {
-		return nil
-	}
-	return []string{"--settings", string(js)}
+	return AgySettingsArgs(info.agyRules, info.Cwd)
 }
 
 // codexUpdateArgs turns Codex's update check off: its question opens before the

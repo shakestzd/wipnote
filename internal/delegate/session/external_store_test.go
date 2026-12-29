@@ -136,3 +136,26 @@ func TestLinkedDirs_ExternalStoreWorkerRunsInCodeRoot(t *testing.T) {
 		t.Fatalf("WorkDir %s, ProjectDir %s", o.WorkDir, o.ProjectDir)
 	}
 }
+
+// An agy worker moves only to another checkout. From the main one, a subfolder
+// too, the launcher opens the whole checkout, so it stays as it was.
+func TestLinkedDirs_AgyMovesOnlyToAnotherCheckout(t *testing.T) {
+	repo := extRepo(t)
+	sub, linked := filepath.Join(repo, "sub"), filepath.Join(filepath.Dir(repo), "linked")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	extGit(t, repo, "worktree", "add", "-q", "-b", "l", linked)
+	shadow, _, err := paths.CreateExternalStore(repo, paths.OriginInit, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{repo, shadow} {
+		for cwd, want := range map[string]string{repo: "", sub: "", linked: linked} {
+			o := SpawnOptions{Root: root, Cwd: cwd, Harness: HarnessAntigravity}
+			if linkedDirs(&o); o.WorkDir != want {
+				t.Errorf("root %s, cwd %s: WorkDir = %q, want %q", root, cwd, o.WorkDir, want)
+			}
+		}
+	}
+}

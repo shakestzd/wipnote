@@ -11,6 +11,9 @@ import (
 // screenLines is how much of a starting pane is read to find a trust dialog.
 const screenLines = 40
 
+// agyPermissionPrompt names what holds an agy worker whose terminal is blocked.
+const agyPermissionPrompt = "agy asks for permission"
+
 // eventFacts is what a run's hook events say about its current session.
 type eventFacts struct {
 	sessions []string // bound session ids, oldest first
@@ -127,7 +130,8 @@ func taskFacts(store *runstore.Store, name, run string) (pending, answered bool)
 // observe builds the Observation for one worker. Herdr is asked only
 // whether the pane lives, whether it holds the pinned terminal, once a
 // session is bound whether the harness still runs in it, and, while no
-// session is bound, for its screen (a trust dialog). It never decides that a
+// session is bound, for its screen (a trust dialog). A bound agy worker is also
+// blocked when its terminal says so. It never decides that a
 // worker finished from the screen.
 func observe(ctx context.Context, d Deps, rf *runstore.RunFolder, info Info) (Observation, eventFacts) {
 	f := readRun(rf, info).facts
@@ -152,6 +156,12 @@ func observe(ctx context.Context, d Deps, rf *runstore.RunFolder, info Info) (Ob
 		o.Exited, o.GoneWhy = exited(ctx, d, pane)
 		if !o.Exited && info.Harness == HarnessAntigravity {
 			o.Dialog = agyDialogOverBoundWorker(ctx, d, pane)
+			if o.Dialog == "" && f.turn == TurnRunning && p.AgentStatus == herdr.StateBlocked {
+				// agy has no hook for its permission prompt: the terminal's
+				// status is the only sign of it. It can outlive the
+				// turn, so it counts only while one runs.
+				o.Dialog = agyPermissionPrompt
+			}
 		}
 	case err == nil && !o.Bound:
 		if screen, rerr := d.Herdr.PaneRead(ctx, pane, screenLines); rerr == nil {

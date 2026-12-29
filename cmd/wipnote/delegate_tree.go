@@ -19,7 +19,7 @@ func delegateListCmd() *cobra.Command {
 		Short: "List delegation runs and worker readiness",
 		Long: `Lists the open runs (every run with --all). An interactive worker's state is
 one of starting, ready, working, question, done, idle_no_result, idle_shell,
-blocked (a folder-trust dialog, named) and gone; a one-shot or ended run's is
+blocked (a folder-trust dialog or an Antigravity permission prompt, named) and gone; a one-shot or ended run's is
 running, ended, failed (a non-zero exit) or gone. GROUP is the state's Projects
 Overview group: Working, Waiting on you, Ready for review, Landing, Idle or
 Resolved. list also renames and pins a worker's herdr agent once it appears,

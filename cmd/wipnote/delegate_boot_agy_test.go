@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
@@ -24,9 +25,9 @@ func agyUserHome(t *testing.T, settings, help string) {
 	t.Cleanup(func() { agyHelpFn = prev })
 }
 
-// bootAgyWorker boots an Antigravity worker ("" resumes nothing) and returns
-// the launcher argv boot would exec.
-func bootAgyWorker(t *testing.T, resume string) []string {
+// bootAgyWorker boots an Antigravity worker with info's flags and resumed
+// session, if any, and returns the launcher argv boot would exec.
+func bootAgyWorker(t *testing.T, info session.Info) []string {
 	t.Helper()
 	dir := delegateSessionProject(t)
 	store, err := runstore.New(dir)
@@ -43,7 +44,8 @@ func bootAgyWorker(t *testing.T, resume string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := session.WriteInfo(rf, session.Info{Run: row.ID, Name: "w1", Harness: "antigravity", Cwd: dir, ResumeSession: resume}); err != nil {
+	info.Run, info.Name, info.Harness, info.Cwd = row.ID, "w1", "antigravity", dir
+	if err := session.WriteInfo(rf, info); err != nil {
 		t.Fatal(err)
 	}
 	var argv []string
@@ -72,11 +74,45 @@ func TestDelegateBoot_AntigravityAutoMode(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			agyUserHome(t, tt.settings, tt.help)
-			argv := bootAgyWorker(t, tt.resume)
+			argv := bootAgyWorker(t, session.Info{ResumeSession: tt.resume})
 			at := slices.Index(argv, "--mode")
 			if got := at >= 0 && argv[at+1] == "auto"; got != tt.want {
 				t.Fatalf("--mode auto passed = %v, want %v (argv %q)", got, tt.want, argv)
 			}
 		})
+	}
+}
+
+// boot opens the run's store to an Antigravity worker, on a spawn and on a
+// resume. A read-only choice, in the run's flags or saved in the user's agy
+// settings, leaves the grant out and keeps the folder's trust.
+func TestDelegateBoot_AntigravityStoreGrant(t *testing.T) {
+	const listed = "  --mode    Set the agent execution mode for this session (accept-edits, auto, plan)\n"
+	for _, resume := range []string{"", "conv-1"} {
+		for _, tt := range []struct {
+			name, saved string
+			flags       []string
+			want        bool
+		}{
+			{"nothing chosen", "", nil, true},
+			{"a read-only flag", "", []string{"--mode", "plan"}, false},
+			{"a saved read-only mode", `{"agentMode":"plan"}`, nil, false},
+			{"a saved sandbox", `{"enableTerminalSandbox":true}`, nil, false},
+		} {
+			t.Run(tt.name+" "+resume, func(t *testing.T) {
+				agyUserHome(t, tt.saved, listed)
+				argv := bootAgyWorker(t, session.Info{ResumeSession: resume, Flags: tt.flags})
+				at := slices.Index(argv, "--settings")
+				if at < 0 || !strings.Contains(argv[at+1], `"trustedWorkspaces"`) {
+					t.Fatalf("argv %q: the worker's folder is not trusted", argv)
+				}
+				if got := strings.Contains(argv[at+1], `/.wipnote)"`); got != tt.want {
+					t.Fatalf("store granted = %v, want %v (settings %s)", got, tt.want, argv[at+1])
+				}
+				if !tt.want && strings.Contains(argv[at+1], "permissions") {
+					t.Fatalf("a read-only worker got rules: %s", argv[at+1])
+				}
+			})
+		}
 	}
 }

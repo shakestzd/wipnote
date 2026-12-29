@@ -15,6 +15,7 @@ const agyHelp = "Usage of agy:\n  --mode                          Set the agent 
 
 // bug-9ebfb576: nobody watches a delegated worker, so agy starts in auto mode
 // unless the caller, the user's settings or an older agy says otherwise.
+// wipnote:size-ok: one table of choices and one assertion.
 func TestAgyAutoMode(t *testing.T) {
 	auto := []string{"--mode", "auto"}
 	for _, tt := range []struct {
@@ -33,6 +34,10 @@ func TestAgyAutoMode(t *testing.T) {
 		{name: "one dash", flags: []string{"-mode", "plan"}, want: []string{"-mode", "plan"}},
 		{name: "--sandbox", flags: []string{"--sandbox"}, want: []string{"--sandbox"}},
 		{name: "--dangerously-skip-permissions", flags: []string{"--dangerously-skip-permissions"}, want: []string{"--dangerously-skip-permissions"}},
+		{name: "a value that looks like a mode flag", flags: []string{"--add-dir", "--sandbox"}, want: []string{"--mode", "auto", "--add-dir", "--sandbox"}},
+		{name: "a mode after a flag wipnote does not know", flags: []string{"--brand-new", "x", "--mode", "plan"}, want: []string{"--brand-new", "x", "--mode", "plan"}},
+		{name: "a sandbox value agy refuses", flags: []string{"--sandbox=maybe"}, want: []string{"--sandbox=maybe"}},
+		{name: "a mode after --", flags: []string{"--", "--mode", "plan"}, want: []string{"--mode", "auto", "--", "--mode", "plan"}},
 		{name: "a saved mode", settings: `{"agentMode": "plan"}`, want: nil},
 		{name: "a saved default mode", settings: `{"agentMode": ""}`, want: nil},
 		{name: "settings with no mode", settings: `{"colorScheme": "dark"}`, want: auto},

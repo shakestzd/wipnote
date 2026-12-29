@@ -107,7 +107,9 @@ func dropWorktree(o SpawnOptions) {
 // folder other than the wipnote root (a linked worktree): it runs where its
 // caller runs, while hooks and the ledger stay on the root. A Codex worker
 // does so only from a linked worktree: its sandbox writes the folder it runs
-// in, so a folder of the main checkout would narrow what it may edit.
+// in, so a folder of the main checkout would narrow what it may edit. The agy
+// launcher opens the main checkout by itself, so an agy worker moves only for
+// another checkout: left there, it met the trust dialog of a folder nobody chose.
 func linkedDirs(o *SpawnOptions) {
 	if o.WorkDir != "" || o.Root == "" || o.Container || o.ResumedFrom != "" {
 		return
@@ -116,6 +118,11 @@ func linkedDirs(o *SpawnOptions) {
 	case HarnessClaude:
 	case HarnessCodex:
 		if _, err := worktree.LinkedCheckout(paths.CodeRoot(o.Root), o.Cwd); err != nil {
+			return
+		}
+	case HarnessAntigravity:
+		top, err := paths.GitTopLevel(o.Cwd)
+		if err != nil || realPath(top) == realPath(paths.CodeRoot(o.Root)) {
 			return
 		}
 	default:

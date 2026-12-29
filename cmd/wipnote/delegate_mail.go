@@ -86,7 +86,7 @@ state. Prints {run, name, turn, outcome, task, detail, asks}: outcome is ready,
 done, asks, idle_no_result, idle_shell, blocked, timeout, gone or stopped.
 --timeout is required. Exit status: 124 for a timeout (which changes no
 claim), 3 for gone (the worker is lost), 4 for blocked (the worker waits at a
-dialog in its pane), 0 for every other outcome, 1 for an error.`,
+dialog or a permission prompt in its pane), 0 for every other outcome, 1 for an error.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("timeout") {

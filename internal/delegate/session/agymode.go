@@ -10,10 +10,6 @@ import (
 	"strings"
 )
 
-// agyModeFlags are the agy flags that already decide how it asks for
-// approval. Any of them keeps wipnote's --mode auto out.
-var agyModeFlags = []string{"mode", "sandbox", "dangerously-skip-permissions"}
-
 // AgyAutoMode puts --mode auto in front of an Antigravity worker's flags:
 // nobody watches a delegated worker, so an approval prompt would stop it until
 // a person finds its pane (bug-9ebfb576, owner decision 2026-12-28). boot calls
@@ -34,39 +30,36 @@ func AgyAutoMode(info Info, settingsPath string, help func() (string, error)) In
 	return info
 }
 
-// agyModeChosen reads flags up to a "--". agy takes one dash or two.
+// agyModeChosen reports a flag that already decides how agy asks for approval.
+// Any of them keeps wipnote's --mode auto out.
 func agyModeChosen(flags []string) bool {
-	for _, f := range flags {
-		if f == "--" {
-			return false
-		}
-		name, _, _ := strings.Cut(f, "=")
-		if strings.HasPrefix(name, "-") && slices.Contains(agyModeFlags, strings.TrimLeft(name, "-")) {
-			return true
-		}
-	}
-	return false
+	c, _ := agyChoicesOf(flags)
+	return c.mode != nil || c.sandbox != nil || c.skipPermissions
 }
 
 // agyModeSaved reports whether the user's agy settings hold an agentMode. A
 // file wipnote cannot read may hold one, so it counts as a choice.
 func agyModeSaved(path string) bool {
+	settings, ok := agySaved(path)
+	_, saved := settings["agentMode"]
+	return saved || !ok
+}
+
+// agySaved is the user's agy settings, empty when there are none. ok is false
+// for a file that wipnote cannot read.
+func agySaved(path string) (settings map[string]json.RawMessage, ok bool) {
 	if path == "" {
-		return false
+		return nil, true
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return !errors.Is(err, fs.ErrNotExist)
+		return nil, errors.Is(err, fs.ErrNotExist)
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return false
+		return nil, true
 	}
-	var settings map[string]json.RawMessage
-	if json.Unmarshal(raw, &settings) != nil {
-		return true
-	}
-	_, saved := settings["agentMode"]
-	return saved
+	err = json.Unmarshal(raw, &settings)
+	return settings, err == nil
 }
 
 // agyListsAutoMode looks for the word auto on the --mode line of agy --help.

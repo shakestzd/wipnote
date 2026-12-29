@@ -177,6 +177,9 @@ func buildJob(o Options, r Recipe, rf *runstore.RunFolder) Job {
 	own, _ := r.OwnLastFile()
 	job := Job{Kind: r.Kind, Argv: argv, Cwd: o.Cwd, OwnLast: own, CcxRuns: ccxRunsDir(o.Settings.CcxRunsDir),
 		CcxWaitMS: o.Settings.ccxWait().Milliseconds(), ClosePane: o.Settings.ClosePane, CloseDelay: o.Settings.CloseDelay}
+	if r.Kind == KindAntigravity {
+		job.StoreOwner = o.Root
+	}
 	if o.Container {
 		job.Container = &ContainerJob{Root: o.Root, Env: container.WorkerEnv(rf.ID(), o.CallerSession)}
 	}

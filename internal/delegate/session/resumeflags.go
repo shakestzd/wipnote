@@ -271,6 +271,9 @@ func ownFlags(args []string) []string {
 
 // flagUnits splits args, up to a "--", into flags with their values.
 func flagUnits(harness string, args []string) []flagUnit {
+	if harness == HarnessAntigravity {
+		return agyUnits(args) // its flags are known, so a value is never read as a flag
+	}
 	var out []flagUnit
 	for _, w := range ownFlags(args) {
 		if len(out) > 0 && !strings.HasPrefix(w, "-") {

@@ -18,7 +18,7 @@ const (
 	StateDone         State = "done"           // the turn ended and the task's result file exists
 	StateIdleNoResult State = "idle_no_result" // the turn ended with no result file
 	StateIdleShell    State = "idle_shell"     // the turn ended, a background shell still runs
-	StateBlocked      State = "blocked"        // a folder-trust dialog holds the pane
+	StateBlocked      State = "blocked"        // a folder-trust dialog or agy's permission prompt holds the pane
 	StateGone         State = "gone"           // the pane or its agent is gone
 )
 
@@ -49,7 +49,7 @@ type Observation struct {
 	Exited       bool // the harness quit; the pane holds only its shell
 	Ending       bool // the worker left while another live process ends its run (HoldEnd)
 	GoneWhy      string
-	Dialog       string // a folder-trust dialog named by its labels, or ""
+	Dialog       string // a folder-trust dialog named by its labels, agy's permission prompt, or ""
 	Bound        bool   // a session_start event from the worker's hook
 	Turn         Turn
 	Question     bool // a question, permission request or outbox q-file is pending
