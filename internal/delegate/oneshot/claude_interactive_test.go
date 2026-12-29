@@ -45,6 +45,7 @@ func newWorkerRun(t *testing.T, stub stubClaude, argv ...string) *workerRun {
 		StatusLine:   func(run string) string { return "/bin/wipnote delegate status-line " + run },
 		ClaudeConfig: w.config, ClaudeDir: w.cdir,
 		StartTimeout: 400 * time.Millisecond, ExitWait: 300 * time.Millisecond,
+		IdleGrace:    20 * time.Millisecond,
 		NewSessionID: func() string { return fixedSID }, Signal: f.signal,
 	}
 	w.o = o

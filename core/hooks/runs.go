@@ -16,9 +16,6 @@ import (
 // run shard: no SQLite, no network, no transcript scan.
 
 var (
-	// bashBackgroundIDPattern is the Bash result text for a backgrounded
-	// command: "Command running in background with ID: <id>. Output is …".
-	bashBackgroundIDPattern = regexp.MustCompile(`running in background with ID: ([A-Za-z0-9_-]+)`)
 	// monitorStartedPattern is the Monitor result text: "Monitor started (task <id>, …".
 	monitorStartedPattern = regexp.MustCompile(`Monitor started \(task ([A-Za-z0-9_-]+)`)
 )
@@ -73,8 +70,10 @@ func classifyClaudeLaunch(event *CloudEvent) (runLaunch, bool) {
 	text := summarizeToolOutput(res)
 	switch event.ToolName {
 	case "Bash":
-		id := firstNonEmpty(stringField(res, "backgroundTaskId"), submatch(bashBackgroundIDPattern, text))
-		if id == "" && !boolField(in, "run_in_background") {
+		// Structured fields only: a command can print any text, also Claude's
+		// words for a background start.
+		id := stringField(res, "backgroundTaskId")
+		if !isSuccess(res) || (id == "" && !boolField(in, "run_in_background")) {
 			return runLaunch{}, false
 		}
 		return runLaunch{kind: runledger.KindShell, taskID: id}, true

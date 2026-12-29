@@ -13,7 +13,7 @@ import (
 )
 
 // TaskNotification is the end of one background task as Claude Code reports
-// it in the session transcript (feat-36658c22). Claude Code fires no hook when
+// it in the session transcript. Claude Code fires no hook when
 // a background shell, subagent or monitor ends; instead it enqueues a
 // <task-notification> for the model, which the transcript records as
 //
@@ -26,6 +26,7 @@ import (
 // reads it; only the enqueue line is parsed, so each end is seen once.
 type TaskNotification struct {
 	TaskID      string
+	TaskIDs     []string // every task that ended; more than one after a restart that lost several
 	ToolUseID   string
 	OutputFile  string
 	Status      string // the harness's own word: completed, failed, killed, ...
@@ -88,11 +89,15 @@ func parseNotificationLine(line []byte) (TaskNotification, bool) {
 		return TaskNotification{}, false
 	}
 	content := r.Get("content").String()
+	// Claude writes the notification's own fields first. The summary and all
+	// after it are free text, which can hold the same tags.
+	own, _, _ := strings.Cut(content, "<summary>")
 	n := TaskNotification{
-		TaskID:     xmlField(content, "task-id"),
-		ToolUseID:  xmlField(content, "tool-use-id"),
-		OutputFile: xmlField(content, "output-file"),
-		Status:     xmlField(content, "status"),
+		TaskID:     xmlField(own, "task-id"),
+		TaskIDs:    taskIDs(own),
+		ToolUseID:  xmlField(own, "tool-use-id"),
+		OutputFile: xmlField(own, "output-file"),
+		Status:     xmlField(own, "status"),
 		Summary:    xmlField(content, "summary"),
 	}
 	if n.TaskID == "" || n.Status == "" {
@@ -142,6 +147,22 @@ func xmlField(s, name string) string {
 	return strings.TrimSpace(rest[:j])
 }
 
+// taskIDs returns distinct task IDs in first-seen order. A notification of several
+// tasks also holds a marker of Claude's, "__orphan_summary__:shell", which
+// is no task.
+func taskIDs(own string) []string {
+	var out []string
+	seen := make(map[string]bool)
+	for _, part := range strings.Split(own, "<task-id>")[1:] {
+		id, _, ok := strings.Cut(part, "</task-id>")
+		if id = strings.TrimSpace(id); ok && id != "" && !strings.HasPrefix(id, "__") && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // ReadTranscriptChunk reads at most max bytes of the transcript from offset
 // and returns only the complete lines in that window, plus the offset to
 // resume from. It is the bounded tail reader the Stop and UserPromptSubmit
@@ -149,7 +170,7 @@ func xmlField(s, name string) string {
 //
 //   - An offset past the end (the transcript was rewritten) restarts at 0.
 //   - An offset in the middle of a line skips to the next line start.
-//   - A window with no line end at all is skipped whole, so a line longer
+//   - A full window with no line end is skipped whole, so a line longer
 //     than max can never stall the reader.
 func ReadTranscriptChunk(path string, offset, max int64) ([]byte, int64, error) {
 	f, err := os.Open(path)
@@ -182,7 +203,7 @@ func ReadTranscriptChunk(path string, offset, max int64) ([]byte, int64, error) 
 	}
 	end := bytes.LastIndexByte(buf, '\n') + 1
 	if end <= start {
-		if size == max {
+		if end == 0 && size == max {
 			return nil, offset + size, nil
 		}
 		return nil, offset + int64(start), nil

@@ -59,6 +59,14 @@ func notificationLine(taskID, toolUseID, outputFile, status, summary string) str
 		jsonString(content) + "}\n"
 }
 
+// lostShellsLine is the recorded shape of the one notification that names
+// several tasks: shells a restart lost. The last id is Claude's own marker,
+// not a task.
+var lostShellsLine = `{"type":"queue-operation","operation":"enqueue","timestamp":"2026-10-27T16:35:00.000Z","content":` +
+	jsonString("<task-notification>\n<task-id>b2</task-id>\n<task-id>b3</task-id>\n<task-id>__orphan_summary__:shell</task-id>\n"+
+		"<status>stopped</status>\n<summary>2 background shell command tasks didn't finish before the previous session ended. "+
+		"Task ids: b2, b3.</summary>\n<note>No completion record was found for them in the previous session.</note>\n</task-notification>") + "}\n"
+
 func jsonString(s string) string {
 	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
 	return `"` + r.Replace(s) + `"`
@@ -161,6 +169,42 @@ func TestRuns_ForegroundBashIsNotARun(t *testing.T) {
 		map[string]any{"file_path": "x"}, map[string]any{"output": "x"}))
 	if recs := runRecords(t, wipnoteDir, false); len(recs) != 0 {
 		t.Fatalf("foreground calls recorded as runs: %+v", recs)
+	}
+}
+
+// A notification that names several tasks ends each of their runs, and makes
+// no run of its own.
+func TestRuns_NotificationOfSeveralTasksEndsEach(t *testing.T) {
+	projectDir, wipnoteDir := runsProject(t)
+	PostToolUseRecord(backgroundBash(projectDir, "toolu_2", "b2", "gate"))
+	PostToolUseRecord(backgroundBash(projectDir, "toolu_3", "b3", "build"))
+	transcript := filepath.Join(t.TempDir(), "session.jsonl")
+	appendFile(t, transcript, lostShellsLine)
+	if n := SyncTranscriptRuns(projectDir, runsSession, transcript); n != 2 {
+		t.Errorf("%d ends appended, want 2", n)
+	}
+	recs := runRecords(t, wipnoteDir, true)
+	if len(recs) != 2 {
+		t.Fatalf("%d runs, want 2: %+v", len(recs), recs)
+	}
+	for _, r := range recs {
+		if r.Status == runledger.StatusRunning || (r.TaskID != "b2" && r.TaskID != "b3") {
+			t.Errorf("run of task %s is %s, want it ended", r.TaskID, r.Status)
+		}
+	}
+}
+
+// Only the response's own fields say a command went to the background. A
+// foreground command that prints Claude's words for it, and a background
+// call that failed, started nothing.
+func TestRuns_QuotedStartAndFailedCallAreNoRuns(t *testing.T) {
+	projectDir, wipnoteDir := runsProject(t)
+	PostToolUseRecord(claudePost(projectDir, "Bash", "toolu_Q",
+		map[string]any{"command": "cat log"}, map[string]any{"stdout": quotedStart, "output": quotedStart}))
+	PostToolUseRecord(claudePost(projectDir, "Bash", "toolu_X",
+		map[string]any{"command": "make", "run_in_background": true}, map[string]any{"is_error": true}))
+	if recs := runRecords(t, wipnoteDir, false); len(recs) != 0 {
+		t.Fatalf("recorded as runs: %+v", recs)
 	}
 }
 

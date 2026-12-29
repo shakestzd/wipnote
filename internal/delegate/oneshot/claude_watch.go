@@ -47,6 +47,31 @@ type eventView struct {
 	sessionEnd string // the last session_end reason
 	prompted   bool
 	ended      bool
+	prompts    int // turns begun
+}
+
+// idleGrace times how long the worker has stayed idle with no result
+// (DefaultIdleGrace says why one look is not enough).
+type idleGrace struct {
+	prompts int       // the turn the time counts for
+	since   time.Time // zero: not idle
+}
+
+// over takes one look and reports that the worker has stayed idle for the
+// whole grace. A new turn starts the time again, also one that began and
+// ended between two looks, and so does any other state. A look that timed
+// out says nothing about an ended turn and changes nothing.
+func (g *idleGrace) over(res session.WaitResult, ev eventView, now time.Time, grace time.Duration) bool {
+	switch {
+	case ev.ended && res.Outcome == session.OutcomeTimeout:
+		return false
+	case !ev.ended || res.Outcome != session.OutcomeIdleNoResult:
+		*g = idleGrace{}
+		return false
+	case g.since.IsZero() || g.prompts != ev.prompts:
+		*g = idleGrace{prompts: ev.prompts, since: now}
+	}
+	return now.Sub(g.since) >= grace
 }
 
 // Only the worker's own session counts: the pinned --session-id, and the
@@ -78,6 +103,7 @@ func (v *eventView) take(ev runstore.Event) {
 		v.bound = true
 	case runstore.KindPrompt:
 		v.prompted, v.running, v.ended, v.failure = true, true, false, ""
+		v.prompts++
 	case runstore.KindStop:
 		v.running, v.ended = false, v.prompted
 	case runstore.KindError:
@@ -91,7 +117,7 @@ func (v *eventView) take(ev runstore.Event) {
 // verdict: its result file, a failure its hooks recorded, its loss, or a
 // cap or startup bound wipnote enforces.
 func (wk *worker) watch(ctx context.Context) verdict {
-	start := time.Now()
+	start := wk.w.clock()
 	turns := &turnCounter{path: wk.info.Transcript}
 	noted := map[string]bool{}
 	for {
@@ -107,25 +133,30 @@ func (wk *worker) watch(ctx context.Context) verdict {
 			base.reason, base.detail = ReasonWaitFailed, err.Error()
 			return base
 		}
-		if v, done := wk.judge(res, ev, base, time.Since(start), turns); done {
+		if v, done := wk.judge(res, ev, base, wk.w.clock().Sub(start), turns); done {
 			return v
 		}
 		wk.note(res, noted)
+		if res.Outcome != session.OutcomeTimeout {
+			wk.w.sleep(ctx, wk.o.poll()) // the wait settled at once: do not look again at once
+		}
 	}
 }
 
 // judge applies the rules in order: the result file wins, then what the
 // hooks and the wait say, then the bounds wipnote enforces.
 func (wk *worker) judge(res session.WaitResult, ev eventView, v verdict, took time.Duration, turns *turnCounter) (verdict, bool) {
+	idle := wk.idle.over(res, ev, wk.w.clock(), wk.w.idleGrace())
 	switch {
 	case res.Outcome == session.OutcomeDone || wk.answered():
 		return wk.done(v)
 	case ev.failure != "":
 		v.reason, v.detail = ReasonStopFailure, "the turn ended on an API error: "+ev.failure
-	case ev.ended && res.Outcome == session.OutcomeIdleNoResult:
-		// The worker's own turn ended, and the one readiness predicate
-		// says nothing else is owed: no question pending, no background
-		// shell, no dialog. Those keep the run waiting.
+	case idle:
+		// The worker's own turn ended, and for the whole grace the one
+		// readiness predicate said nothing else is owed: no question
+		// pending, no background shell, no dialog. Those keep the run
+		// waiting.
 		v.reason, v.detail = ReasonNoResult, "the turn ended without writing the result file"
 	case res.Outcome == session.OutcomeGone:
 		v.reason, v.detail = ReasonGone, goneDetail(res, ev)

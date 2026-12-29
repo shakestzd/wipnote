@@ -45,7 +45,9 @@ func UserPrompt(event *CloudEvent) (*HookResult, error) {
 func userPromptResult(event *CloudEvent, projectDir, sessionID string) (*HookResult, error) {
 	ClaimLaunchWorkItem(projectDir, sessionID)
 	recordDelegatePrompt(event, projectDir, sessionID)
-	// Background tasks that ended while the agent waited (feat-36658c22).
+	// Background tasks that ended while the agent waited (feat-36658c22). After
+	// the prompt event: a worker's shell end written first would show an ended
+	// turn with no shell, an idle worker, until the prompt.
 	syncTranscriptRunsFor(event, projectDir, sessionID, runPromptPass)
 	// The open claim in the canonical claim ledger is the active work item. A
 	// claim held by another session in the family counts too (bug-179ff925).

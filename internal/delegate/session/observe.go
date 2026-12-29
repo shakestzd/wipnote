@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
@@ -20,20 +21,25 @@ type eventFacts struct {
 	shell    bool
 }
 
-// factsOf reads the merged events. A session_start (the bind) begins a new
-// session: /clear gives a new id, and the turn state starts over.
+// factsOf reads the merged events. A session_start (the bind) starts the turn
+// state over. One with a new id begins a new session (/clear) and starts the
+// shells over too. Claude also sends one with the same id after a compaction:
+// its shells run on.
 func factsOf(evs []runstore.Event) eventFacts {
 	var f eventFacts
 	seen := map[string]bool{}
-	open := map[string]bool{} // shell tool calls started, not ended
+	open := openShells{}
 	for _, ev := range evs {
 		switch ev.Kind {
 		case runstore.KindSessionStart:
-			if ev.SID != "" && !seen[ev.SID] {
-				seen[ev.SID] = true
-				f.sessions = append(f.sessions, ev.SID)
+			if !seen[ev.SID] {
+				open = openShells{}
+				if ev.SID != "" {
+					seen[ev.SID] = true
+					f.sessions = append(f.sessions, ev.SID)
+				}
 			}
-			f.turn, f.asks, open = TurnNone, nil, map[string]bool{}
+			f.turn, f.asks = TurnNone, nil
 		case runstore.KindPrompt:
 			f.turn, f.asks = TurnRunning, nil
 		case runstore.KindStop:
@@ -42,15 +48,53 @@ func factsOf(evs []runstore.Event) eventFacts {
 			f.asks = append(f.asks, ev)
 		case runstore.KindToolStart:
 			if isShellTool(ev.Tool) && ev.ToolUseID != "" {
-				open[ev.ToolUseID] = true
+				open[ev.ToolUseID] = shell{agent: ev.AgentID}
 			}
 		case runstore.KindToolEnd:
-			delete(open, ev.ToolUseID)
+			open.toolEnd(ev)
 			f.asks = clearAsks(f.asks, ev.ToolUseID)
+		case runstore.KindSubagentStop:
+			open.endAgent(ev.AgentID)
 		}
 	}
 	f.question, f.shell = len(f.asks) > 0, len(open) > 0
 	return f
+}
+
+// shell is a shell tool call that started and has not ended.
+type shell struct {
+	task  string // the background task id, once Claude gave one
+	agent string // the subagent that started it, or ""
+}
+
+// openShells are the running shells by tool call.
+type openShells map[string]shell
+
+// toolEnd closes what a tool_end ends: the shell of its call, the shell of
+// its task and, when the task is a subagent, that subagent's shells. Claude
+// also writes a tool_end, marked background, when a shell only went to the
+// background: that one ends nothing and names the shell's task.
+func (o openShells) toolEnd(ev runstore.Event) {
+	if ev.Background {
+		if s, ok := o[ev.ToolUseID]; ok {
+			s.task = ev.Task
+			o[ev.ToolUseID] = s
+		}
+		return
+	}
+	delete(o, ev.ToolUseID)
+	if ev.Task != "" {
+		maps.DeleteFunc(o, func(_ string, s shell) bool { return s.task == ev.Task })
+		o.endAgent(ev.Task)
+	}
+}
+
+// endAgent closes the shells a subagent started. Most end with it and send
+// no notification then. One that lives on must not hold the worker either.
+func (o openShells) endAgent(agent string) {
+	if agent != "" {
+		maps.DeleteFunc(o, func(_ string, s shell) bool { return s.agent == agent })
+	}
 }
 
 // clearAsks drops the asks a tool_end answers: the one of the same tool
