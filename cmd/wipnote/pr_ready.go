@@ -34,7 +34,7 @@ func prReadyCmd() *cobra.Command {
 			return runPRReady(ctx, out, gitwatch.ExecRunner{Timeout: prCallTimeout}, base)
 		}),
 	}
-	cmd.Flags().StringVar(&base, "base", "main", "branch the pull request merges into")
+	prBaseFlag(cmd.Flags(), &base)
 	return cmd
 }
 
@@ -45,6 +45,9 @@ func runPRReady(ctx context.Context, out io.Writer, r gitwatch.Runner, base stri
 	}
 	if branch = strings.TrimSpace(branch); branch == "" {
 		return errors.New("no branch is checked out: git switch <branch>")
+	}
+	if base, err = prBase(ctx, ".", base); err != nil {
+		return err
 	}
 	notes, err := branchNotes(branch)
 	if err != nil {

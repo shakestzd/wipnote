@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -9,15 +10,19 @@ import (
 	"syscall"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/shakestzd/wipnote/core/secretscan"
+	"github.com/shakestzd/wipnote/core/worktree"
 )
 
 func prCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "pr", Short: "Open a pull request and follow it until it is ready"}
 	cmd.AddCommand(
-		// one subcommand per line, in the order needs, open, ready, follow
+		// one subcommand per line, in the order guide, needs, check, open, ready, follow
+		prGuideCmd(),
 		prNeedsCmd(),
+		prCheckCmd(),
 		prOpenCmd(),
 		prReadyCmd(),
 	)
@@ -33,6 +38,21 @@ func prCmd() *cobra.Command {
 		}
 	}
 	return cmd
+}
+
+// prBaseFlag adds --base, which prBase then reads.
+func prBaseFlag(fl *pflag.FlagSet, base *string) {
+	fl.StringVar(base, "base", "", "branch the pull request merges into (default: origin's default branch)")
+}
+
+// prBase is the branch that the pull request of the checkout top merges into:
+// the one that --base gave, or origin's default branch.
+func prBase(ctx context.Context, top, given string) (string, error) {
+	base := cmp.Or(given, worktree.DefaultBranch(ctx, top))
+	if base == "" {
+		return "", errors.New("this clone does not know origin's default branch: git fetch origin && git remote set-head origin --auto, or pass --base <branch>")
+	}
+	return base, nil
 }
 
 // prRun runs a pr command that writes to GitHub until it ends or is

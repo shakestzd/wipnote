@@ -7,6 +7,7 @@ import (
 	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/provenance"
 	"github.com/shakestzd/wipnote/internal/delegate/detect"
+	"github.com/shakestzd/wipnote/internal/prgate"
 	"github.com/spf13/cobra"
 )
 
@@ -41,6 +42,7 @@ Usage in hooks.json:
 			// classifier, which core cannot import (plan-28b4a7f6 slice 9).
 			hooks.DelegateRedirect = detect.RedirectAt
 			hooks.DelegateStopReply = saveReviewResult
+			hooks.PRGate = prgate.Judge
 		},
 	}
 	cmd.PersistentFlags().StringVar(&hookHarnessOverride, "harness", "",
@@ -48,7 +50,6 @@ Usage in hooks.json:
 
 	// Shared fallback results used across commands.
 	continueResult := &hooks.HookResult{Continue: true}
-	allowResult := &hooks.HookResult{} // Empty object = allow (avoids Claude Code "hook error" label)
 	emptyResult := &hooks.HookResult{}
 
 	cmd.AddCommand(
@@ -64,7 +65,7 @@ Usage in hooks.json:
 		// No hook gets a database handle (feat-174dc958): every handler works
 		// from canonical files only.
 		hookSubcmd("user-prompt", "Handle UserPromptSubmit event", emptyResult, hooks.UserPrompt),
-		hookSubcmd("pretooluse", "Handle PreToolUse event", allowResult, hooks.PreToolUse),
+		hookSubcmdOutside("pretooluse", "Handle PreToolUse event", hooks.PreToolUseWithoutStore, hooks.PreToolUse),
 		// posttooluse: on Claude it only responds (quality warning, auto-complete
 		// notices, loud block) behind a Write|Edit|MultiEdit|NotebookEdit|Bash
 		// matcher; recording moved to the async posttooluse-record hook. Codex
@@ -141,6 +142,12 @@ func hookSubcmd(
 	fallback *hooks.HookResult,
 	handler func(*hooks.CloudEvent) (*hooks.HookResult, error),
 ) *cobra.Command {
+	return hookSubcmdOutside(use, short, func(*hooks.CloudEvent) (*hooks.HookResult, error) { return fallback, nil }, handler)
+}
+
+// hookSubcmdOutside is hookSubcmd with a handler of its own for a folder that
+// is not in a wipnote project.
+func hookSubcmdOutside(use, short string, outside, handler func(*hooks.CloudEvent) (*hooks.HookResult, error)) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
 		Short: short,
@@ -148,7 +155,7 @@ func hookSubcmd(
 			return runHookNamed(use, func(event *hooks.CloudEvent) (*hooks.HookResult, error) {
 				projectDir := hooks.ResolveProjectDir(event.CWD, event.SessionID)
 				if !hooks.IswipnoteProject(projectDir) {
-					return fallback, nil
+					return outside(event)
 				}
 				return handler(event)
 			})

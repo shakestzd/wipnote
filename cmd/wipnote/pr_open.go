@@ -50,6 +50,7 @@ func prOpenCmd() *cobra.Command {
 			"A fold that changes no file needs no new review. A changed file, or a rebase onto a base\n" +
 			"that changed, does. A pull request that is ready is never turned back into a draft.\n\n" +
 			"Rules: " + prready.RuleNames() + ".\n" +
+			"wipnote pr check prints each with its limit.\n" +
 			"The \"pr\" object of the wipnote config sets maxCommits and turns rules off:\n" +
 			`{"pr": {"maxCommits": 10, "off": ["file-twice"]}}` + "\n" +
 			"--override passes one rule once. Its reason is shown in the description.",
@@ -59,7 +60,7 @@ func prOpenCmd() *cobra.Command {
 	fl := cmd.Flags()
 	fl.StringVar(&f.title, "title", "", "title of the pull request")
 	fl.StringVar(&f.bodyFile, "body-file", "", "file with the description")
-	fl.StringVar(&f.base, "base", "main", "branch the pull request merges into")
+	prBaseFlag(fl, &f.base)
 	fl.StringVar(&f.reviewer, "reviewer", "", "codex, claude or agy (default: another harness than the author's)")
 	fl.StringArrayVar(&f.overrides, "override", nil, "pass a rule: <rule>=<reason>")
 	fl.BoolVar(&f.check, "check", false, "only run the checks")
@@ -131,12 +132,22 @@ func checkBranch(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, er
 	if err != nil {
 		return nil, err
 	}
-	in := prready.Input{Branch: p.branch, Title: p.title, Body: p.body, Reasons: overrides.Reasons(),
-		KnownID: func(text string) string { return gitlink.ItemIDIn(p.owner, text) }}
-	in.StoreIDs = p.owner != "" && gitlink.IDsAllowed(p.owner)
-	if in.Settings, err = prready.LoadSettings(p.owner); err != nil {
+	in, err := prready.NewInput(p.owner, p.branch)
+	if err != nil {
 		return nil, err
 	}
+	in.Title, in.Body, in.Reasons = p.title, p.body, overrides.Reasons()
+	overridden, err := printFindings(out, in, overrides)
+	if err != nil {
+		return nil, err
+	}
+	p.body += overrides.Describe(overridden)
+	return p, nil
+}
+
+// printFindings applies the rules to in and prints each finding. It returns
+// the overridden ones, and an error while another is open.
+func printFindings(out io.Writer, in prready.Input, overrides prready.Overrides) ([]prready.Finding, error) {
 	open, overridden := overrides.Split(prready.Check(in))
 	for _, f := range overridden {
 		fmt.Fprintf(out, "overridden (%s): [%s] %s\n", overrides[f.Rule], f.Rule, f.Reason)
@@ -145,19 +156,21 @@ func checkBranch(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, er
 		fmt.Fprintf(out, "[%s] %s\n    fix: %s\n", f.Rule, f.Reason, f.Fix)
 	}
 	if len(open) > 0 {
-		return nil, fmt.Errorf("%d findings: fix them, or pass a rule with --override '<rule>=<reason>'", len(open))
+		return nil, fmt.Errorf("%d findings: fix them, or pass a rule with wipnote pr open --override '<rule>=<reason>'", len(open))
 	}
-	fmt.Fprintf(out, "Checks passed: %d commits against %s.\n", len(p.branch.Commits), p.branch.Base)
-	p.body += overrides.Describe(overridden)
-	return p, nil
+	fmt.Fprintf(out, "Checks passed: %d commits against %s.\n", len(in.Branch.Commits), in.Branch.Base)
+	return overridden, nil
 }
 
 // newPROpen reads what the run works on: the description, the store and the
 // checked-out branch.
 func newPROpen(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, error) {
-	body, err := os.ReadFile(f.bodyFile)
-	if err != nil {
-		return nil, err
+	var body []byte
+	if f.bodyFile != "" { // only wipnote pr check can lack one
+		var err error
+		if body, err = os.ReadFile(f.bodyFile); err != nil {
+			return nil, err
+		}
 	}
 	top, err := gitwatch.Git(ctx, gitwatch.ExecRunner{}, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -171,7 +184,11 @@ func newPROpen(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, erro
 	} else if !f.check {
 		return nil, err
 	}
-	p.branch, err = prready.Read(ctx, p.r, f.base)
+	base, err := prBase(ctx, p.top, f.base)
+	if err != nil {
+		return nil, err
+	}
+	p.branch, err = prready.Read(ctx, p.r, base)
 	return p, err
 }
 
