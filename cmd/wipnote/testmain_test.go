@@ -61,6 +61,10 @@ func pinGoCaches() {
 	}
 }
 
+// homeBeforeRedirect is the HOME the suite started with. TestMain records it
+// before it points HOME at a temporary folder.
+var homeBeforeRedirect string
+
 func TestMain(m *testing.M) {
 	// The herdr label tests link this binary in as a fake "herdr".
 	if filepath.Base(os.Args[0]) == "herdr" {
@@ -94,6 +98,7 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	pinGoCaches()
+	homeBeforeRedirect = os.Getenv("HOME")
 	os.Setenv("HOME", testHome) //nolint:errcheck
 	_ = os.WriteFile(filepath.Join(testHome, ".gitconfig"),
 		[]byte("[user]\n\tname = wipnote test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n"), 0o644)
