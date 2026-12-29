@@ -144,7 +144,10 @@ func (c *Collection) writeNodeUnlocked(node *models.Node) (string, error) {
 // single work item. The HTML file is read and written while holding the
 // per-item sidecar lock.
 func (c *Collection) mutateNode(id string, mutate func(*models.Node) error, afterWrite ...func(*models.Node)) (*models.Node, error) {
-	release := LockFeatureForWrite(c.nodePath(id))
+	release, err := LockFeatureForWrite(c.nodePath(id))
+	if err != nil {
+		return nil, err
+	}
 	defer release()
 
 	node, err := c.Get(id)
@@ -317,7 +320,10 @@ func (c *Collection) Release(id string) error {
 // AtomicClaim claims a work item only if it is not already claimed
 // by another agent. Returns an error if already claimed.
 func (c *Collection) AtomicClaim(id, sessionID string) error {
-	release := LockFeatureForWrite(c.nodePath(id))
+	release, err := LockFeatureForWrite(c.nodePath(id))
+	if err != nil {
+		return err
+	}
 	defer release()
 
 	node, err := c.Get(id)

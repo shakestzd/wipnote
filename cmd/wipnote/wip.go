@@ -2,12 +2,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/models"
@@ -255,17 +255,26 @@ func runWipReset(force bool, scope wipResetScope) error {
 	}
 	defer p.Close()
 
+	return resetTargets(p, targets, live, scope)
+}
+
+// resetTargets resets every target it can and returns the errors of the others.
+func resetTargets(p *workitem.Project, targets []wipResetTarget, live map[string]bool, scope wipResetScope) error {
 	reset := 0
+	var failed []error
 	for _, t := range targets {
-		if err := resetNodeToTodo(p, t.Node); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: reset %s: %v\n", t.Node.ID, err)
-			continue
+		switch err := resetNodeToTodo(collectionForType(p, t.Node.Type), t.Node.ID, live, scope); {
+		case errors.Is(err, errWipResetSkip):
+			fmt.Printf("Kept: %s  %v\n", t.Node.ID, err)
+		case err != nil:
+			failed = append(failed, fmt.Errorf("reset %s: %w", t.Node.ID, err))
+		default:
+			reset++
+			fmt.Printf("Reset: %s  %s\n", t.Node.ID, slug.Truncate(t.Node.Title, 50))
 		}
-		reset++
-		fmt.Printf("Reset: %s  %s\n", t.Node.ID, slug.Truncate(t.Node.Title, 50))
 	}
 	fmt.Printf("\n%d item(s) reset to todo\n", reset)
-	return nil
+	return errors.Join(failed...)
 }
 
 // wipResetForceError is the refusal returned when --force is missing.
@@ -276,25 +285,33 @@ func wipResetForceError(count int, scope wipResetScope) error {
 	return fmt.Errorf("%d items are in-progress. This will reset all to todo.\nRun 'wipnote wip reset --force' to confirm, 'wipnote wip reset --dry-run' to list, or 'wipnote wip show' to review first.\nScope with --dead, --session <id>, or --orphaned to keep live sessions' items.", count)
 }
 
-// resetNodeToTodo writes the node back with status=todo and cleared agent.
-func resetNodeToTodo(p *workitem.Project, n *models.Node) error {
-	n.Status = models.StatusTodo
-	n.AgentAssigned = ""
-	n.UpdatedAt = time.Now().UTC()
-	dir := collectionDir(p, n.Type)
-	_, err := workitem.WriteNodeHTML(dir, n)
+// errWipResetSkip stops the write for an item that left the scope after the scan.
+var errWipResetSkip = errors.New("no longer matches the reset scope")
+
+// resetNodeToTodo sets the item to todo and clears its agent. It decides on the
+// item as stored, under its lock, because another process can write the item
+// after the scan.
+func resetNodeToTodo(c *workitem.Collection, id string, live map[string]bool, scope wipResetScope) error {
+	_, err := c.Update(id, func(n *models.Node) error {
+		if n.Status != models.StatusInProgress || !wipResetSessionSelected(wipLatestImplementedInSession(n), live, scope) {
+			return errWipResetSkip
+		}
+		n.Status = models.StatusTodo
+		n.AgentAssigned = ""
+		return nil
+	})
 	return err
 }
 
-// collectionDir maps a node type to its collection directory.
-func collectionDir(p *workitem.Project, nodeType string) string {
+// collectionForType maps a node type to its collection.
+func collectionForType(p *workitem.Project, nodeType string) *workitem.Collection {
 	switch nodeType {
 	case "bug":
-		return p.BugsDir()
+		return p.Bugs.Collection
 	case "spike":
-		return p.SpikesDir()
+		return p.Spikes.Collection
 	default: // "feature" and anything else
-		return p.FeaturesDir()
+		return p.Features.Collection
 	}
 }
 

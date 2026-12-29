@@ -24,7 +24,11 @@ import (
 // attrs is a map of data-* attribute names (without the "data-" prefix) → values.
 // body is the inner HTML content for the section.
 func writeComplianceSection(featurePath string, attrs map[string]string, body string) error {
-	defer workitem.LockFeatureForWrite(featurePath)()
+	release, err := workitem.LockFeatureForWrite(featurePath)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	content, err := os.ReadFile(featurePath)
 	if err != nil {

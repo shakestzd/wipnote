@@ -38,10 +38,8 @@ var nodeWriteMu sync.Map
 // --insert`, and `WriteNodeHTML` (status transitions) target the same
 // feature concurrently — including from separate `wipnote` CLI processes.
 //
-// On flock acquisition errors, falls back to in-process-only locking and
-// logs nothing; this preserves single-process behavior for tests on file
-// systems that don't support flock.
-func LockFeatureForWrite(featurePath string) (release func()) {
+// Return an error before reading the item if either lock step fails.
+func LockFeatureForWrite(featurePath string) (func(), error) {
 	muVal, _ := nodeWriteMu.LoadOrStore(featurePath, &sync.Mutex{})
 	mu := muVal.(*sync.Mutex)
 	mu.Lock()
@@ -49,18 +47,19 @@ func LockFeatureForWrite(featurePath string) (release func()) {
 	lockPath := featurePath + ".lock"
 	f, ferr := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o644)
 	if ferr != nil {
-		// In-process lock only — degrade gracefully on filesystem errors.
-		return mu.Unlock
+		mu.Unlock()
+		return nil, fmt.Errorf("open item lock: %w", ferr)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
 		_ = f.Close()
-		return mu.Unlock
+		mu.Unlock()
+		return nil, fmt.Errorf("lock %s: %w", lockPath, err)
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 		mu.Unlock()
-	}
+	}, nil
 }
 
 // --- ID generation -----------------------------------------------------------
@@ -135,7 +134,11 @@ func WriteNodeHTML(dir string, node *models.Node) (string, error) {
 	}
 
 	path := filepath.Join(dir, node.ID+".html")
-	defer LockFeatureForWrite(path)()
+	release, err := LockFeatureForWrite(path)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	return writeNodeHTMLUnlocked(dir, node)
 }
 
