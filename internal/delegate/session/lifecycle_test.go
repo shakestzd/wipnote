@@ -246,3 +246,28 @@ func TestSpawn_PinFailureClosesNewPaneAndTab(t *testing.T) {
 		t.Fatalf("split failure: %v", after)
 	}
 }
+
+func TestCloseIdlePane(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change       func(p *fpane)
+		closes, gone bool
+	}{
+		"bare shell":     {func(*fpane) {}, true, true},
+		"person at work": {func(p *fpane) { p.fg = []herdr.Proc{{PID: 4242, Name: "vim"}} }, false, false},
+		"unknown":        {func(p *fpane) { p.known = false }, false, false},
+		"gone":           {func(p *fpane) { p.gone = true }, false, true},
+		"reused":         {func(p *fpane) { p.terminal = "someone-else" }, false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFakeHerdr()
+			pane := f.newPane("w1:t2")
+			info := Info{Pane: string(pane), TerminalID: f.panes[pane].terminal}
+			tc.change(f.panes[pane])
+			gone := CloseIdlePane(context.Background(), f, info, 5*time.Millisecond, time.Millisecond)
+			if gone != tc.gone || hasCall(f.Calls(), "close "+string(pane)) != tc.closes {
+				t.Fatalf("gone %v calls %v", gone, f.Calls())
+			}
+		})
+	}
+}
