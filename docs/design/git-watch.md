@@ -19,6 +19,8 @@ Three front ends share it:
 In Claude Code, the `mods/wipnote-ci` pane (`/ci-pane`) polls `wipnote ci status --json`.
 It makes no `gh` calls of its own.
 
+`wipnote pr needs [pr|branch] [--json]` lists what the PR needs. See "What a PR needs".
+
 ## Sections and their reads
 
 The argument picks the PR. All digits is a PR number. Other text is a head branch.
@@ -52,7 +54,43 @@ set when the base is red or a run at the PR's base commit failed.
 
 A missing or signed-out `gh`, or a failed PR or checks read, makes the snapshot
 `available: false` with a reason. `ci status` still exits 0. A failed later
-section stays empty and adds a note.
+section stays empty and adds a note. When GitHub sends only part of the review, the part
+is shown and a note gives the reason.
+
+## What a PR needs
+
+`pr needs` finds the PR as `ci status` does and then makes its own reads. `ci status`
+and `ci watch` poll, so they do not ask for comments or commits.
+
+| Part | Command |
+|---|---|
+| Merge state, head commit, and each check with its commit | `gh api graphql`, page by page |
+| Review threads and their comments | `gh api graphql`, page by page |
+| Log of a failed or cancelled check | `gh run view --job <id> --log-failed`: the last 100 lines, at most 8 KB, with secrets hidden by `core/secretscan` |
+| Head commit, after all other reads | `gh pr view <n> --json headRefOid` |
+| Permission of a comment's author | `gh api repos/<owner>/<repo>/collaborators/<login>/permission --method GET`, once per person in each read |
+
+| Finding | Id | Version |
+|---|---|---|
+| Failed or cancelled check | `failed-check:<workflow>/<check>`, each part URL-escaped | head commit |
+| Review thread, not resolved and not outdated | `review-thread:<thread id>` | last comment |
+| Conflict with the base | `conflict` | head commit |
+
+- A thread is trusted when its first comment is by the repository owner, a person with
+  write access, or the bot account `chatgpt-codex-connector`. An unread permission is not trusted.
+- The text and the version of a trusted thread come from trusted comments only. Another
+  person's reply is counted, not shown, and does not make the thread new.
+- Any other thread waits for the person and shows all its comments.
+- Checks and merge state are trusted, but a log is still data by other people.
+- One report describes one head commit. A check that GitHub reports for another commit is
+  left out. After the threads and logs, `pr needs` reads the head again. After a push it
+  starts over once. After a second push the result is incomplete: it is
+  empty when the push came after the checks, and else it lists the new head only.
+- `BEHIND` is a note and never a finding: GitHub says only that the head is out of date.
+- An unknown or missing merge state counts as still computing, and never as a conflict.
+- `complete` is false when GitHub sent a page in part or not at all, when somebody pushed
+  during both reads, or while GitHub still computes the merge state. A note says why.
+  Then a version can be empty, and an empty list does not mean "ready".
 
 ## Watch cadence and settle rules
 

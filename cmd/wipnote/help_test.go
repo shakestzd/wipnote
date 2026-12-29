@@ -143,8 +143,8 @@ func TestRenderCompactHelp_RealTree_Under71Lines(t *testing.T) {
 	root := buildRoot()
 	out := renderCompactHelp(root)
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(lines) > 77 {
-		t.Errorf("real CLI output exceeds 77 lines: got %d lines\noutput:\n%s", len(lines), out)
+	if len(lines) > 78 {
+		t.Errorf("real CLI output exceeds 78 lines: got %d lines\noutput:\n%s", len(lines), out)
 	}
 }
 
