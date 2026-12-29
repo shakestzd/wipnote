@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A delegate worker no longer looks busy for good after its own tool call resumed its live session with `claude -p --resume`. Before, the resumed copy could take the end of the worker's background shell.
 - A delegated run that finished well keeps exit 0 and its answer when `delegate list`, `wait` or `spawn` runs while its worker closes. Before, it could show as failed. A stop no longer waits its full time for a pane that is already gone.
+- `wipnote link remove` can remove a link to an item that was deleted, when you give the target's full id. Before, it answered that the item was not found and the dead link stayed.
 
 ## [0.104.1] - 2026-12-29
 
