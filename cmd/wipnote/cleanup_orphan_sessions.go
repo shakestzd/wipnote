@@ -8,6 +8,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/slug"
 	"github.com/shakestzd/wipnote/observe/otel/indexer"
+	"github.com/shakestzd/wipnote/observe/otel/retention"
 	"github.com/spf13/cobra"
 )
 
@@ -17,14 +18,14 @@ func cleanupOrphanSessionsCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "orphan-sessions",
-		Short: "List or delete session NDJSON directories with no DB row",
+		Short: "List or delete session telemetry with no DB row",
 		Long: `Scans .wipnote/sessions/ for directories that contain an events.ndjson
 but have no corresponding row in the sessions table (orphan directories).
 
 Without --delete: prints candidate orphan directories with their age and
 last-write time. No files are modified.
 
-With --delete: removes orphan directories that are both:
+With --delete: removes telemetry from orphan directories that are both:
   1. Older than the retention period (` + fmt.Sprintf("%d", indexer.OrphanRetentionDays) + ` days).
   2. Not written to within the last 24 hours.
 
@@ -66,6 +67,22 @@ func runCleanupOrphanSessions(delete, yes bool) error {
 		return nil
 	}
 
+	printOrphanCandidates(orphans)
+
+	if !delete {
+		fmt.Printf("\nFound %d orphan sessions. Use --delete --yes to remove eligible ones.\n", len(orphans))
+		return nil
+	}
+
+	// Deletion mode.
+	if !yes {
+		return fmt.Errorf("--delete requires --yes (or --force) to confirm; re-run with --delete --yes")
+	}
+
+	return deleteOrphanTelemetry(orphans)
+}
+
+func printOrphanCandidates(orphans []indexer.OrphanInfo) {
 	// Always print the list header and candidates.
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "SESSION ID\tAGE\tLAST WRITE\tELIGIBLE\tPATH")
@@ -86,16 +103,9 @@ func runCleanupOrphanSessions(delete, yes bool) error {
 	}
 	w.Flush()
 
-	if !delete {
-		fmt.Printf("\n%d orphan session director(ies) found. Use --delete --yes to remove eligible ones.\n", len(orphans))
-		return nil
-	}
+}
 
-	// Deletion mode.
-	if !yes {
-		return fmt.Errorf("--delete requires --yes (or --force) to confirm; re-run with --delete --yes")
-	}
-
+func deleteOrphanTelemetry(orphans []indexer.OrphanInfo) error {
 	var eligible []indexer.OrphanInfo
 	for _, o := range orphans {
 		if indexer.IsEligibleForDeletion(o) {
@@ -109,17 +119,17 @@ func runCleanupOrphanSessions(delete, yes bool) error {
 		return nil
 	}
 
-	fmt.Printf("\nDeleting %d eligible orphan director(ies)...\n", len(eligible))
+	fmt.Printf("\nDeleting telemetry for eligible sessions (%d)...\n", len(eligible))
 	deleted := 0
 	for _, o := range eligible {
-		if err := os.RemoveAll(o.DirPath); err != nil {
+		if err := retention.RemoveTelemetry(o.DirPath); err != nil {
 			fmt.Fprintf(os.Stderr, "  WARN: failed to remove %s: %v\n", o.DirPath, err)
 			continue
 		}
 		fmt.Printf("  deleted: %s\n", o.SessionID)
 		deleted++
 	}
-	fmt.Printf("Deleted %d orphan session director(ies).\n", deleted)
+	fmt.Printf("Orphan sessions cleaned up: %d.\n", deleted)
 	return nil
 }
 
