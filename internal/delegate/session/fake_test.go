@@ -68,6 +68,7 @@ type fpane struct {
 	styleErr error
 	typed    []string
 	pending  string
+	status   herdr.AgentState // what the terminal says about its agent
 }
 
 func newFakeHerdr() *fakeHerdr {
@@ -169,7 +170,7 @@ func (f *fakeHerdr) Get(ctx context.Context, pane herdr.PaneID) (herdr.Pane, err
 	if p == nil || p.gone {
 		return herdr.Pane{}, errAbsent
 	}
-	return herdr.Pane{ID: pane, TerminalID: p.terminal, TabID: p.tab, WorkspaceID: "w1"}, nil
+	return herdr.Pane{ID: pane, TerminalID: p.terminal, TabID: p.tab, WorkspaceID: "w1", AgentStatus: p.status}, nil
 }
 
 func (f *fakeHerdr) Close(_ context.Context, pane herdr.PaneID) error {
