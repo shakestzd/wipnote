@@ -116,7 +116,10 @@ func (pc *PlanCollection) writeNodeUnlocked(node *models.Node) (string, error) {
 // AddEdge overrides Collection.AddEdge for plans to preserve CRISPI HTML.
 func (pc *PlanCollection) AddEdge(id string, e models.Edge) (*models.Node, error) {
 	path := filepath.Join(pc.Dir(), id+".html")
-	release := LockFeatureForWrite(path)
+	release, err := LockFeatureForWrite(path)
+	if err != nil {
+		return nil, err
+	}
 	defer release()
 
 	node, err := pc.Get(id)
@@ -134,7 +137,10 @@ func (pc *PlanCollection) AddEdge(id string, e models.Edge) (*models.Node, error
 // RemoveEdge overrides Collection.RemoveEdge for plans to preserve CRISPI HTML.
 func (pc *PlanCollection) RemoveEdge(id, targetID string, relType models.RelationshipType) (*models.Node, bool, error) {
 	path := filepath.Join(pc.Dir(), id+".html")
-	release := LockFeatureForWrite(path)
+	release, err := LockFeatureForWrite(path)
+	if err != nil {
+		return nil, false, err
+	}
 	defer release()
 
 	node, err := pc.Get(id)
@@ -152,7 +158,10 @@ func (pc *PlanCollection) RemoveEdge(id, targetID string, relType models.Relatio
 // Start overrides Collection.Start for plans to preserve CRISPI HTML.
 func (pc *PlanCollection) Start(id string) (*models.Node, error) {
 	path := filepath.Join(pc.Dir(), id+".html")
-	release := LockFeatureForWrite(path)
+	release, err := LockFeatureForWrite(path)
+	if err != nil {
+		return nil, err
+	}
 	defer release()
 
 	node, err := pc.Get(id)
@@ -171,7 +180,10 @@ func (pc *PlanCollection) Start(id string) (*models.Node, error) {
 // Complete overrides Collection.Complete for plans to preserve CRISPI HTML.
 func (pc *PlanCollection) Complete(id string) (*models.Node, error) {
 	path := filepath.Join(pc.Dir(), id+".html")
-	release := LockFeatureForWrite(path)
+	release, err := LockFeatureForWrite(path)
+	if err != nil {
+		return nil, err
+	}
 	defer release()
 
 	node, err := pc.Get(id)
