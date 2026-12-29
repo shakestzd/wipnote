@@ -9,24 +9,39 @@ paths:
 
 **CRITICAL: Use `./scripts/deploy-all.sh` or `/deploy` for all deployment operations.**
 
-## Two Independent Install Paths
+## One Install Step, Two Outputs
 
-Wipnote has **two components** that must stay in sync after every release:
+The last step of the deploy script runs `wipnote build`. That one command updates both parts of the local install.
 
 | Component | Location | Mechanism |
 |-----------|----------|-----------|
-| **CLI binary** | `~/.local/bin/wipnote` (copy) | `plugin/build.sh` |
-| **Plugin** | `~/.claude/plugins/cache/wipnote/wipnote/<ver>/` | `claude plugin install wipnote@wipnote` |
+| **CLI binary** | `~/.local/bin/wipnote` (copy, plus a `wn` symlink) | `wipnote build` |
+| **Bundled trees** | `~/.local/share/wipnote/{plugin,codex-marketplace,antigravity-extension,mods}` | `wipnote build` mirrors them from the source checkout |
 
-The deploy script updates both automatically. **Never update one without the other.**
+`wipnote build` also writes `~/.local/share/wipnote/.binary-version`. The script runs it as `go run ./cmd/wipnote build`, so it needs no wipnote binary already on `PATH`.
 
-### Why Reinstall (Not Update)
+### How Claude Code Loads the Plugin
 
-`claude plugin update` preserves the old `gitCommitSha` in `installed_plugins.json`. Claude Code uses that SHA to resolve the plugin subdirectory within the marketplace clone. If the project structure ever changes (e.g., `packages/go-plugin/` → `plugin/`), the stale SHA points to a nonexistent path and **breaks hooks in ALL projects on the machine**. The deploy script does `uninstall + install` to get a clean SHA.
+`wipnote claude` resolves the bundled plugin tree and passes it to Claude Code with `--plugin-dir`. It passes the `mods` tree as a second `--plugin-dir`. The tree lookup order is in `resolveSharedTreePath` (`cmd/wipnote/share_paths.go`):
 
-### Why Copy (Not Symlink) for CLI
+1. Check the env override `WIPNOTE_PLUGIN_DIR` (the mods tree uses `WIPNOTE_MODS_DIR`).
+2. `~/.local/share/wipnote/<tree>/`, which `wipnote build` and the curl installer fill.
+3. `<prefix>/share/wipnote/<tree>/` next to the binary, which Homebrew fills.
+4. Fall back to the source checkout, found by walking up from the current directory to `go.mod`.
 
-`build.sh` copies the binary to `~/.local/bin/wipnote`. A symlink would make every project use the live dev binary — dangerous if the dev tree has a broken build mid-refactor. The copy provides isolation between "wipnote the thing I'm building" and "wipnote the thing I rely on."
+The mods tree differs in two ways (`cmd/wipnote/mods.go`). Without an override, a `mods/` folder beside the plugin tree in use comes first. `WIPNOTE_NO_MODS=1` loads none.
+
+The launcher reads the new trees on its next run. No plugin reinstall is needed.
+
+`wipnote claude --dev` passes the in-tree `plugin/` directory instead. In dev mode the launcher first tries to remove any marketplace wipnote plugin, because a stale install can shadow `--plugin-dir`. It warns and continues if that fails.
+
+### Marketplace Installs
+
+The deploy script no longer pulls a marketplace clone, and it no longer runs `claude plugin uninstall` or `claude plugin install`. The repo still ships `.claude-plugin/marketplace.json`, and the script bumps its version on each release. The launcher code still treats marketplace installs as legacy and cleans them up in dev mode. Do not add marketplace steps back to the deploy script.
+
+### Why Copy (Not Symlink) for the CLI
+
+`wipnote build` builds to a temp file and renames it over `~/.local/bin/wipnote`. A symlink would make every project use the live dev binary. That is dangerous if the dev tree has a broken build mid-refactor. The copy keeps "wipnote I am building" apart from "wipnote I rely on."
 
 ## Using the Deployment Script
 
@@ -38,22 +53,29 @@ The deploy script updates both automatically. **Never update one without the oth
 /deploy 1.0.0
 ```
 
-**Pre-requisite:** `go test ./...` must pass.
+The script needs a version in `X.Y.Z` form, except with `--build-only` or `--docs-only`.
+
+**It pushes from `main` only.** On any other branch or a detached HEAD it stops before the gates, and `--no-confirm` does not override that. Only `--dry-run` and `--build-only` run elsewhere, because neither pushes.
+
+It asks for confirmation when `cmd/`, `internal/`, `go.mod`, `plugin/hooks/hooks.json`, `plugin/.claude-plugin/` or `CHANGELOG.md` has uncommitted changes. It does not look at the other modules, such as `core/`. `--no-confirm` skips that prompt.
 
 **What the Script Does:**
-1. **Quality gates** — `go build`, `go vet`, `go test`
-2. **Version bump** — Updates `plugin/.claude-plugin/plugin.json`
-3. **Git push** — Commits version change, tags, pushes to origin/main
-4. **GitHub Release** — Tag triggers GoReleaser via GitHub Actions
-5. **Marketplace pull** — `git pull` on `~/.claude/plugins/marketplaces/wipnote/`
-6. **Plugin reinstall** — `claude plugin uninstall` + `install` (clean `gitCommitSha`)
-7. **CLI rebuild** — `plugin/build.sh` copies binary to `~/.local/bin/`
+1. **Quality gates** — `go build`, `go vet`, `go test -short` and `wipnote plugin check-ports`.
+2. **Changelog** — Moves the entries under `## [Unreleased]` in `CHANGELOG.md` below a dated heading for the new version. It skips this step when the version already has a heading. Otherwise it stops if `## [Unreleased]` is missing.
+3. **Version bump** — Updates `plugin/.claude-plugin/plugin.json`, `packages/plugin-core/manifest.json` and `.claude-plugin/marketplace.json`.
+4. **Port trees** — Runs `wipnote plugin build-ports` to regenerate the Codex and Antigravity trees. This happens only when the version changes.
+5. **Release commit** — Commits `release: vX.Y.Z` with only the version files, `CHANGELOG.md` and the port trees. With nothing to commit, as on a rerun, it uses the current commit. Any other staged file stays staged. If the commit touches another path, for example through a commit hook, the script stops before it tags or pushes. It undoes that commit unless `HEAD` has moved, and then it prints how to remove it.
+6. **Git push** — Tags the checked commit `vX.Y.Z`, then pushes that commit to `main` together with the tag. The push is atomic: both land or neither does. No other tag is pushed.
+7. **GitHub Release** — The tag triggers GoReleaser through `release-go.yml`. The script builds no cross-platform binaries itself.
+8. **Local install** — `wipnote build` installs the binary and mirrors the bundled trees.
 
 **Available Flags:**
 - `--no-confirm` — Skip confirmation prompts (recommended for AI)
-- `--docs-only` — Only commit and push (skip tag/release)
-- `--build-only` — Only run quality gates
+- `--docs-only` — Commit the files under `docs/`, `README.md` and `CHANGELOG.md` that are already staged, then push, with no tag or release. It commits each file whole, so unstaged edits in a staged file go out too. The quality gates still run. Pass no version with it, because a new version still edits the version files and port trees
+- `--build-only` — Run the quality gates only
 - `--dry-run` — Show what would happen without executing
+
+Run the script on a host install, not inside the devcontainer.
 
 ## Version Numbering
 
@@ -78,6 +100,5 @@ cat ~/.local/share/wipnote/.binary-version
 
 ## Rollback
 
-1. Bump to next patch version with the fix
-2. Or delete the release: `gh release delete v1.0.0` (if caught quickly)
-3. Re-deploy the corrected version
+1. Release the fix as the next patch version.
+2. If you caught it quickly, also hide the bad release: `gh release delete vX.Y.Z`. That leaves the tag on origin and in your clone, so never deploy the same version again.
