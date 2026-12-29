@@ -342,3 +342,21 @@ func TestArchiveSession_RejectsTraversal(t *testing.T) {
 		t.Error("ArchiveSession traversal: escape target directory was unexpectedly removed")
 	}
 }
+
+func TestArchiveResumedSession(t *testing.T) {
+	dir := t.TempDir()
+	for _, part := range []string{"one\n", "two\n"} {
+		makeSessionDir(t, dir, "resumed", part)
+		if err := retention.ArchiveSession(dir, "resumed", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := retention.ExtractArchive(dir, "resumed"); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "sessions", "resumed", "events.ndjson")); err != nil || string(b) != "one\ntwo\n" {
+			t.Fatal(string(b), err)
+		}
+	}
+}
