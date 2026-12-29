@@ -10,20 +10,27 @@
 <body>
     <article id="feat-6b23d079"
              data-type="feature"
-             data-status="in-progress"
+             data-status="done"
              data-priority="medium"
              data-created="2026-11-10T08:58:09.089127"
-             data-updated="2026-11-10T09:25:05.730362" data-agent-assigned="claude-code" data-track-id="trk-2e707ed1" data-created-by-agent="claude-code" data-created-by-model="claude-opus-5-5" data-created-by-cli-version="0.60.21-101-gd7f8ca82d" data-change_kind="capability" data-created_in_session="9f779398-7075-492a-84d8-dd0084878788" data-standalone_reason="small follow-up from owner request; no plan needed">
+             data-updated="2026-12-25T19:16:20.993008" data-agent-assigned="claude-code" data-track-id="trk-2e707ed1" data-created-by-agent="claude-code" data-created-by-model="claude-opus-5-5" data-created-by-cli-version="0.60.21-101-gd7f8ca82d" data-change_kind="capability" data-created_in_session="9f779398-7075-492a-84d8-dd0084878788" data-rollup-unavailable="no_read_index" data-standalone_reason="small follow-up from owner request; no plan needed" data-node-props="{&#34;research&#34;:{&#34;waiver&#34;:&#34;No dependency was added or upgraded: commit 1282d1829 only drops the // indirect comment on charmbracelet/x/ansi v0.9.3 and x/term v0.2.1, at unchanged versions.&#34;}}">
 
         <header>
             <h1>Style streamed Markdown in delegate run-pane</h1>
             <div class="metadata">
-                <span class="badge status-in-progress">In Progress</span>
+                <span class="badge status-done">Done</span>
                 <span class="badge priority-medium">Medium Priority</span>
             </div>
         </header>
 
         <nav data-graph-edges>
+            <section data-edge-type="committed_in">
+                <h3>Committed In:</h3>
+                <ul>
+                    <li><a href="6314ccd1deba78e29382172a7b5cfa0c7024c6b2.html" data-relationship="committed_in" data-since="2026-11-10T04:42:27">feat(delegate): style run-pane answer and strip terminal escapes</a></li>
+                    <li><a href="1282d1829bdbb726cf45d2af6e590c9ac35d4c59.html" data-relationship="committed_in" data-since="2026-11-10T04:10:19">feat(delegate): style streamed Markdown in run-pane</a></li>
+                </ul>
+            </section>
             <section data-edge-type="implemented_in">
                 <h3>Implemented In:</h3>
                 <ul>
@@ -41,7 +48,8 @@
 
         <section data-content>
             <h3>Description</h3>
-            <p>delegate run-pane prints clean.md lines raw, so owners see literal ### and ** and backslash escapes. Style each committed line once with lipgloss (headings, inline bold/italic/code with escapes removed, dim fenced code including an unclosed fence, table header/separator rows, list and quote markers, green/red tool glyphs), wrap to the current width on a TTY, never redraw a printed line, and print raw lines unchanged when not a TTY or NO_COLOR is set. No new dependencies.</p>
+            <p>delegate run-pane prints clean.md lines raw, so owners see literal ### and ** and backslash escapes. Style each committed line once with lipgloss (headings, inline bold/italic/code with escapes removed, dim fenced code including an unclosed fence, table header/separator rows, list and quote markers, green/red tool glyphs), wrap to the current width on a TTY, never redraw a printed line, and print raw lines unchanged when not a TTY or NO_COLOR is set. No new dependencies.
+[2026-12-25 19:16 claude-code] research-evidence: waiver: No dependency was added or upgraded: commit 1282d1829 only drops the // indirect comment on charmbracelet/x/ansi v0.9.3 and x/term v0.2.1, at unchanged versions.</p>
         </section>
     </article>
 </body>

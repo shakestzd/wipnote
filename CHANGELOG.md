@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-28
+
 ### Added
 - `wipnote delegate spawn --harness codex --worktree [--base REF]` gives a Codex worker its own checkout and branch, and a Codex worker spawned from a linked worktree runs there. The worker may write the project's store and, so it can commit, git's objects, refs and logs folders and its own worktree git dir, never git's config or hooks. It can therefore move other local branches. A read-only sandbox choice grants none of this (feat-5f366a39).
 - **Fresh start with handoff** (and `/fresh-start`) opens a new wipnote session in its own Herdr tab and keeps the old conversation. The new session starts with the full handoff and sends the held prompt first. Outside Herdr, or when Herdr refuses the tab, it runs `/clear` as before. When it is unclear whether the tab opened, it clears nothing and asks you to look for the tab. New commands behind it: `wipnote claude --handoff-from <session>` and `wipnote usage cold --fresh-start --new-session` (feat-6b8ad299). The new session also takes over the old session's work item claim, so it can edit at once (feat-094eceec). The old session's live delegate workers count as its own, so `feature start` is not refused on either side (bug-0ceccad1). The tab opens in the session's own project, also when its shell has moved into a nested repository (bug-175cd586). A session in a linked worktree gets its tab in that worktree (bug-f64ea474).
