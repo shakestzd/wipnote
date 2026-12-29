@@ -174,6 +174,32 @@ func NewBranch(repoRoot, itemID, kind, base string) (string, error) {
 	return reserve(owner, code, itemID, kind, "", base)
 }
 
+// Adopt records a branch made outside wipnote as itemID's and returns the item
+// that owns it, as found under the lock: a branch that is recorded already
+// keeps its item, and the caller must go on with that one. Without an itemID
+// it only looks, and "" means that no item owns the branch.
+func Adopt(owner, branch, itemID string) (string, error) {
+	b := Branch{Name: branch, ItemID: itemID}
+	if itemID != "" {
+		b.BaseSHA = forkPoint(paths.CodeRoot(owner), branch)
+	}
+	err := update(owner, func(all *[]Branch) bool {
+		if i := indexOf(*all, branch); i >= 0 {
+			b = (*all)[i]
+			return false
+		}
+		if itemID == "" {
+			return false
+		}
+		*all = append(*all, b)
+		return true
+	})
+	if err != nil {
+		return "", fmt.Errorf("record the item of branch %s: %w", branch, err)
+	}
+	return b.ItemID, nil
+}
+
 // reserve picks and records a branch in one step under the lock. With a withID
 // it first looks for the branch the item has: the recorded one, or one named
 // withID from before this rule, which may hold pushed work.
