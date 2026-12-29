@@ -32,6 +32,8 @@ type Job struct {
 	Registry   string   `json:"registry,omitempty"` // tile registry the pane is listed in
 	ClosePane  string   `json:"close_pane,omitempty"`
 	CloseDelay int      `json:"close_delay,omitempty"`
+	// StoreOwner owns the store an agy job is granted when it starts.
+	StoreOwner string `json:"store_owner,omitempty"`
 	// Container runs the job in the project's devcontainer (slice 21).
 	Container *ContainerJob `json:"container,omitempty"`
 }
