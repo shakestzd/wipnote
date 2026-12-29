@@ -1,6 +1,7 @@
 package workitem
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -253,19 +254,26 @@ func (c *Collection) AddEdge(id string, e models.Edge) (*models.Node, error) {
 	return node, nil
 }
 
+// errNoEdge stops mutateNode before its write when no edge matched.
+var errNoEdge = errors.New("no matching edge")
+
 // RemoveEdge reads a node, removes the matching edge, and writes it back.
-// Returns the updated node and whether an edge was actually removed.
+// Returns the node and whether an edge was actually removed. With no match the
+// file is not written: a rewrite would drop custom HTML.
 func (c *Collection) RemoveEdge(id, targetID string, relType models.RelationshipType) (*models.Node, bool, error) {
-	removed := false
+	var unchanged *models.Node
 	node, err := c.mutateNode(id, func(node *models.Node) error {
-		removed = node.RemoveEdge(targetID, relType)
+		if !node.RemoveEdge(targetID, relType) {
+			unchanged = node
+			return errNoEdge
+		}
 		return nil
 	})
+	if errors.Is(err, errNoEdge) {
+		return unchanged, false, nil
+	}
 	if err != nil {
 		return nil, false, fmt.Errorf("remove edge %s: %w", id, err)
-	}
-	if !removed {
-		return node, false, nil
 	}
 
 	return node, true, nil

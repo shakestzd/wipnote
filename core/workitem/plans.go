@@ -141,12 +141,14 @@ func (pc *PlanCollection) RemoveEdge(id, targetID string, relType models.Relatio
 	if err != nil {
 		return nil, false, fmt.Errorf("remove edge %s: %w", id, err)
 	}
-	removed := node.RemoveEdge(targetID, relType)
+	if !node.RemoveEdge(targetID, relType) {
+		return node, false, nil // nothing changed, so nothing to write
+	}
 	if _, err := pc.writeNodeUnlocked(node); err != nil {
 		return nil, false, fmt.Errorf("remove edge %s: %w", id, err)
 	}
 
-	return node, removed, nil
+	return node, true, nil
 }
 
 // Start overrides Collection.Start for plans to preserve CRISPI HTML.

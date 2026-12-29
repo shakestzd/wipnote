@@ -2,6 +2,8 @@ package workitem_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -219,6 +221,62 @@ func TestCollectionRemoveEdge(t *testing.T) {
 	}
 	if removed {
 		t.Error("expected removed=false for non-existent edge")
+	}
+}
+
+// addCustomHTML writes markup of the user's own into an item file and returns
+// the file's new bytes.
+func addCustomHTML(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read item file: %v", err)
+	}
+	custom := strings.Replace(string(raw), "</article>", "<aside>Keep this note</aside>\n</article>", 1)
+	if custom == string(raw) {
+		t.Fatal("setup: no </article> in item file")
+	}
+	if err := os.WriteFile(path, []byte(custom), 0o644); err != nil {
+		t.Fatalf("write item file: %v", err)
+	}
+	return custom
+}
+
+func TestCollectionRemoveEdge_NoMatchLeavesFileUntouched(t *testing.T) {
+	p := newTestProject(t)
+	feat, _ := p.Features.Create("Edge Source")
+	if _, err := p.Features.AddEdge(feat.ID, models.Edge{
+		TargetID: "feat-a", Relationship: models.RelBlocks,
+	}); err != nil {
+		t.Fatalf("AddEdge: %v", err)
+	}
+	path := filepath.Join(p.ProjectDir, "features", feat.ID+".html")
+	before := addCustomHTML(t, path)
+
+	for name, link := range map[string]struct {
+		target string
+		rel    models.RelationshipType
+	}{
+		"missing target":     {"feat-zzz", models.RelBlocks},
+		"other relationship": {"feat-a", models.RelRelatesTo},
+	} {
+		node, removed, err := p.Features.RemoveEdge(feat.ID, link.target, link.rel)
+		if err != nil {
+			t.Fatalf("%s: RemoveEdge: %v", name, err)
+		}
+		if removed {
+			t.Errorf("%s: expected removed=false", name)
+		}
+		if node == nil || node.ID != feat.ID {
+			t.Errorf("%s: expected the item back, got %+v", name, node)
+		}
+		after, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%s: read item file: %v", name, err)
+		}
+		if string(after) != before {
+			t.Errorf("%s: item file was rewritten", name)
+		}
 	}
 }
 
