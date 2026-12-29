@@ -31,6 +31,7 @@ const (
 // environment past TestMain, which removes it.
 type nestCall struct {
 	SID, Kind, Harness, Message, Project string
+	Transcript                           string // for the whole hooks, Stop and UserPromptSubmit
 	Env                                  map[string]string
 }
 
@@ -50,32 +51,48 @@ func TestDelegateNestHelper(t *testing.T) {
 		if err := json.Unmarshal([]byte(os.Getenv(nestCallEnv)), &c); err != nil {
 			t.Fatal(err)
 		}
-		project := c.Project
-		for k, v := range c.Env {
-			t.Setenv(k, v)
-		}
-		ev := &CloudEvent{SessionID: c.SID, CWD: project, Harness: HarnessClaude, LastAssistantMessage: c.Message}
-		if c.Harness == "antigravity" {
-			ev.Harness = HarnessAntigravity
-		}
-		switch c.Kind {
-		case "prompt":
-			ClaimLaunchWorkItem(project, c.SID)
-			recordDelegatePrompt(ev, project, c.SID)
-		case "stop":
-			DelegateStopReply = func(project, _, msg string) {
-				_ = os.WriteFile(filepath.Join(project, "reply-"+c.SID), []byte(msg), 0o600)
-			}
-			recordDelegateHook(ev, project, c.SID, "stop")
-			delegateStopReply(ev, project)
-		case "tool_start":
-			ev.ToolName, ev.ToolUseID = "Bash", "tu-"+c.SID
-			recordDelegateToolStart(ev, project, c.SID)
-		default:
-			recordDelegateHook(ev, project, c.SID, c.Kind)
-		}
+		runNestCall(t, c)
 	default:
 		t.Skip("a helper process of the nested session tests")
+	}
+}
+
+// runNestCall runs one hook in this process, a child of the harness.
+func runNestCall(t *testing.T, c nestCall) {
+	t.Helper()
+	project := c.Project
+	for k, v := range c.Env {
+		t.Setenv(k, v)
+	}
+	ev := &CloudEvent{SessionID: c.SID, CWD: project, Harness: HarnessClaude, LastAssistantMessage: c.Message,
+		TranscriptPath: c.Transcript}
+	if c.Harness == "antigravity" {
+		ev.Harness = HarnessAntigravity
+	}
+	switch c.Kind {
+	case "Stop":
+		if _, err := Stop(ev); err != nil {
+			t.Fatal(err)
+		}
+	case "UserPromptSubmit":
+		ev.Prompt = "go on"
+		if _, err := UserPrompt(ev); err != nil {
+			t.Fatal(err)
+		}
+	case "prompt":
+		ClaimLaunchWorkItem(project, c.SID)
+		recordDelegatePrompt(ev, project, c.SID)
+	case "stop":
+		DelegateStopReply = func(project, _, msg string) {
+			_ = os.WriteFile(filepath.Join(project, "reply-"+c.SID), []byte(msg), 0o600)
+		}
+		recordDelegateHook(ev, project, c.SID, "stop")
+		delegateStopReply(ev, project)
+	case "tool_start":
+		ev.ToolName, ev.ToolUseID = "Bash", "tu-"+c.SID
+		recordDelegateToolStart(ev, project, c.SID)
+	default:
+		recordDelegateHook(ev, project, c.SID, c.Kind)
 	}
 }
 
