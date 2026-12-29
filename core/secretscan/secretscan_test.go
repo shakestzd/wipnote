@@ -32,6 +32,24 @@ func TestRedact_MasksEachPatternKind(t *testing.T) {
 	}
 }
 
+// The scheme word of an authorization header is not the credential.
+func TestRedact_AuthorizationHeader(t *testing.T) {
+	cases := map[string]string{
+		"Authorization: Bearer abcdefgh12345678":             "abcdefgh12345678",
+		"authorization: basic dTpw":                          "dTpw",
+		"Proxy-Authorization: Basic dXNlcjpwYXNz":            "dXNlcjpwYXNz",
+		`{"Authorization": "Bearer abcdefgh12345678"}`:       "abcdefgh12345678",
+		`{\"Authorization\":\"Bearer short\"}`:               "short",
+		`curl -H 'Authorization: Bearer short' example.test`: "short",
+		"Authorization=Bearer\tabcdefgh12345678":             "abcdefgh12345678",
+	}
+	for in, secret := range cases {
+		if got := Redact(in); strings.Contains(got, secret) || !strings.Contains(got, Mask) {
+			t.Errorf("Redact(%q) = %q: secret kept", in, got)
+		}
+	}
+}
+
 func TestMatch_PlainTextIsClean(t *testing.T) {
 	for _, in := range []string{"", "# Draft\n\nA plain paragraph about the plan.\n", "the keys are on the table"} {
 		if Match([]byte(in)) {

@@ -15,6 +15,8 @@ var patterns = []struct {
 	re   *regexp.Regexp
 	repl string
 }{
+	// A whole authorization header, before key: value takes its scheme for the value.
+	{regexp.MustCompile(`(?i)\b(authorization\\?["']?\s*[:=]\s*\\?["']?)(?:bearer|basic)\s+[^\s"',;&\\]+`), "${1}" + Mask},
 	// key=value, key: value and "key": "value" for secret-sounding keys
 	{regexp.MustCompile(`(?i)\b((?:api[_-]?)?key|token|secret|passw(?:or)?d|pwd|credentials?|auth(?:orization)?)("?\s*[:=]\s*"?)[^\s"',;&]+`), "${1}${2}" + Mask},
 	{regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`), "${1} " + Mask},

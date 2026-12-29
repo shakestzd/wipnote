@@ -91,6 +91,7 @@ Commands for feature specs, test generation, code review, and quality enforcemen
 | `review` | `wipnote review` | Structured diff summary against base branch |
 | `compliance` | `wipnote compliance <feature-id>` | Score implementation against spec |
 | `check` | `wipnote check` | Run automated quality gate checks |
+| `pr needs` | `wipnote pr needs [pr\|branch] [--json]` | List what a pull request needs: failed checks with the end of their log, open review threads, a conflict with the base. Changes nothing on GitHub |
 | `health` | `wipnote health` | Code health metrics (module sizes, function lengths) |
 
 ---

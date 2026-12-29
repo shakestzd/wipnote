@@ -6,10 +6,7 @@ package gitwatch
 // THIRD-PARTY-NOTICES.md. Adapted to gitwatch's rawCheck type; the one
 // behavioural change is that STARTUP_FAILURE maps to fail, not pending.
 
-import (
-	"fmt"
-	"sort"
-)
+import "sort"
 
 // bucketFor maps a check state to its bucket, as aggregateChecks does.
 func bucketFor(state string) string {
@@ -28,17 +25,22 @@ func bucketFor(state string) string {
 }
 
 // eliminateDuplicates keeps only the most recent run of each check when the
-// set includes repeated runs. gh's JSON does not separate status contexts
-// from check runs; a status context has no workflow or event, so its name
-// alone keys it, which matches upstream's context branch.
+// set includes repeated runs. A check that two events ran has a run for each.
+// gh's JSON does not separate status contexts from check runs; a status
+// context has no workflow or event, so its name alone keys it, which matches
+// upstream's context branch.
 func eliminateDuplicates(checks []rawCheck) []rawCheck {
 	sorted := append([]rawCheck(nil), checks...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].StartedAt.After(sorted[j].StartedAt) })
 
-	seen := make(map[string]struct{})
+	type run struct {
+		check checkKey
+		event string
+	}
+	seen := make(map[run]struct{})
 	unique := make([]rawCheck, 0, len(sorted))
 	for _, c := range sorted {
-		key := fmt.Sprintf("%s/%s/%s", c.Name, c.Workflow, c.Event)
+		key := run{checkKey{Name: c.Name, Workflow: c.Workflow}, c.Event}
 		if _, exists := seen[key]; exists {
 			continue
 		}

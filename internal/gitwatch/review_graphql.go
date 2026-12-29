@@ -1,20 +1,18 @@
 package gitwatch
 
-import (
-	"errors"
-	"strings"
-)
+// prAnswer is the data of a query about one pull request, whose fields are N.
+type prAnswer[N any] struct {
+	Repository *struct {
+		PullRequest *N `json:"pullRequest"`
+	} `json:"repository"`
+}
 
-// rawReviewGraphQL is the response of reviewQuery, as gh api graphql prints it.
-type rawReviewGraphQL struct {
-	Data struct {
-		Repository *struct {
-			PullRequest *rawPRNode `json:"pullRequest"`
-		} `json:"repository"`
-	} `json:"data"`
-	Errors []struct {
-		Message string `json:"message"`
-	} `json:"errors"`
+// pullRequest is the PR node, or nil when GitHub sent none.
+func (a prAnswer[N]) pullRequest() *N {
+	if a.Repository == nil {
+		return nil
+	}
+	return a.Repository.PullRequest
 }
 
 type rawPRNode struct {
@@ -51,22 +49,6 @@ type rawContext struct {
 			} `json:"workflow"`
 		} `json:"workflowRun"`
 	} `json:"checkSuite"`
-}
-
-// pullRequest returns the PR node, or GraphQL's own error messages when the
-// response carries no PR (gh prints them on stdout and exits 1).
-func (g rawReviewGraphQL) pullRequest() (*rawPRNode, error) {
-	if g.Data.Repository != nil && g.Data.Repository.PullRequest != nil {
-		return g.Data.Repository.PullRequest, nil
-	}
-	msgs := make([]string, 0, len(g.Errors))
-	for _, e := range g.Errors {
-		msgs = append(msgs, e.Message)
-	}
-	if len(msgs) == 0 {
-		return nil, errors.New("GraphQL response has no pull request")
-	}
-	return nil, errors.New(strings.Join(msgs, "; "))
 }
 
 // countThreads counts unresolved threads, and among them the outdated ones.

@@ -1,0 +1,11 @@
+{"data":{"repository":{"pullRequest":{
+  "headRefOid":"2222222222222222222222222222222222222222","mergeable":"CONFLICTING","mergeStateStatus":"DIRTY",
+  "commits":{"nodes":[{"commit":{"statusCheckRollup":{"contexts":{"pageInfo":{"hasNextPage":true,"endCursor":"K1"},"nodes":[
+    {"__typename":"CheckRun","name":"unit (go 1.27)","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-10-20T10:00:00Z","completedAt":"2026-10-20T10:01:00Z","detailsUrl":"https://github.com/acme/widgets/actions/runs/900/job/77",
+     "checkSuite":{"commit":{"oid":"2222222222222222222222222222222222222222"},"workflowRun":{"event":"pull_request","workflow":{"name":"CI"}}}},
+    {"__typename":"CheckRun","name":"slow","status":"QUEUED","conclusion":null,"startedAt":null,"completedAt":null,"detailsUrl":"https://github.com/acme/widgets/actions/runs/900/job/78",
+     "checkSuite":{"commit":{"oid":"2222222222222222222222222222222222222222"},"workflowRun":{"event":"pull_request","workflow":{"name":"CI"}}}},
+    {"__typename":"CheckRun","name":"app-check","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-10-20T10:00:00Z","completedAt":"2026-10-20T10:01:00Z","detailsUrl":"https://app.example.test/1",
+     "checkSuite":{"commit":{"oid":"2222222222222222222222222222222222222222"},"workflowRun":null}}
+  ]}}}}]}
+}}}}

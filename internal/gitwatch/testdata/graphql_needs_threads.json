@@ -1,0 +1,11 @@
+{"data":{"repository":{"pullRequest":{
+  "reviewThreads":{"pageInfo":{"hasNextPage":true,"endCursor":"T1"},"nodes":[
+    {"id":"PRRT_open","isResolved":false,"isOutdated":false,"path":"cmd/main.go","line":12,
+     "comments":{"pageInfo":{"hasNextPage":true,"endCursor":"C1"},"nodes":[
+       {"id":"PRRC_1","url":"https://github.com/acme/widgets/pull/42#discussion_r1","body":"Close the file.","author":{"__typename":"User","login":"acme"}}]}},
+    {"id":"PRRT_resolved","isResolved":true,"isOutdated":false,"path":"a.go","line":1,
+     "comments":{"pageInfo":{"hasNextPage":true,"endCursor":"CX"},"nodes":[]}},
+    {"id":"PRRT_outdated","isResolved":false,"isOutdated":true,"path":"b.go","line":null,
+     "comments":{"pageInfo":{"hasNextPage":true,"endCursor":"CY"},"nodes":[]}}
+  ]}
+}}}}

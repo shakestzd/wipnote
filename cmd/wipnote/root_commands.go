@@ -97,6 +97,7 @@ func qualityCommands() []cliinternal.GroupedCommand {
 		guardCmd(),
 		researchCmd(),
 		ciCmd(),
+		prCmd(),
 		proseCmd(),
 	)
 }
