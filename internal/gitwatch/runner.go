@@ -1,7 +1,7 @@
 // Package gitwatch reads the state of a branch's pull request (its checks,
 // its basics and the work item it links to) by shelling out to the gh and
-// git CLIs. It is read-only toward GitHub and never handles a token: gh owns
-// authentication.
+// git CLIs. It never signs in to GitHub, which gh does. Only GH can
+// change something on GitHub, and only its caller decides to.
 package gitwatch
 
 import (
