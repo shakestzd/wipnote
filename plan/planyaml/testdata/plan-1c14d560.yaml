@@ -1,0 +1,130 @@
+meta:
+    id: plan-1c14d560
+    track_id: trk-a30e8df4
+    title: 'Plan system v2: slice-centered incremental specs'
+    description: |
+        Redesign HtmlGraph planning so the slice card becomes the review and execution unit. Plans stay open while individual slices can be approved, promoted into features, executed, and completed independently. Questions and critique effects move into the relevant slice instead of living in global sections. Keep YAML as the plan source for now, but treat multiline slice fields as Markdown.
+    created_at: "2026-04-26"
+    status: finalized
+    created_by: codex
+    version: 9
+design:
+    problem: |
+        The current CRISPI plan flow is document-centered: plans can become long, questions are separated from the slices they affect, critique is rendered as its own section, and finalization is effectively all-or-nothing. In practice, reviewers skim large plans, skip the critique section, and lose the ability to approve and implement one understood slice while other slices remain open. The existing YAML schema also underuses its own strengths: multiline fields such as `what`, `why`, and `tests` can already carry Markdown, but the skill and renderer do not consistently treat those fields as rich card content.
+    goals:
+        - '**Slice-centered review** - each slice card contains its implementation spec, local decisions, critique-derived changes, acceptance criteria, and approval controls.'
+        - '**Incremental execution** - approved slices can be promoted and implemented without finalizing the entire plan.'
+        - '**Critique as revision metadata** - critic findings are baked into affected slices and surfaced as compact revision badges rather than requiring a separate critique read-through.'
+        - '**Markdown-native YAML** - keep YAML as the current source format while treating multiline `what`, `why`, and `tests` fields as Markdown rendered directly in the card.'
+        - '**Backwards-compatible data model** - extend the existing YAML schema with slice-local questions, critic revisions, and lifecycle state instead of introducing a separate JSON migration first.'
+    constraints:
+        - Do not break existing .htmlgraph/plans/*.yaml plans or current plan finalize behavior during the transition.
+        - 'Keep HtmlGraph local-first: plan data must remain in the repository or canonical local store, with SQLite used for live review state.'
+        - Agents should write structured data through the CLI boundary; humans should review cards in the dashboard, not hand-edit plan files.
+        - Slice promotion must preserve existing feature edges, session attribution, and execute-preview compatibility.
+        - Markdown rendered inside cards must be constrained and sanitized; agents should not write arbitrary HTML for plan bodies.
+        - Prefer YAML literal blocks (`|`) for Markdown fields so headings, lists, and code blocks survive rendering.
+        - plan_feedback section-naming convention is load-bearing — slice-1 must document it, slice-4 must consume it, and a regression test for IsPlanFullyApproved must guard against silent breakage
+    approved: false
+    comment: ""
+slices:
+    - id: slice-1
+      feature_id: feat-44d8c24f
+      num: 1
+      title: Define the v2 slice-card YAML data model
+      what: |
+        ### What Changes
+
+        Extend the existing YAML plan model so each slice is an independently
+        reviewable executable spec card. Keep the current fields that already work
+        for execution metadata:
+
+        - `id`
+        - `num`
+        - `title`
+        - `what`
+        - `why`
+        - `files`
+        - `deps`
+        - `done_when`
+        - `tests`
+        - `effort`
+        - `risk`
+        - `feature_id`
+
+        Treat `what`, `why`, and `tests` as Markdown-capable multiline text. Agents
+        should write these fields with YAML literal blocks (`|`) so headings, lists,
+        and code fences render predictably in the frontend.
+
+        Add slice-local structured fields:
+
+        ```yaml
+        approval_status: pending        # pending | approved | rejected | changes_requested
+        execution_status: not_started   # not_started | promoted | in_progress | done | blocked | superseded
+        questions:
+          - id: q-error-handling
+            text: "How should this slice report partial failures?"
+            description: |
+              Markdown explanation of the tradeoff.
+            recommended: summary-report
+            options:
+              - key: summary-report
+                label: "Summary report"
+              - key: fail-fast
+                label: "Fail fast"
+            answer: null
+        critic_revisions:
+          - id: cr-1
+            source: feasibility
+            severity: High
+            revision: 3
+            summary: "Added skipped-row reporting after critique found silent migration risk."
+            affects:
+              - done_when
+              - tests
+        ```
+
+        ### Local Decision
+
+        Keep YAML as the source format for v2. Do not introduce JSON sidecars in this
+        plan. Use Markdown inside existing multiline YAML fields and add only the
+        structured fields needed for slice-local review and execution.
+
+        ### Critic Revision Badge
+
+        `Design revised` - the v2 schema removes global questions/critique as the
+        primary review units and makes slice cards the unit of comprehension.
+
+        ### Section-Naming Contract
+
+        Section-naming contract for slice-local data in plan_feedback: `section = "slice-<num>"` for slice-level approvals/answers, and `section = "slice-<num>-question-<question-id>"` for slice-local question responses. Existing global sections ("design", "questions") are unchanged. The `UNIQUE(plan_id, section, action, question_id)` constraint at internal/db/plan_feedback.go:10-29 already accommodates this without a migration.
+      why: |
+        The current YAML schema encodes slices, questions, and critique as separate
+        top-level collections. That shape drives the document-centered UI.
+
+        We do not need a storage migration to fix that first. YAML already supports
+        multiline Markdown well when fields use literal blocks. Extending the
+        existing schema is lower risk than introducing a parallel JSON model before
+        the review UX is proven.
+      files:
+        - internal/planyaml/schema.go
+        - internal/planyaml/validate.go
+        - cmd/htmlgraph/plan_validate.go
+      deps: []
+      done_when:
+        - The YAML PlanSlice model includes slice-local questions, critic revisions, approval_status, and execution_status.
+        - Validation rejects invalid dependency references, invalid lifecycle states, duplicate slice IDs/question IDs, and critic revisions without a source/severity/summary.
+        - 'The planning guide documents `what: |`, `why: |`, and `tests: |` as Markdown-capable fields.'
+        - 'The v2 model can represent all information currently needed by finalize/execute: title, files, deps, tests, feature ID, approvals, and status.'
+        - Existing YAML validation remains unchanged for current plans.
+        - Section-naming convention for plan_feedback documented in slice-1 and consumed by slice-4 — slice-local approvals use section='slice-<num>', slice-local question answers use section='slice-<num>-question-<id>'
+        - internal/planyaml/validate.go meta.status enum extended to include 'active' alongside the existing 'draft|review|finalized' values; existing plans with the legacy enum continue to validate without errors
+      effort: M
+      risk: Med
+      tests: |
+        Unit: validate a v2 YAML plan with slice-local questions, critic revisions, and mixed lifecycle states.
+        Unit: reject invalid YAML plans with duplicate slice IDs, duplicate local question IDs, bad deps, missing critic revision summaries, and unsupported statuses.
+        Regression: current YAML plan validation tests still pass.
+      approved: false
+      comment: ""
+questions: []
