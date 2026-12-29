@@ -198,6 +198,21 @@ func TestBuildSnapshot_ReviewFailureIsANote(t *testing.T) {
 	}
 }
 
+// GitHub can send part of the review with an error. The part is shown and the
+// error is a note, so missing threads do not read as none.
+func TestBuildSnapshot_PartialReviewIsANote(t *testing.T) {
+	f := snapshotReviewFake(t)
+	part := `{"data":{"repository":{"pullRequest":{"reviewThreads":null,"commits":{"nodes":[]}}}},"errors":[{"message":"Resource limits exceeded"}]}`
+	f.Results[graphqlArgv("github.com")] = FakeResult{Stdout: part, Exit: 1}
+	s, err := BuildSnapshot(context.Background(), f, "42", fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := reviewNotes(s.Notes); s.Review == nil || len(n) != 1 || !strings.Contains(n[0], "Resource limits exceeded") {
+		t.Errorf("want the review and one note, got %+v %q", s.Review, s.Notes)
+	}
+}
+
 func TestBuildSnapshot_ReviewCancelledIsAnError(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f := snapshotReviewFake(t)

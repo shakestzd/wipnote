@@ -37,6 +37,10 @@ type Review struct {
 	ThreadsOutdated int      `json:"threads_outdated"`
 	Mergeable       string   `json:"mergeable"`
 	MergeState      string   `json:"merge_state"`
+
+	// incomplete is GitHub's reason when it sent only part of the threads
+	// or required checks.
+	incomplete string
 }
 
 type rawReviewView struct {
@@ -54,10 +58,6 @@ type rawReviewView struct {
 // repoRef names the repository a PR lives in, read from its URL.
 type repoRef struct{ Host, Owner, Name string }
 
-// checkKey identifies a check context: its name and, for an Actions run,
-// its workflow name (empty for a status context or a non-Actions app).
-type checkKey struct{ Name, Workflow string }
-
 // FetchReview reads the review state of pr and which of its check contexts
 // are required. pr.URL supplies owner and repo, so no extra call is made.
 // The same view read fills pr.BaseOID.
@@ -70,17 +70,21 @@ func FetchReview(ctx context.Context, r Runner, pr *PR) (*Review, map[checkKey]b
 	if err := ghJSON(ctx, r, &view, "pr", "view", strconv.Itoa(pr.Number), "--json", reviewFields); err != nil {
 		return nil, nil, fmt.Errorf("review of PR #%d: %w", pr.Number, err)
 	}
-	var gql rawReviewGraphQL
-	if err := ghJSON(ctx, r, &gql, reviewGraphQLArgs(repo, pr.Number)...); err != nil {
-		return nil, nil, fmt.Errorf("review threads of PR #%d: %w", pr.Number, err)
-	}
-	node, err := gql.pullRequest()
-	if err != nil {
+	var gql prAnswer[rawPRNode]
+	err = fetchGraphQL(ctx, r, &gql, reviewGraphQLArgs(repo, pr.Number)...)
+	node := gql.pullRequest()
+	if node == nil {
+		if err == nil {
+			err = errors.New("GraphQL response has no pull request")
+		}
 		return nil, nil, fmt.Errorf("review threads of PR #%d: %w", pr.Number, err)
 	}
 	pr.BaseOID = view.BaseRefOid
 	rv := reviewFromView(view)
 	rv.ThreadsOpen, rv.ThreadsOutdated = countThreads(node)
+	if err != nil {
+		rv.incomplete = err.Error()
+	}
 	return rv, requiredContexts(node), nil
 }
 
@@ -120,14 +124,22 @@ func reviewFromView(v rawReviewView) *Review {
 	return rv
 }
 
-// reviewGraphQLArgs is the gh argv (without "gh") for the review query.
+// ghAPIArgs is the gh argv (without "gh") that starts a call of endpoint.
 // --hostname is added only for a host other than github.com.
-func reviewGraphQLArgs(repo repoRef, n int) []string {
-	args := []string{"api", "graphql"}
+func ghAPIArgs(repo repoRef, endpoint string) []string {
+	args := []string{"api", endpoint}
 	if repo.Host != "github.com" {
 		args = append(args, "--hostname", repo.Host)
 	}
-	return append(args, "-f", "query="+reviewQuery,
+	return args
+}
+
+// reviewGraphQLArgs is the gh argv (without "gh") for the review query.
+func reviewGraphQLArgs(repo repoRef, n int) []string { return prQueryArgs(repo, n, reviewQuery) }
+
+// prQueryArgs is the gh argv (without "gh") for a query about PR n.
+func prQueryArgs(repo repoRef, n int, query string) []string {
+	return append(ghAPIArgs(repo, "graphql"), "-f", "query="+query,
 		"-F", "owner="+repo.Owner, "-F", "name="+repo.Name, "-F", "n="+strconv.Itoa(n))
 }
 
@@ -148,7 +160,7 @@ func repoFromURL(raw string) (repoRef, error) {
 // match a required context.
 func MarkRequired(checks []Check, required map[checkKey]bool) {
 	for i := range checks {
-		if required[checkKey{Name: checks[i].Name, Workflow: checks[i].Workflow}] {
+		if required[checks[i].key()] {
 			checks[i].Required = true
 		}
 	}
@@ -165,6 +177,9 @@ func attachReview(ctx context.Context, r Runner, s *Snapshot) error {
 		}
 		s.Notes = append(s.Notes, "review not read: "+err.Error())
 		return nil
+	}
+	if rv.incomplete != "" {
+		s.Notes = append(s.Notes, "review is not complete: "+rv.incomplete)
 	}
 	s.Review, s.required = rv, required
 	MarkRequired(s.Checks, required)

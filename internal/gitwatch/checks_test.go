@@ -67,6 +67,19 @@ func TestEliminateDuplicates_KeepsLatest(t *testing.T) {
 	}
 }
 
+// Two checks whose joined names read the same are two: a newer pass of one must
+// not hide the failure of the other.
+func TestEliminateDuplicates_NamesWithSlashes(t *testing.T) {
+	t0 := time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC)
+	out := eliminateDuplicates([]rawCheck{
+		{Name: "a/b", Workflow: "c", Event: "push", State: "SUCCESS", StartedAt: t0.Add(time.Hour)},
+		{Name: "a", Workflow: "b/c", Event: "push", State: "FAILURE", StartedAt: t0},
+	})
+	if len(out) != 2 {
+		t.Errorf("want both checks, got %+v", out)
+	}
+}
+
 func TestFetchChecks_ParsesWhateverTheExit(t *testing.T) {
 	for _, exit := range []int{0, 1, 8} {
 		f := &FakeRunner{Results: map[string]FakeResult{

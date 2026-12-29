@@ -23,6 +23,13 @@ const (
 // review GraphQL call.
 const checkFields = "name,state,bucket,startedAt,completedAt,link,workflow,event"
 
+// checkKey is the identity of a check: its name and, for an Actions run, its
+// workflow name (empty for a status context or a non-Actions app). Compare
+// checks by it, never by joined text, since either name can hold a slash.
+type checkKey struct{ Name, Workflow string }
+
+func (c Check) key() checkKey { return checkKey{Name: c.Name, Workflow: c.Workflow} }
+
 // Check is one CI check on a pull request.
 type Check struct {
 	Name        string     `json:"name"`
@@ -60,6 +67,11 @@ func FetchChecks(ctx context.Context, r Runner, n int) ([]Check, error) {
 	if err != nil {
 		return nil, fmt.Errorf("checks for PR #%d: %w", n, err)
 	}
+	return latestChecks(raw), nil
+}
+
+// latestChecks turns rows into checks, the latest run of each.
+func latestChecks(raw []rawCheck) []Check {
 	unique := eliminateDuplicates(raw)
 	checks := make([]Check, 0, len(unique))
 	for _, c := range unique {
@@ -72,7 +84,7 @@ func FetchChecks(ctx context.Context, r Runner, n int) ([]Check, error) {
 			Link:        c.Link,
 		})
 	}
-	return checks, nil
+	return checks
 }
 
 // realTime is nil for a zero or placeholder time. GitHub reports an
