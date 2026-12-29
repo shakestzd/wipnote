@@ -26,7 +26,7 @@ withdrawn. One path now covers both:
 - A wait settles on durable signals only: the worker's result file, an exit file, or the Stop
   hook's "turn ended" signal. herdr agent state is a hint. Nobody parses a pane's screen to decide
   that a worker finished.
-- Antigravity workers are not in v1 (q-antigravity).
+- Antigravity workers were left out of v1 (q-antigravity) and added later.
 
 ## 2. Commands
 
@@ -216,8 +216,39 @@ replaces the earlier rule that kept workers out of the default.
   `--mode`, `--sandbox` or `--dangerously-skip-permissions`. So does one in the user's settings: a Codex sandbox, approval policy
   or untrusted project, or an `agentMode` in the agy settings file.
 - A Codex or agy whose `--help` does not list the flag (for agy, the value `auto`) starts without it.
+- An Antigravity worker also gets what agy's sandbox hides from it (next paragraph).
 - The review profile keeps `--sandbox read-only` and refuses a flag that widens it. A Codex worker in
   the devcontainer keeps `--sandbox danger-full-access`.
+
+**What an Antigravity worker may use outside its folder.** agy's Auto mode runs commands in a sandbox
+that hides every other folder, for reading too. `boot` therefore passes `--settings` with
+permission rules (`session.AgyGrant`), worked out again on every spawn and resume. agy applies them
+to that session and never saves them. `delegate run -- agy -p` passes the same rules, worked out when agy
+starts and not saved in `job.json`. The one thing a spawn saves in the user's agy settings is the folder's trust.
+
+- Write: the store's `.wipnote` folder and, in a linked worktree, the folders `worktree.WorkerGitRoots` names. That is
+  the one list for Codex and Antigravity: objects, refs, logs and the worktree's own git dir.
+- Read only: the rest of the shared git folder. `git commit` reads the config, packed refs and info, and
+  exits with an error without them (probed on agy 1.6.5). A worker cannot write config, hooks or info.
+  The cost: it can read `.git/config`, where a remote URL can hold a credential. A Codex worker can read
+  it too, because Codex's sandbox limits only writes.
+- Denied inside the worktree's own git dir: `config.worktree`, `commondir`, `gitdir` and `modules`. They
+  choose the config git runs with, so a worker could name a hooks folder that git later runs outside the
+  sandbox. agy lets a deny rule win over an allow rule. On agy 1.6.5 it refused to write, replace, move
+  or delete them, and `git commit` still worked. A commit inside a submodule does not. Codex has no such
+  rule (see its limits below).
+- agy replaces the user's saved permission rules with the ones it is passed. wipnote therefore passes the
+  saved `allow`, `ask` and `deny` rules along. It opens nothing when it cannot read them.
+- An app-owned store sits in a git repository of its own. The worker reads that repository's
+  `project.json`, by which wipnote finds the store, and nothing else outside `.wipnote`. Its config and
+  hooks stay closed, because wipnote commits there outside the sandbox. The worker's wipnote commands
+  succeed without that commit (probed with agy 1.6.5). They save the item files and leave them uncommitted.
+- An explicit read-only choice wins and grants nothing: `--mode plan`, `--sandbox`, or `agentMode` or
+  `enableTerminalSandbox` in the user's agy settings. A flag beats the saved setting of the same
+  thing. A flag, value or settings file that wipnote cannot read for certain counts as read-only.
+- A folder in doubt is left out: a linked store, or a path agy's rules could misread. So are the git
+  folders of another repository, of a reftable repository, or with a symlink among them. `boot`
+  prints why and `run` writes it to its log, except for a linked store.
 
 **Bind.** A worker's SessionStart, UserPromptSubmit, Stop, SubagentStart and SubagentStop hooks
 append one line each to `events-<session>.ndjson` in the run folder when `WIPNOTE_DELEGATE_RUN`
@@ -254,8 +285,9 @@ Without an origin, a Codex or agy worker that was interrupted inside a tool call
 taken for nested.
 
 **list** prints open runs (all with `--all`). An interactive run's state comes from one
-predicate (D2): `gone`, `blocked` (a folder-trust dialog, named by its labels; delegate presses no
-key on it), `starting` (no session bound), `question`, `working` (a prompt event with no stop
+predicate (D2): `gone`, `blocked` (a folder-trust dialog, named by its labels, or a bound Antigravity
+worker whose terminal reports `blocked` while a turn runs, since agy has no hook for its permission prompt; delegate
+presses no key on either), `starting` (no session bound), `question`, `working` (a prompt event with no stop
 after it), `done` (the turn ended and the newest task's result file exists), `idle_shell` (the turn
 ended while a background shell still runs), `idle_no_result`, or `ready`. Input-line text never
 makes a worker working (D8). `list` also renames the herdr agent to NAME and pins its terminal id once herdr lists an agent in the pane.
@@ -471,7 +503,8 @@ the worker sessions' own claim episodes are expired; a harness that exited in a 
 the same, and a run that another process is ending is left to it, see **Who ends a run**); the
 current task's result file (`done`, even
 with silent hooks or a turn stuck at working, D1 and D1b); a pending ask (`asks`, with the rows of
-`questions`, D7); a folder-trust dialog (`blocked`, even before the first task is acked); then the
+`questions`, D7); a folder-trust dialog or an Antigravity permission prompt (`blocked`, even
+before the first task is acked); then the
 predicate's `ready`, `idle_no_result` or `idle_shell`. While the newest task is not acked, the hook
 turn state belongs to an older turn and never settles the wait; the ack is read before the events.
 Every herdr call is bounded by the wait's deadline, which still ends in `timeout` and exit 124.
@@ -532,7 +565,7 @@ cancels the failure. `wait` has no such grace and reports what it sees.
 |---|---|
 | 0 | send, result, questions and inbox succeeded; wait settled on `done`, `ready`, `asks`, `idle_no_result`, `idle_shell` or `stopped` |
 | 3 | wait: `gone`, the worker is lost (pane or harness gone, or its run ended `gone`) |
-| 4 | wait: `blocked`, the worker waits at a dialog in its pane (folder trust) |
+| 4 | wait: `blocked`, the worker waits at a dialog in its pane (folder trust, or an Antigravity permission prompt) |
 | 124 | wait: the timeout passed |
 | 1 | a refusal or error, including wait without `--timeout` |
 

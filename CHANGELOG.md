@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `wipnote delegate spawn --resume` of an Antigravity worker reads a flag's value as a value, also when it looks like a flag. Before, `--add-dir --mode` could drop the old run's `--mode plan`.
+- An Antigravity delegate worker in its own worktree can read its work item, answer and commit. agy's sandbox hid the project's wipnote store and the git folder from it. It may now write the store's `.wipnote` folder and the git folders a Codex worker may write: objects, refs, logs and its own worktree git dir. The access lasts for that session only. It may read the rest of the git folder, which every commit needs, but never write git's config, hooks or info, nor the `config.worktree`, `commondir`, `gitdir` or `modules` of its own git dir. Your saved agy permission rules still apply. A remote URL in `.git/config` can hold a credential, and the worker can read it, as a Codex worker can. `wipnote delegate run -- agy -p` gets the same access. A read-only choice grants none of this: `--mode plan` or `--sandbox`, or a read-only mode or sandbox saved in your agy settings.
+- An Antigravity worker spawned from a linked worktree runs there, not in the main checkout.
+- An Antigravity worker that waits at a permission prompt reads as `blocked`, not `working`. `delegate list`, `wait`, `watch` and `stop` say so, and `list`, `wait` and `stop` tell you to answer it in the pane.
 - `wipnote link remove` no longer rewrites an item file when it finds no link to remove. Before, the command reported an error but still dropped custom HTML from most item files.
 
 ## [0.104.2] - 2026-12-29
