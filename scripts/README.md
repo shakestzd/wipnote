@@ -60,7 +60,8 @@ See `docs/design/delegate-phase-b.md` for the checks and flags.
 scripts/cloud-env-setup.sh             # install the pinned wipnote release (idempotent)
 ```
 
-Point a Claude cloud environment's setup script at it. See
+The setup script that `wipnote cloud env export <folder>` writes runs it. Its
+pin is `WIPNOTE_PIN`, and `deploy-all.sh` moves it to each new release. See
 `docs/guides/claude-projects.md`.
 
 ## Other
