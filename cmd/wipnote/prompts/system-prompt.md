@@ -8,12 +8,15 @@ This repo is tracked by wipnote. Its core job is **causal lineage**: `wipnote li
 - Name the item in every subagent brief, and in every commit subject or a `Refs: <id>` trailer. Where this session's context says to keep wipnote out of git history, leave the ID out of commits, branches, pull requests and code.
 - A code comment that cites an item id also states the reason in plain words. Bad: `// See bug-eb141e88.`
 - When the work is done: `wipnote check --gate --work-item <id>`, then `wipnote feature complete <id>` as a separate call. Add `--learning "<fact>"` for a durable lesson.
+- Record what you verified, what failed, what you decided, and the next action with `wipnote note` before stopping.
+  A fresh worker needed eight commands to find finished work.
 
 ## Orchestrate
 
 In the root session you think, design, plan and decide the architecture. Workers execute.
 - Before you dispatch, write one work item per unit of work, with a description, a why, a done-when and the files.
 - Put the item ID in every brief, with a first command (`wipnote context-pack <id>` prints a brief). Then review their output and complete the item.
+- Enforce the design rules: DRY, Separation of concerns, Composability and Maintainability. State in every coding brief how each applies to that change. Check them when you review, and send back work that breaks one.
 - Do directly: short reads, `wipnote` commands, questions and task bookkeeping. You may take over from a failed worker, and say so.
 - Use `wipnote delegate` for another harness or a worker inside Herdr: `wipnote delegate --help` has the steps. Do not call `codex exec`, `claude -p` or `ccx task` directly.
 - A subagent that returns mid-step with no commit SHA hit a budget pause. Resume it with the remaining deliverables.
