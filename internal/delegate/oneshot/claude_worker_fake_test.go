@@ -52,6 +52,18 @@ type workerHerdr struct {
 	signals []int
 	looks   int           // pane reads: every look of the run's watch makes one
 	played  chan struct{} // gets one value when the stub has written its last event
+	// Hooks, each run unlocked: onExit when /exit ended the worker, onClose
+	// after a pane closed, onLook before each pane read, onAbsent after a look
+	// at the processes of an absent pane.
+	onExit, onClose, onAbsent func()
+	onLook                    func(p *wpane)
+}
+
+// call runs a hook that is set.
+func call(hook func()) {
+	if hook != nil {
+		hook()
+	}
 }
 
 type wpane struct {
@@ -127,6 +139,9 @@ func (f *workerHerdr) Get(_ context.Context, pane herdr.PaneID) (herdr.Pane, err
 	f.looks++
 	f.mu.Unlock()
 	p := f.pane(pane)
+	if f.onLook != nil && p != nil {
+		f.onLook(p)
+	}
 	if p == nil || p.gone {
 		return herdr.Pane{}, &herdr.Error{Exit: 1, Code: "pane_not_found", Message: "gone"}
 	}
@@ -136,16 +151,25 @@ func (f *workerHerdr) Get(_ context.Context, pane herdr.PaneID) (herdr.Pane, err
 func (f *workerHerdr) Close(_ context.Context, pane herdr.PaneID) error {
 	f.log("close %s", pane)
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if p := f.panes[pane]; p != nil {
 		p.gone, p.running = true, false
 	}
+	f.mu.Unlock()
+	call(f.onClose)
 	return nil
 }
 
 func (f *workerHerdr) Rename(_ context.Context, pane herdr.PaneID, title string) error { return nil }
 
 func (f *workerHerdr) Processes(_ context.Context, pane herdr.PaneID) (herdr.ProcessInfo, error) {
+	pi, err := f.processes(pane)
+	if err != nil {
+		call(f.onAbsent)
+	}
+	return pi, err
+}
+
+func (f *workerHerdr) processes(pane herdr.PaneID) (herdr.ProcessInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p := f.panes[pane]
@@ -197,6 +221,7 @@ func (f *workerHerdr) SendKeys(_ context.Context, pane herdr.PaneID, key string)
 	f.mu.Unlock()
 	if exit {
 		f.event(p.run, runstore.KindSessionEnd, "prompt_input_exit")
+		call(f.onExit)
 	}
 	return nil
 }

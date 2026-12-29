@@ -117,6 +117,10 @@ type Deps struct {
 	// PreseedAgyTrust adds a folder to agy's trustedWorkspaces before an
 	// Antigravity worker starts there; nil skips it.
 	PreseedAgyTrust func(dir string) error
+
+	// endRun is the run these deps end, and endFile the file that says so
+	// (HoldEnd).
+	endRun, endFile string
 }
 
 // sendsSessionEnd reports a harness whose own SessionEnd hook closes its claim

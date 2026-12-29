@@ -57,6 +57,8 @@ type WaitResult struct {
 	Task    string     `json:"task,omitempty"`
 	Detail  string     `json:"detail,omitempty"`
 	Asks    []Question `json:"asks,omitempty"`
+	// ending: the worker left and another process ends the run (endingWait).
+	ending bool
 }
 
 // ExitCode is TimeoutExit for a timeout, GoneExit for a lost worker,
@@ -104,8 +106,10 @@ func lookLoop(ctx context.Context, d Deps, name string, o WaitOptions, onLook fu
 	// Every herdr call of a look is bounded by the wait's own deadline.
 	look, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	var ending endingWait
 	for {
 		res, settled := waitOnce(look, d, row.ID, name)
+		settled = settled || ending.over(&res)
 		if err := ctx.Err(); err != nil {
 			return res, err // the caller cancelled: never a timeout
 		}
@@ -137,11 +141,7 @@ func waitOnce(ctx context.Context, d Deps, runID, name string) (WaitResult, bool
 		res.Outcome, res.Detail = OutcomeGone, "the run has no ledger row"
 		return res, true
 	case !r.IsOpen():
-		res.Outcome, res.Detail = OutcomeStopped, "end_reason="+r.EndReason
-		if r.EndReason == delegationledger.EndGone {
-			res.Outcome = OutcomeGone
-		}
-		return res, true
+		return closedOutcome(res, r), true
 	}
 	rf, info, err := loadInfo(d.Store, runID)
 	if err != nil {
@@ -161,15 +161,35 @@ func waitOnce(ctx context.Context, d Deps, runID, name string) (WaitResult, bool
 	return settle(ctx, d, res, o, f, hasTask && !t.acked)
 }
 
-// settle is wait's rule over the one readiness predicate. Durable signals
-// come first: a lost pane or an exited harness, then the current task's result file, which ends
+// closedOutcome is what a wait reports for a closed row.
+func closedOutcome(res WaitResult, r delegationledger.Record) WaitResult {
+	res.Outcome, res.Detail = OutcomeStopped, "end_reason="+r.EndReason
+	if r.EndReason == delegationledger.EndGone {
+		res.Outcome = OutcomeGone
+	}
+	return res
+}
+
+// settle is wait's rule over the one readiness predicate. A worker that left
+// while its run is being ended is done once its task is answered; with no
+// answer the wait looks again until the row closes. The process that ends the
+// run itself also reads an answered worker that left as done, and closes the
+// run with its own verdict. Else durable signals come first: a lost pane or an exited harness, then the current task's result file, which ends
 // the wait even with silent hooks or a turn stuck at working (D1, D1b).
 // A folder-trust dialog is reported next. While the newest task is not yet
 // acked, the hook turn state belongs to an older turn and is rejected. Input-line text is never read (D8).
 func settle(ctx context.Context, d Deps, res WaitResult, o Observation, f eventFacts, unacked bool) (WaitResult, bool) {
 	switch {
+	case workerLeft(o) && o.TaskAnswered && (o.Ending || d.ends(res.Run)):
+		res.Outcome = OutcomeDone
+	case workerLeft(o) && o.Ending:
+		res.Detail, res.ending = Ready(o).Detail, true
+		return res, false
 	case workerLost(o):
 		closeLostRun(ctx, d, res.Run, f.sessions, o)
+		if r, ok, err := d.Ledger.Get(res.Run); err == nil && ok && !r.IsOpen() && r.EndReason != delegationledger.EndGone {
+			return closedOutcome(res, r), true // someone else ended it since the look
+		}
 		res.Outcome, res.Detail = OutcomeGone, o.GoneWhy
 	case o.TaskAnswered:
 		res.Outcome = OutcomeDone

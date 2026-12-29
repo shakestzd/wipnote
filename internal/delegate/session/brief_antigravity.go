@@ -101,7 +101,7 @@ func agyResumedAtInputBox(info Info, o Observation, in Input) Observation {
 	if info.Harness != HarnessAntigravity || info.ResumeSession == "" || o.Bound {
 		return o
 	}
-	if workerLost(o) || o.Dialog != "" || !in.Read || in.Draft() {
+	if workerLeft(o) || o.Dialog != "" || !in.Read || in.Draft() {
 		return o
 	}
 	o.Bound = true

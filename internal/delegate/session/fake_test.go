@@ -45,6 +45,12 @@ type fakeHerdr struct {
 	// (unlocked) after a workers tab is created.
 	onEnter     func()
 	onTabCreate func()
+	// onClose runs (unlocked) after a pane closed, onProcs after each look at
+	// a pane's processes, told whether the pane is absent; beforeProcs runs
+	// before that look.
+	onClose     func()
+	beforeProcs func()
+	onProcs     func(pane herdr.PaneID, absent bool)
 	// getErr fails the next Get of a pane once with its error.
 	getErr map[herdr.PaneID]error
 }
@@ -168,10 +174,14 @@ func (f *fakeHerdr) Get(ctx context.Context, pane herdr.PaneID) (herdr.Pane, err
 
 func (f *fakeHerdr) Close(_ context.Context, pane herdr.PaneID) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.log("close %s", pane)
 	if p := f.panes[pane]; p != nil {
 		p.gone = true
+	}
+	hook := f.onClose
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
 	}
 	return nil
 }
@@ -184,6 +194,17 @@ func (f *fakeHerdr) Rename(_ context.Context, pane herdr.PaneID, title string) e
 }
 
 func (f *fakeHerdr) Processes(_ context.Context, pane herdr.PaneID) (herdr.ProcessInfo, error) {
+	if f.beforeProcs != nil {
+		f.beforeProcs()
+	}
+	pi, err := f.processes(pane)
+	if f.onProcs != nil {
+		f.onProcs(pane, herdr.IsAbsent(err))
+	}
+	return pi, err
+}
+
+func (f *fakeHerdr) processes(pane herdr.PaneID) (herdr.ProcessInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.log("process-info %s", pane)

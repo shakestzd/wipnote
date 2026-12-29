@@ -158,6 +158,14 @@ func observe(ctx context.Context, d Deps, rf *runstore.RunFolder, info Info) (Ob
 			o.Dialog = TrustDialog(screen)
 		}
 	}
+	if workerLeft(o) {
+		// Only now: a process that ends a run says so before the worker
+		// leaves, so a loss seen first and nobody found after it is real. The
+		// result is read again too: the worker may have written it and left
+		// since the first read, and nothing writes one any more.
+		o.Ending = endedByOther(d, rf)
+		o.TaskPending, o.TaskAnswered = taskFacts(d.Store, info.Name, info.Run)
+	}
 	return o, f
 }
 
