@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -275,5 +276,41 @@ func TestNDJSONSink_AppendOnReopen(t *testing.T) {
 	// File must contain all 5 events (3 original + 2 new).
 	if got := countLines(); got != 5 {
 		t.Errorf("after reopen: want 5 lines (3+2), got %d", got)
+	}
+}
+
+// Retention can remove the file, and its folder, while a collector holds it
+// open. The next events must go to a file that others can read.
+func TestNDJSONSink_ReopensRemovedFile(t *testing.T) {
+	dir, sid := t.TempDir(), "removed-sess"
+	sessDir := filepath.Join(dir, ".wipnote", "sessions", sid)
+	if err := os.MkdirAll(sessDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s, err := ndjson.New(dir, sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	write := func(id string) {
+		t.Helper()
+		if err := s.WriteBatch(context.Background(), otel.HarnessClaude, nil, []otel.UnifiedSignal{makeSignal(otel.KindLog, id, sid)}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Flush(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("archived")
+	if err := os.RemoveAll(sessDir); err != nil {
+		t.Fatal(err)
+	}
+	write("later")
+	b, err := os.ReadFile(filepath.Join(sessDir, "events.ndjson"))
+	if err != nil {
+		t.Fatalf("the later event is lost: %v", err)
+	}
+	if !strings.Contains(string(b), "later") || strings.Contains(string(b), "archived") {
+		t.Errorf("events = %s, want only the later event", b)
 	}
 }

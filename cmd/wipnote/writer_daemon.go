@@ -122,8 +122,7 @@ func bindAndServe(ctx context.Context, wipnoteDir string, lease *daemon.Lease) e
 }
 
 // retentionSweepInterval is how often the daemon runs the retention pass
-// (archive completed sessions, sweep stale NDJSON). It matches the cadence
-// retention.StartLoop used before this function drove the ticker itself.
+// (archive completed sessions, sweep stale NDJSON).
 const retentionSweepInterval = 24 * time.Hour
 
 // telemetryCatchUpBudget bounds the telemetry catch-up that runs before each
@@ -245,15 +244,7 @@ func startWriterMaintenance(ctx context.Context, wipnoteDir string) {
 	// rather than one hydrated at daemon boot — a daemon lives for hours, and a
 	// boot-time snapshot would never show a session completed since.
 	startDrainLoop(ctx, retentionSweepInterval, func() {
-		withFreshProjection(wipnoteDir, "retention", func(database *sql.DB) {
-			dryRun := os.Getenv("WIPNOTE_RETENTION_DRYRUN") == "1"
-			if !dryRun {
-				runTelemetryCatchUp(ctx, projectRoot)
-			}
-			if _, err := retention.Sweep(database, wipnoteDir, "", dryRun); err != nil {
-				log.Printf("retention: sweep: %v", err)
-			}
-		})
+		runRetentionPass(ctx, wipnoteDir)
 	})
 
 	// Telemetry catch-up is started by runWriterOnly before these loops,
@@ -264,6 +255,19 @@ func startWriterMaintenance(ctx context.Context, wipnoteDir string) {
 	// building one would be pure cost.
 	startDrainLoop(ctx, reconcileDrainInterval, func() {
 		hooks.ReconcileDoneButUncommittedForProject(projectRoot)
+	})
+}
+
+// runRetentionPass catches up unfinished telemetry, then archives what is old.
+func runRetentionPass(ctx context.Context, wipnoteDir string) {
+	withFreshProjection(wipnoteDir, "retention", func(database *sql.DB) {
+		dryRun := os.Getenv("WIPNOTE_RETENTION_DRYRUN") == "1"
+		if !dryRun {
+			runTelemetryCatchUp(ctx, filepath.Dir(wipnoteDir))
+		}
+		if _, err := retention.Sweep(database, wipnoteDir, activeSessionIDFromFile(wipnoteDir), dryRun); err != nil {
+			log.Printf("retention: sweep: %v", err)
+		}
 	})
 }
 

@@ -10,7 +10,7 @@ import (
 
 // SweepResult summarizes one ndjson retention sweep.
 type SweepResult struct {
-	Pruned         int   // session dirs archived + removed
+	Pruned         int   // event files archived + removed
 	BytesReclaimed int64 // events.ndjson bytes reclaimed
 	Skipped        int   // sessions left untouched (active/recent/un-ingested)
 }
@@ -40,7 +40,7 @@ type sweepEnv struct {
 //   - it is older than retainDays OR we are over the max-sessions cap.
 //
 // Pruning reuses archiveSession: the ndjson is tar.gz'd into
-// .wipnote/archive/<yyyy-mm>/ before the live dir is removed, so the raw log is
+// .wipnote/archive/<yyyy-mm>/ before the live file is removed, so the raw log is
 // recoverable via ExtractArchive and no un-ingested data is ever lost.
 func SweepNDJSON(wipnoteDir, activeSessionID string, cfg Config, dryRun bool) (SweepResult, error) {
 	return sweepNDJSON(wipnoteDir, cfg, dryRun, sweepEnv{
@@ -136,7 +136,7 @@ func sweepNDJSON(wipnoteDir string, cfg Config, dryRun bool, env sweepEnv) (Swee
 			res.Skipped++
 			continue
 		}
-		if err := archiveSession(wipnoteDir, c.sessionID, c.mtime, dryRun); err != nil {
+		if _, err := archiveSession(wipnoteDir, c.sessionID, c.mtime, dryRun); err != nil {
 			fmt.Fprintf(os.Stderr, "retention: sweep prune session %s: %v\n", c.sessionID, err)
 			res.Skipped++
 			continue

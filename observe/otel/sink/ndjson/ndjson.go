@@ -69,9 +69,9 @@ type Sink struct {
 func New(projectDir, sessionID string) (*Sink, error) {
 	path := filepath.Join(projectDir, ".wipnote", "sessions", sessionID, "events.ndjson")
 
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := openAppend(path)
 	if err != nil {
-		return nil, fmt.Errorf("ndjson open %s: %w", path, err)
+		return nil, err
 	}
 
 	s := &Sink{
@@ -104,6 +104,53 @@ func (s *Sink) periodicSync() {
 	}
 }
 
+// Lock takes the exclusive cross-process lock on an open events file. Every
+// process that appends to the file or removes it holds this lock.
+func Lock(f *os.File) (unlock func(), err error) {
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, fmt.Errorf("ndjson flock %s: %w", f.Name(), err)
+	}
+	return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN) }, nil
+}
+
+// lockCurrentFile locks the file at s.path. Retention can remove that file
+// while the sink holds it open, and a write would then go to a file that nobody
+// can read. So it opens the path again until the locked file is the one there.
+func (s *Sink) lockCurrentFile() (unlock func(), err error) {
+	for {
+		unlock, err := Lock(s.f)
+		if err != nil {
+			return nil, err
+		}
+		held, err := s.f.Stat()
+		if err != nil {
+			unlock()
+			return nil, fmt.Errorf("ndjson stat: %w", err)
+		}
+		if now, err := os.Stat(s.path); err == nil && os.SameFile(held, now) {
+			return unlock, nil
+		}
+		unlock()
+		if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+			return nil, fmt.Errorf("ndjson reopen: %w", err)
+		}
+		f, err := openAppend(s.path)
+		if err != nil {
+			return nil, err
+		}
+		_ = s.f.Close()
+		s.f = f
+	}
+}
+
+func openAppend(path string) (*os.File, error) {
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("ndjson open %s: %w", path, err)
+	}
+	return f, nil
+}
+
 // flushAndSyncLocked writes any staged bytes to the file and fsyncs. Must be
 // called with s.mu held. The cross-process flock is held for the duration of
 // the file write + sync so concurrent processes cannot interleave partial
@@ -116,10 +163,11 @@ func (s *Sink) flushAndSyncLocked() error {
 	if s.buf.Len() == 0 {
 		return nil
 	}
-	if err := syscall.Flock(int(s.f.Fd()), syscall.LOCK_EX); err != nil {
-		return fmt.Errorf("ndjson flock %s for flush: %w", s.path, err)
+	unlock, err := s.lockCurrentFile()
+	if err != nil {
+		return err
 	}
-	defer syscall.Flock(int(s.f.Fd()), syscall.LOCK_UN) //nolint:errcheck
+	defer unlock()
 	// Drain the buffer: advance past written bytes on partial write so a
 	// retry doesn't duplicate what already reached disk.
 	for s.buf.Len() > 0 {

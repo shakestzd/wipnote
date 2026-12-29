@@ -1,9 +1,9 @@
 // Package retention implements the session data retention policy for wipnote.
 //
-// On serve startup and every 24h it walks .wipnote/sessions/, finds sessions
+// Each retention pass walks .wipnote/sessions/, finds sessions
 // whose DB status is 'completed' and whose completed_at is older than
 // WIPNOTE_SESSION_RETAIN_DAYS (default 30), archives events.ndjson into
-// .wipnote/archive/<yyyy-mm>/<sid>.tar.gz, and removes the live session dir.
+// .wipnote/archive/<yyyy-mm>/<sid>.tar.gz, and removes the archived file and its marker.
 //
 // Dry-run mode (WIPNOTE_RETENTION_DRYRUN=1) logs intended actions without
 // moving any files.
@@ -12,7 +12,6 @@ package retention
 import (
 	"archive/tar"
 	"compress/gzip"
-	"context"
 	"database/sql"
 	"fmt"
 	"io"
@@ -27,14 +26,14 @@ import (
 
 const (
 	defaultRetainDays = 30
-	runInterval       = 24 * time.Hour
 )
 
 // Run executes one retention pass over .wipnote/sessions/.
 // It queries the DB for completed sessions older than the retention window,
-// archives events.ndjson, and removes the live session directory.
+// archives events.ndjson, and removes the archived file and its marker.
+// It skips activeSessionID: a resumed session can still have an old completed row.
 // When dryRun is true, actions are logged but no files are moved.
-func Run(database *sql.DB, wipnoteDir string, dryRun bool) error {
+func Run(database *sql.DB, wipnoteDir, activeSessionID string, dryRun bool) error {
 	retainDays := retainDaysFromEnv()
 	cutoff := time.Now().UTC().Add(-time.Duration(retainDays) * 24 * time.Hour)
 
@@ -57,11 +56,14 @@ func Run(database *sql.DB, wipnoteDir string, dryRun bool) error {
 		if err := rows.Scan(&sessionID, &completedAtStr); err != nil {
 			continue
 		}
+		if activeSessionID != "" && sessionID == activeSessionID {
+			continue
+		}
 		completedAt, err := time.Parse(time.RFC3339, completedAtStr)
 		if err != nil {
 			continue
 		}
-		if err := archiveSession(wipnoteDir, sessionID, completedAt, dryRun); err != nil {
+		if _, err := archiveSession(wipnoteDir, sessionID, completedAt, dryRun); err != nil {
 			fmt.Fprintf(os.Stderr, "retention: archive session %s: %v\n", sessionID, err)
 		}
 	}
@@ -76,7 +78,7 @@ func Run(database *sql.DB, wipnoteDir string, dryRun bool) error {
 //
 // It is cheap, idempotent, and fail-safe — every step degrades to a no-op on
 // error and never deletes un-ingested or active-session data. activeSessionID
-// may be "" when no live session is known (e.g. manual `wipnote prune`).
+// may be "" when no live session is known.
 // Returns the SweepResult from the ndjson pass for caller reporting.
 func Sweep(database *sql.DB, wipnoteDir, activeSessionID string, dryRun bool) (SweepResult, error) {
 	projectDir := filepath.Dir(wipnoteDir)
@@ -89,7 +91,7 @@ func Sweep(database *sql.DB, wipnoteDir, activeSessionID string, dryRun bool) (S
 	}
 
 	if database != nil {
-		if err := Run(database, wipnoteDir, dryRun); err != nil {
+		if err := Run(database, wipnoteDir, activeSessionID, dryRun); err != nil {
 			fmt.Fprintf(os.Stderr, "retention: completed-session archive: %v\n", err)
 		}
 	}
@@ -97,106 +99,74 @@ func Sweep(database *sql.DB, wipnoteDir, activeSessionID string, dryRun bool) (S
 	return SweepNDJSON(wipnoteDir, activeSessionID, cfg, dryRun)
 }
 
-// StartLoop runs an initial retention pass at startup, then repeats every 24h.
-// It returns immediately and runs in the background until ctx is cancelled.
-func StartLoop(ctx context.Context, database *sql.DB, wipnoteDir string) {
-	dryRun := os.Getenv("WIPNOTE_RETENTION_DRYRUN") == "1"
-	go func() {
-		// Run once at startup.
-		if _, err := Sweep(database, wipnoteDir, "", dryRun); err != nil {
-			fmt.Fprintf(os.Stderr, "retention: startup pass: %v\n", err)
-		}
-		ticker := time.NewTicker(runInterval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if _, err := Sweep(database, wipnoteDir, "", dryRun); err != nil {
-					fmt.Fprintf(os.Stderr, "retention: periodic pass: %v\n", err)
-				}
-			}
-		}
-	}()
-}
-
 // archiveSession archives events.ndjson for the given session into
-// .wipnote/archive/<yyyy-mm>/<sid>.tar.gz, then removes the session dir.
+// .wipnote/archive/<yyyy-mm>/<sid>.tar.gz, then removes the archived file and its marker.
 // It validates the session ID before joining it into any filesystem path,
 // making this the enforcement choke point for all callers (Run, ArchiveSession,
-// and any future caller of this helper).
-func archiveSession(wipnoteDir, sessionID string, completedAt time.Time, dryRun bool) error {
+// and any future caller of this helper). archived is false when it skipped the
+// session: no events, an indexer that is still behind, or a dry run.
+func archiveSession(wipnoteDir, sessionID string, completedAt time.Time, dryRun bool) (archived bool, err error) {
 	if err := ValidateSessionID(sessionID); err != nil {
-		return fmt.Errorf("invalid session ID: %w", err)
+		return false, fmt.Errorf("invalid session ID: %w", err)
 	}
 	sessDir := filepath.Join(wipnoteDir, "sessions", sessionID)
 	eventsFile := filepath.Join(sessDir, "events.ndjson")
 
+	if err := refuseLink(sessDir); err != nil {
+		return false, err
+	}
 	// Nothing to archive if session dir or events file doesn't exist.
-	if _, err := os.Stat(eventsFile); os.IsNotExist(err) {
-		// Session dir exists but has no events; just remove it if not dry-run.
-		if _, err2 := os.Stat(sessDir); err2 == nil {
-			if dryRun {
-				fmt.Printf("retention: [dry-run] would remove empty session dir %s\n", sessDir)
-				return nil
-			}
-			return os.RemoveAll(sessDir)
-		}
-		return nil
+	before, err := os.Stat(eventsFile)
+	if os.IsNotExist(err) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("stat events file: %w", err)
 	}
 
 	if !indexerCaughtUp(sessDir, eventsFile) {
-		return nil // indexer still processing — skip this cycle
+		return false, nil // indexer still processing — skip this cycle
 	}
 
-	month := completedAt.Format("2006-01")
-	archiveDir := filepath.Join(wipnoteDir, "archive", month)
+	archiveDir := filepath.Join(wipnoteDir, "archive", completedAt.Format("2006-01"))
 	archivePath := filepath.Join(archiveDir, sessionID+".tar.gz")
 
 	if dryRun {
 		fmt.Printf("retention: [dry-run] would archive %s -> %s\n", eventsFile, archivePath)
-		fmt.Printf("retention: [dry-run] would remove %s\n", sessDir)
-		return nil
+		fmt.Printf("retention: [dry-run] would remove %s and its .index-offset marker\n", eventsFile)
+		return false, nil
 	}
 
 	if err := os.MkdirAll(archiveDir, 0o755); err != nil {
-		return fmt.Errorf("create archive dir: %w", err)
+		return false, fmt.Errorf("create archive dir: %w", err)
 	}
 
-	if err := writeTarGz(archivePath, sessionID, eventsFile); err != nil {
-		return fmt.Errorf("write archive: %w", err)
+	archivePath, err = writeArchivePart(archivePath, sessionID, eventsFile)
+	if err != nil {
+		return false, fmt.Errorf("write archive: %w", err)
 	}
 
-	if err := os.RemoveAll(sessDir); err != nil {
-		return fmt.Errorf("remove session dir: %w", err)
+	if err := removeArchived(sessDir, archivePath, before); err != nil {
+		return false, err
 	}
 
-	// Enrich the session's canonical ledger row with where its raw events went.
-	// This is the moment the live directory stops existing, so it is the last
-	// point at which anything knows the tarball's location; without it the row
-	// survives but the pointer back to the detail does not.
-	//
 	// completedAt is events.ndjson's mtime — the last observed activity — which
 	// is the best end time available here and the only one the tarball itself
 	// preserves. Enrich never overwrites an end already stamped by SessionEnd.
 	recordArchiveInLedger(wipnoteDir, sessionID, archivePath, completedAt)
-
-	return nil
+	return true, nil
 }
 
 // recordArchiveInLedger writes the archive location onto the session's row,
 // creating the row when the session predates the ledger. Best-effort: retention
 // reclaims disk and must not fail because canonical history could not be
-// updated, and it runs fire-and-forget from the SessionStart sweep where there
-// is nowhere to report an error to.
+// updated. It reports the failure on stderr, as the sweep does for an archive.
 func recordArchiveInLedger(wipnoteDir, sessionID, archivePath string, completedAt time.Time) {
 	store := sessionledger.NewStore(wipnoteDir)
 	rel := archivePath
 	if r, err := filepath.Rel(filepath.Dir(wipnoteDir), archivePath); err == nil {
 		rel = filepath.ToSlash(r)
 	}
-	_, _ = store.Enrich(sessionID, sessionledger.Enrichment{
+	_, err := store.Enrich(sessionID, sessionledger.Enrichment{
 		ArchivePath: rel,
 		EndedAt:     completedAt,
 		// completedAt is events.ndjson's mtime — the last write to the session's
@@ -204,23 +174,12 @@ func recordArchiveInLedger(wipnoteDir, sessionID, archivePath string, completedA
 		// mtime, which is merely when this function ran.
 		EndSource: sessionledger.EndSourceLastActivity,
 	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "retention: session %s is archived in %s, but its ledger row was not updated: %v\n", sessionID, rel, err)
+	}
 }
 
-// writeTarGz writes a .tar.gz containing events.ndjson from sessDir.
-// The archive contains a single entry: <sessionID>/events.ndjson.
-func writeTarGz(archivePath, sessionID, eventsFile string) error {
-	f, err := os.Create(archivePath)
-	if err != nil {
-		return fmt.Errorf("create archive file: %w", err)
-	}
-	success := false
-	defer func() {
-		if !success {
-			f.Close()
-			os.Remove(archivePath)
-		}
-	}()
-
+func compressEvents(f io.Writer, sessionID, eventsFile string) error {
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 
@@ -254,10 +213,6 @@ func writeTarGz(archivePath, sessionID, eventsFile string) error {
 	if err := gz.Close(); err != nil {
 		return fmt.Errorf("finalize gzip: %w", err)
 	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close archive file: %w", err)
-	}
-	success = true
 	return nil
 }
 
@@ -306,22 +261,19 @@ func ValidateSessionID(sessionID string) error {
 // ArchiveSession is the exported entry-point for archiving a single session on
 // demand (e.g. `wipnote session archive <id>`). It delegates to archiveSession
 // using the session's mtime as the timestamp for the archive subdirectory, and
-// honours dryRun. Returns an error when the session dir does not exist, when the
-// indexer has not yet caught up (un-ingested data would be lost), or when the
-// underlying tar/remove operations fail.
+// honours dryRun. Missing or partially indexed telemetry stays untouched.
 //
 // The caller is responsible for ensuring the session is not the active session
 // before calling this function — ArchiveSession does not check.
-func ArchiveSession(wipnoteDir, sessionID string, dryRun bool) error {
+func ArchiveSession(wipnoteDir, sessionID string, dryRun bool) (archived bool, err error) {
 	if err := ValidateSessionID(sessionID); err != nil {
-		return err
+		return false, err
 	}
 	sessDir := filepath.Join(wipnoteDir, "sessions", sessionID)
 	eventsFile := filepath.Join(sessDir, "events.ndjson")
 
 	// Determine the timestamp to use for the archive subdirectory. Prefer the
-	// mtime of events.ndjson; fall back to now when the file is absent (empty
-	// session dir case — archiveSession will handle clean-up).
+	// mtime of events.ndjson; fall back to now when the file is absent.
 	ts := time.Now()
 	if info, err := os.Stat(eventsFile); err == nil {
 		ts = info.ModTime()
@@ -354,86 +306,4 @@ func retainDaysFromEnv() int {
 		}
 	}
 	return defaultRetainDays
-}
-
-// ExtractArchive extracts a .tar.gz archive from .wipnote/archive/ back into
-// .wipnote/sessions/<sid>/ so the indexer can pick it up on next replay.
-func ExtractArchive(wipnoteDir, sessionID string) error {
-	// Search for the archive across month subdirectories.
-	archiveRoot := filepath.Join(wipnoteDir, "archive")
-	archivePath, err := findArchive(archiveRoot, sessionID)
-	if err != nil {
-		return fmt.Errorf("find archive for session %s: %w", sessionID, err)
-	}
-
-	sessDir := filepath.Join(wipnoteDir, "sessions", sessionID)
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		return fmt.Errorf("create session dir: %w", err)
-	}
-
-	return extractTarGz(archivePath, filepath.Join(wipnoteDir, "sessions"))
-}
-
-// findArchive searches month subdirectories under archiveRoot for <sid>.tar.gz.
-func findArchive(archiveRoot, sessionID string) (string, error) {
-	target := sessionID + ".tar.gz"
-	entries, err := os.ReadDir(archiveRoot)
-	if err != nil {
-		return "", fmt.Errorf("read archive dir: %w", err)
-	}
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		candidate := filepath.Join(archiveRoot, e.Name(), target)
-		if _, err := os.Stat(candidate); err == nil {
-			return candidate, nil
-		}
-	}
-	return "", fmt.Errorf("archive not found for session %s", sessionID)
-}
-
-// extractTarGz extracts all entries from a .tar.gz file into destDir.
-func extractTarGz(archivePath, destDir string) error {
-	f, err := os.Open(archivePath)
-	if err != nil {
-		return fmt.Errorf("open archive: %w", err)
-	}
-	defer f.Close()
-
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return fmt.Errorf("gzip reader: %w", err)
-	}
-	defer gz.Close()
-
-	tr := tar.NewReader(gz)
-	for {
-		hdr, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return fmt.Errorf("read tar entry: %w", err)
-		}
-
-		target := filepath.Join(destDir, filepath.Clean("/"+hdr.Name))
-		if !strings.HasPrefix(target, filepath.Clean(destDir)+string(os.PathSeparator)) {
-			return fmt.Errorf("tar entry %q escapes destination directory", hdr.Name)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return fmt.Errorf("mkdir for %s: %w", hdr.Name, err)
-		}
-
-		out, err := os.Create(target)
-		if err != nil {
-			return fmt.Errorf("create %s: %w", target, err)
-		}
-		if _, err := io.Copy(out, tr); err != nil {
-			out.Close()
-			return fmt.Errorf("extract %s: %w", hdr.Name, err)
-		}
-		out.Close()
-	}
-	return nil
 }
