@@ -103,6 +103,9 @@ Commands for session management, analytics, and work item relationships.
 |---------|-------|-------------|
 | `session list` | `wipnote session list` | List recorded sessions |
 | `session show` | `wipnote session show <id>` | Display session details and tool calls |
+| `session alias set` | `wipnote session alias set <session-id> <name>` | Name a session by hand and lock the name. The record lives in `.wipnote/session-aliases/`, which git ignores and only you can read |
+| `session alias show` | `wipnote session alias show <session-id>` | Show a session's alias record |
+| `session alias unlock` | `wipnote session alias unlock <session-id>` | Let automatic naming change the alias again |
 | `analytics summary` | `wipnote analytics summary` | Work analytics overview |
 | `analytics velocity` | `wipnote analytics velocity` | Development velocity insights |
 | `link add` | `wipnote link add <from-id> <to-id> --type <type>` | Create a typed edge between work items |

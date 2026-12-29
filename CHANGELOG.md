@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.103.0] - 2026-12-25
 
 ### Added
+- `wipnote session alias set <session-id> <name>` names a session by hand and locks the name. `show` prints the record and `unlock` opens it to automatic naming. The records stay on this machine and only their owner can read them.
 - Work item ids stay out of git in a project whose store is outside the repository. Branches are named after the item's title, a hook blocks an agent's commit, branch, push or pull request that would carry an id, and the store records which branches and commits belong to each item. `wipnote link commits` reads git again, follows squash and rebase merges, and `wipnote lineage <sha>` names the item behind a commit. `git.itemIds` in the config changes the default. See `docs/guides/shared-repos.md`.
 - `launch.claude.startup` in `~/.wipnote/config.json` picks the MCP servers, plugins and tools a launched Claude session leaves out, and how much context the skill list may use. `WIPNOTE_FULL_STARTUP=1` loads everything for one launch.
 - The `wipnote-connectors` mod starts a `wipnote claude` session with every claude.ai connector off. Claude turns one on in the running session with its `connect` tool, and you can with `/connectors <name>`. `launch.claude.startup.holdConnectors=false` connects them all at the start.
