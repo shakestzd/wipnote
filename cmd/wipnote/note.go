@@ -19,20 +19,38 @@ func noteCmd() *cobra.Command {
 	var allowHostPaths bool
 	cmd := &cobra.Command{Use: "note <item-id> --kind <kind> <text>", Short: "Record work in progress on a feature, bug or spike", Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := validateNote(kind, args[1], allowHostPaths); err != nil {
-				return err
-			}
-			return withNoteItem(args[0], func(c *workitem.Collection, id string) error {
-				_, err := c.Update(id, func(n *models.Node) error {
-					return n.AppendProgressNote(models.ProgressNote{Kind: kind, Text: args[1], Time: time.Now().UTC(), SessionID: hooks.EnvSessionID("")})
-				})
-				return err
-			})
+			return addNote(args[0], kind, args[1], allowHostPaths)
 		}}
 	cmd.Flags().StringVar(&kind, "kind", "", "state, decided, failed, verified or next")
 	cmd.Flags().BoolVar(&allowHostPaths, "allow-host-paths", false, "bypass host-local path check in note text")
 	cmd.AddCommand(noteListCmd())
 	return cmd
+}
+
+// addNote validates one note and appends it to the item.
+func addNote(item, kind, text string, allowHostPaths bool) error {
+	if err := validateNote(kind, text, allowHostPaths); err != nil {
+		return err
+	}
+	return withNoteItem(item, func(c *workitem.Collection, id string) error {
+		_, err := c.Update(id, func(n *models.Node) error {
+			return n.AppendProgressNote(models.ProgressNote{Kind: kind, Text: text, Time: time.Now().UTC(), SessionID: hooks.EnvSessionID("")})
+		})
+		return err
+	})
+}
+
+// readNotes returns every note of the item, in the order they were added.
+func readNotes(item string) (notes models.ProgressNotes, err error) {
+	err = withNoteItem(item, func(c *workitem.Collection, id string) error {
+		n, err := c.Get(id)
+		if err != nil {
+			return err
+		}
+		notes, err = n.ProgressNotes()
+		return err
+	})
+	return notes, err
 }
 
 // validateNote runs before the write, because a stored note reaches a tracked
@@ -57,24 +75,18 @@ func noteListCmd() *cobra.Command {
 	var asJSON bool
 	cmd := &cobra.Command{Use: "list <item-id>", Short: "List progress notes in order", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withNoteItem(args[0], func(c *workitem.Collection, id string) error {
-				n, err := c.Get(id)
-				if err != nil {
-					return err
-				}
-				notes, err := n.ProgressNotes()
-				if err != nil {
-					return err
-				}
-				visible := notes.Visible()
-				if asJSON {
-					return json.NewEncoder(cmd.OutOrStdout()).Encode(visible)
-				}
-				for _, note := range visible {
-					cmd.Println(note)
-				}
-				return nil
-			})
+			notes, err := readNotes(args[0])
+			if err != nil {
+				return err
+			}
+			visible := notes.Visible()
+			if asJSON {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(visible)
+			}
+			for _, note := range visible {
+				cmd.Println(note)
+			}
+			return nil
 		}}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print JSON")
 	return cmd
