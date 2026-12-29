@@ -335,10 +335,7 @@ func TestProcessSession_RespectsMaxBytesPerTick(t *testing.T) {
 		t.Fatalf("first processSession: %v", err)
 	}
 	checkpointPath := filepath.Join(sessDir, ".index-offset")
-	offset1, err := readProgress(checkpointPath)
-	if err != nil {
-		t.Fatalf("read checkpoint after tick 1: %v", err)
-	}
+	offset1 := checkpointOffset(t, checkpointPath)
 	if offset1 <= 0 {
 		t.Fatal("offset did not advance after first tick")
 	}
@@ -352,10 +349,7 @@ func TestProcessSession_RespectsMaxBytesPerTick(t *testing.T) {
 	if err := idxr.processSession(ctx, sessionID); err != nil {
 		t.Fatalf("second processSession: %v", err)
 	}
-	offset2, err := readProgress(checkpointPath)
-	if err != nil {
-		t.Fatalf("read checkpoint after tick 2: %v", err)
-	}
+	offset2 := checkpointOffset(t, checkpointPath)
 	if offset2 <= offset1 {
 		t.Errorf("offset did not advance on second tick: before=%d after=%d", offset1, offset2)
 	}
@@ -397,10 +391,7 @@ func TestProcessSession_AlignsCutoffToNewline(t *testing.T) {
 	}
 
 	checkpointPath := filepath.Join(sessDir, ".index-offset")
-	offset, err := readProgress(checkpointPath)
-	if err != nil {
-		t.Fatalf("read checkpoint: %v", err)
-	}
+	offset := checkpointOffset(t, checkpointPath)
 	if offset <= 0 {
 		t.Fatal("no progress made")
 	}
