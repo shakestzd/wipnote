@@ -53,6 +53,19 @@ func ClearGitLocation() {
 	}
 }
 
+// GitEnv is this process's environment without those variables, for a git
+// command that names the folder it means.
+func GitEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(gitLocationVars, name) {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
 // gitOutput runs git in dir, with the variables that would redirect it to
 // another repo removed (a git hook sets them for its own repo).
 func gitOutput(dir string, args ...string) (string, error) {
@@ -64,12 +77,7 @@ func gitOutput(dir string, args ...string) (string, error) {
 func gitOutputWithin(limit time.Duration, dir string, args ...string) (string, error) {
 	cmd, cancel := boundedGitWithin(limit, dir, args...)
 	defer cancel()
-	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if !slices.Contains(gitLocationVars, name) {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
+	cmd.Env = GitEnv()
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err

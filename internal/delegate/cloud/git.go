@@ -1,0 +1,49 @@
+package cloud
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+
+	"github.com/shakestzd/wipnote/core/paths"
+)
+
+// gitTimeout bounds one git call. The first fetch of a large project is the
+// slow one.
+const gitTimeout = 10 * time.Minute
+
+// git runs one git command in dir and returns its output. It runs no hooks and
+// asks for no password. The error holds git's own message.
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=" + os.DevNull}, args...)...)
+	cmd.Env = append(paths.GitEnv(), "GIT_TERMINAL_PROMPT=0")
+	cmd.WaitDelay = time.Second
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if ctx.Err() != nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return "", fmt.Errorf("git %s in %s: %w: %s", args[0], dir, err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// gitSays runs a git command that answers with its exit status: 0 is yes and
+// no is the given status. Any other end is an error.
+func gitSays(ctx context.Context, dir string, no int, args ...string) (bool, error) {
+	_, err := git(ctx, dir, args...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == no {
+		return false, nil
+	}
+	return err == nil, err
+}
