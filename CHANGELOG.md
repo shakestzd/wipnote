@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.104.1] - 2026-12-29
+
 ### Fixed
 - The release script commits only its version files, changelog and port trees. Files that another process has staged stay staged and are no longer published. A commit that takes in another file is undone before anything is tagged or pushed. `--docs-only` commits only the staged docs, `README.md` and `CHANGELOG.md`, and names what it leaves behind. A run that would push stops before changing anything when the branch is not `main`. The branch and tag are published together or not at all.
 - A delegated Claude run that waits for its own background shell, such as a build, keeps running until the shell ends. Before, wipnote stopped it and reported `no_result`.
