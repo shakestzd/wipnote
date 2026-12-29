@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,7 +12,7 @@ import (
 
 // linkFields is the --json field list of both PR list lookups. url is asked
 // for too, so the gate's review read needs no extra gh pr view.
-const linkFields = "number,title,headRefName,state,updatedAt,url"
+const linkFields = "number,title,headRefName,state,updatedAt,url,isCrossRepository"
 
 // LinkTimeout caps the gate's whole work-item PR lookup.
 const LinkTimeout = 10 * time.Second
@@ -29,65 +29,93 @@ type LinkedPR struct {
 	State     string    `json:"state"`
 	URL       string    `json:"url"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	Fork      bool      `json:"isCrossRepository"`
 }
 
-// FindPRForWorkItem finds the most recently updated PR whose title or head
-// branch contains id. Two reads: a title search over all states, then the
-// open PRs, whose head branches are matched locally (GitHub search has no
-// substring match on branch names). A failed second read is ignored when
-// the first already matched. No match is ErrNoPR.
-func FindPRForWorkItem(ctx context.Context, r Runner, id string) (*LinkedPR, error) {
-	var byTitle, open []LinkedPR
-	err := ghJSON(ctx, r, &byTitle, "pr", "list", "--state", "all",
-		"--search", id+" in:title", "--json", linkFields, "--limit", "20")
-	if err != nil {
-		return nil, err
-	}
-	err = ghJSON(ctx, r, &open, "pr", "list", "--state", "open", "--json", linkFields, "--limit", "100")
-	if err != nil && (ctx.Err() != nil || errors.Is(err, ErrNotAvailable)) {
-		return nil, err
-	}
-	matches := linkMatches(id, append(byTitle, open...))
-	if len(matches) == 0 {
+// ItemLink is a work item and the branches that the store records for it, the
+// newest last. A project may keep item ids out of GitHub, so a lookup never
+// sends ID there when it has a branch.
+type ItemLink struct {
+	ID       string
+	Branches []string
+}
+
+// FindPRForWorkItem finds the item's pull request. A recorded branch decides:
+// its open pull request, else the newest recorded branch that ever had one.
+// Then come pull requests that name the id in the title or head branch. For
+// an item with no recorded branch that is also a title search on GitHub, over
+// all states. The most recently updated match wins and none is ErrNoPR.
+func FindPRForWorkItem(ctx context.Context, r Runner, link ItemLink) (*LinkedPR, error) {
+	var named, open []LinkedPR
+	if len(link.Branches) == 0 {
+		err := ghJSON(ctx, r, &named, "pr", "list", "--state", "all",
+			"--search", link.ID+" in:title", "--json", linkFields, "--limit", "20")
 		if err != nil {
 			return nil, err
 		}
-		return nil, ErrNoPR
 	}
-	return &matches[0], nil
-}
-
-// linkMatches keeps the rows whose title or branch contains id (search hits
-// match on tokens, so they are re-checked), newest updated first.
-func linkMatches(id string, rows []LinkedPR) []LinkedPR {
-	seen := map[int]bool{}
-	var out []LinkedPR
-	for _, p := range rows {
-		if seen[p.Number] || !(strings.Contains(p.Title, id) || strings.Contains(p.Branch, id)) {
-			continue
+	openErr := ghJSON(ctx, r, &open, "pr", "list", "--state", "open", "--json", linkFields, "--limit", "100")
+	if openErr != nil && (ctx.Err() != nil || errors.Is(openErr, ErrNotAvailable)) {
+		return nil, openErr
+	}
+	recorded := func(p LinkedPR) bool { return !p.Fork && slices.Contains(link.Branches, p.Branch) }
+	if pr := newest(open, recorded); pr != nil {
+		return pr, nil
+	}
+	// The first page can miss a branch. Check every recorded head for an
+	// open PR before considering the history of a reused branch.
+	for _, state := range []string{"open", "all"} {
+		for _, branch := range slices.Backward(link.Branches) {
+			if strings.Contains(branch, link.ID) {
+				continue // asking for this name would send the id
+			}
+			var rows []LinkedPR
+			if err := ghJSON(ctx, r, &rows, "pr", "list", "--state", state, "--head="+branch, "--json", linkFields, "--limit", "20"); err != nil {
+				return nil, err
+			}
+			if pr := newest(rows, recorded); pr != nil {
+				return pr, nil
+			}
 		}
-		seen[p.Number] = true
-		out = append(out, p)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].UpdatedAt.After(out[j].UpdatedAt) })
-	return out
+	// A search hit matches on tokens, so the id is looked for again.
+	if pr := newest(append(named, open...), func(p LinkedPR) bool {
+		return strings.Contains(p.Title, link.ID) || strings.Contains(p.Branch, link.ID)
+	}); pr != nil {
+		return pr, nil
+	}
+	if openErr != nil {
+		return nil, openErr
+	}
+	return nil, ErrNoPR
 }
 
-// BuildSnapshotForWorkItem resolves id to its linked PR, then builds the
+// newest is the most recently updated row that keep accepts, or nil.
+func newest(rows []LinkedPR, keep func(LinkedPR) bool) *LinkedPR {
+	var found *LinkedPR
+	for i, p := range rows {
+		if keep(p) && (found == nil || p.UpdatedAt.After(found.UpdatedAt)) {
+			found = &rows[i]
+		}
+	}
+	return found
+}
+
+// BuildSnapshotForWorkItem resolves an item to its linked PR, then builds the
 // usual snapshot for it. No linked PR is a snapshot with that reason; gh
 // missing or failing is a not-available snapshot. Only a cancelled or
 // expired ctx is an error.
-func BuildSnapshotForWorkItem(ctx context.Context, r Runner, id string, now func() time.Time) (*Snapshot, error) {
-	pr, err := FindPRForWorkItem(ctx, r, id)
+func BuildSnapshotForWorkItem(ctx context.Context, r Runner, link ItemLink, now func() time.Time) (*Snapshot, error) {
+	pr, err := FindPRForWorkItem(ctx, r, link)
 	if err == nil {
 		return BuildSnapshot(ctx, r, strconv.Itoa(pr.Number), now)
 	}
 	if ctx.Err() != nil {
 		return nil, err
 	}
-	s := &Snapshot{Available: true, WorkItem: id, Checks: []Check{}, FetchedAt: now().UTC()}
+	s := &Snapshot{Available: true, WorkItem: link.ID, Checks: []Check{}, FetchedAt: now().UTC()}
 	if errors.Is(err, ErrNoPR) {
-		s.Reason = fmt.Sprintf("no pull request found for %s", id)
+		s.Reason = fmt.Sprintf("no pull request found for %s", link.ID)
 	} else {
 		s.Available, s.Reason = false, err.Error()
 	}
@@ -104,11 +132,11 @@ type prHealth struct {
 	reviewFailed bool
 }
 
-// readPRHealth finds id's PR and reads its checks and, when withReview, its
+// readPRHealth finds the item's PR and reads its checks and, when withReview, its
 // mergeability and review threads. A failed lookup or checks read is an
 // error; a failed review read only sets reviewFailed.
-func readPRHealth(ctx context.Context, r Runner, id string, withReview bool) (*prHealth, error) {
-	pr, err := FindPRForWorkItem(ctx, r, id)
+func readPRHealth(ctx context.Context, r Runner, link ItemLink, withReview bool) (*prHealth, error) {
+	pr, err := FindPRForWorkItem(ctx, r, link)
 	if err != nil {
 		return nil, err
 	}
@@ -162,14 +190,14 @@ func plural(n int, noun string) string {
 	return fmt.Sprintf("%d %ss", n, noun)
 }
 
-// GateWarning returns the one WARN line for id's linked PR, or "" when it
+// GateWarning returns the one WARN line for the item's linked PR, or "" when it
 // is healthy, not OPEN, none is linked, or the lookup or checks read fails.
 // A failed review read still warns from the checks, marked "(review not
 // read)". The whole lookup is bounded by timeout.
-func GateWarning(ctx context.Context, r Runner, id string, timeout time.Duration) string {
+func GateWarning(ctx context.Context, r Runner, link ItemLink, timeout time.Duration) string {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	h, err := readPRHealth(ctx, r, id, true)
+	h, err := readPRHealth(ctx, r, link, true)
 	if err != nil || h.pr.State != "OPEN" {
 		return ""
 	}
@@ -184,12 +212,12 @@ func GateWarning(ctx context.Context, r Runner, id string, timeout time.Duration
 	return fmt.Sprintf("WARN: linked PR #%d (%s) needs attention: %s — %s", h.pr.Number, h.pr.State, why, h.pr.URL)
 }
 
-// ShowLine returns "PR #N <state> · CI <counts>" for id's linked PR, or ""
+// ShowLine returns "PR #N <state> · CI <counts>" for the item's linked PR, or ""
 // when none is linked or any gh read fails. Bounded by timeout.
-func ShowLine(ctx context.Context, r Runner, id string, timeout time.Duration) string {
+func ShowLine(ctx context.Context, r Runner, link ItemLink, timeout time.Duration) string {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	h, err := readPRHealth(ctx, r, id, false)
+	h, err := readPRHealth(ctx, r, link, false)
 	if err != nil {
 		return ""
 	}

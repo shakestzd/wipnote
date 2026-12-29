@@ -21,7 +21,8 @@ func ciStatusCmd() *cobra.Command {
 		Short: "Show a pull request's CI checks and linked work item",
 		Long: "Read a pull request's checks through gh and summarise them. The argument is a PR\n" +
 			"number or a head branch; with none, the current branch's PR, else your newest open PR.\n" +
-			"--work-item <id> picks the newest PR whose title or head branch names that id.\n" +
+			"--work-item <id> picks the PR of a branch the store records for that item, else the\n" +
+			"newest PR whose title or head branch names the id.\n" +
 			"A missing or signed-out gh, or any failed gh read, reports not-available and exits 0.\n\n" +
 			"Report in this order: failed checks with links (cancelled counts as failed), review\n" +
 			"blockers, conflicts ('computing' is not a conflict), a red base branch (so a PR's own\n" +
@@ -44,7 +45,7 @@ func ciStatusCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "Output the snapshot as JSON")
-	cmd.Flags().StringVar(&workItem, "work-item", "", "Show the PR linked to this work item (id in its title or head branch)")
+	cmd.Flags().StringVar(&workItem, "work-item", "", "Show the PR linked to this work item (by its recorded branch, else by the id in the title or head branch)")
 	return cmd
 }
 

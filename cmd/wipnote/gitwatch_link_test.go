@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/internal/gitwatch"
 )
 
@@ -20,7 +24,7 @@ func (noGhRunner) Run(context.Context, string, ...string) ([]byte, []byte, int, 
 
 const (
 	linkTestID  = "bug-aabbccdd"
-	linkFieldsT = "number,title,headRefName,state,updatedAt,url"
+	linkFieldsT = "number,title,headRefName,state,updatedAt,url,isCrossRepository"
 	linkPRRow   = `{"number":12,"title":"Fix (` + linkTestID + `)","headRefName":"x","state":"OPEN",` +
 		`"url":"https://github.com/acme/widgets/pull/12","updatedAt":"2026-10-20T10:00:00Z"}`
 	linkRed   = `[{"name":"unit","state":"FAILURE","bucket":"fail","workflow":"CI","event":"pull_request"},{"name":"e2e","state":"QUEUED","bucket":"pending","workflow":"CI","event":"pull_request"}]`
@@ -164,5 +168,47 @@ func TestCheckCmd_GateWarnsOnRedLinkedPR(t *testing.T) {
 		if got := strings.Contains(captured, "WARN: linked PR #12"); got != c.warn {
 			t.Errorf("%s: WARN line present = %v, want %v\n%s", c.name, got, c.warn, captured)
 		}
+	}
+}
+
+// The gate, the item page and ci status find the pull request of the branch
+// that the store records, and GitHub never sees the item's id.
+func TestLinkReaders_UseTheRecordedBranch(t *testing.T) {
+	owner := delegateTestProject(t)
+	projectDirFlag = owner
+	t.Cleanup(func() { projectDirFlag = "" })
+	if _, err := gitlink.Adopt(owner, "topic", linkTestID); err != nil {
+		t.Fatal(err)
+	}
+	fake := linkTestFake(linkRed)
+	row := strings.NewReplacer("("+linkTestID+")", "it", `"headRefName":"x"`, `"headRefName":"topic"`).Replace(linkPRRow)
+	fake.f.Results["gh pr list --state open --json "+linkFieldsT+" --limit 100"] = gitwatch.FakeResult{Stdout: "[" + row + "]"}
+	readers := map[string]func(*bytes.Buffer, gitwatch.Runner) error{
+		"gate": func(out *bytes.Buffer, r gitwatch.Runner) error { writeGatePRWarning(out, r, linkTestID); return nil },
+		"show": func(out *bytes.Buffer, r gitwatch.Runner) error { printLinkedPRLine(out, r, linkTestID); return nil },
+		"ci": func(out *bytes.Buffer, r gitwatch.Runner) error {
+			return runCIStatusWorkItem(context.Background(), out, r, linkTestID, false)
+		},
+	}
+	for name, read := range readers {
+		var out bytes.Buffer
+		if err := read(&out, fake); err != nil || !strings.Contains(out.String(), "#12") {
+			t.Errorf("%s: err %v, printed %q", name, err, out.String())
+		}
+	}
+	if calls := fmt.Sprint(fake.f.Calls); strings.Contains(calls, linkTestID) {
+		t.Errorf("the id was sent to GitHub: %s", calls)
+	}
+
+	// A record that cannot be read asks GitHub nothing.
+	if err := os.WriteFile(filepath.Join(owner, ".wipnote", gitlink.FileName), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fake.f.Calls = nil
+	for _, read := range readers {
+		_ = read(&bytes.Buffer{}, fake)
+	}
+	if len(fake.f.Calls) != 0 {
+		t.Errorf("calls with a broken record: %q", fake.f.Calls)
 	}
 }
