@@ -56,7 +56,10 @@ func (s *Store) RetagHarness(sessionID, inferred string, dryRun bool) (HarnessRe
 	if containerwrite.Active() {
 		return HarnessRetag{}, ErrContainerWorker
 	}
-	release := filelock.Guard(s.path)
+	release, err := filelock.GuardStrict(s.path)
+	if err != nil {
+		return HarnessRetag{}, err
+	}
 	defer release()
 
 	records, err := s.readLocked()

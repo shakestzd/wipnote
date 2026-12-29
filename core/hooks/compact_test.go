@@ -1,13 +1,12 @@
 package hooks
 
 import (
-	"bufio"
-	"encoding/json"
+	"reflect"
+
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func sessionFile(projectDir, name string) string {
@@ -27,12 +26,8 @@ func TestPreCompact_WithActiveItem(t *testing.T) {
 	if len(out) >= 10000 {
 		t.Errorf("instructions are %d chars; Claude Code cuts PreCompact stdout at 10,000", len(out))
 	}
-	snap, err := os.ReadFile(sessionFile(projectDir, "compact-brief.md"))
-	if err != nil {
-		t.Fatalf("snapshot not written: %v", err)
-	}
-	if string(snap) != BuildResumeBrief(projectDir, canonGuardSession) {
-		t.Errorf("snapshot differs from the brief:\n%s", snap)
+	if _, err := os.Stat(sessionFile(projectDir, "compact-brief.md")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected snapshot, stat error %v", err)
 	}
 }
 
@@ -44,23 +39,6 @@ func TestPreCompact_NoActiveItem(t *testing.T) {
 	}
 	if _, err := os.Stat(sessionFile(projectDir, "compact-brief.md")); !os.IsNotExist(err) {
 		t.Fatalf("no active item: want no snapshot, stat err = %v", err)
-	}
-}
-
-// A snapshot that cannot be written must not stop the instructions or the
-// compaction: the session folder here is a regular file.
-func TestPreCompact_UnwritableSnapshotStillAllows(t *testing.T) {
-	projectDir := briefProject(t, []string{"Write the builder"}, briefContent, "")
-	sessions := filepath.Join(projectDir, ".wipnote", "sessions")
-	if err := os.MkdirAll(sessions, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sessions, canonGuardSession), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ev := &CloudEvent{SessionID: canonGuardSession, CWD: projectDir, Trigger: "auto", Harness: HarnessClaude}
-	if out := PreCompact(ev, projectDir); !strings.Contains(out, briefItemID) {
-		t.Fatalf("instructions must survive a snapshot failure, got %q", out)
 	}
 }
 
@@ -104,40 +82,18 @@ func TestSessionStart_OtherSourcesUnchanged(t *testing.T) {
 	}
 }
 
-func TestPostCompact_AppendsRecord(t *testing.T) {
+func TestPostCompact_ReturnsEmptyResultWithoutLog(t *testing.T) {
 	projectDir := canonGuardProject(t)
 	for _, trigger := range []string{"manual", "auto"} {
 		ev := &CloudEvent{SessionID: canonGuardSession, CWD: projectDir, Trigger: trigger,
 			CompactSummary: "summary after " + trigger, Harness: HarnessClaude}
 		res, err := PostCompact(ev, projectDir)
-		if err != nil || res == nil {
+		if err != nil || !reflect.DeepEqual(res, &HookResult{}) {
 			t.Fatalf("PostCompact must never fail: %v %v", res, err)
 		}
 	}
-	f, err := os.Open(sessionFile(projectDir, "compactions.ndjson"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	var rows []map[string]any
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		var row map[string]any
-		if err := json.Unmarshal(sc.Bytes(), &row); err != nil {
-			t.Fatalf("line is not one JSON object: %q: %v", sc.Text(), err)
-		}
-		rows = append(rows, row)
-	}
-	if len(rows) != 2 {
-		t.Fatalf("want 2 records, got %d", len(rows))
-	}
-	if rows[0]["trigger"] != "manual" || rows[0]["compact_summary"] != "summary after manual" || rows[1]["trigger"] != "auto" {
-		t.Errorf("records wrong: %v", rows)
-	}
-	ts, _ := rows[0]["timestamp"].(string)
-	parsed, err := time.Parse(time.RFC3339, ts)
-	if err != nil || !strings.HasSuffix(ts, "Z") || parsed.IsZero() {
-		t.Errorf("timestamp %q is not a UTC RFC 3339 time (%v)", ts, err)
+	if _, err := os.Stat(sessionFile(projectDir, "compactions.ndjson")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected compaction log, stat error %v", err)
 	}
 }
 

@@ -11,6 +11,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,8 +32,8 @@ func sessionPruneCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "prune",
 		Short: "Prune old session logs to reclaim disk",
-		Long: `Reclaim disk by removing session directories whose events.ndjson has been
-fully ingested into the SQLite read index.
+		Long: `Reclaim disk by archiving the events.ndjson of each fully ingested session and
+removing it from the session folder. The session's page and handoff stay.
 
 Flags compose as an intersection (AND): a session must satisfy ALL supplied
 criteria to be pruned.
@@ -82,8 +83,8 @@ func sessionArchiveCmd() *cobra.Command {
 		Use:   "archive <session-id>",
 		Short: "Archive a session's logs out of the hot path",
 		Long: `Move a session's events.ndjson into .wipnote/archive/<yyyy-mm>/<id>.tar.gz
-and remove the live session directory. The session remains restorable via
-'wipnote session restore <id>'.
+and remove it from the session folder. The session's page and handoff stay. The
+log remains restorable via 'wipnote session restore <id>'.
 
 The active session is always excluded — attempting to archive it is an error.
 The indexer must have fully consumed events.ndjson (.index-offset == file size)
@@ -189,8 +190,8 @@ func runSessionPrune(olderThan string, keepLast int, dryRun, yes bool) error {
 		return nil
 	}
 
-	pruned, errs := applyPrune(wipnoteDir, targets)
-	fmt.Printf("Pruned %d session(s), reclaimed %s\n", pruned, humanBytes(totalBytes))
+	pruned, reclaimed, errs := applyPrune(wipnoteDir, targets)
+	fmt.Printf("Pruned %d session(s), reclaimed %s\n", pruned, humanBytes(reclaimed))
 	for _, e := range errs {
 		fmt.Fprintf(os.Stderr, "warn: %v\n", e)
 	}
@@ -272,19 +273,19 @@ func filterPruneCandidates(candidates []pruneCandidate, ageCutoff time.Time, kee
 	return targets
 }
 
-// applyPrune archives + removes each candidate. Returns count pruned and any
-// per-session errors (non-fatal: we keep going after individual failures).
-func applyPrune(wipnoteDir string, targets []pruneCandidate) (int, []error) {
-	var pruned int
-	var errs []error
+// applyPrune archives + removes each candidate. Returns the count and the bytes
+// of the pruned sessions, and any per-session errors (non-fatal: we keep going
+// after individual failures).
+func applyPrune(wipnoteDir string, targets []pruneCandidate) (pruned int, reclaimed int64, errs []error) {
 	for _, c := range targets {
-		if err := retention.ArchiveSession(wipnoteDir, c.sessionID, false); err != nil {
+		if err := archiveNow(wipnoteDir, c.sessionID); err != nil {
 			errs = append(errs, fmt.Errorf("prune session %s: %w", c.sessionID, err))
 			continue
 		}
 		pruned++
+		reclaimed += c.size
 	}
-	return pruned, errs
+	return pruned, reclaimed, errs
 }
 
 // runSessionArchive implements `wipnote session archive <id>`.
@@ -316,16 +317,34 @@ func runSessionArchive(sessionID string, dryRun bool) error {
 		return err
 	}
 
+	info, err := os.Stat(eventsFile)
+	if os.IsNotExist(err) {
+		fmt.Printf("Session %s has no telemetry, so there is nothing to archive.\n", sessionID)
+		return nil
+	} else if err != nil {
+		return fmt.Errorf("read session telemetry: %w", err)
+	}
 	if dryRun {
-		size := int64(0)
-		if info, err := os.Stat(eventsFile); err == nil {
-			size = info.Size()
-		}
-		fmt.Printf("Would archive session %s (%s) into .wipnote/archive/\n", sessionID, humanBytes(size))
+		fmt.Printf("Would archive session %s (%s) into .wipnote/archive/\n", sessionID, humanBytes(info.Size()))
 		return nil
 	}
 
-	if err := retention.ArchiveSession(wipnoteDir, sessionID, false); err != nil {
+	return archiveAndReport(wipnoteDir, sessionID)
+}
+
+// archiveNow archives one session. A session that retention skipped is an error,
+// because its telemetry is not in the archive.
+func archiveNow(wipnoteDir, sessionID string) error {
+	archived, err := retention.ArchiveSession(wipnoteDir, sessionID, false)
+	if err == nil && !archived {
+		return errors.New("nothing was archived, because the telemetry is gone or not fully ingested yet")
+	}
+	return err
+}
+
+// archiveAndReport archives one session and announces it.
+func archiveAndReport(wipnoteDir, sessionID string) error {
+	if err := archiveNow(wipnoteDir, sessionID); err != nil {
 		return fmt.Errorf("archive session %s: %w", sessionID, err)
 	}
 

@@ -77,7 +77,7 @@ func TestRun_ArchivesOldCompletedSession(t *testing.T) {
 	makeSessionDir(t, wipnoteDir, "sess-old", `{"event":"test"}`+"\n")
 
 	t.Setenv("WIPNOTE_SESSION_RETAIN_DAYS", "30")
-	if err := retention.Run(db, wipnoteDir, false); err != nil {
+	if err := retention.Run(db, wipnoteDir, "", false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -118,7 +118,7 @@ func TestRun_SkipsActiveSession(t *testing.T) {
 	makeSessionDir(t, wipnoteDir, "sess-active", `{"event":"live"}`+"\n")
 
 	t.Setenv("WIPNOTE_SESSION_RETAIN_DAYS", "30")
-	if err := retention.Run(db, wipnoteDir, false); err != nil {
+	if err := retention.Run(db, wipnoteDir, "", false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -143,7 +143,7 @@ func TestRun_SkipsRecentCompletedSession(t *testing.T) {
 	makeSessionDir(t, wipnoteDir, "sess-recent", `{"event":"recent"}`+"\n")
 
 	t.Setenv("WIPNOTE_SESSION_RETAIN_DAYS", "30")
-	if err := retention.Run(db, wipnoteDir, false); err != nil {
+	if err := retention.Run(db, wipnoteDir, "", false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -167,7 +167,7 @@ func TestRun_DryRunDoesNotMoveFiles(t *testing.T) {
 	makeSessionDir(t, wipnoteDir, "sess-dry", `{"event":"dry"}`+"\n")
 
 	t.Setenv("WIPNOTE_SESSION_RETAIN_DAYS", "30")
-	if err := retention.Run(db, wipnoteDir, true /* dryRun */); err != nil {
+	if err := retention.Run(db, wipnoteDir, "", true /* dryRun */); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -199,7 +199,7 @@ func TestExtractArchive_RoundTrip(t *testing.T) {
 
 	// Archive it.
 	t.Setenv("WIPNOTE_SESSION_RETAIN_DAYS", "30")
-	if err := retention.Run(db, wipnoteDir, false); err != nil {
+	if err := retention.Run(db, wipnoteDir, "", false); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 
@@ -297,7 +297,7 @@ func TestRun_SkipsTraversalSessionIDs(t *testing.T) {
 
 	t.Setenv("WIPNOTE_SESSION_RETAIN_DAYS", "30")
 	// Run should complete without error (bad rows are skipped, not fatal).
-	if err := retention.Run(db, wipnoteDir, false); err != nil {
+	if err := retention.Run(db, wipnoteDir, "", false); err != nil {
 		t.Fatalf("Run: unexpected error: %v", err)
 	}
 
@@ -331,7 +331,7 @@ func TestArchiveSession_RejectsTraversal(t *testing.T) {
 
 	traversalIDs := []string{"../escape", "/abs/path", ".."}
 	for _, id := range traversalIDs {
-		err := retention.ArchiveSession(wipnoteDir, id, false)
+		_, err := retention.ArchiveSession(wipnoteDir, id, false)
 		if err == nil {
 			t.Errorf("ArchiveSession(%q): expected error for traversal ID, got nil", id)
 		}
@@ -340,5 +340,23 @@ func TestArchiveSession_RejectsTraversal(t *testing.T) {
 	// The escape target directory must still exist — nothing was removed.
 	if _, err := os.Stat(escapeTarget); os.IsNotExist(err) {
 		t.Error("ArchiveSession traversal: escape target directory was unexpectedly removed")
+	}
+}
+
+func TestArchiveResumedSession(t *testing.T) {
+	dir := t.TempDir()
+	for _, part := range []string{"one\n", "two\n"} {
+		makeSessionDir(t, dir, "resumed", part)
+		if _, err := retention.ArchiveSession(dir, "resumed", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := retention.ExtractArchive(dir, "resumed"); err != nil {
+			t.Fatal(err)
+		}
+		if b, err := os.ReadFile(filepath.Join(dir, "sessions", "resumed", "events.ndjson")); err != nil || string(b) != "one\ntwo\n" {
+			t.Fatal(string(b), err)
+		}
 	}
 }

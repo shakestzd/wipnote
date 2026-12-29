@@ -25,8 +25,9 @@ func pruneCmd() *cobra.Command {
 Two reclamation steps run:
   1. Log rotation — serve-auto.log, serve-<id>.log, and debug.log are capped at
      log_max_bytes (default 50MB), keeping log_keep rotated copies (default 2).
-  2. NDJSON sweep — raw events.ndjson is archived into .wipnote/archive/ and the
-     live session dir removed, but ONLY for sessions that are BOTH inactive
+  2. NDJSON sweep — raw events.ndjson is archived into .wipnote/archive/ and
+     removed from the session folder. The session's page and handoff stay. This
+     happens ONLY for sessions that are BOTH inactive
      (not the active session, not modified within the last 10 minutes) AND fully
      consumed by the telemetry indexer (.index-offset >= file size). Sessions
      older than ndjson_retain_days (default 30) — or beyond ndjson_max_sessions
@@ -71,7 +72,7 @@ func runPrune(cmd *cobra.Command, dryRun bool) error {
 
 	// finalize.Sweep first rolls up and marks sessions whose telemetry was
 	// never finalized (no clean SessionEnd), so they become archivable.
-	res, err := finalize.Sweep(sqlDB, wipnoteDir, "", dryRun, telemetryCatchUpBudget)
+	res, err := finalize.Sweep(sqlDB, wipnoteDir, activeSessionIDFromFile(wipnoteDir), dryRun, telemetryCatchUpBudget)
 	if err != nil {
 		return fmt.Errorf("prune sweep: %w", err)
 	}

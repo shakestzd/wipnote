@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/question"
 )
 
@@ -20,6 +21,7 @@ type resumeState struct {
 	DoneWhen  string
 	Steps     []resumeStep
 	Questions []string
+	Notes     models.ProgressNotes
 }
 
 type resumeStep struct {
@@ -56,6 +58,7 @@ func resumeStateOf(projectDir, id string) *resumeState {
 		return st
 	}
 	st.Title = node.Title
+	st.Notes, _ = node.ProgressNotes()
 	st.Why = contentSection(node.Content, "why")
 	st.DoneWhen = contentSection(node.Content, "acceptance criteria", "done when", "done-when")
 	for _, s := range node.Steps {
@@ -112,6 +115,7 @@ func renderBriefWith(st *resumeState, l briefLimits) string {
 	}
 	b.WriteString(head + "\n")
 	b.WriteString("Your context was compacted. Keep working on this item; this is your current assignment.\n")
+	b.WriteString("\n" + st.Notes.StateOfWork(12, func(s string) string { return clip(s, l.text) }))
 	if st.Why != "" {
 		fmt.Fprintf(&b, "\n**Why:** %s\n", clip(st.Why, l.text))
 	}

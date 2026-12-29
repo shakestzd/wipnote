@@ -95,6 +95,13 @@ func FindOrphanSessions(wipnoteDir string, database *sql.DB) ([]OrphanInfo, erro
 	return orphans, nil
 }
 
+// Refresh reads the folder of o again, so that a delete uses its current state
+// and not the one from the scan.
+func Refresh(o OrphanInfo) OrphanInfo {
+	o.LastWriteAt, o.Age = inspectOrphanDir(o.DirPath, time.Now().UTC())
+	return o
+}
+
 // IsEligibleForDeletion reports whether an orphan is safe to delete:
 //   - Age exceeds OrphanRetentionDays.
 //   - No writes within the last 24 hours (allows slow writers to finish).
@@ -207,7 +214,8 @@ func queryKnownSessionIDs(database *sql.DB, candidates []string) (map[string]boo
 }
 
 // inspectOrphanDir returns the most-recent file modification time in dirPath
-// (one level deep) and the age of the directory relative to now.
+// (one level deep) and the age of the directory relative to now. A folder or
+// file it cannot inspect counts as written now, so nobody deletes it.
 func inspectOrphanDir(dirPath string, now time.Time) (lastWrite time.Time, age time.Duration) {
 	dirInfo, err := os.Stat(dirPath)
 	if err != nil {
@@ -218,7 +226,7 @@ func inspectOrphanDir(dirPath string, now time.Time) (lastWrite time.Time, age t
 
 	entries, err := os.ReadDir(dirPath)
 	if err != nil {
-		return lastWrite, age
+		return now, age
 	}
 	for _, e := range entries {
 		if e.IsDir() {
@@ -226,7 +234,7 @@ func inspectOrphanDir(dirPath string, now time.Time) (lastWrite time.Time, age t
 		}
 		info, err := e.Info()
 		if err != nil {
-			continue
+			return now, age
 		}
 		if info.ModTime().After(lastWrite) {
 			lastWrite = info.ModTime()

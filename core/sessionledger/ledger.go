@@ -62,6 +62,12 @@ func marshalRow(r Record) []byte {
 	htmlledger.WriteAttr(&buf, "id", r.SessionID)
 	htmlledger.WriteAttr(&buf, "data-session-id", r.SessionID)
 	htmlledger.WriteAttr(&buf, "data-harness", r.Harness)
+	if r.HarnessSessionID != "" {
+		htmlledger.WriteAttr(&buf, "data-harness-session-id", r.HarnessSessionID)
+	}
+	if path := portablePath(r.TranscriptPath); path != "" {
+		htmlledger.WriteAttr(&buf, "data-transcript-path", path)
+	}
 	htmlledger.WriteAttr(&buf, "data-project", r.ProjectDir)
 	htmlledger.WriteAttr(&buf, "data-start", FormatTime(r.StartedAt))
 	endStr := ""
@@ -114,17 +120,23 @@ func ReadFile(path string) ([]Record, error) {
 
 func parseRow(row *goquery.Selection) (Record, bool) {
 	r := Record{
-		SessionID:   strings.TrimSpace(htmlledger.Attr(row, "data-session-id")),
-		Harness:     strings.TrimSpace(htmlledger.Attr(row, "data-harness")),
-		ProjectDir:  strings.TrimSpace(htmlledger.Attr(row, "data-project")),
-		ArchivePath: strings.TrimSpace(htmlledger.Attr(row, "data-archive")),
-		Host:        strings.TrimSpace(htmlledger.Attr(row, "data-host")),
+		HarnessSessionID: htmlledger.Attr(row, "data-harness-session-id"),
+		TranscriptPath:   expandPath(htmlledger.Attr(row, "data-transcript-path")),
+		SessionID:        strings.TrimSpace(htmlledger.Attr(row, "data-session-id")),
+		Harness:          strings.TrimSpace(htmlledger.Attr(row, "data-harness")),
+		ProjectDir:       strings.TrimSpace(htmlledger.Attr(row, "data-project")),
+		ArchivePath:      strings.TrimSpace(htmlledger.Attr(row, "data-archive")),
+		Host:             strings.TrimSpace(htmlledger.Attr(row, "data-host")),
 	}
 	started, err := ParseTime(htmlledger.Attr(row, "data-start"))
 	if err != nil {
 		return Record{}, false
 	}
 	r.StartedAt = started
+	// Older rows can hold the path-style id that Claude Code sometimes sends.
+	if strings.ContainsAny(r.HarnessSessionID, `/\`) {
+		r.HarnessSessionID = r.SessionID
+	}
 	ended, err := ParseTime(htmlledger.Attr(row, "data-end"))
 	if err != nil {
 		return Record{}, false
@@ -172,21 +184,25 @@ func appendRowLocked(path string, r Record) error {
 	return ledgerFormat.AppendRow(path, marshalRow(r))
 }
 
-// writeAllLocked rewrites path with exactly the given records, atomically via
-// temp-then-rename. This is the UPDATE path: recording an end or an archive
+// writeAllLocked rewrites path with the given records, atomically via
+// temp-then-rename. Rows that the reader could not use follow them unchanged. This is the UPDATE path: recording an end or an archive
 // path on an existing row is inherently a read-modify-write, so it pays the
 // full serialize cost. Session starts — the frequent operation — never come
 // through here.
 //
 // The caller must already hold the write guard for path.
 func writeAllLocked(path string, records []Record) error {
+	unread, err := unreadRows(path, records)
+	if err != nil {
+		return err
+	}
 	fsprobe.Touch(fsprobe.OpWrite, path)
 	sorted := make([]Record, len(records))
 	copy(sorted, records)
 	sortRecords(sorted)
-	rows := make([][]byte, 0, len(sorted))
+	rows := make([][]byte, 0, len(sorted)+len(unread))
 	for _, r := range sorted {
 		rows = append(rows, marshalRecord(r))
 	}
-	return ledgerFormat.WriteAll(path, rows)
+	return ledgerFormat.WriteAll(path, append(rows, unread...))
 }

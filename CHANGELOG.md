@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `wipnote note <id> --kind <kind>` records the state of work on its item: what was verified, what failed, what was decided and the next action. The context pack, the handoff and the session start text print the notes. The Stop hook asks once for a note. The command refuses text that looks like a credential, and a path in a home folder unless you add `--allow-host-paths`.
+- The context pack says where the work lives: branch, worktree, newest commit, merge state and changed files.
+- The session ledger names each session's own transcript, so a reader opens the harness's record and not a stored copy. The ledger leaves out the project folder name, because it holds the user name.
+
+### Changed
+- The agent prompts and worker rules state the design rules: DRY, separation of concerns, composability and maintainability. The researcher prompt drops its repeated rules.
+
 ### Fixed
+- Retention and orphan cleanup remove only stored telemetry. Before, they deleted the whole session folder with its page and handoff.
+- Every retention pass skips the active session, also `wipnote prune` and the daemon. The delete waits for the telemetry writer, and a session that wrote events during its archive keeps them.
+- `wipnote session restore` joins all archives of a session. A session that was archived again after a restore does not come back with its history twice. When wipnote dies between the archive and the delete, a restore can still repeat events.
+- An archive gets its name only when it is complete. Before, an archive that stopped halfway blocked every later restore.
+- `wipnote cleanup orphan-sessions --delete` stops when it cannot read the session ledger or the id of a row, and checks each folder again right before it deletes.
+- Retention and orphan cleanup refuse a session folder that is a link. A link that replaces the folder in the instant between this check and the delete is still followed.
+- `wipnote session archive` and `wipnote session prune` report only the sessions that they archived.
+- wipnote rewrites the session ledger only while it holds the ledger lock, and keeps every row that it cannot read. When the lock file cannot be opened, a new session is still added without the lock, so a rewrite at the same moment can lose that row.
+- Claude Code shows a warning at session start when wipnote cannot update the session ledger.
+- `wipnote wip reset` keeps a note that another process adds in the meantime, and exits with an error when it cannot write an item. `--dead` lists the live sessions once, at the start, so it can still reset an item that a new session takes over after that.
+- A write to a work item stops with an error when wipnote cannot open the lock file. Before, two writers could both report success and one change was lost.
 - `wipnote link remove` no longer rewrites an item file when it finds no link to remove. Before, the command reported an error but still dropped custom HTML from most item files.
 
 ## [0.104.2] - 2026-12-29

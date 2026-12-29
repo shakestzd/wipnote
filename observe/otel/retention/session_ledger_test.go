@@ -34,7 +34,7 @@ func TestArchiveSession_RecordsArchivePathInLedger(t *testing.T) {
 		t.Fatalf("seed ledger row: %v", err)
 	}
 
-	if err := retention.ArchiveSession(wipnoteDir, archiveLedgerSessionID, false); err != nil {
+	if _, err := retention.ArchiveSession(wipnoteDir, archiveLedgerSessionID, false); err != nil {
 		t.Fatalf("ArchiveSession: %v", err)
 	}
 
@@ -71,7 +71,7 @@ func TestArchiveSession_CreatesLedgerRowForPreLedgerSession(t *testing.T) {
 	wipnoteDir := filepath.Join(t.TempDir(), ".wipnote")
 	makeSessionDir(t, wipnoteDir, archiveLedgerSessionID, "{\"kind\":\"log\"}\n")
 
-	if err := retention.ArchiveSession(wipnoteDir, archiveLedgerSessionID, false); err != nil {
+	if _, err := retention.ArchiveSession(wipnoteDir, archiveLedgerSessionID, false); err != nil {
 		t.Fatalf("ArchiveSession: %v", err)
 	}
 

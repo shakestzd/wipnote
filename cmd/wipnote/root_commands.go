@@ -142,6 +142,7 @@ func dataCommands() []cliinternal.GroupedCommand {
 // devCommands is the dev group.
 func devCommands() []cliinternal.GroupedCommand {
 	return grouped("dev",
+		noteCmd(),
 		yoloCmd(),
 		upgradeCmd(),
 		buildCmd(),

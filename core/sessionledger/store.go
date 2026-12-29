@@ -2,6 +2,7 @@ package sessionledger
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -130,7 +131,12 @@ func (s *Store) open(r Record, mayResume bool) (bool, error) {
 		return s.openOwn(r, mayResume)
 	}
 
-	release := filelock.Guard(s.path)
+	// An append adds one line and stays possible without the lock. A rewrite
+	// could erase what another process adds, so rewriteErr stops it.
+	release, rewriteErr := filelock.GuardStrict(s.path)
+	if rewriteErr != nil {
+		release = filelock.Guard(s.path)
+	}
 	defer release()
 
 	existing, err := s.readLocked()
@@ -144,8 +150,8 @@ func (s *Store) open(r Record, mayResume bool) (bool, error) {
 				return false, err
 			}
 		}
-		// The one thing a start may still fix is a harness a late writer guessed.
-		return resumed, s.correctHarnessLocked(existing, found, r.Harness)
+		// A late writer or older client may have left the pointer incomplete.
+		return resumed, s.correctHarnessLocked(existing, found, r, rewriteErr)
 	}
 
 	if err := appendRowLocked(s.path, r); err != nil {
@@ -159,12 +165,32 @@ func (s *Store) open(r Record, mayResume bool) (bool, error) {
 // carries none, or carries a value that names no harness (an agent identity
 // such as "human" or "claude-code" from an older late writer), and harness is
 // a real one. A row that already names a harness is never retagged: the first
-// real harness recorded is the true one (bug-5333ea49). Caller holds the lock.
-func (s *Store) correctHarnessLocked(records []Record, idx int, harness string) error {
-	if !IsHarness(harness) || IsHarness(records[idx].Harness) {
+// real harness recorded is the true one. Caller holds the lock,
+// or passes the reason why not, and then a needed change is refused.
+func (s *Store) correctHarnessLocked(records []Record, idx int, incoming Record, lockErr error) error {
+	row := &records[idx]
+	changed := false
+	if IsHarness(incoming.Harness) && !IsHarness(row.Harness) {
+		row.Harness = incoming.Harness
+		changed = true
+	}
+	if row.Harness == incoming.Harness && incoming.HarnessSessionID != "" {
+		if row.HarnessSessionID == "" {
+			row.HarnessSessionID = incoming.HarnessSessionID
+			changed = true
+		}
+		if row.HarnessSessionID == incoming.HarnessSessionID && incoming.TranscriptPath != "" &&
+			(row.TranscriptPath == "" || incoming.TranscriptFromPayload) && portablePath(row.TranscriptPath) != portablePath(incoming.TranscriptPath) {
+			row.TranscriptPath = incoming.TranscriptPath
+			changed = true
+		}
+	}
+	if !changed {
 		return nil
 	}
-	records[idx].Harness = harness
+	if lockErr != nil {
+		return fmt.Errorf("session row not updated: %w", lockErr)
+	}
 	if err := writeAllLocked(s.path, records); err != nil {
 		return err
 	}
@@ -191,7 +217,10 @@ func (s *Store) Close(sessionID string, endedAt time.Time) error {
 		return containerwrite.CloseSession(s.wipnoteDir, sessionID, endedAt)
 	}
 
-	release := filelock.Guard(s.path)
+	release, err := filelock.GuardStrict(s.path)
+	if err != nil {
+		return err
+	}
 	defer release()
 
 	records, err := s.readLocked()
@@ -323,7 +352,10 @@ func (s *Store) Correct(sessionID string, end time.Time, src EndSource, dryRun b
 }
 
 func (s *Store) correct(sessionID string, end time.Time, src EndSource, dryRun bool) (Correction, error) {
-	release := filelock.Guard(s.path)
+	release, err := filelock.GuardStrict(s.path)
+	if err != nil {
+		return Correction{}, err
+	}
 	defer release()
 
 	records, err := s.readLocked()

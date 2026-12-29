@@ -392,7 +392,11 @@ func specSectionIsEmpty(html string) bool {
 // auto writers — including from other `wipnote` CLI processes — cannot
 // lose updates.
 func insertSpecIntoFeature(featurePath string, spec *specTemplate, force bool) error {
-	defer workitem.LockFeatureForWrite(featurePath)()
+	release, err := workitem.LockFeatureForWrite(featurePath)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	raw, err := os.ReadFile(featurePath)
 	if err != nil {

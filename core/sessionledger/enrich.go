@@ -44,7 +44,10 @@ func (s *Store) Enrich(sessionID string, e Enrichment) (bool, error) {
 	if containerwrite.Active() {
 		return false, nil // the host enriches the folded row
 	}
-	release := filelock.Guard(s.path)
+	release, err := filelock.GuardStrict(s.path)
+	if err != nil {
+		return false, err
+	}
 	defer release()
 
 	records, err := s.readLocked()

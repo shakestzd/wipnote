@@ -1,7 +1,7 @@
 package main
 
 import (
-	"os/exec"
+	"context"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -63,12 +63,12 @@ func trackGitHistory(repoRoot string, featureIDs []string, limit int) ([]models.
 	if len(featureIDs) == 0 {
 		return nil, nil
 	}
-	args := []string{"-C", repoRoot, "log", "--all", "--fixed-strings", "--name-only",
+	args := []string{"log", "--all", "--fixed-strings", "--name-only",
 		"--max-count=" + strconv.Itoa(limit), "--format=%x1e%H%x1f%ct%x1f%s%x1f%b%x1d"}
 	for _, id := range featureIDs {
 		args = append(args, "--grep="+id)
 	}
-	out, err := exec.Command("git", args...).Output()
+	out, err := (packRepo{context.Background(), repoRoot}).git("", args...)
 	if err != nil {
 		return nil, nil
 	}
@@ -76,7 +76,7 @@ func trackGitHistory(repoRoot string, featureIDs []string, limit int) ([]models.
 	for _, id := range featureIDs {
 		want[id] = true
 	}
-	return parseLinkedHistory(string(out), func(_, message string) string { return firstLinkedID(message, want) })
+	return parseLinkedHistory(out, func(_, message string) string { return firstLinkedID(message, want) })
 }
 
 // trackStoreHistory is trackGitHistory for a project that keeps ids out of git:
@@ -96,14 +96,12 @@ func trackStoreHistory(repoRoot, wipnoteDir string, featureIDs []string, limit i
 	if len(shas) == 0 {
 		return nil, nil
 	}
-	cmd := exec.Command("git", "-C", repoRoot, "log", "--no-walk=sorted", "--ignore-missing", "--stdin", "--name-only",
+	out, err := (packRepo{context.Background(), repoRoot}).git(strings.Join(shas, "\n")+"\n", "log", "--no-walk=sorted", "--ignore-missing", "--stdin", "--name-only",
 		"--max-count="+strconv.Itoa(limit), "--format=%x1e%H%x1f%ct%x1f%s%x1f%b%x1d")
-	cmd.Stdin = strings.NewReader(strings.Join(shas, "\n") + "\n")
-	out, err := cmd.Output()
 	if err != nil {
 		return nil, nil
 	}
-	return parseLinkedHistory(string(out), func(sha, _ string) string { return itemOf[sha] })
+	return parseLinkedHistory(out, func(sha, _ string) string { return itemOf[sha] })
 }
 
 // fileTally counts how often a path was touched and by which features.

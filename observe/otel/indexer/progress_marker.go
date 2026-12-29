@@ -40,40 +40,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
-	"strings"
 )
-
-// readProgress reads the byte offset recorded in path.
-// Returns 0 (and no error) when the file is missing, empty, or corrupt.
-// Only returns an error for unexpected I/O failures.
-//
-// The indexer does not call this — see the package comment. It is the inverse
-// of publishProgress, kept so the marker's contract is expressed in one place
-// and testable from one place.
-func readProgress(path string) (int64, error) {
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, fmt.Errorf("read progress marker %s: %w", path, err)
-	}
-
-	s := strings.TrimSpace(string(data))
-	if s == "" {
-		return 0, nil
-	}
-
-	offset, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		// Corrupted marker: report "nothing consumed". Every consumer treats
-		// that as "not caught up", which is the safe direction — it defers
-		// archiving and pruning rather than authorising them.
-		return 0, nil
-	}
-	return offset, nil
-}
 
 // publishProgress records offset at path atomically via write-to-temp-then-rename,
 // announcing to other processes how much of the session's NDJSON has been
