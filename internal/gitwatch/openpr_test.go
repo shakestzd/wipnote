@@ -93,3 +93,38 @@ func TestGH(t *testing.T) {
 		t.Errorf("out %q err %v", out, err)
 	}
 }
+
+func TestIsOrigin(t *testing.T) {
+	const enterprise = "github.example.test"
+	for _, tc := range []struct {
+		origin, named, host string
+		want                bool
+	}{
+		{"git@github.com:acme/widgets.git", "acme/widgets", "", true},
+		{"https://github.com/acme/widgets", "Acme/Widgets", "", true},
+		{"https://github.com/acme/widgets", "github.com/acme/widgets", "", true},
+		{"https://github.com/acme/widgets", "https://github.com/acme/widgets.git", "", true},
+		{"https://github.com/acme/widgets", "git@github.com:acme/widgets.git", "", true},
+		{"https://github.com/acme/widgets", "fork/widgets", "", false},
+		{"https://github.com/acme/widgets", "acme/gadgets", "", false},
+		{"https://github.com/acme/widgets", "github.example.test/acme/widgets", "", false},
+		{"https://github.com/acme/widgets", "$REPO", "", false},
+		{"/srv/widgets.git", "acme/widgets", "", false},
+		{"https://github.example.test/acme/widgets", "github.example.test/acme/widgets", "", true},
+		{"https://github.example.test/acme/widgets", "acme/widgets", "", false},
+		{"https://github.example.test/acme/widgets", "acme/widgets", enterprise, true},
+		{"https://github.com/acme/widgets", "acme/widgets", enterprise, false},
+		{"https://github.com/acme/widgets", "github.com/acme/widgets", enterprise, true},
+		{"/srv/widgets.git", "", "", true},
+		{"https://github.com/acme/widgets", "", enterprise, false},
+		{"https://github.example.test/acme/widgets", "", enterprise, true},
+	} {
+		r := &FakeRunner{Results: map[string]FakeResult{"git --no-replace-objects remote get-url origin": {Stdout: tc.origin + "\n"}}}
+		if got := IsOrigin(context.Background(), r, tc.named, tc.host); got != tc.want {
+			t.Errorf("%q with host %q names %s: %v, want %v", tc.named, tc.host, tc.origin, got, tc.want)
+		}
+	}
+	if IsOrigin(context.Background(), &FakeRunner{}, "acme/widgets", "") {
+		t.Error("a clone with no origin has a named repository")
+	}
+}

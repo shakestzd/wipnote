@@ -1,6 +1,7 @@
 package gitwatch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,6 +64,32 @@ func repoName(address string) string {
 		return ""
 	}
 	return host + "/" + parts[0] + "/" + parts[1]
+}
+
+// IsOrigin reports whether a gh command is for the repository that origin
+// fetches from. named is the repository that the command gives, and host the
+// value of GH_HOST. With neither it is. A name without a host is on host, or on
+// github.com. What it cannot read is not origin.
+func IsOrigin(ctx context.Context, r Runner, named, host string) bool {
+	if named == "" && host == "" {
+		return true
+	}
+	out, err := Git(ctx, r, "remote", "get-url", "origin")
+	if err != nil {
+		return false
+	}
+	origin := repoName(strings.TrimSpace(out))
+	if named == "" {
+		at, _, _ := strings.Cut(origin, "/")
+		return strings.EqualFold(at, host)
+	}
+	name := repoName(named)
+	if name == "" && strings.Count(named, "/") == 1 {
+		name = cmp.Or(host, "github.com") + "/" + named
+	} else if name == "" {
+		name = named
+	}
+	return strings.EqualFold(name, origin)
 }
 
 // FindOpenPR is the open pull request of repo that merges its branch into
