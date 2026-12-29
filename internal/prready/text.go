@@ -17,10 +17,12 @@ import (
 // place is a text that the push or the pull request makes public.
 type place struct {
 	where   string
+	commit  *Commit     // that has it in a file, else nil
 	lines   []AddedLine // of one file, or a single one with no path
 	fix     string
 	fixture bool // a test file
 	store   bool // wipnote's own record
+	touches []string
 }
 
 func text(where, content, fix string) place {
@@ -38,14 +40,18 @@ func places(in Input) []place {
 	for _, reason := range in.Reasons {
 		out = append(out, text("the reason of an --override", reason, "wipnote pr open --override <rule>=<new reason>"))
 	}
-	for _, c := range b.Commits {
-		message := text("the message of commit "+short(c.SHA), c.Raw, fmt.Sprintf("%s  # mark %s reword", rebaseCommand(b), short(c.SHA)))
-		message.store = len(c.Files) > 0 && !slices.ContainsFunc(c.Files, func(f filePatch) bool { return !inStore(f.Path) })
+	for i, c := range b.Commits {
+		message := text("the message of "+b.name(c.SHA), c.Raw, rewordCommand(b, c.SHA))
+		message.store, message.touches = c.storeOnly(), []string{c.SHA}
 		out = append(out, message)
 		for _, f := range c.Files {
 			fix := fmt.Sprintf("%s  # mark %s edit, clean %s, then git commit -a --amend && git rebase --continue",
 				rebaseCommand(b), short(c.SHA), usage.ShellQuote(f.Path))
-			p := place{where: "commit " + short(c.SHA), lines: f.Added, fix: fix, fixture: isFixture(f.Path), store: inStore(f.Path)}
+			if c.SHA == b.Staged {
+				fix = "clean " + usage.ShellQuote(f.Path) + ", stage it and commit again"
+			}
+			p := place{where: b.name(c.SHA), commit: &b.Commits[i], lines: f.Added, fix: fix, fixture: isFixture(f.Path), store: inStore(f.Path),
+				touches: []string{c.SHA}}
 			out = append(out, p)
 			if f.New {
 				p.where, p.lines = "the name of "+f.Path+" in "+p.where, []AddedLine{{Text: f.Path}}
@@ -63,65 +69,139 @@ func isFixture(file string) bool {
 	return paths.IsTestFile(file) || slices.Contains(dirs, "testdata") || slices.Contains(dirs, "fixtures")
 }
 
+// match is a text that a rule refuses, and how its finding describes it.
+type match struct{ content, what string }
+
+type finder func(in Input, p place, s string) []match
+
+// added counts what find names in the names and lines that a change of files
+// adds, less what it takes away. So a renamed file adds nothing.
+func (find finder) added(in Input, files []filePatch) map[string]int {
+	out := map[string]int{}
+	for _, f := range files {
+		count := func(s string, by int) {
+			for _, m := range find(in, place{fixture: isFixture(f.Path), store: inStore(f.Path)}, s) {
+				out[contentID(m.content)] += by
+			}
+		}
+		for _, l := range f.Added {
+			count(l.Text, 1)
+		}
+		for _, s := range f.Removed {
+			count(s, -1)
+		}
+		if f.New {
+			count(f.Path, 1)
+		}
+		if f.Gone {
+			count(f.Path, -1)
+		}
+	}
+	return out
+}
+
 // privateText is the rule that refuses what find names in any place. A place
-// is one finding, at its first such line.
-func privateText(find func(Input, place, string) string) func(Input) []Finding {
+// is one finding, at its first such line. What a commit only moved is in the
+// finding's reason, and is no hit.
+func privateText(find finder) func(Input) []Finding {
 	return func(in Input) []Finding {
 		var out []Finding
+		files := find.added(in, in.Branch.Files)
+		var commit *Commit
+		var left map[string]int // what the commit adds and no hit stands for yet
 		for _, p := range places(in) {
-			hits, reason := 0, ""
-			for _, l := range p.lines {
-				what := find(in, p, l.Text)
-				if what == "" {
-					continue
-				}
-				if hits++; hits == 1 {
-					reason = p.where + " holds " + what
-					if l.Line > 0 {
-						reason = fmt.Sprintf("%s:%d in %s", l.Path, l.Line, reason)
+			if p.commit != nil && p.commit != commit {
+				commit, left = p.commit, find.added(in, p.commit.Files)
+			}
+			all := find.hits(in, p)
+			if len(all) == 0 {
+				continue
+			}
+			f := Finding{Reason: summary(all), Fix: p.fix, Touches: p.touches}
+			for _, h := range all {
+				if p.commit != nil {
+					if left[h.id]--; left[h.id] < 0 {
+						continue
 					}
 				}
+				h.files = files[h.id]
+				f.hits = append(f.hits, h)
 			}
-			if hits > 1 {
-				reason += fmt.Sprintf(", and so do %d more lines", hits-1)
-			}
-			if hits > 0 {
-				out = append(out, Finding{Reason: reason, Fix: p.fix})
-			}
+			out = append(out, f)
 		}
 		return out
 	}
 }
 
-func itemIDIn(in Input, p place, s string) string {
-	if p.store && in.StoreIDs {
-		return ""
-	}
-	id := gitlink.IDIn(s)
-	if p.fixture && id != "" {
-		id = ""
-		if in.KnownID != nil {
-			id = in.KnownID(s)
+func (find finder) hits(in Input, p place) []hit {
+	var out []hit
+	for _, l := range p.lines {
+		for _, m := range find(in, p, l.Text) {
+			reason := p.where + " holds " + m.what
+			if l.Line > 0 {
+				reason = fmt.Sprintf("%s:%d in %s", l.Path, l.Line, reason)
+			}
+			out = append(out, hit{id: contentID(m.content), reason: reason, line: l.Line})
 		}
 	}
-	if id == "" {
-		return ""
-	}
-	return "a wipnote item id (" + id + ")"
+	return out
 }
 
-func homePathIn(_ Input, _ place, s string) string {
-	if found := hostpath.Find(s); len(found) > 0 {
-		return "a home folder path (" + found[0] + ")"
+func itemIDIn(in Input, p place, s string) []match {
+	first := gitlink.IDIn
+	if p.fixture {
+		first = in.KnownID
 	}
-	return ""
+	if p.store && in.StoreIDs || first == nil {
+		return nil
+	}
+	var out []match
+	for id := first(s); id != ""; id = first(s) {
+		out = append(out, match{strings.ToLower(id), "a wipnote item id (" + id + ")"})
+		s = s[regexp.MustCompile("(?i)" + regexp.QuoteMeta(id)).FindStringIndex(s)[1]:]
+	}
+	return out
 }
 
-func credentialIn(_ Input, _ place, s string) string {
-	if secretscan.Match([]byte(s)) {
-		return "text that looks like a credential"
+func homePathIn(_ Input, _ place, s string) []match {
+	var out []match
+	for _, path := range hostpath.Find(s) {
+		out = append(out, match{path, "a home folder path (" + path + ")"})
 	}
-	return ""
+	return out
+}
+
+func credentialIn(_ Input, _ place, s string) []match {
+	var out []match
+	for _, value := range credentials(s) {
+		out = append(out, match{value, "text that looks like a credential"})
+	}
+	return out
+}
+
+// credentials are the values that the scanner matches in s. It only masks
+// them, so they are what stands in s in the place of each mask.
+func credentials(s string) []string {
+	if !secretscan.Match([]byte(s)) {
+		return nil
+	}
+	kept := strings.Split(secretscan.Redact(s), secretscan.Mask)
+	rest := s[len(kept[0]):]
+	var out []string
+	for i, text := range kept[1:] {
+		end := strings.Index(rest, text)
+		if i == len(kept)-2 {
+			end = len(rest) - len(text)
+		}
+		if value := rest[:end]; value != secretscan.Mask { // s can hold a mask of its own
+			out = append(out, value)
+		}
+		rest = rest[end+len(text):]
+	}
+	if out == nil {
+		out = []string{secretscan.Mask}
+	}
+	return out
 }
 
 // releaseHeading matches the second-level heading of a changelog section.
@@ -146,7 +226,8 @@ func changelogLines(in Input) []Finding {
 			}
 			if released && strings.TrimSpace(added[i+1]) != "" {
 				out = append(out, Finding{Reason: fmt.Sprintf("%s:%d is added under the release %s and not under Unreleased", file.Path, i+1, section),
-					Fix: "move the line under Unreleased, then " + amendFile(in.Branch, file.Path)})
+					Fix: "move the line under Unreleased, then " + amendFile(in.Branch, file.Path), hits: about(strings.TrimSpace(added[i+1])),
+					Touches: lastToChange(in.Branch, file.Path)})
 			}
 		}
 	}

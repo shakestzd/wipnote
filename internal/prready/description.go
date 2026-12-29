@@ -51,23 +51,28 @@ func fill(all []section) {
 	}
 }
 
-func missingSections(in Input) []Finding {
-	want := defaultSections
-	if in.Branch.HasTemplate {
-		want = nil
-		for _, s := range sectionsOf(in.Branch.Template) {
-			want = append(want, s.title)
-		}
+// wantedSections are those of the repository's own template, if it has one.
+func wantedSections(b Branch) []string {
+	if !b.HasTemplate {
+		return defaultSections
 	}
+	var want []string
+	for _, s := range sectionsOf(b.Template) {
+		want = append(want, s.title)
+	}
+	return want
+}
+
+func missingSections(in Input) []Finding {
 	filled := map[string]bool{}
 	for _, s := range sectionsOf(in.Body) {
 		filled[strings.ToLower(s.title)] = filled[strings.ToLower(s.title)] || s.filled
 	}
 	var out []Finding
-	for _, title := range want {
+	for _, title := range wantedSections(in.Branch) {
 		if !filled[strings.ToLower(title)] {
 			out = append(out, Finding{Reason: "the description has no text under the section " + title,
-				Fix: "add \"## " + title + "\" with its text to the --body-file and run wipnote pr open again"})
+				Fix: "add \"## " + title + "\" with its text to the --body-file and run wipnote pr open again", hits: about(title)})
 		}
 	}
 	return out

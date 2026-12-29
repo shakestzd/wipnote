@@ -22,9 +22,11 @@ type Branch struct {
 	Base     string // the ref it was compared with: origin/<BaseName>
 	BaseSHA  string // the commit that Base was; every read uses it
 	Head     string
-	Tree     string   // fingerprint of the reviewed files of Head
-	Fork     string   // where the branch left the base
-	Commits  []Commit // every one that a push makes public, oldest first
+	Tree     string // fingerprint of the reviewed files of Head
+	Fork     string // where the branch left the base
+	// Files are the final files with the lines that Fork lacks, the store included.
+	Files   []filePatch
+	Commits []Commit // every one that a push makes public, oldest first
 	// Patch is the whole change as a reviewer judges it, without wipnote's store.
 	Patch   string
 	Stacked *Stacked
@@ -32,6 +34,10 @@ type Branch struct {
 	Changelogs  []File
 	HasTemplate bool // the base has a pull request template
 	Template    string
+	Conventions
+	// Staged is a commit that git commit is about to make. It is not in the
+	// clone, so no printed command may name it.
+	Staged string
 }
 
 // Stacked is another branch with commits of this one that the base lacks. Git
@@ -50,6 +56,22 @@ type File struct {
 
 // shortSHA is how much of a commit's name a finding shows.
 const shortSHA = 10
+
+// name is how a finding names a commit.
+func (b Branch) name(sha string) string {
+	if sha == b.Staged {
+		return "the staged commit"
+	}
+	return "commit " + short(sha)
+}
+
+// inList is a commit's name after the word commits.
+func (b Branch) inList(sha string) string {
+	if sha == b.Staged {
+		return "the staged one"
+	}
+	return short(sha)
+}
 
 func short(sha string) string { return sha[:min(shortSHA, len(sha))] }
 
@@ -99,42 +121,90 @@ func ReviewTree(ctx context.Context, r gitwatch.Runner, head string) (string, er
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(files))), nil
 }
 
+// ErrNoChange means that the files of a branch are those of its base. It is the
+// one definition of an empty pull request (see SameFiles).
+var ErrNoChange = errors.New("no change")
+
 // Read reads the checked-out branch against origin's base, as this clone last
 // fetched it. r must run in the top folder of the checkout.
 func Read(ctx context.Context, r gitwatch.Runner, base string) (Branch, error) {
 	g := &repo{ctx: ctx, r: r}
-	b := Branch{BaseName: base, Base: "origin/" + base}
-	if b.Name = g.line("branch", "--show-current"); g.err != nil {
-		return b, g.err
+	name := g.line("branch", "--show-current")
+	switch {
+	case g.err != nil:
+		return Branch{}, g.err
+	case name == "":
+		return Branch{}, errors.New("no branch is checked out: git switch <branch>")
+	case name == base:
+		return Branch{}, fmt.Errorf("the branch is %s itself: git switch -c <new-branch>", base)
 	}
-	if b.Name == "" {
-		return b, errors.New("no branch is checked out: git switch <branch>")
+	b := g.against(base, name)
+	if g.err != nil {
+		return Branch{}, g.err
 	}
-	if b.Name == base {
-		return b, fmt.Errorf("the branch is %s itself: git switch -c <new-branch>", base)
+	return ReadAt(ctx, r, b, "refs/heads/"+name)
+}
+
+// against is the branch name with the commit that this clone last fetched of
+// origin's base.
+func (g *repo) against(base, name string) Branch {
+	b := Branch{Name: name, BaseName: base, Base: "origin/" + base}
+	b.BaseSHA = g.line("rev-parse", "--verify", "refs/remotes/"+b.Base+"^{commit}")
+	if g.err != nil && g.ctx.Err() == nil {
+		g.err = fmt.Errorf("this clone has no copy of origin's %s to compare with\n  fix: git fetch origin %s", base, usage.ShellQuote(base))
 	}
-	// One commit for every read: the branch or the base can move meanwhile.
-	if b.BaseSHA = g.line("rev-parse", "--verify", "refs/remotes/"+b.Base+"^{commit}"); g.err != nil {
-		return b, fmt.Errorf("this clone has no copy of origin's %s to compare with\n  fix: git fetch origin %s", base, usage.ShellQuote(base))
+	return b
+}
+
+// ReadAt reads the branch b as it is at the commit rev. b holds its names and
+// BaseSHA, the commit to compare with. With ErrNoChange the branch is there too:
+// its files are those of the base, and it can have commits.
+func ReadAt(ctx context.Context, r gitwatch.Runner, b Branch, rev string) (Branch, error) {
+	g := &repo{ctx: ctx, r: r}
+	g.readChange(&b, rev)
+	if g.err == nil {
+		b.Tree, g.err = ReviewTree(g.ctx, g.r, b.Head)
 	}
-	b.Head = g.line("rev-parse", "--verify", "refs/heads/"+b.Name+"^{commit}")
 	if g.err == nil {
 		b.Tree, g.err = ReviewTree(ctx, r, b.Head)
 	}
-	b.Fork = g.line("merge-base", b.BaseSHA, b.Head)
-	b.Patch = g.diff(slices.Concat([]string{"--full-index", b.Fork, b.Head}, notStore)...)
-	if g.err == nil && b.Patch == "" {
-		return b, fmt.Errorf("the branch %s has no change that %s lacks", b.Name, b.Base)
+	g.readTemplate(&b)
+	g.readStacked(&b)
+	same := false
+	if g.err == nil {
+		same, g.err = SameFiles(ctx, r, b.BaseSHA, b.Head)
 	}
-	g.readCommits(&b)
+	if same {
+		return b, fmt.Errorf("the branch %s has %w that %s lacks", b.Name, ErrNoChange, b.Base)
+	}
+	return b, g.err
+}
+
+// SameFiles says whether two commits have the same files, wipnote's store aside.
+func SameFiles(ctx context.Context, r gitwatch.Runner, a, b string) (bool, error) {
+	treeA, err := ReviewTree(ctx, r, a)
+	if err != nil {
+		return false, err
+	}
+	treeB, err := ReviewTree(ctx, r, b)
+	return err == nil && treeA == treeB, err
+}
+
+// readChange reads what the commits of the branch are judged by: the rules of
+// the base, the commits and the change.
+func (g *repo) readChange(b *Branch, rev string) {
+	// One commit for every read: the branch can move meanwhile.
+	b.Head = g.line("rev-parse", "--verify", "--end-of-options", rev+"^{commit}")
+	b.Fork = g.line("merge-base", b.BaseSHA, b.Head)
+	g.readConventions(b)
+	b.Patch = g.diff(slices.Concat([]string{"--full-index", b.Fork, b.Head}, notStore)...)
+	b.Files = parsePatch(g.diff("-a", "-U0", b.Fork, b.Head))
+	g.readCommits(b)
 	for _, f := range parsePatch(b.Patch) {
 		if len(f.Added) > 0 && isChangelog(f.Path) {
 			b.Changelogs = append(b.Changelogs, File{f.Path, g.git("show", b.Head+":"+f.Path), f.Added})
 		}
 	}
-	g.readStacked(&b)
-	g.readTemplate(&b)
-	return b, g.err
 }
 
 func isChangelog(file string) bool {
@@ -145,7 +215,7 @@ func isChangelog(file string) bool {
 // readStacked finds another branch that holds the oldest commit of this one
 // and not its head: the two share work that the base lacks.
 func (g *repo) readStacked(b *Branch) {
-	if g.err != nil {
+	if g.err != nil || len(b.Commits) == 0 {
 		return
 	}
 	out := g.git("for-each-ref", "--contains", b.Commits[0].SHA, "--no-contains", b.Head,

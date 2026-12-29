@@ -43,6 +43,35 @@ func TestLoadSettings(t *testing.T) {
 	}
 }
 
+// The input holds what the store of owner says, and without a store there is
+// no id to know.
+func TestNewInput(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	owner := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(owner, ".wipnote", "features"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"config.json": `{"pr":{"maxCommits":3}}`, "features/feat-11111111.html": "x"} {
+		if err := os.WriteFile(filepath.Join(owner, ".wipnote", name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in, err := NewInput(owner, Branch{Name: "topic"})
+	if err != nil || in.MaxCommits != 3 || in.Branch.Name != "topic" || in.KnownID("see feat-11111111") != "feat-11111111" || in.KnownID("see feat-22222222") != "" {
+		t.Errorf("input %+v, %v", in, err)
+	}
+	in, err = NewInput("", Branch{})
+	if err != nil || in.MaxCommits != DefaultMaxCommits || in.StoreIDs || in.KnownID("see feat-11111111") != "" {
+		t.Errorf("without a store: %+v, %v", in, err)
+	}
+	if err := os.WriteFile(filepath.Join(owner, ".wipnote", "config.json"), []byte(`{"pr":{"off":["nope"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewInput(owner, Branch{}); err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Errorf("err %v, want the unknown rule named", err)
+	}
+}
+
 func TestOverrides(t *testing.T) {
 	for _, bad := range []string{"file-twice", "file-twice=", "file-twice=  ", "nope=because"} {
 		if _, err := ParseOverrides([]string{bad}); err == nil {
@@ -63,5 +92,26 @@ func TestOverrides(t *testing.T) {
 	}
 	if got := o.Describe(nil); got != "" {
 		t.Errorf("description %q for an override nothing needed", got)
+	}
+}
+
+// A repository without a store is judged by the user's settings, and not by
+// those of the project that the command starts in.
+func TestNewInput_WithoutAStoreReadsNoProject(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for name, body := range map[string]string{"config.json": `{"pr":{"maxCommits":2,"hooks":true}}`, "features/feat-11111111.html": "x"} {
+		file := filepath.Join(dir, ".wipnote", name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	in, err := NewInput("", Branch{})
+	if err != nil || in.MaxCommits != DefaultMaxCommits || in.Hooks != nil || in.StoreIDs || in.KnownID("see feat-11111111") != "" {
+		t.Errorf("input %+v, err %v: want the defaults", in, err)
 	}
 }

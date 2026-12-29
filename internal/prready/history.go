@@ -16,6 +16,8 @@ type Commit struct {
 	// Files are the files with the lines that no parent of the commit has.
 	Files    []filePatch
 	Rewrites []Rewrite
+	// HandMade are the files of a merge that git's own merge would not give.
+	HandMade []string
 }
 
 // Message is the commit's message: what follows the header.
@@ -37,6 +39,28 @@ func (c Commit) changed() []filePatch {
 		return nil
 	}
 	return slices.DeleteFunc(slices.Clone(c.Files), func(f filePatch) bool { return inStore(f.Path) })
+}
+
+// authored reports a commit whose message and shape the author chose. git
+// writes a merge, wipnote a commit of its store, and an autosquash commit goes
+// away.
+func (c Commit) authored() bool {
+	_, squash := SquashTarget(c.Subject())
+	return !c.Merge && !c.storeOnly() && !squash
+}
+
+// storeOnly reports a commit that holds wipnote's records and nothing else.
+func (c Commit) storeOnly() bool {
+	return len(c.Files) > 0 && !slices.ContainsFunc(c.Files, func(f filePatch) bool { return !inStore(f.Path) })
+}
+
+func (c Commit) hasPrefix(prefixes ...string) bool {
+	return slices.ContainsFunc(prefixes, func(p string) bool { return startsWith(c.Subject(), p) })
+}
+
+// logs reports a commit that adds a line to a changelog.
+func (c Commit) logs() bool {
+	return slices.ContainsFunc(c.Files, func(f filePatch) bool { return isChangelog(f.Path) && len(f.Added) > 0 })
 }
 
 // Rewrite is code of an earlier commit of the branch that a later one changes.
@@ -67,6 +91,9 @@ func (g *repo) readCommits(b *Branch) {
 			}
 			c.Files = files
 		}
+		if c.Merge {
+			c.HandMade = g.handMade(c.SHA)
+		}
 		changed := c.changed()
 		for _, f := range changed {
 			if seen[f.Path] && !f.New && !f.Repo && len(f.Hunks) > 0 {
@@ -83,6 +110,14 @@ func (g *repo) readCommits(b *Branch) {
 	}
 }
 
+// handMade are the files where a merge differs from what git makes of its
+// parents. --remerge-diff came with git 2.35.
+func (g *repo) handMade(sha string) []string {
+	args := slices.Concat([]string{"show", "--remerge-diff", "--format=", "--no-show-signature", "--no-ext-diff", "--no-textconv",
+		"--name-only", "-z", sha}, notStore)
+	return strings.FieldsFunc(g.git(args...), func(r rune) bool { return r == 0 || r == '\n' })
+}
+
 // inBoth keeps what is new against both parents of a merge. The rest comes
 // from a parent, which is public already or a commit of its own in the list.
 func inBoth(a, b []filePatch) []filePatch {
@@ -97,6 +132,7 @@ func inBoth(a, b []filePatch) []filePatch {
 			other[l] = true
 		}
 		f.New = f.New && b[i].New
+		f.Gone, f.Removed = false, nil // a parent can have taken it out
 		f.Added = slices.DeleteFunc(f.Added, func(l AddedLine) bool { return !other[l] })
 		out = append(out, f)
 	}
