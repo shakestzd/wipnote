@@ -114,6 +114,8 @@ type worker struct {
 	rf   *runstore.RunFolder
 	info session.Info
 	idle idleGrace
+	// release gives up the run's end, which deps hold (session.HoldEnd).
+	release func()
 }
 
 // runClaudeWorker runs r as an interactive worker when it can. ok false
@@ -140,6 +142,7 @@ func runClaudeWorker(ctx context.Context, o Options, r Recipe) (Result, bool, er
 		fmt.Fprintf(o.Stderr, "wipnote: claude runs as claude -p here: the worker did not start: %v\n", err)
 		return Result{}, false, nil
 	}
+	defer wk.release()
 	if o.OnWorkerStart != nil {
 		o.OnWorkerStart()
 	}
@@ -188,18 +191,26 @@ func spawnWorker(ctx context.Context, o Options, plan claudePlan) (*worker, erro
 	if err != nil {
 		return nil, err
 	}
+	// The run decides its own end, from here on: its worker can also answer and
+	// exit by itself, and no other command may close that as lost.
+	deps, release := session.HoldEnd(deps, sp.Run)
 	if sp.Warning != "" {
 		fmt.Fprintf(o.Stderr, "wipnote: warning: %s\n", sp.Warning)
 	}
 	rf, err := o.Store.Run(sp.Run)
 	if err != nil {
+		release()
 		return nil, err
 	}
 	if o.OnRun != nil {
 		o.OnRun(rf)
 	}
 	info, err := session.ReadInfo(rf)
-	return &worker{o: o, w: w, deps: deps, plan: plan, sp: sp, rf: rf, info: info}, err
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return &worker{o: o, w: w, deps: deps, plan: plan, sp: sp, rf: rf, info: info, release: release}, nil
 }
 
 // launchArgs are the caller's interactive flags, then the known session id

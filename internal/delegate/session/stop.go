@@ -36,6 +36,18 @@ type StopOptions struct {
 	NoType    bool
 }
 
+// bounds are the exit wait and the poll period with their defaults.
+func (o StopOptions) bounds() (wait, poll time.Duration) {
+	wait, poll = o.ExitWait, o.Poll
+	if wait <= 0 {
+		wait = DefaultExitWait
+	}
+	if poll <= 0 {
+		poll = DefaultPoll
+	}
+	return wait, poll
+}
+
 // Survivor is a recorded worker process still running after its pane closed.
 type Survivor struct {
 	PID   int    `json:"pid"`
@@ -48,13 +60,13 @@ type Survivor struct {
 type StopResult struct {
 	Run        string     `json:"run"`
 	Name       string     `json:"name"`
-	PaneClosed bool       `json:"pane_closed"`
+	PaneClosed bool       `json:"pane_closed"` // also when it went away while this stop ran
 	TabClosed  bool       `json:"tab_closed"`
 	Survivors  []Survivor `json:"survivors"`
 	Why        string     `json:"why,omitempty"`
 	Unchecked  string     `json:"unchecked,omitempty"`
 	// Ended is the row's end reason as it stands after the stop: stop's own,
-	// or the one a concurrent close (list or wait saw the worker gone) wrote.
+	// or the one of another process that ended the run first.
 	Ended string `json:"ended,omitempty"`
 	// ExitTyped: the exit command was typed and the agent did not exit in
 	// time (the pane stays open). Only then may a one-shot run signal it.
@@ -80,7 +92,9 @@ var exitCommand = map[string]string{HarnessClaude: "/exit", HarnessCodex: "/quit
 // worker's pids with their start times first (process-info is gone once the
 // pane closes), asks the agent to exit only at an input line with no draft,
 // waits until process-info POSITIVELY shows the shell alone, then closes the
-// pane and checks each recorded pid. It never signals or kills.
+// pane and checks each recorded pid. It never signals or kills. It holds the
+// run's end while it works (HoldEnd), and leaves a run whose worker already left
+// to the process that is ending it.
 func Stop(ctx context.Context, d Deps, name string, o StopOptions) (StopResult, error) {
 	r, rf, info, err := findWorker(d, name)
 	if err != nil {
@@ -90,19 +104,21 @@ func Stop(ctx context.Context, d Deps, name string, o StopOptions) (StopResult, 
 	if d.Herdr == nil {
 		return res, ErrNotInHerdr
 	}
-	ob, _ := observe(ctx, d, rf, info)
-	if workerLost(ob) && ob.PaneGone {
-		stopUnreachable(ctx, d, r, rf, info, ob, &res)
+	own := d.ends(r.ID) // the caller already ends this run: a one-shot run's end
+	ob, notOwn := lookToStop(ctx, d, rf, info)
+	if ob.Ending && !own {
+		if leaveToOther(ctx, d, rf, info, o, &res) {
+			return res, nil
+		}
+		ob, notOwn = lookToStop(ctx, d, rf, info)
+	}
+	d, release := HoldEnd(d, r.ID)
+	defer release()
+	if ob.PaneGone {
+		stopUnreachable(ctx, d, r, rf, info, ob, &res, endAs(ob, info, o, own, false))
 		return res, nil
 	}
-	if ok, why := ownPane(ctx, d.Herdr, info); !ok {
-		res.Why = why + "; nothing was typed or closed"
-		return res, nil
-	}
-	if ob.Dialog != "" {
-		// A dialog covers the input line, so the exit command cannot be typed
-		// and the input-line read would only report a draft (feat-5b7d42f2).
-		res.Why = Ready(ob).Detail + ", then stop again; nothing was typed or closed, and the run stays open"
+	if res.Why = cannotType(ob, notOwn); res.Why != "" {
 		return res, nil
 	}
 	inside := recordInside(ctx, d, info, &res)
@@ -111,16 +127,44 @@ func Stop(ctx context.Context, d Deps, name string, o StopOptions) (StopResult, 
 		res.Why, res.ExitTyped = why, typed
 		return res, nil
 	}
-	if !closeOwnPane(ctx, d.Herdr, info) {
+	closed := closeOwnPane(ctx, d.Herdr, info)
+	if !closed && !paneAbsent(ctx, d, info) {
 		res.Why = fmt.Sprintf("pane %s was not closed: herdr refused, or it no longer holds the worker's terminal %s", info.Pane, info.TerminalID)
 		return res, nil
+	}
+	if !closed && !own && endedByOther(d, rf) {
+		release() // a process that waits for another end holds none itself
+		if leaveToOther(ctx, d, rf, info, o, &res) {
+			return res, nil
+		}
 	}
 	res.PaneClosed = true
 	res.Survivors = survivors(d, info, procs)
 	checkInside(ctx, d, info, inside, &res)
-	endStop(ctx, d, r, rf, info, ob, &res, o.Exit)
-	settleWorktree(&res, info)
+	endStop(ctx, d, r, rf, info, ob, &res, endAs(ob, info, o, own, typed))
 	return res, nil
+}
+
+// endStop closes the run of a worker whose pane is closed, then settles its
+// worktree. A run closed as lost says why.
+func endStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, ob Observation, res *StopResult, as stopEnd) {
+	if finishStop(ctx, d, r, rf, info, res, as) && as.reason == delegationledger.EndGone {
+		res.Why = ob.GoneWhy + "; the pane was closed, and the run is closed as gone and its claims as expired"
+	}
+	settleWorktree(res, info)
+}
+
+// cannotType says why a stop types nothing into a worker's pane, or "".
+func cannotType(ob Observation, notOwn string) string {
+	if notOwn != "" {
+		return notOwn + "; nothing was typed or closed"
+	}
+	if ob.Dialog != "" {
+		// A dialog covers the input line, so the exit command cannot be typed
+		// and the input-line read would only report a draft.
+		return Ready(ob).Detail + ", then stop again; nothing was typed or closed, and the run stays open"
+	}
+	return ""
 }
 
 // survivors are the recorded pids still running with their start times.
@@ -137,45 +181,56 @@ func survivors(d Deps, info Info, procs []recorded) []Survivor {
 	return out
 }
 
-// endStop ends a stopped worker's run: as stop, or as gone (its claims
-// expired) when its harness had already exited, as every loss does. After a
-// clean stop the harness's SessionEnd closes the claims as abandoned; stop does
-// it for a harness that sends none, or they would stay open for ever.
-func endStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, ob Observation, res *StopResult, exit *int) {
-	reason := delegationledger.EndStop
-	if workerLost(ob) {
-		reason = delegationledger.EndGone
-	}
-	if exit != nil {
-		// A one-shot run's own verdict, also when its signal is what ended
-		// the harness before this look.
-		reason = delegationledger.EndExit
-	}
-	var claims claimledger.Outcome
-	if workerLost(ob) {
-		claims = claimledger.OutcomeExpired
-	} else if !sendsSessionEnd(info.Harness) {
-		claims = claimledger.OutcomeAbandoned
-	}
-	if finishStop(ctx, d, r, rf, info, res, reason, exit, claims) && workerLost(ob) && exit == nil {
-		res.Why = ob.GoneWhy + "; the pane was closed, and the run is closed as gone and its claims as expired"
-	}
+// stopEnd is how a stop closes the run.
+type stopEnd struct {
+	reason string
+	exit   *int
+	claims claimledger.Outcome // "" leaves them to the harness's SessionEnd
 }
 
-// stopUnreachable is stop of a lost worker whose pane is not its own any
-// more: gone, or its id given to another terminal. Nothing is typed or
-// closed in herdr; the run is closed as gone and its claims as expired.
-func stopUnreachable(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, ob Observation, res *StopResult) {
+// endAs decides how a stop closes a run: as stop, or as gone (its claims
+// expired) when the worker was lost before it, as every loss is. A one-shot
+// run (own) ended its worker itself, also when its signal did it before this
+// look, so its end is never a loss: exit with its verdict, or stop without one.
+// After a clean stop the harness's SessionEnd closes the claims as abandoned.
+// stop does it for a harness that sends none, and when it typed no exit
+// command: no SessionEnd is certain then, and they could stay open for ever.
+func endAs(ob Observation, info Info, o StopOptions, own, typed bool) stopEnd {
+	e := stopEnd{reason: delegationledger.EndStop, exit: o.Exit}
+	switch {
+	case o.Exit != nil:
+		e.reason = delegationledger.EndExit
+	case workerLost(ob) && !own:
+		e.reason = delegationledger.EndGone
+	}
+	if workerLost(ob) {
+		e.claims = claimledger.OutcomeExpired
+	} else if !typed || !sendsSessionEnd(info.Harness) {
+		e.claims = claimledger.OutcomeAbandoned
+	}
+	return e
+}
+
+// stopUnreachable is stop of a worker whose pane is not its own any more: gone,
+// or its id given to another terminal. Nothing is typed or closed in herdr;
+// only the run is closed. An absent pane counts as closed unless this stop
+// found the worker lost.
+func stopUnreachable(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, ob Observation, res *StopResult, as stopEnd) {
+	defer settleWorktree(res, info)
 	if ob.Reused {
-		res.Why = ob.GoneWhy + " (the worker's pinned terminal); nothing was typed or closed, and the run is closed as gone and its claims as expired"
-		loseWorker(ctx, d, r, rf, info, ob)
-		res.Ended = endedOf(d, r.ID)
-		settleWorktree(res, info)
+		_ = withWorkers(d.Store, func(w *Workers) error { w.dropRun(info.Run); return nil })
+		closed := closeStopped(d, r, rf, info, res, as)
+		res.Why = ob.GoneWhy + " (the worker's pinned terminal); nothing was typed or closed"
+		if closed && as.reason == delegationledger.EndGone {
+			res.Why += ", and the run is closed as gone and its claims as expired"
+		}
 		return
 	}
-	res.Why = ob.GoneWhy + " already; the run is closed as gone and its claims as expired"
-	finishStop(ctx, d, r, rf, info, res, delegationledger.EndGone, nil, claimledger.OutcomeExpired)
-	settleWorktree(res, info)
+	if finishStop(ctx, d, r, rf, info, res, as) && as.reason == delegationledger.EndGone {
+		res.Why = ob.GoneWhy + " already; the run is closed as gone and its claims as expired"
+		return
+	}
+	res.PaneClosed = true
 }
 
 // exitAgent records the pids, asks the agent to exit and waits for a bare
@@ -186,6 +241,9 @@ func stopUnreachable(ctx context.Context, d Deps, r delegationledger.Record, rf 
 func exitAgent(ctx context.Context, d Deps, info Info, o StopOptions) (procs []recorded, why string, typed bool) {
 	pane := herdr.PaneID(info.Pane)
 	pi, err := d.Herdr.Processes(ctx, pane)
+	if herdr.IsAbsent(err) {
+		return nil, "", false // the pane went since the last look: nothing is left to exit
+	}
 	if err != nil {
 		return nil, fmt.Sprintf("herdr process-info failed for pane %s, so the worker's pids are unknown; nothing was typed: %v", pane, err), false
 	}
@@ -220,19 +278,19 @@ func exitAgent(ctx context.Context, d Deps, info Info, o StopOptions) (procs []r
 	return procs, waitBareShell(ctx, d, pane, o), true
 }
 
+// waitBareShell waits until the agent has exited: its pane holds the shell
+// alone, or is absent. Any other failed look says nothing.
 func waitBareShell(ctx context.Context, d Deps, pane herdr.PaneID, o StopOptions) string {
-	wait, poll := o.ExitWait, o.Poll
-	if wait <= 0 {
-		wait = DefaultExitWait
-	}
-	if poll <= 0 {
-		poll = DefaultPoll
-	}
+	wait, poll := o.bounds()
 	deadline := time.Now().Add(wait)
 	var last herdr.ProcessInfo
 	answered := false
 	for time.Now().Before(deadline) {
-		if pi, err := d.Herdr.Processes(ctx, pane); err == nil {
+		pi, err := d.Herdr.Processes(ctx, pane)
+		if herdr.IsAbsent(err) {
+			return ""
+		}
+		if err == nil {
 			if bareShell(pi) {
 				return ""
 			}
@@ -273,12 +331,8 @@ func procNames(pi herdr.ProcessInfo) string {
 }
 
 // finishStop drops the pane from the workers tab (closing the tab after the
-// last worker) and closes the ledger row with the worker's claims (see
-// closeRowAndClaims for claims ""). Only when this call closed the row
-// is the run folder finished, so a concurrent close (a list or wait that saw
-// the worker gone) keeps its own end; res.Ended is the row's end as it
-// stands. It reports whether this call closed the row.
-func finishStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, res *StopResult, reason string, exit *int, claims claimledger.Outcome) bool {
+// last worker) and closes the run (closeStopped).
+func finishStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, res *StopResult, as stopEnd) bool {
 	_ = withWorkers(d.Store, func(w *Workers) error {
 		closed, err := release(ctx, d.Herdr, w, herdr.PaneID(info.Pane))
 		res.TabClosed = closed
@@ -287,14 +341,22 @@ func finishStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runs
 		}
 		return nil
 	})
-	closed, err := closeRowAndClaims(d, r, rf, reason, exit, claims)
+	return closeStopped(d, r, rf, info, res, as)
+}
+
+// closeStopped closes the ledger row with the worker's claims
+// (closeRowAndClaims). Only when this call closed the row is the run folder
+// finished, so another process's close keeps its own end; res.Ended is the
+// row's end as it stands. It reports whether this call closed the row.
+func closeStopped(d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, res *StopResult, as stopEnd) bool {
+	closed, err := closeRowAndClaims(d, r, rf, as.reason, as.exit, as.claims)
 	if err != nil && res.Why == "" {
 		res.Why = "the delegations ledger could not close the run: " + err.Error()
 	}
 	if err == nil && closed && rf != nil {
-		code := exitOf(reason)
-		if exit != nil {
-			code = *exit
+		code := exitOf(as.reason)
+		if as.exit != nil {
+			code = *as.exit
 		}
 		_ = rf.Finish(code, d.now())
 	}

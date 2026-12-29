@@ -47,6 +47,7 @@ type Observation struct {
 	PaneGone     bool // the pane is absent, or (Reused) holds another terminal
 	Reused       bool // the pane id now holds another terminal, not the worker's
 	Exited       bool // the harness quit; the pane holds only its shell
+	Ending       bool // the worker left while another live process ends its run (HoldEnd)
 	GoneWhy      string
 	Dialog       string // a folder-trust dialog named by its labels, or ""
 	Bound        bool   // a session_start event from the worker's hook
@@ -63,17 +64,26 @@ type Readiness struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// workerLost is the one worker-loss predicate: the pane is gone, its id now
-// holds another terminal, or the harness exited and left only its shell. No
-// worker process is left under herdr then, and no SessionEnd will fire, so
-// every verb that observes one (list, wait, spawn's live check, stop) closes
-// it as lost through loseWorker or, for stop, finishes it as gone.
-func workerLost(o Observation) bool { return o.PaneGone || o.Exited }
+// workerLeft reports that no worker process is left under herdr: the pane is
+// gone, its id now holds another terminal, or the harness exited and left only
+// its shell.
+func workerLeft(o Observation) bool { return o.PaneGone || o.Exited }
+
+// workerLost is the one worker-loss predicate: the worker left and nobody is
+// ending its run. No SessionEnd will fire then, so every verb that observes one
+// (list, wait, spawn's live check and sweep, stop) closes it as lost through
+// loseWorker or, for stop, finishes it as gone. While another live process ends
+// the run, that process closes it and its reason counts.
+func workerLost(o Observation) bool { return workerLeft(o) && !o.Ending }
 
 // Ready is the one readiness predicate.
 func Ready(o Observation) Readiness {
 	switch {
-	case workerLost(o):
+	case workerLeft(o) && o.Ending && o.TaskAnswered:
+		return Readiness{State: StateDone}
+	case workerLeft(o) && o.Ending:
+		return Readiness{StateGone, o.GoneWhy + endingNote}
+	case workerLeft(o):
 		return Readiness{StateGone, o.GoneWhy}
 	case o.Dialog != "":
 		return Readiness{StateBlocked, o.Dialog + "; delegate presses no key on it: answer it in the pane"}
@@ -109,11 +119,15 @@ var (
 	ErrNotAccepting = errors.New("delegate: the worker does not accept input now")
 )
 
-// SendCheck is the send guard: the state must accept input, and the input
-// line must hold no draft. A failed styled read counts as a draft here, and
+// SendCheck is the send guard: the worker must be there (one whose run is being
+// ended can be done and gone, and its pane a bare shell), its state must accept
+// input, and the input line must hold no draft. A failed styled read counts as a draft here, and
 // only here.
 func SendCheck(o Observation, in Input) error {
 	r := Ready(o)
+	if workerLeft(o) {
+		return fmt.Errorf("%w (%s)", ErrNotAccepting, StateGone)
+	}
 	if !r.State.AcceptsInput() {
 		return fmt.Errorf("%w (%s)", ErrNotAccepting, r.State)
 	}

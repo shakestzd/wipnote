@@ -121,6 +121,10 @@ func workerRow(ctx context.Context, d Deps, r delegationledger.Record, row *Row)
 	if workerLost(o) {
 		loseWorker(ctx, d, r, rf, info, o)
 		row.Open = false
+		if now, ok, err := d.Ledger.Get(r.ID); err == nil && ok && !now.IsOpen() && now.EndReason != delegationledger.EndGone {
+			// Someone else ended the run between the look and the close.
+			row.State, row.Detail = RunStateOf(false, now.Exit, now.EndReason), now.EndReason
+		}
 	}
 }
 

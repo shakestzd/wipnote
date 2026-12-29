@@ -42,6 +42,17 @@ func Harness() (id string, ok bool) {
 	return "", false
 }
 
+// Self identifies the calling process. ok is false when the system does not
+// tell.
+func Self() (id string, ok bool) {
+	pid := os.Getpid()
+	p, found := lookup(pid)
+	if !found {
+		return "", false
+	}
+	return format(pid, p), true
+}
+
 // Alive reports whether the process that id names still runs. One that exited
 // and was not reaped yet does not.
 func Alive(id string) bool {
