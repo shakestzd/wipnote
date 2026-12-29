@@ -183,8 +183,10 @@ func wiCompleteCmd(typeName string) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "complete <id>",
 		Short: "Mark a " + typeName + " as done",
+		Long:  "Mark a " + typeName + " as done." + laneRemovalHelp(typeName),
 		Args:  cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		RunE: func(c *cobra.Command, args []string) error {
+			wiRemoveLane.set = c.Flags().Changed("remove-lane")
 			return runWiSetStatus(typeName, args[0], "done")
 		},
 	}
@@ -203,6 +205,8 @@ func wiCompleteCmd(typeName string) *cobra.Command {
 			"http(s) URL of the docs/changelog verifying a dependency change; required (or --research-waiver) when the item changes a dependency manifest. Repeatable.")
 		cmd.Flags().StringVar(&wiResearchWaiver, "research-waiver", "",
 			"waive the research gates (research-first and dependency research); records the rationale on the artifact")
+		cmd.Flags().BoolVar(&wiRemoveLane.on, "remove-lane", false,
+			"remove the item's lane worktree, and its branch when merged or pushed, if that loses nothing (default: remove_lane_on_complete in .wipnote/config.json, else keep)")
 	}
 	cmd.Flags().StringVar(&wiLearning, "learning", "",
 		"arch card body text to capture as a durable learning; validation failure warns and skips attaching (non-fatal; completion still succeeds)")
