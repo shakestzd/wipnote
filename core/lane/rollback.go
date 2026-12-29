@@ -110,12 +110,13 @@ func (r *OpenResult) finishRollback(laneID string, entry models.LaneItem) (*mode
 	}
 	r.absWorktree = filepath.Join(r.repoRoot, filepath.FromSlash(entry.Worktree))
 	if branchExists(r.repoRoot, entry.Branch) {
-		r.createdBranch = entry.Branch
+		// Only a first start leaves a mark, and it cuts the branch at the base.
+		r.createdBranch, r.createdAt = entry.Branch, entry.BaseSHA
 	}
 	on := worktree.WorktreeOnBranch(r.repoRoot, entry.Branch)
 	r.newWorktree = on != "" && samePath(on, r.absWorktree)
 	kept, undoErr := r.undoGit(entry)
-	r.createdBranch, r.newWorktree = "", false
+	r.createdBranch, r.createdAt, r.newWorktree = "", "", false
 	var err error
 	switch {
 	case errors.Is(undoErr, errRollbackUnfinished):
@@ -142,8 +143,8 @@ func (r *OpenResult) finishRollback(laneID string, entry models.LaneItem) (*mode
 
 // undoGit removes the worktree and branch this call created, and nothing
 // that existed before it. It keeps both when the branch has moved off the
-// entry's base. The branch goes by compare-and-swap against the base, never
-// by a forced delete: the item lock does not stop a plain git commit, so a
+// commit it was created at. The branch goes by compare-and-swap against that
+// commit, never by a forced delete: the item lock does not stop a plain git commit, so a
 // commit made after the tip check must make the delete fail rather than be
 // lost (feat-7e33d2ab fourth review). kept reports that the branch or the
 // worktree is still there; err then names them.
@@ -153,9 +154,9 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 		if err != nil {
 			return true, r.keptErr(entry, false, err)
 		}
-		if tip != entry.BaseSHA {
+		if tip != r.createdAt {
 			return true, r.keptErr(entry, false, fmt.Errorf("branch %s moved from %s to %s",
-				r.createdBranch, shortSHA(entry.BaseSHA), shortSHA(tip)))
+				r.createdBranch, shortSHA(r.createdAt), shortSHA(tip)))
 		}
 	}
 	afterTipCheck()
@@ -169,7 +170,7 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 	checkedOut := false
 	if branchLeft() {
 		var err error
-		checkedOut, err = r.deleteIfFree(entry)
+		checkedOut, err = r.deleteIfFree()
 		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); errors.Is(err, errRollbackUnfinished) {
@@ -189,7 +190,7 @@ func (r *OpenResult) undoGit(entry models.LaneItem) (kept bool, err error) {
 // deleteIfFree deletes the created branch when no worktree has it checked
 // out. A failed query is not "no checkout": the branch stays and the undo is
 // unfinished (feat-7e33d2ab sixth review).
-func (r *OpenResult) deleteIfFree(entry models.LaneItem) (checkedOut bool, err error) {
+func (r *OpenResult) deleteIfFree() (checkedOut bool, err error) {
 	on, qerr := queryWorktree(r.repoRoot, r.createdBranch)
 	if qerr != nil {
 		return false, fmt.Errorf("%w: could not tell whether a worktree has branch %s checked out, so it was not deleted: %w",
@@ -199,22 +200,22 @@ func (r *OpenResult) deleteIfFree(entry models.LaneItem) (checkedOut bool, err e
 		return false, nil
 	}
 	beforeBranchDelete()
-	return r.deleteBranch(entry)
+	return r.deleteBranch()
 }
 
 // deleteBranch deletes the created branch by compare-and-swap against the
-// entry's base. Another git process can check the branch out after undoGit
-// found no worktree on it, and update-ref deletes a checked-out branch. So
+// commit it was created at. Another git process can check the branch out
+// after undoGit found no worktree on it, and update-ref deletes a checked-out branch. So
 // it looks again after the delete. When a worktree is now on the branch, it
-// puts the ref back at the base, create-only so it never overwrites a ref
+// puts the ref back at that commit, create-only so it never overwrites a ref
 // someone re-created, and reports checkedOut: the entry that binds the
 // branch must stay (feat-7e33d2ab fifth review). When that restore fails,
 // or the second look fails and so cannot rule a checkout out, the undo is
 // unfinished and the error names every cause (sixth review). A restore that
 // failed because another process re-created the ref leaves that ref alone;
 // the usual rule then keeps the checked-out branch (eighth review).
-func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err error) {
-	if err := worktree.DeleteBranchAt(r.repoRoot, r.createdBranch, entry.BaseSHA); err != nil {
+func (r *OpenResult) deleteBranch() (checkedOut bool, err error) {
+	if err := worktree.DeleteBranchAt(r.repoRoot, r.createdBranch, r.createdAt); err != nil {
 		return false, err
 	}
 	on, qerr := queryWorktree(r.repoRoot, r.createdBranch)
@@ -225,24 +226,24 @@ func (r *OpenResult) deleteBranch(entry models.LaneItem) (checkedOut bool, err e
 	if qerr != nil {
 		cause = fmt.Errorf("could not tell whether a worktree checked out branch %s during rollback: %w", r.createdBranch, qerr)
 	}
-	base := shortSHA(entry.BaseSHA)
-	if rerr := restoreBranch(r.repoRoot, r.createdBranch, entry.BaseSHA); rerr != nil {
+	at := shortSHA(r.createdAt)
+	if rerr := restoreBranch(r.repoRoot, r.createdBranch, r.createdAt); rerr != nil {
 		tip, err := refAfterFailedRestore(r.repoRoot, r.createdBranch,
-			fmt.Errorf("%w, and putting it back at %s failed: %w", cause, base, rerr))
+			fmt.Errorf("%w, and putting it back at %s failed: %w", cause, at, rerr))
 		if err != nil {
 			return true, err
 		}
 		// Another process re-created the ref first. It is not missing, and
 		// it stays where that process put it (feat-7e33d2ab eighth review).
 		cause = fmt.Errorf("%w; another process re-created the branch at %s first, so rollback left it there "+
-			"and did not put it back at %s", cause, shortSHA(tip), base)
+			"and did not put it back at %s", cause, shortSHA(tip), at)
 		if qerr != nil {
 			return true, fmt.Errorf("%w: %w", errRollbackUnfinished, cause)
 		}
 		return true, cause
 	}
 	if qerr != nil {
-		return true, fmt.Errorf("%w: %w; the ref is back at %s", errRollbackUnfinished, cause, base)
+		return true, fmt.Errorf("%w: %w; the ref is back at %s", errRollbackUnfinished, cause, at)
 	}
 	return true, cause
 }
