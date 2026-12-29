@@ -1,44 +1,21 @@
 package hooks
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
-// Compaction continuity (feat-9bc8e611): when a harness compacts a session's
-// context, the agent should keep its work item state. PreCompact snapshots the
-// resume brief and steers the summary; SessionStart with source=compact
-// re-injects the brief (session_start.go); PostCompact records the summary.
-//
-// Payloads, verified against https://code.claude.com/docs/en/hooks and
-// https://learn.chatgpt.com/docs/hooks: PreCompact carries trigger and
-// custom_instructions, PostCompact carries trigger and compact_summary.
+// Keep summary instructions below the harness output limit.
+const preCompactMaxChars = 4000
 
-const (
-	compactBriefFile   = "compact-brief.md"
-	compactionsLogFile = "compactions.ndjson"
-
-	// preCompactMaxChars keeps the summary instructions under Claude Code's
-	// 10,000 character cap on PreCompact stdout.
-	preCompactMaxChars = 4000
-)
-
-// PreCompact snapshots the resume brief to the session folder and returns the
-// instructions for the compaction summary. It returns "" when the session has
-// no active work item. It never blocks compaction: every failure is logged and
-// the instructions are still returned.
+// PreCompact returns summary instructions when the session has active work.
 func PreCompact(event *CloudEvent, projectDir string) string {
 	sessionID := resolveSessionIDWithHarness(event)
 	st := loadResumeState(projectDir, sessionID)
 	if st == nil {
 		return ""
-	}
-	if err := writeSessionFile(projectDir, sessionID, compactBriefFile, []byte(renderResumeBrief(st))); err != nil {
-		LogError("pre-compact", sessionID, fmt.Sprintf("write brief snapshot: %v", err))
 	}
 	return compactInstructions(st)
 }
@@ -66,31 +43,8 @@ func compactInstructions(st *resumeState) string {
 	return clip(strings.Join(lines, "\n"), preCompactMaxChars)
 }
 
-// compactionRecord is one line of compactions.ndjson.
-type compactionRecord struct {
-	Timestamp      string `json:"timestamp"`
-	Trigger        string `json:"trigger"`
-	CompactSummary string `json:"compact_summary"`
-}
-
-// PostCompact appends the compaction's trigger and summary to the session's
-// compactions.ndjson. It is side effects only and never fails the hook.
-func PostCompact(event *CloudEvent, projectDir string) (*HookResult, error) {
-	sessionID := resolveSessionIDWithHarness(event)
-	if sessionID == "" {
-		return &HookResult{}, nil
-	}
-	row, err := json.Marshal(compactionRecord{
-		Timestamp:      time.Now().UTC().Format(time.RFC3339),
-		Trigger:        event.Trigger,
-		CompactSummary: event.CompactSummary,
-	})
-	if err == nil {
-		err = appendSessionFile(projectDir, sessionID, compactionsLogFile, append(row, '\n'))
-	}
-	if err != nil {
-		LogError("post-compact", sessionID, fmt.Sprintf("record compaction: %v", err))
-	}
+// PostCompact acknowledges compaction without retaining the summary.
+func PostCompact(*CloudEvent, string) (*HookResult, error) {
 	return &HookResult{}, nil
 }
 
@@ -125,21 +79,4 @@ func writeSessionFile(projectDir, sessionID, name string, data []byte) error {
 		return err
 	}
 	return os.Rename(tmp, path)
-}
-
-// appendSessionFile appends data to a file in the session folder.
-func appendSessionFile(projectDir, sessionID, name string, data []byte) error {
-	path, err := sessionFilePath(projectDir, sessionID, name)
-	if err != nil {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }

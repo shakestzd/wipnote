@@ -3,40 +3,21 @@ package indexer
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
-// TestCheckpointMissing verifies that a missing file returns offset 0.
-func TestCheckpointMissing(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".index-offset")
-
-	got, err := readProgress(path)
+func checkpointOffset(t *testing.T, path string) int64 {
+	t.Helper()
+	data, err := os.ReadFile(path)
 	if err != nil {
-		t.Fatalf("readProgress on missing file: %v", err)
+		t.Fatal(err)
 	}
-	if got != 0 {
-		t.Errorf("expected 0 for missing checkpoint, got %d", got)
-	}
-}
-
-// TestCheckpointCorrupted verifies that a corrupted checkpoint falls back to offset 0.
-func TestCheckpointCorrupted(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, ".index-offset")
-
-	// Write garbage to simulate a truncated/corrupt checkpoint.
-	if err := os.WriteFile(path, []byte("not-a-number"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-
-	got, err := readProgress(path)
+	offset, err := strconv.ParseInt(string(data), 10, 64)
 	if err != nil {
-		t.Fatalf("readProgress on corrupt file: %v", err)
+		t.Fatal(err)
 	}
-	if got != 0 {
-		t.Errorf("expected 0 for corrupted checkpoint, got %d", got)
-	}
+	return offset
 }
 
 // TestCheckpointAtomicWrite verifies that publishProgress writes via tmp+rename.
@@ -49,10 +30,7 @@ func TestCheckpointAtomicWrite(t *testing.T) {
 		if err := publishProgress(path, offset); err != nil {
 			t.Fatalf("publishProgress(%d): %v", offset, err)
 		}
-		got, err := readProgress(path)
-		if err != nil {
-			t.Fatalf("readProgress after write %d: %v", offset, err)
-		}
+		got := checkpointOffset(t, path)
 		if got != offset {
 			t.Errorf("after write %d, got %d", offset, got)
 		}

@@ -230,14 +230,6 @@ var approvedWriteSites = []writeSite{
 	// ----------------------------------------------------------------------
 	// ephemeral-in-memory (private databases, never the project DB file)
 	// ----------------------------------------------------------------------
-	{
-		File:           "observe/otel/signalvtab/open.go",
-		Function:       "openWith",
-		OpenExpr:       "sql.Open",
-		Ordinal:        1,
-		Classification: ephemeralInMemory,
-		Note:           "feat-ba544d57 phase 1: opens a private \":memory:\" database purely to host the read-only virtual table over .wipnote/sessions/*/events.ndjson. It never opens the project DB, writes nothing anywhere, and is discarded on Close, so it cannot contend for the write lock this boundary protects. The pool is capped at one connection because an in-memory SQLite database is per-connection, not for contention reasons. DSN literal (\":memory:\") is verified by TestEphemeralInMemoryEntriesUseRealMemoryDSN.",
-	},
 
 	// ----------------------------------------------------------------------
 	// intentional-cli-mutation (CLI commands that mutate work items)
