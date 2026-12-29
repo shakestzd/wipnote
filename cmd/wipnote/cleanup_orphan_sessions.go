@@ -1,13 +1,16 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"text/tabwriter"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/sessionledger"
 	"github.com/shakestzd/wipnote/core/slug"
 	"github.com/shakestzd/wipnote/observe/otel/indexer"
+	"github.com/shakestzd/wipnote/observe/otel/retention"
 	"github.com/spf13/cobra"
 )
 
@@ -17,14 +20,14 @@ func cleanupOrphanSessionsCmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "orphan-sessions",
-		Short: "List or delete session NDJSON directories with no DB row",
+		Short: "List or delete session telemetry with no DB row",
 		Long: `Scans .wipnote/sessions/ for directories that contain an events.ndjson
 but have no corresponding row in the sessions table (orphan directories).
 
 Without --delete: prints candidate orphan directories with their age and
 last-write time. No files are modified.
 
-With --delete: removes orphan directories that are both:
+With --delete: removes telemetry from orphan directories that are both:
   1. Older than the retention period (` + fmt.Sprintf("%d", indexer.OrphanRetentionDays) + ` days).
   2. Not written to within the last 24 hours.
 
@@ -36,7 +39,7 @@ Retention constant: OrphanRetentionDays = ` + fmt.Sprintf("%d", indexer.OrphanRe
 		},
 	}
 
-	cmd.Flags().BoolVar(&deleteFlag, "delete", false, "delete eligible orphan directories")
+	cmd.Flags().BoolVar(&deleteFlag, "delete", false, "delete the telemetry of eligible orphan sessions")
 	cmd.Flags().BoolVar(&yesFlag, "yes", false, "skip confirmation prompt (required with --delete)")
 	cmd.Flags().BoolVar(&yesFlag, "force", false, "alias for --yes")
 
@@ -66,6 +69,22 @@ func runCleanupOrphanSessions(delete, yes bool) error {
 		return nil
 	}
 
+	printOrphanCandidates(orphans)
+
+	if !delete {
+		fmt.Printf("\nFound %d orphan sessions. Use --delete --yes to remove eligible ones.\n", len(orphans))
+		return nil
+	}
+
+	// Deletion mode.
+	if !yes {
+		return fmt.Errorf("--delete requires --yes (or --force) to confirm; re-run with --delete --yes")
+	}
+
+	return deleteOrphanTelemetry(wipnoteDir, orphans)
+}
+
+func printOrphanCandidates(orphans []indexer.OrphanInfo) {
 	// Always print the list header and candidates.
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "SESSION ID\tAGE\tLAST WRITE\tELIGIBLE\tPATH")
@@ -86,19 +105,20 @@ func runCleanupOrphanSessions(delete, yes bool) error {
 	}
 	w.Flush()
 
-	if !delete {
-		fmt.Printf("\n%d orphan session director(ies) found. Use --delete --yes to remove eligible ones.\n", len(orphans))
-		return nil
-	}
+}
 
-	// Deletion mode.
-	if !yes {
-		return fmt.Errorf("--delete requires --yes (or --force) to confirm; re-run with --delete --yes")
-	}
+var errOrphanChanged = errors.New("its folder changed since the scan")
 
+func deleteOrphanTelemetry(wipnoteDir string, orphans []indexer.OrphanInfo) error {
+	// The temporary database skips a ledger or a row that it cannot read, and the
+	// session then looks orphaned. So ask the ledger itself.
+	recorded, err := sessionledger.NewStore(wipnoteDir).SessionIDs()
+	if err != nil {
+		return fmt.Errorf("cannot read the session ledger, so nothing was deleted: %w", err)
+	}
 	var eligible []indexer.OrphanInfo
 	for _, o := range orphans {
-		if indexer.IsEligibleForDeletion(o) {
+		if !recorded[o.SessionID] && indexer.IsEligibleForDeletion(o) {
 			eligible = append(eligible, o)
 		}
 	}
@@ -109,17 +129,27 @@ func runCleanupOrphanSessions(delete, yes bool) error {
 		return nil
 	}
 
-	fmt.Printf("\nDeleting %d eligible orphan director(ies)...\n", len(eligible))
+	fmt.Printf("\nDeleting telemetry for eligible sessions (%d)...\n", len(eligible))
 	deleted := 0
 	for _, o := range eligible {
-		if err := os.RemoveAll(o.DirPath); err != nil {
+		err := retention.RemoveTelemetry(o.DirPath, func() error {
+			if !indexer.IsEligibleForDeletion(indexer.Refresh(o)) {
+				return errOrphanChanged
+			}
+			return nil
+		})
+		if errors.Is(err, errOrphanChanged) {
+			fmt.Printf("  kept: %s (%v)\n", o.SessionID, err)
+			continue
+		}
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "  WARN: failed to remove %s: %v\n", o.DirPath, err)
 			continue
 		}
 		fmt.Printf("  deleted: %s\n", o.SessionID)
 		deleted++
 	}
-	fmt.Printf("Deleted %d orphan session director(ies).\n", deleted)
+	fmt.Printf("Orphan sessions cleaned up: %d.\n", deleted)
 	return nil
 }
 
