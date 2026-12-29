@@ -76,6 +76,10 @@ type OpenResult struct {
 	// deletes it (feat-7e33d2ab review). It stays "" for a branch that was
 	// already there.
 	createdBranch string
+	// createdAt is the commit createdBranch was made at: the lane base, or the
+	// tip of a deleted branch that this call brought back. The undo compares
+	// with it, so only somebody else's commit counts as a moved branch.
+	createdAt string
 	// newLaneRecord is true when this call's record write made the record.
 	newLaneRecord bool
 	// clearedPending is true when the record write removed the item's lane
@@ -270,13 +274,23 @@ func (r *OpenResult) ensureWorktree(entry *models.LaneItem) error {
 	}
 	if !exists {
 		beforeCut()
-		if err := worktree.CreateBranch(r.repoRoot, entry.Branch, entry.BaseSHA); err != nil {
+		// A branch that completion deleted comes back where it was, so its
+		// pushed commits come back with it.
+		start := entry.BaseSHA
+		if entry.DeletedTip != "" {
+			start = entry.DeletedTip
+		}
+		if err := worktree.CreateBranch(r.repoRoot, entry.Branch, start); err != nil {
 			if branchExists(r.repoRoot, entry.Branch) {
 				return errNeedsAdopt(entry)
 			}
 			return fmt.Errorf("lane open %s: %w", entry.ItemID, err)
 		}
-		r.createdBranch = entry.Branch
+		r.createdBranch, r.createdAt = entry.Branch, start
+		if entry.DeletedUpstream != "" {
+			// The remote branch can be gone by now. The lane works without it.
+			_ = worktree.SetUpstream(r.repoRoot, entry.Branch, entry.DeletedUpstream)
+		}
 	}
 	resolved, created, err := worktree.AddWorktree(r.repoRoot, r.absWorktree, entry.Branch, entry.BaseSHA)
 	if err != nil {
@@ -333,6 +347,7 @@ func (r *OpenResult) record(req OpenRequest, entry models.LaneItem) error {
 		l.UpdatedAt = time.Now().UTC()
 		if it := l.Item(entry.ItemID); it != nil {
 			it.Worktree = entry.Worktree
+			it.DeletedTip, it.DeletedUpstream = "", "" // the branch is back
 			addRun(it, req.AuthorRun)
 		} else {
 			addRun(&entry, req.AuthorRun)

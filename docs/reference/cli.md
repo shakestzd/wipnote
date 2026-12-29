@@ -22,13 +22,20 @@ Commands for managing the core work item types. All four types share the same li
 | `create` | `wipnote feature create "Title" --track <trk-id> --description "..."` | Create a new work item |
 | `show` | `wipnote feature show <id>` | Display work item details |
 | `start` | `wipnote feature start <id>` | Mark as in-progress and set as active |
-| `complete` | `wipnote feature complete <id>` | Mark as done |
+| `complete` | `wipnote feature complete <id>` | Mark as done. `--remove-lane` also removes the item's lane worktree when that loses nothing |
 | `list` | `wipnote feature list [--status todo\|in-progress\|done]` | List work items with optional status filter |
 | `add-step` | `wipnote feature add-step <id> "Step description"` | Add an implementation step |
 | `delete` | `wipnote feature delete <id>` | Delete a work item |
 
 !!! note "Required flags"
     `feature create` and `bug create` require `--track <trk-id>` and `--description "..."`.
+
+!!! note "`remove_lane_on_complete` (config key) and `--remove-lane`"
+    `complete` keeps the item's lane worktree and branch by default. `--remove-lane` removes them for one `feature`, `bug` or `spike`. `.wipnote/config.json` key `remove_lane_on_complete` (`true` or `false`, default `false`) does it for every completion in the project, and `--remove-lane=false` beats it. A completion that a hook starts, such as after a commit or a merge, ignores the key and keeps the lane, because nobody reads its output.
+
+    The worktree stays when it has changes, hidden edits, untracked files or a git operation in progress. It also stays when it is locked, is the current folder, is open in another program, or is used by another unfinished item or a live delegate worker. Git-ignored files keep it too, and the output names some of them. Only files with evidence that a tool makes them again do not count: those in a `node_modules` folder beside a tracked `package.json`, `.pyc` files in `__pycache__` and an unedited `.wipnote/.gitignore`. The item is done either way, and the output gives the path of a worktree that stays and the reason.
+
+    A branch with commits that are not pushed or merged stays. The tip of a deleted branch is first saved at `refs/wipnote-archive/<branch>/<commit>`, so `git gc` cannot drop it. Starting the item again brings the branch back at the same commit, with its upstream.
 
 !!! note "`completion_base` (config key)"
     `complete` needs a linked commit on the default branch. `.wipnote/config.json` key `completion_base` (env `WIPNOTE_COMPLETION_BASE` wins) sets which one: `upstream` (origin default only), `local` (local `main`/`master` or upstream; for projects that merge locally and never push), or `auto` (default: upstream, plus local `main`/`master` while it is ahead of upstream). Unknown values warn and use `auto`.
@@ -136,7 +143,7 @@ Commands for autonomous development, building, agent configuration, and maintena
 | `build` | `wipnote build` | Build Go binary (dev workflow) |
 | `agent-init` | `wipnote agent-init` | Output shared agent context (safety, attribution, quality gates) |
 | `statusline` | `wipnote statusline --session <id>` / `--cache` | Print the active work item (icon + title, with track progress) as one line. For Claude Code, use the native `/statusline` and point it at `wipnote statusline`, e.g. `wipnote statusline --session "$(jq -r .session_id)"` (or the session-independent `wipnote statusline --cache`) |
-| `worktree` | `wipnote worktree list [--json]` / `wipnote worktree clean [--yes] [--json]` | List the repo's worktrees with dirty and merged state (including squash merges); `clean` dry-runs by default and with `--yes` removes clean, merged worktrees and their local branches. It keeps the worktrees of unfinished work items and open delegate runs, edits hidden by `assume-unchanged` or `skip-worktree`, and a branch whose commits are not pushed or merged. Gitignored files and folders go to `archive/worktrees` in the store first, without extended attributes or macOS resource forks. More than 200 MB of them keeps the worktree, and so does a store that cannot take the archive. A program with its working directory or an open file there keeps the worktree. An archive that something deletes during the removal is written again. A store, item, branch record, run or ledger it cannot read stops it before it removes anything. One that becomes unreadable later keeps the worktrees still to be checked |
+| `worktree` | `wipnote worktree list [--json]` / `wipnote worktree clean [--yes] [--json]` | List the repo's worktrees with dirty and merged state (including squash merges); `clean` dry-runs by default and with `--yes` removes clean, merged worktrees and their local branches. It keeps the worktrees of unfinished work items and open delegate runs, edits hidden by `assume-unchanged` or `skip-worktree`, and a branch whose commits are not pushed or merged. Gitignored files and folders go to `archive/worktrees` in the store first, without extended attributes or macOS resource forks. More than 200 MB of them keeps the worktree, and so does a store that cannot take the archive. A program with its working directory or an open file there keeps the worktree. An archive that something deletes during the removal is written again. A store, item, branch record, run or ledger it cannot read stops it before it removes anything. One that becomes unreadable later keeps the worktrees still to be checked. The tip of every deleted branch is first saved at `refs/wipnote-archive/<branch>/<commit>` |
 | `upgrade` / `update` | `wipnote upgrade [--check] [--version 0.54.9]` | Self-update CLI from GitHub releases |
 
 !!! note "`launch.claude.autoCompactWindow` (config key)"

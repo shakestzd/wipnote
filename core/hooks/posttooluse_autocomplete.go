@@ -112,7 +112,14 @@ func completeIfInProgress(projectDir, id string) bool {
 // completeWorkItemCLIFn runs `wipnote <type> complete <id>`. A seam so tests
 // can see which items would be completed without a wipnote binary.
 var completeWorkItemCLIFn = func(typeName, id string) error {
-	return exec.Command(selfBinary(), typeName, "complete", id).Run()
+	return exec.Command(selfBinary(), autoCompleteArgs(typeName, id)...).Run()
+}
+
+// autoCompleteArgs are the arguments of an automatic completion. It keeps the
+// lane worktree even when the project config asks for its removal: the output is
+// discarded, so nobody would read why a lane stayed or that it went.
+func autoCompleteArgs(typeName, id string) []string {
+	return []string{typeName, "complete", id, "--remove-lane=false"}
 }
 
 // completeIfInProgressImpl is the real implementation of completeIfInProgress.

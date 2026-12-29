@@ -42,7 +42,7 @@ func (g Guards) unfinished(e *Entry) (id, status string) {
 	if g.ItemStatus == nil {
 		return "", ""
 	}
-	for _, id := range g.workItemIDs(e) {
+	for _, id := range g.WorkItemIDs(e) {
 		if status := g.ItemStatus(id); status != "" {
 			return id, status
 		}
@@ -56,16 +56,16 @@ func (g Guards) workItem(e *Entry) string {
 	if id, _ := g.unfinished(e); id != "" {
 		return id
 	}
-	if ids := g.workItemIDs(e); len(ids) > 0 {
+	if ids := g.WorkItemIDs(e); len(ids) > 0 {
 		return ids[0]
 	}
 	return ""
 }
 
-// workItemIDs is every work item id in the worktree's branch and folder name,
+// WorkItemIDs is every work item id in the worktree's branch and folder name,
 // then those the store records for the branch.
 // An underscore ends an id too, though a regexp counts it as part of a word.
-func (g Guards) workItemIDs(e *Entry) []string {
+func (g Guards) WorkItemIDs(e *Entry) []string {
 	name := e.Branch + " " + filepath.Base(e.Path)
 	ids := workItemRe.FindAllString(strings.ReplaceAll(name, "_", " "), -1)
 	if g.BranchItems != nil && e.Branch != "" {

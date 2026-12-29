@@ -73,7 +73,11 @@ func wiSetStatusWithAgent(typeName, id, status, sessionID, agentID string) error
 		return err
 	}
 	t.afterTransition()
-	if stop, err := t.commitArtifact(); stop || err != nil {
+	stop, err := t.commitArtifact()
+	if err == nil {
+		t.removeLane(stop)
+	}
+	if stop || err != nil {
 		return err
 	}
 
@@ -112,7 +116,7 @@ type statusTransition struct {
 
 	transitionStartedAt time.Time
 	node                *models.Node
-	// laneNote is what opening the item's lane printed: its branch and worktree.
+	// laneNote is the line about the item's lane: opened, removed or kept.
 	laneNote string
 }
 
