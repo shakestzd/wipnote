@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-29
+
 ### Added
 - `wipnote note <id> --kind <kind>` records the state of work on its item: what was verified, what failed, what was decided and the next action. The context pack, the handoff and the session start text print the notes. The Stop hook asks once for a note. The command refuses text that looks like a credential, and a path in a home folder unless you add `--allow-host-paths`.
 - The context pack says where the work lives: branch, worktree, newest commit, merge state and changed files.
