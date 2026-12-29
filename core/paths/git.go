@@ -1,10 +1,14 @@
 package paths
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"slices"
 	"strings"
+	"time"
 )
 
 // errNoGitDir is returned when a git helper is called without a directory.
@@ -35,4 +39,56 @@ func GitHead(dir string) string {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// gitLocationVars point git at another repo than that of the folder it runs in.
+// A git hook sets them for its own repo.
+var gitLocationVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"}
+
+// ClearGitLocation removes those variables from this process, for a command
+// whose every git call names the folder it means.
+func ClearGitLocation() {
+	for _, name := range gitLocationVars {
+		os.Unsetenv(name) //nolint:errcheck // fails only for an invalid name
+	}
+}
+
+// gitOutput runs git in dir, with the variables that would redirect it to
+// another repo removed (a git hook sets them for its own repo).
+func gitOutput(dir string, args ...string) (string, error) {
+	return gitOutputWithin(gitProbeTimeout, dir, args...)
+}
+
+// gitOutputWithin is gitOutput with its own time limit, for git commands that
+// write a whole store and so take longer than a probe.
+func gitOutputWithin(limit time.Duration, dir string, args ...string) (string, error) {
+	cmd, cancel := boundedGitWithin(limit, dir, args...)
+	defer cancel()
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if !slices.Contains(gitLocationVars, name) {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// gitProbeTimeout bounds a git probe. Resolution runs in every hook, and a
+// directory on a stalled mount (autofs at /home on macOS, a dead network share)
+// otherwise blocks git, and the hook, for as long as the mount does.
+const gitProbeTimeout = 5 * time.Second
+
+func boundedGit(dir string, args ...string) (*exec.Cmd, context.CancelFunc) {
+	return boundedGitWithin(gitProbeTimeout, dir, args...)
+}
+
+func boundedGitWithin(limit time.Duration, dir string, args ...string) (*exec.Cmd, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd.WaitDelay = time.Second // a git stuck in the kernel cannot hold us past the kill
+	return cmd, cancel
 }
