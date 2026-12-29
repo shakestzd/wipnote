@@ -20,6 +20,7 @@ func prCmd() *cobra.Command {
 		prNeedsCmd(),
 		prOpenCmd(),
 		prReadyCmd(),
+		prFollowCmd(),
 	)
 	// An error can quote any name or text of the branch, so credentials in it
 	// are masked here, for every subcommand.
