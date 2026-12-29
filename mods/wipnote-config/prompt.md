@@ -1,0 +1,1 @@
+When the user wants to browse or change harness configuration, tell them `/config-pane` opens the wipnote-config pane; it previews each change as a diff before it writes. For a one-off answer run `wipnote config list`, `show`, `log` or `why` yourself.

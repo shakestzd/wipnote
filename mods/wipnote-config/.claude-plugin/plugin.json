@@ -1,0 +1,6 @@
+{
+  "name": "wipnote-config",
+  "version": "0.1.0",
+  "description": "A side pane that browses and changes harness configuration through wipnote config: files, permissions, plugins and skills, version history and findings, with a dry-run diff before each write.",
+  "types": "./types/index.d.ts"
+}
