@@ -59,7 +59,8 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 	shortID := sessionID[:minSessionLen(sessionID)]
 
 	s := newStartedSession(event, projectDir, sessionID, now, "")
-	s.StartCommit = bootstrapSessionStart(event, projectDir, s)
+	commit, ledgerWarning := bootstrapSessionStart(event, projectDir, s)
+	s.StartCommit = commit
 	persistStartedSession(projectDir, sessionID, s)
 
 	LogTimed(projectDir, "session-start", map[string]string{
@@ -69,6 +70,7 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 	wireSessionFamily(projectDir, sessionID, s.AgentAssigned)
 	clearAnnouncedItem(projectDir, sessionID)
 	res := sessionStartResultForSource(event.Source, projectDir, sessionID)
+	res.SystemMessage = ledgerWarning
 	if rules := gitlink.RulesFor(projectDir); rules != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, rules)
 	}
@@ -80,8 +82,9 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 
 // bootstrapSessionStart repairs the worktree gitdir, starts the background
 // sweeps, records the session's ledger row, propagates the session ID to
-// downstream hooks and returns the HEAD commit the session starts at.
-func bootstrapSessionStart(event *CloudEvent, projectDir string, s *models.Session) string {
+// downstream hooks and returns the HEAD commit the session starts at, and a
+// warning when the ledger row could not be written.
+func bootstrapSessionStart(event *CloudEvent, projectDir string, s *models.Session) (commit, ledgerWarning string) {
 	sessionID := s.SessionID
 	repairWorktreeGitdir(event, projectDir)
 
@@ -111,7 +114,7 @@ func bootstrapSessionStart(event *CloudEvent, projectDir string, s *models.Sessi
 	// The session HTML lives under .wipnote/sessions/, gitignored and pruned on
 	// a retention timer, so it cannot be what an implemented_in edge resolves
 	// against. The ledger can.
-	recordSessionLedgerOpen(projectDir, s)
+	ledgerWarning = recordSessionLedgerOpen(projectDir, s, event)
 
 	// Propagate session ID to downstream hooks while git is running. The
 	// .active-session entry is tagged with THIS event's harness so a later
@@ -126,7 +129,7 @@ func bootstrapSessionStart(event *CloudEvent, projectDir string, s *models.Sessi
 	emitRosettaEvent(projectDir, os.Getenv("WIPNOTE_OTEL_SESSION_ID"), event.SessionID)
 
 	// Wait for git result — upsertSession needs the commit hash.
-	return <-commitCh
+	return <-commitCh, ledgerWarning
 }
 
 // repairWorktreeGitdir repairs a stale worktree .git gitdir pointer before any

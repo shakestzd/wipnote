@@ -1,9 +1,11 @@
 package hooks
 
 import (
+	"fmt"
 	"path/filepath"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/sessionledger"
 )
@@ -31,27 +33,33 @@ import (
 // and a SessionStart replayed for a run that is still open finds the row open.
 // It must never move onto a per-tool-call path.
 //
-// Best-effort and silent, like every other canonical-artifact write on this
-// hook: a session must not fail to start because history could not be written,
-// and Claude Code treats any hook stderr as a hook failure.
-func recordSessionLedgerOpen(projectDir string, s *models.Session) {
+// Best-effort: a session must not fail to start because history could not be
+// written. The result is a warning for the user, or "". It is no stderr line,
+// because Claude Code treats any hook stderr as a hook failure.
+func recordSessionLedgerOpen(projectDir string, s *models.Session, event *CloudEvent) string {
 	if projectDir == "" || s == nil || s.SessionID == "" || s.IsSubagent {
-		return
+		return ""
 	}
 	store := sessionledger.NewStore(filepath.Join(projectDir, ".wipnote"))
+	harness := activeSessionHarness(event)
+	path, explicit := sessionTranscriptPath(harness, event)
 	written, err := store.Open(sessionledger.Record{
-		SessionID:  s.SessionID,
-		Harness:    s.Harness,
-		ProjectDir: s.ProjectDir,
-		StartedAt:  s.CreatedAt,
+		SessionID:             s.SessionID,
+		Harness:               harness,
+		HarnessSessionID:      agent.NormaliseSessionID(event.SessionID),
+		TranscriptPath:        path,
+		TranscriptFromPayload: explicit,
+		ProjectDir:            s.ProjectDir,
+		StartedAt:             s.CreatedAt,
 	})
 	if err != nil {
 		debugLog(projectDir, "[session-ledger] open %s: %v", s.SessionID[:minLen(s.SessionID, 8)], err)
-		return
+		return fmt.Sprintf("[wipnote] The session ledger was not updated for this session: %v", err)
 	}
 	if written {
 		debugLog(projectDir, "[session-ledger] recorded session %s", s.SessionID[:minLen(s.SessionID, 8)])
 	}
+	return ""
 }
 
 // recordSessionLedgerClose stamps the end time on a session's canonical row.
