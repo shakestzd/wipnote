@@ -122,6 +122,7 @@ Commands for data import, export, and index maintenance.
 | `ingest` | `wipnote ingest` | Ingest Claude Code session transcripts (JSONL) |
 | `backfill` | `wipnote backfill [feature-files\|tool-calls-feature]` | Rebuild derived tables |
 | `reindex` | `wipnote reindex` | Sync HTML work items to SQLite index |
+| `store move` | `wipnote store move [--dry-run] [--untrack]` | Move an in-repo `.wipnote/` store to the app store, so store commits stop landing on the project's branches. Only this command moves a store. Without `--untrack` the git index does not change. With it, the command stages the removal in the checkout you run it in and renames the folder to `.wipnote.moved-<time>`. It deletes no store record and makes no commit, and names the files in the renamed folder that differ or were not copied. Run it again to take in records written after the move. |
 
 ---
 

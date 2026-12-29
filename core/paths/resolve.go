@@ -55,36 +55,72 @@ type ProjectDirOptions struct {
 //
 // Returns the store owner (the parent of .wipnote/), which for an external
 // store is not the source repo: paths.CodeRoot maps one to the other.
-// The only hard-error case is when ExplicitDir is set but no .wipnote
-// can be found there.  All other failures fall back gracefully.
+// A folder that steps 1 to 4 name and that no store serves is an error, never
+// a reason to go on: the next step could select another project. Steps 2 to 4
+// return the named folder with the error, so a hook that drops the error acts
+// on a folder with no store. All other failures fall back gracefully.
+//
+// A store that `wipnote store move` made replaces the in-repo store whichever
+// step found it: an old commit can put that folder back in the code root.
 func ResolveProjectDir(opts ProjectDirOptions) (string, error) {
+	dir, err := resolveProjectDir(opts)
+	if err != nil {
+		return dir, err
+	}
+	return currentStore(dir), nil
+}
+
+func resolveProjectDir(opts ProjectDirOptions) (string, error) {
 	// 1. Explicit flag — highest priority, hard-fail on miss.
 	if opts.ExplicitDir != "" {
-		if validStoreOwner(opts.ExplicitDir) {
-			return opts.ExplicitDir, nil
-		}
-		if IsExternalStore(opts.ExplicitDir) {
-			return "", fmt.Errorf("--project-dir %q: this store's code root is gone (a moved project gets a new store)", opts.ExplicitDir)
-		}
-		// A folder served by an app-owned store names that store.
-		if shadow := ExternalStoreFor(opts.ExplicitDir); shadow != "" {
-			return shadow, nil
-		}
-		return "", fmt.Errorf("--project-dir %q: no .wipnote directory found. cd into a repo with .wipnote/ or set $CLAUDE_PROJECT_DIR", opts.ExplicitDir)
+		return resolveExplicitDir(opts.ExplicitDir)
 	}
+	// 2-4. A store named by the environment or by a session hint.
+	if by, dir := namedProject(opts); dir != "" {
+		return resolveNamedStore(by, dir)
+	}
+	// 5-6. Inside a git repo, git decides.
+	startDir := opts.EventCWD
+	if startDir == "" {
+		startDir, _ = os.Getwd()
+	}
+	if dir, ok := resolveInGit(startDir, opts.WalkLevels); ok {
+		return dir, nil
+	}
+	// 7-10. Outside git, the folders themselves decide.
+	return resolveOutsideGit(opts)
+}
 
+// resolveExplicitDir is step 1: the folder --project-dir names, or an error.
+func resolveExplicitDir(dir string) (string, error) {
+	if validStoreOwner(dir) {
+		return dir, nil
+	}
+	if IsExternalStore(dir) {
+		return "", fmt.Errorf("--project-dir %q: this store's code root is gone (a moved project gets a new store)", dir)
+	}
+	// A folder served by an app-owned store names that store.
+	if shadow := ExternalStoreFor(dir); shadow != "" {
+		return shadow, nil
+	}
+	return "", fmt.Errorf("--project-dir %q: no .wipnote directory found. cd into a repo with .wipnote/ or set $CLAUDE_PROJECT_DIR", dir)
+}
+
+// namedProject is the project folder the environment or a session hint names
+// (steps 2 to 4), and what names it. Both are "" when nothing does.
+func namedProject(opts ProjectDirOptions) (by, dir string) {
 	// 2. WIPNOTE_PROJECT_DIR env var — written by yolo mode (subagent override);
 	// takes precedence over ambient CLAUDE_PROJECT_DIR.
-	if d := os.Getenv("WIPNOTE_PROJECT_DIR"); d != "" && validStoreOwner(d) {
-		return d, nil
+	if d := os.Getenv("WIPNOTE_PROJECT_DIR"); d != "" {
+		return "WIPNOTE_PROJECT_DIR", d
 	}
 
 	// 3. CLAUDE_PROJECT_DIR env var — only trusted when WIPNOTE_SESSION_ID is
-	// also set, confirming this env var was written by the current Claude Code
+	// also set, confirming the value was written by the current Claude Code
 	// session's hook runner (not inherited as a stale value from a parent shell).
-	// See: fix for bug-71fc095f (split-brain session HTML when user cd's between projects).
-	if d := os.Getenv("CLAUDE_PROJECT_DIR"); d != "" && os.Getenv("WIPNOTE_SESSION_ID") != "" && validStoreOwner(d) {
-		return d, nil
+	// A stale value split one session's records between two projects.
+	if d := os.Getenv("CLAUDE_PROJECT_DIR"); d != "" && os.Getenv("WIPNOTE_SESSION_ID") != "" {
+		return "CLAUDE_PROJECT_DIR", d
 	}
 
 	// 4. Session-scoped hint file — written by SubagentStart for worktree
@@ -92,35 +128,56 @@ func ResolveProjectDir(opts ProjectDirOptions) (string, error) {
 	// Only consulted when SessionID is provided (hook context). CLI callers
 	// don't set SessionID and skip this.
 	if opts.SessionID != "" {
-		if d := ReadSessionHint(opts.SessionID); d != "" && validStoreOwner(d) {
-			return d, nil
+		if d := ReadSessionHint(opts.SessionID); d != "" {
+			return "the session hint", d
 		}
 	}
+	return "", ""
+}
 
-	// 5. Git worktree detection — resolve linked worktrees to main repo root.
-	startDir := opts.EventCWD
-	if startDir == "" {
-		startDir, _ = os.Getwd()
+// resolveNamedStore is the store of the project that by names as dir. A moved
+// store comes first: its old folder is often gone, and a check of that folder
+// alone would find no store. The error names dir, which comes back with it.
+func resolveNamedStore(by, dir string) (string, error) {
+	if owner := currentStore(dir); validStoreOwner(owner) {
+		return owner, nil
 	}
+	if IsExternalStore(dir) {
+		return dir, fmt.Errorf("%s names %q: this store's code root is gone (a moved project gets a new store)", by, dir)
+	}
+	if owner := StoreOwnerFor(dir); validStoreOwner(owner) {
+		return owner, nil
+	}
+	return dir, fmt.Errorf("%s names %q: %w", by, dir, ErrNoStore)
+}
+
+// resolveInGit is steps 5 and 6. It reports false when startDir is outside git
+// and holds no store of its own.
+func resolveInGit(startDir string, walkLevels int) (string, bool) {
+	// 5. Git worktree detection — resolve linked worktrees to main repo root.
 	if dir := ResolveViaGitCommonDir(startDir); dir != "" {
-		return dir, nil
+		return dir, true
 	}
 
 	// 6. Inside a git repo the toplevel bounds the search. A store right at the
 	// start dir is the nearest whatever the repo, so it costs no git process.
 	if hasStoreAt(startDir) {
-		return startDir, nil
+		return startDir, true
 	}
 	if scope, ok := scopeOf(startDir); ok {
-		if dir := scope.inRepoStore(startDir, opts.WalkLevels); dir != "" {
-			return dir, nil
+		if dir := scope.inRepoStore(startDir, walkLevels); dir != "" {
+			return dir, true
 		}
 		if shadow := scope.shadow(); shadow != "" {
-			return shadow, nil
+			return shadow, true
 		}
-		return startDir, nil
+		return startDir, true
 	}
+	return "", false
+}
 
+// resolveOutsideGit is steps 7 to 10: direct checks, then a walk up the tree.
+func resolveOutsideGit(opts ProjectDirOptions) (string, error) {
 	// 7. EventCWD direct check: its .wipnote, or a shadow root keyed by it.
 	if opts.EventCWD != "" {
 		if owner := ownerAt(opts.EventCWD, true); owner != "" {

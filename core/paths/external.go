@@ -1,16 +1,13 @@
 package paths
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // The wipnote application owns the store, the way Claude Code keeps transcripts
@@ -38,6 +35,10 @@ type projectFile struct {
 	// OriginLauncher for a launcher that made one on its own. Walking up from a
 	// non-git folder honours only explicit stores. Absent reads as a launcher's.
 	Origin string `json:"origin,omitempty"`
+	// MovedFrom is where a moved store lived in each checkout, relative to the
+	// checkout's top (".wipnote", or "sub/.wipnote" for a nested store). A later
+	// `store move --untrack` takes that path off branches that still hold it.
+	MovedFrom string `json:"moved_from,omitempty"`
 	// MadeOn is machineMark() of the machine that made the store. Absent in a
 	// store made before the mark existed, or where the system gives no id.
 	MadeOn string `json:"made_on,omitempty"`
@@ -182,6 +183,9 @@ var storeMarkers = []string{"features", "bugs", "spikes", "tracks", "plans", "sp
 // whatever it holds yet, since only CreateExternalStore makes one there; any
 // other folder's when it holds a store marker. A real store costs two stats.
 func hasStoreAt(dir string) bool {
+	if dir == "" {
+		return false // not the .wipnote of the working folder
+	}
 	store := filepath.Join(dir, ".wipnote")
 	if !isDir(store) || IsReservedDir(dir) {
 		return false
@@ -207,10 +211,11 @@ func underProjectsDir(dir string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// isExplicitStore reports a shadow root made by `wipnote init`.
+// isExplicitStore reports a shadow root the owner asked for: made by `wipnote
+// init` or by `wipnote store move`.
 func isExplicitStore(owner string) bool {
 	pf, ok := readProjectFile(owner)
-	return ok && pf.Origin == OriginInit
+	return ok && (pf.Origin == OriginInit || pf.Origin == OriginMoved)
 }
 
 // ownerAt is the owner of the store at dir outside a git repo: its .wipnote, or
@@ -355,7 +360,10 @@ func ExternalStoreFor(dir string) string {
 // none: in a repo the in-repo store (main root included) or the shadow root,
 // never a .wipnote above the toplevel; outside one, the nearest store at or above
 // dir, whether in the folder or keyed by it. $HOME never owns one.
-func StoreOwnerFor(dir string) string {
+func StoreOwnerFor(dir string) string { return currentStore(storeOwnerBeforeMove(dir)) }
+
+// storeOwnerBeforeMove is StoreOwnerFor with no look for a moved store.
+func storeOwnerBeforeMove(dir string) string {
 	if dir == "" {
 		return ""
 	}
@@ -379,6 +387,9 @@ func StoreOwnerFor(dir string) string {
 func Roots(dir string) (owner, code string) {
 	if IsExternalStore(dir) {
 		return dir, CodeRoot(dir)
+	}
+	if moved := currentStore(dir); moved != dir {
+		return moved, dir
 	}
 	if !hasStoreAt(dir) {
 		if shadow := ExternalStoreFor(dir); shadow != "" {
@@ -430,49 +441,20 @@ func CheckoutRoot(dir string) string {
 // .wipnote above the repo; projects get their app-owned store instead.
 var ErrNoStore = errors.New("no wipnote store for this project: run `wipnote claude` or `wipnote init` to create one (it is kept under ~/.wipnote/projects, with nothing added here), or `wipnote init --in-repo` to keep it in this folder")
 
-// gitOutput runs git in dir, with the variables that would redirect it to
-// another repo removed (a git hook sets them for its own repo).
-func gitOutput(dir string, args ...string) (string, error) {
-	cmd, cancel := boundedGit(dir, args...)
-	defer cancel()
-	for _, kv := range os.Environ() {
-		name, _, _ := strings.Cut(kv, "=")
-		if name != "GIT_DIR" && name != "GIT_WORK_TREE" && name != "GIT_INDEX_FILE" && name != "GIT_COMMON_DIR" {
-			cmd.Env = append(cmd.Env, kv)
-		}
-	}
-	out, err := cmd.Output()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
-}
-
-// gitProbeTimeout bounds a git probe. Resolution runs in every hook, and a
-// directory on a stalled mount (autofs at /home on macOS, a dead network share)
-// otherwise blocks git, and the hook, for as long as the mount does.
-const gitProbeTimeout = 5 * time.Second
-
-func boundedGit(dir string, args ...string) (*exec.Cmd, context.CancelFunc) {
-	ctx, cancel := context.WithTimeout(context.Background(), gitProbeTimeout)
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.WaitDelay = time.Second // a git stuck in the kernel cannot hold us past the kill
-	return cmd, cancel
-}
-
 func isDir(p string) bool {
 	fi, err := os.Stat(p)
 	return err == nil && fi.IsDir()
 }
 
-// realDir is p with symlinks resolved, or p cleaned when it does not exist.
+// realDir is p with symlinks resolved and spelled as the file system stores
+// it, or p cleaned when it does not exist.
 func realDir(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return filepath.Clean(p)
 	}
 	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		return real
+		return diskCase(real)
 	}
 	return abs
 }

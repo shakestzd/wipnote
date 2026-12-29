@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/shakestzd/wipnote/core/paths"
@@ -57,28 +58,20 @@ func TestResolveProjectDir_WipnoteProjectDirEnv(t *testing.T) {
 	}
 }
 
-// TestResolveProjectDir_WipnoteProjectDirEnv_Invalid verifies that an
-// invalid WIPNOTE_PROJECT_DIR value (no .wipnote/) falls through to the
-// next resolution step rather than returning a wrong path.
+// A WIPNOTE_PROJECT_DIR with no store is an error that names it. The resolver
+// does not go on to the working folder, which may be another project.
 func TestResolveProjectDir_WipnoteProjectDirEnv_Invalid(t *testing.T) {
-	// A temp dir without .wipnote/ — should be skipped.
 	badDir := t.TempDir()
 
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	t.Setenv("WIPNOTE_PROJECT_DIR", badDir) // no .wipnote/ here
 
-	// Verify that the invalid env var is skipped (not returned).
-	// The resolver will fall through to later steps (git detection, walk-up, etc.),
-	// but the result should NOT be the invalid badDir.
-	got, err := paths.ResolveProjectDir(paths.ProjectDirOptions{
+	_, err := paths.ResolveProjectDir(paths.ProjectDirOptions{
 		EventCWD:   t.TempDir(),
 		WalkLevels: 10,
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got == badDir {
-		t.Errorf("ResolveProjectDir = %q, should not return invalid WIPNOTE_PROJECT_DIR", got)
+	if err == nil || !strings.Contains(err.Error(), badDir) {
+		t.Errorf("error = %v, want one that names %s", err, badDir)
 	}
 }
 
@@ -119,38 +112,29 @@ func TestResolveProjectDir_HintFile(t *testing.T) {
 	}
 }
 
-// TestResolveProjectDir_HintFile_Invalid verifies that a stale/invalid
-// session-scoped hint file (pointing to a dir with no .wipnote/) is skipped
-// and the resolver falls through to the next step.
+// A session hint that names a folder with no store is an error that names it,
+// also when the working folder holds a store: that store is another project's.
 func TestResolveProjectDir_HintFile_Invalid(t *testing.T) {
-	// A project dir that DOES have .wipnote/ — used as EventCWD direct hit.
 	projectDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(projectDir, ".wipnote", "features"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
-
-	// A bad hint dir with no .wipnote/.
 	badDir := t.TempDir()
 
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
 	t.Setenv("WIPNOTE_PROJECT_DIR", "")
 
-	// Write a stale session-scoped hint pointing at a dir without .wipnote/.
 	const testSessionID = "test-session-hint-invalid"
 	paths.WriteSessionHint(testSessionID, badDir)
 	t.Cleanup(func() { paths.CleanupSessionHint(testSessionID) })
 
-	// EventCWD points directly at a valid project — step 6 should find it.
 	got, err := paths.ResolveProjectDir(paths.ProjectDirOptions{
 		EventCWD:   projectDir,
 		WalkLevels: 10,
 		SessionID:  testSessionID,
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got != projectDir {
-		t.Errorf("ResolveProjectDir = %q, want %q (stale session hint not skipped?)", got, projectDir)
+	if err == nil || !strings.Contains(err.Error(), badDir) || got == projectDir {
+		t.Errorf("resolved %q, %v; want an error that names %s", got, err, badDir)
 	}
 }
 
@@ -293,31 +277,25 @@ func TestResolveProjectDir_WipnoteEnvBeatsClaudeProjectDir(t *testing.T) {
 	}
 }
 
-// TestResolveProjectDir_FallsBackToCwdWhenNoWipnoteDirInClaudeProjectDir
-// verifies that when CLAUDE_PROJECT_DIR points at a dir with no .wipnote/,
-// the resolver falls through to EventCWD/CWD walk-up even when session ID is set.
-func TestResolveProjectDir_FallsBackToCwdWhenNoWipnoteDirInClaudeProjectDir(t *testing.T) {
+// In a session, a CLAUDE_PROJECT_DIR with no store is an error that names it.
+// The store of the working folder is another project's.
+func TestResolveProjectDir_ClaudeProjectDirWithoutStoreFails(t *testing.T) {
 	noWipnoteDir := t.TempDir() // no .wipnote/ subdirectory
-	realProjectDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(realProjectDir, ".wipnote", "features"), 0o755); err != nil {
-		t.Fatalf("mkdir .wipnote in realProjectDir: %v", err)
+	otherProject := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(otherProject, ".wipnote", "features"), 0o755); err != nil {
+		t.Fatalf("mkdir .wipnote in otherProject: %v", err)
 	}
 
 	t.Setenv("WIPNOTE_PROJECT_DIR", "")
-	t.Setenv("CLAUDE_PROJECT_DIR", noWipnoteDir) // points at dir WITHOUT .wipnote
-	t.Setenv("WIPNOTE_SESSION_ID", "s1")         // session ID is set
+	t.Setenv("CLAUDE_PROJECT_DIR", noWipnoteDir)
+	t.Setenv("WIPNOTE_SESSION_ID", "s1") // session ID is set
 
 	got, err := paths.ResolveProjectDir(paths.ProjectDirOptions{
-		EventCWD:   realProjectDir,
+		EventCWD:   otherProject,
 		WalkLevels: 10,
 	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	// CLAUDE_PROJECT_DIR has no .wipnote, so it should be skipped and
-	// EventCWD (realProjectDir) should be returned.
-	if got != realProjectDir {
-		t.Errorf("ResolveProjectDir = %q, want %q (should fall back to EventCWD)", got, realProjectDir)
+	if err == nil || !strings.Contains(err.Error(), noWipnoteDir) || got == otherProject {
+		t.Errorf("resolved %q, %v; want an error that names %s", got, err, noWipnoteDir)
 	}
 }
 

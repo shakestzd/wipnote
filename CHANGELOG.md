@@ -9,9 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `wipnote cloud env write` stores one definition of a project's cloud environment in its wipnote store: name, network level, extra hosts, variables, setup steps and checks. It reads them from `go.mod`, `package.json` and the CI workflows. A later run keeps your edits and says what changed. `wipnote cloud env show` prints the steps to create the environment in Claude and in Codex, and `wipnote cloud env export <folder>` writes the setup script and the variables file. A value that looks like a secret is refused, and the message names only its variable. See `docs/guides/claude-projects.md`.
+- `wipnote store move` moves an in-repo `.wipnote/` store to the app store under `~/.wipnote/projects/`. After the move wipnote commits to the store's own repository and no longer to the project's branches. Only this command moves a store: launches and other commands leave an in-repo store alone, and `wipnote init --in-repo` works as before. `--dry-run` shows what a move would do (#159, #390).
+- Without `--untrack`, `wipnote store move` does not change the project's git index, and says so. With `--untrack` it stages the removal of the store folder and renames the folder to `.wipnote.moved-<time>`. It deletes no store record and makes no commit in the project: you commit the removal. The command names the files in the renamed folder that differ from the app store's copy and those it did not copy, so look at them before you delete it. When git refuses the removal, nothing changes. A second `wipnote store move` takes in records that an older process wrote after the move, and never overwrites one (#390).
 
 ### Changed
 - `scripts/cloud-env-setup.sh` installs the current release, 0.105.0 (was 0.85.0). The release script now moves that pin with every release.
+
+### Fixed
+- A session that names its project through `WIPNOTE_PROJECT_DIR`, `CLAUDE_PROJECT_DIR` or a session hint never uses another project's store. A named project whose store moved gets the moved store. When no store serves the named folder, the command fails and names that folder. Before, wipnote went on to the store of the working folder (#390).
+- On a file system that ignores case, two spellings of one project folder share one app store (#390).
+- `wipnote store import-home` commits only the files it copied. Before, its commit also took in every other pending change in the store's repository. A copy that fails no longer leaves an empty or partial file behind (#390).
 
 ## [0.105.0] - 2026-12-29
 
