@@ -85,10 +85,10 @@ func runContextPack(ctx context.Context, rawID string) error {
 	}
 
 	repoRoot := paths.CodeRoot(filepath.Dir(dir))
-	branch, _ := gitCurrentBranch()
+	branch, _ := (packRepo{ctx, repoRoot}).git("", "branch", "--show-current")
 	ahead, behind, _ := gitAheadBehind(repoRoot)
 
-	fmt.Print(renderContextPack(node, branch, ahead, behind, trackArea, commits, questions))
+	fmt.Print(renderContextPack(node, branch, ahead, behind, trackArea, commits, questions, workLocation(ctx, repoRoot, dir, node)))
 	return nil
 }
 
@@ -165,6 +165,7 @@ func renderContextPack(
 	trackArea *blame.TrackArea,
 	commits []models.GitCommit,
 	questions []unansweredQuestion,
+	location ...string,
 ) string {
 	var buf bytes.Buffer
 
@@ -174,6 +175,9 @@ func renderContextPack(
 	// reading and judgement can stall for many minutes without a single tool
 	// call; a brief whose first instruction is a concrete command does not.
 	buf.WriteString(renderActFirstPreamble(node))
+	buf.WriteString(strings.Join(location, ""))
+	notes, _ := node.ProgressNotes()
+	buf.WriteString(notes.StateOfWork(0, nil) + "\n")
 
 	// Section 1: Claim command
 	fmt.Fprintln(&buf, "## 1. Claim Command")
