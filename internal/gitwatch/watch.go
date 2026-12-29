@@ -12,7 +12,7 @@ const (
 	WatchPassed       = 0 // settled with no failed check, or no checks after the grace
 	WatchFailed       = 1 // settled with a failed or cancelled check
 	WatchTimeout      = 2 // --timeout reached first
-	WatchNotAvailable = 3 // the first read, or maxFailedReads in a row, failed
+	WatchNotAvailable = 3 // the first read, or MaxFailedReads in a row, failed
 )
 
 // Watch cadence defaults and the floor for both intervals.
@@ -24,8 +24,8 @@ const (
 	MinWatchInterval      = 5 * time.Second
 )
 
-// maxFailedReads is how many failed fast reads in a row end a watch.
-const maxFailedReads = 3
+// MaxFailedReads is how many failed reads in a row end a watch or a follow.
+const MaxFailedReads = 3
 
 // noChecksNote marks the final snapshot of a PR still without checks when
 // the grace period ends.
@@ -52,7 +52,7 @@ var closedStates = map[string]bool{"MERGED": true, "CLOSED": true}
 // pending (and at least one reported), the PR merged or closed, or still no
 // check when NoChecksGrace ends (exit 0, noted). A failed read after a good
 // one keeps the last good snapshot with a note and is retried; only
-// maxFailedReads in a row end the watch. Checks
+// MaxFailedReads in a row end the watch. Checks
 // and PR state are re-read every ChecksInterval while any check is pending;
 // review, base, release and branch health every SlowInterval; everything
 // every SlowInterval when nothing is pending. It returns a Watch* exit
@@ -116,7 +116,7 @@ type watcher struct {
 }
 
 // loop waits, re-reads and emits until s settles, the deadline passes,
-// maxFailedReads reads fail in a row or ctx ends. s is always the last
+// MaxFailedReads reads fail in a row or ctx ends. s is always the last
 // good snapshot.
 func (w *watcher) loop(ctx context.Context, s *Snapshot) (int, error) {
 	for {
@@ -174,9 +174,9 @@ func (w *watcher) tick(ctx context.Context, prev *Snapshot) (next *Snapshot, rea
 // available.
 func (w *watcher) readFailed(good *Snapshot, readErr error) (bool, error) {
 	w.failed++
-	s := withNote(good, fmt.Sprintf("read failed (%d/%d): %s", w.failed, maxFailedReads, readErr))
+	s := withNote(good, fmt.Sprintf("read failed (%d/%d): %s", w.failed, MaxFailedReads, readErr))
 	s.FetchedAt = w.o.Clock.Now().UTC()
-	done := w.failed >= maxFailedReads
+	done := w.failed >= MaxFailedReads
 	if done {
 		s.Available, s.Reason = false, readErr.Error()
 	}
