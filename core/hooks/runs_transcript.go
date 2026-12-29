@@ -56,14 +56,20 @@ func syncTranscriptRunsAtStop(event *CloudEvent, projectDir, sessionID string) {
 		return
 	}
 	for total := read; read > 0 && total < workerStopBytes; total += read {
+		// Not syncTranscriptRuns: the session can become the worker's between
+		// two passes of a nested Stop, so each pass asks whose it is.
 		read = syncTranscriptRunsFor(event, projectDir, sessionID, runStopPass)
 	}
 }
 
 // syncTranscriptRunsFor runs one bounded pass for a Claude hook event and
-// returns how many bytes it moved on in the transcript.
+// returns how many bytes it moved on in the transcript. A harness nested in a
+// delegate worker leaves the worker's own transcript to the worker.
 func syncTranscriptRunsFor(event *CloudEvent, projectDir, sessionID string, pass runPass) int64 {
 	if event == nil || event.Harness != HarnessClaude || event.TranscriptPath == "" {
+		return 0
+	}
+	if inDelegateWorker(event) && nestedInWorkerSession(projectDir, sessionID) {
 		return 0
 	}
 	_, read := syncTranscriptRuns(projectDir, sessionID, event.TranscriptPath, pass)

@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"bytes"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -95,12 +96,58 @@ func markNested(mark string) {
 // must not ack the worker's task, bind a session, save a reply or claim the
 // worker's item.
 func delegateNested(projectDir string) bool {
+	dir := delegateRunFolder(projectDir)
+	return dir != "" && delegateOrigin(dir) == delegateOriginNested
+}
+
+// delegateRunFolder is the run folder this process's environment names, or "".
+func delegateRunFolder(projectDir string) string {
 	run := strings.TrimSpace(os.Getenv(DelegateRunEnv))
 	if projectDir == "" || !delegateRunRe.MatchString(run) {
-		return false
+		return ""
 	}
 	dir := filepath.Join(projectDir, ".wipnote", "delegate", "runs", run)
-	return plainDir(dir) && delegateOrigin(dir) == delegateOriginNested
+	if !plainDir(dir) {
+		return ""
+	}
+	return dir
+}
+
+// delegateOwnMax bounds the events file nestedInWorkerSession reads.
+const delegateOwnMax = 8 << 20
+
+var delegateNestedField = []byte(`"origin":"` + delegateOriginNested + `"`)
+
+// nestedInWorkerSession reports a nested hook whose session is the worker's
+// own (claude -p --resume). Both harnesses then share one transcript, and
+// the worker's next Stop or prompt reads it. An end the nested hook read
+// would be marked nested and lost to the worker.
+//
+// The session is the nested harness's own only when every event in its file
+// says nested. An event of the worker, one with no origin, a torn line, or a
+// file that is missing or too large leaves the transcript to the worker. A
+// wrong answer that way can cost the run ledger an end; the other way it
+// leaves the worker at idle_shell for good.
+func nestedInWorkerSession(projectDir, sessionID string) bool {
+	if !delegateNested(projectDir) || !delegateWriterRe.MatchString(sessionID) {
+		return false
+	}
+	path := filepath.Join(delegateRunFolder(projectDir), "events-"+sessionID+".ndjson")
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > delegateOwnMax {
+		return true
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return true
+	}
+	for line := range bytes.Lines(data) {
+		// A quote inside a JSON string is escaped, so only the field matches.
+		if line[0] == '{' && !bytes.Contains(line, delegateNestedField) {
+			return true
+		}
+	}
+	return false
 }
 
 func delegateHasEvents(runDir string) bool {
