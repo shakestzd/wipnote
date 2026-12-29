@@ -22,6 +22,9 @@ type Needs struct {
 	ChecksPending int       `json:"checks_pending"`
 	Findings      []Finding `json:"findings"`
 	Notes         []string  `json:"notes,omitempty"`
+
+	// For pr follow, and not printed: the head commit that the list describes.
+	Head string `json:"-"`
 }
 
 // BuildNeeds resolves arg to a PR (see ResolvePR) and lists what it needs. It
@@ -78,6 +81,7 @@ func (n *Needs) fill(ctx context.Context, tr *trust) (moved bool) {
 	if left > 0 {
 		n.miss(fmt.Sprintf("%s left out: GitHub does not report them for the head commit %s", plural(left, "check"), head.oid))
 	}
+	n.Head = head.oid
 	n.addMergeState(head)
 	n.addChecks(ctx, tr.r, tr.repo, head)
 	n.addThreads(ctx, tr)
@@ -120,7 +124,9 @@ func (n *Needs) addMergeState(head headState) {
 }
 
 // addChecks adds each failed or cancelled check once, also when two events
-// ran it. The version is the head, the commit GitHub reports each of them for.
+// ran it. The version is the head, the commit GitHub reports each of them for,
+// and not the run: a fix answers a failure of that commit, its push starts all
+// checks again, and a rerun would only throw a good fix away.
 func (n *Needs) addChecks(ctx context.Context, r Runner, repo repoRef, head headState) {
 	n.ChecksPending = countChecks(head.checks).Pending
 	seen := map[checkKey]bool{}

@@ -8,9 +8,9 @@ type tailRunner interface {
 	RunTail(ctx context.Context, keep int, name string, args ...string) (stdout, stderr []byte, exitCode int, err error)
 }
 
-// runTail runs a command whose output can be huge and of which only the last
+// RunTail runs a command whose output can be huge and of which only the last
 // keep bytes matter. A Runner that is no tailRunner returns all of it.
-func runTail(ctx context.Context, r Runner, keep int, name string, args ...string) ([]byte, []byte, int, error) {
+func RunTail(ctx context.Context, r Runner, keep int, name string, args ...string) ([]byte, []byte, int, error) {
 	if t, ok := r.(tailRunner); ok {
 		return t.RunTail(ctx, keep, name, args...)
 	}

@@ -73,11 +73,12 @@ and `ci watch` poll, so they do not ask for comments or commits.
 | Finding | Id | Version |
 |---|---|---|
 | Failed or cancelled check | `failed-check:<workflow>/<check>`, each part URL-escaped | head commit |
-| Review thread, not resolved and not outdated | `review-thread:<thread id>` | last comment |
+| Review thread, not resolved and not outdated | `review-thread:<thread id>` | last comment, and a hash of the text of all comments that count |
 | Conflict with the base | `conflict` | head commit |
 
 - A thread is trusted when its first comment is by the repository owner, a person with
-  write access, or the bot account `chatgpt-codex-connector`. An unread permission is not trusted.
+  write access, or the bot account `chatgpt-codex-connector`. A permission that
+  could not be read makes the result incomplete.
 - The text and the version of a trusted thread come from trusted comments only. Another
   person's reply is counted, not shown, and does not make the thread new.
 - Any other thread waits for the person and shows all its comments.

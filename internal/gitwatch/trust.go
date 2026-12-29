@@ -17,12 +17,12 @@ const reviewBot = "chatgpt-codex-connector"
 var loginPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 
 // trust decides whose review comments may start a fix. It asks GitHub once
-// per person and lives for one read of a pull request, so its notes do too.
+// per person and lives for one read of a pull request, so what it could not read does too.
 type trust struct {
 	r       Runner
 	repo    repoRef
 	writers map[string]bool // login -> has write access
-	notes   []string        // permissions that could not be read
+	unread  []string        // permissions that could not be read, with the reason
 }
 
 func newTrust(r Runner, repo repoRef) *trust {
@@ -47,7 +47,7 @@ func (t *trust) trusts(ctx context.Context, a *rawAuthor) bool {
 	if !known {
 		var err error
 		if can, err = canWrite(ctx, t.r, t.repo, a.Login); err != nil {
-			t.notes = append(t.notes, fmt.Sprintf("permission of %s not read, so not trusted: %v", a.Login, err))
+			t.unread = append(t.unread, fmt.Sprintf("permission of %s not read: %v", a.Login, err))
 		}
 		t.writers[a.Login] = can
 	}

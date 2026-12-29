@@ -71,6 +71,29 @@ func ResolveBranchPR(ctx context.Context, r Runner, branch string) (int, error) 
 	return firstListed(ctx, r, "--head", branch, "--state", "all")
 }
 
+// branchPage is how many PRs OpenBranchPRs asks for.
+const branchPage = 100
+
+// OpenBranchPRs are the open PRs whose head is branch in this repository. A
+// fork can have a branch of the same name, and its PRs are left out. all is
+// false when the page was full, so that there can be more.
+func OpenBranchPRs(ctx context.Context, r Runner, branch string) (open []int, all bool, err error) {
+	var list []struct {
+		prNumber
+		Fork bool `json:"isCrossRepository"`
+	}
+	if err := ghJSON(ctx, r, &list, "pr", "list", "--head", branch, "--state", "open",
+		"--limit", strconv.Itoa(branchPage), "--json", "number,isCrossRepository"); err != nil {
+		return nil, false, err
+	}
+	for _, pr := range list {
+		if !pr.Fork {
+			open = append(open, pr.Number)
+		}
+	}
+	return open, len(list) < branchPage, nil
+}
+
 // firstListed runs gh pr list with filter and returns the first number.
 func firstListed(ctx context.Context, r Runner, filter ...string) (int, error) {
 	args := append([]string{"pr", "list"}, filter...)
