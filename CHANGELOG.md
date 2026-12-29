@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `wipnote link remove` no longer rewrites an item file when it finds no link to remove. Before, the command reported an error but still dropped custom HTML from most item files.
+
 ## [0.104.2] - 2026-12-29
 
 ### Fixed

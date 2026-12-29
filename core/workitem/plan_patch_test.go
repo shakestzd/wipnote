@@ -320,3 +320,40 @@ func TestPlanAddEdge_MultipleEdges(t *testing.T) {
 		t.Error("custom content destroyed by multiple AddEdge calls")
 	}
 }
+
+// A remove that matches no link must not rewrite the plan file.
+func TestPlanRemoveEdge_NoMatchLeavesFileUntouched(t *testing.T) {
+	p := newTestProject(t)
+	node, err := p.Plans.Create("Test Plan")
+	if err != nil {
+		t.Fatalf("Create plan: %v", err)
+	}
+	if _, err := p.Plans.AddEdge(node.ID, models.Edge{
+		TargetID: "trk-abc123", Relationship: models.RelImplementedIn,
+	}); err != nil {
+		t.Fatalf("AddEdge: %v", err)
+	}
+	before := addCustomHTML(t, filepath.Join(p.ProjectDir, "plans", node.ID+".html"))
+
+	for name, link := range map[string]struct {
+		target string
+		rel    models.RelationshipType
+	}{
+		"missing target":     {"trk-zzz", models.RelImplementedIn},
+		"other relationship": {"trk-abc123", models.RelBlocks},
+	} {
+		got, removed, err := p.Plans.RemoveEdge(node.ID, link.target, link.rel)
+		if err != nil {
+			t.Fatalf("%s: RemoveEdge: %v", name, err)
+		}
+		if removed {
+			t.Errorf("%s: expected removed=false", name)
+		}
+		if got == nil || got.ID != node.ID {
+			t.Errorf("%s: expected the plan back, got %+v", name, got)
+		}
+		if after := readPlanFile(t, p.ProjectDir, node.ID); after != before {
+			t.Errorf("%s: plan file was rewritten", name)
+		}
+	}
+}
