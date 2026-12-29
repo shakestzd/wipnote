@@ -66,8 +66,8 @@ func ticks(s string) int {
 	return best
 }
 
-// fenced puts s in a code fence longer than any backtick run inside it.
-func fenced(s, info string) string {
+// Fenced puts s in a code fence longer than any backtick run inside it.
+func Fenced(s, info string) string {
 	f := strings.Repeat("`", max(3, ticks(s)+1))
 	return f + info + "\n" + s + "\n" + f
 }
@@ -123,7 +123,7 @@ func result(text string, maxChars int, isErr bool, msg string) string {
 	if isErr {
 		out = errquote(msg) + "\n\n"
 	}
-	out += fenced(body, "")
+	out += Fenced(body, "")
 	if hid {
 		out += "\n\n" + xcrunNote
 	}
@@ -231,5 +231,5 @@ func mdline(line string) (string, bool) {
 	case stdinRe.MatchString(line), line == "":
 		return "", false
 	}
-	return fenced(plain(line), "text"), true
+	return Fenced(plain(line), "text"), true
 }

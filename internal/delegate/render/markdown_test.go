@@ -10,13 +10,13 @@ import (
 // and nothing inside can close it: untrusted output cannot break out.
 func TestMarkdown_SafeFence(t *testing.T) {
 	hostile := "```\n`````\n# not a heading\n<script>alert(1)</script>\n~~~\n    ```"
-	got := fenced(hostile, "")
+	got := Fenced(hostile, "")
 	if want := "``````\n" + hostile + "\n``````"; got != want {
 		t.Fatalf("fenced = %q, want %q", got, want)
 	}
 	for n, want := range map[int]int{0: 3, 2: 3, 3: 4, 7: 8} {
 		body := strings.Repeat("`", n) + "x"
-		f := fenced(body, "text")
+		f := Fenced(body, "text")
 		if !strings.HasPrefix(f, strings.Repeat("`", want)+"text\n") || !strings.HasSuffix(f, "\n"+strings.Repeat("`", want)) {
 			t.Errorf("run of %d: fence %q", n, f)
 		}

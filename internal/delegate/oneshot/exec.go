@@ -25,6 +25,7 @@ type Job struct {
 	Kind       Kind     `json:"kind"`
 	Argv       []string `json:"argv"` // the final command (Recipe.Command)
 	Cwd        string   `json:"cwd"`
+	Env        []string `json:"-"`                  // Options.Env; never written, it can hold secrets
 	OwnLast    string   `json:"own_last,omitempty"` // codex exec's own -o file
 	CcxRuns    string   `json:"ccx_runs,omitempty"`
 	CcxWaitMS  int64    `json:"ccx_wait_ms,omitempty"`
@@ -161,7 +162,7 @@ func pump(r io.Reader, l *runLogs, lf lineFilter) {
 
 func command(ctx context.Context, job Job) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, job.Argv[0], job.Argv[1:]...)
-	cmd.Dir = job.Cwd
+	cmd.Dir, cmd.Env = job.Cwd, job.Env
 	cmd.WaitDelay = 2 * time.Second
 	return cmd
 }

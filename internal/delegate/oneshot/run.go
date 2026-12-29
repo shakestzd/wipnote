@@ -37,12 +37,15 @@ type Options struct {
 	Container bool
 	Root      string
 	Cwd       string
-	Settings  Settings
-	Sandbox   SandboxOptions // codex exec's sandbox ladder (slice 12)
-	Store     *runstore.Store
-	Ledger    *delegationledger.Store
-	Herdr     herdr.Client // nil outside herdr
-	HerdrEnv  herdr.Env
+	// Env is the environment of a headless tool; nil inherits this process's. A
+	// pane and a container do not use it.
+	Env      []string
+	Settings Settings
+	Sandbox  SandboxOptions // codex exec's sandbox ladder (slice 12)
+	Store    *runstore.Store
+	Ledger   *delegationledger.Store
+	Herdr    herdr.Client // nil outside herdr
+	HerdrEnv herdr.Env
 	// PaneLine is the shell line that runs the pane worker for a run id.
 	PaneLine  func(runID string) string
 	CodexHome string // where codex profiles live; CODEX_HOME or ~/.codex when empty
@@ -175,7 +178,7 @@ func buildJob(o Options, r Recipe, rf *runstore.RunFolder) Job {
 	argv := r.Command(CommandOptions{LastFile: filepath.Join(rf.Dir(), runstore.FileLastMD),
 		LeanProfile: lean, CodexHome: home, Sandbox: o.sandbox})
 	own, _ := r.OwnLastFile()
-	job := Job{Kind: r.Kind, Argv: argv, Cwd: o.Cwd, OwnLast: own, CcxRuns: ccxRunsDir(o.Settings.CcxRunsDir),
+	job := Job{Kind: r.Kind, Argv: argv, Cwd: o.Cwd, Env: o.Env, OwnLast: own, CcxRuns: ccxRunsDir(o.Settings.CcxRunsDir),
 		CcxWaitMS: o.Settings.ccxWait().Milliseconds(), ClosePane: o.Settings.ClosePane, CloseDelay: o.Settings.CloseDelay}
 	if o.Container {
 		job.Container = &ContainerJob{Root: o.Root, Env: container.WorkerEnv(rf.ID(), o.CallerSession)}
