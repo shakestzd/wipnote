@@ -62,12 +62,13 @@ It asks for confirmation when `cmd/`, `internal/`, `go.mod`, `plugin/hooks/hooks
 **What the Script Does:**
 1. **Quality gates** — `go build`, `go vet`, `go test -short` and `wipnote plugin check-ports`.
 2. **Changelog** — Moves the entries under `## [Unreleased]` in `CHANGELOG.md` below a dated heading for the new version. It skips this step when the version already has a heading. Otherwise it stops if `## [Unreleased]` is missing.
-3. **Version bump** — Updates `plugin/.claude-plugin/plugin.json`, `packages/plugin-core/manifest.json` and `.claude-plugin/marketplace.json`.
-4. **Port trees** — Runs `wipnote plugin build-ports` to regenerate the Codex and Antigravity trees. This happens only when the version changes.
-5. **Release commit** — Commits `release: vX.Y.Z` with only the version files, `CHANGELOG.md` and the port trees. With nothing to commit, as on a rerun, it uses the current commit. Any other staged file stays staged. If the commit touches another path, for example through a commit hook, the script stops before it tags or pushes. It undoes that commit unless `HEAD` has moved, and then it prints how to remove it.
-6. **Git push** — Tags the checked commit `vX.Y.Z`, then pushes that commit to `main` together with the tag. The push is atomic: both land or neither does. No other tag is pushed.
-7. **GitHub Release** — The tag triggers GoReleaser through `release-go.yml`. The script builds no cross-platform binaries itself.
-8. **Local install** — `wipnote build` installs the binary and mirrors the bundled trees.
+3. **Cloud installer pin** — Moves `WIPNOTE_PIN` in `scripts/cloud-env-setup.sh` to the new version. It stops if that line is missing. Until the GitHub Release has its files, a new cloud environment starts without wipnote.
+4. **Version bump** — Updates `plugin/.claude-plugin/plugin.json`, `packages/plugin-core/manifest.json` and `.claude-plugin/marketplace.json`.
+5. **Port trees** — Runs `wipnote plugin build-ports` to regenerate the Codex and Antigravity trees. This happens only when the version changes.
+6. **Release commit** — Commits `release: vX.Y.Z` with only the version files, `CHANGELOG.md`, `scripts/cloud-env-setup.sh` and the port trees. With nothing to commit, as on a rerun, it uses the current commit. Any other staged file stays staged. If the commit touches another path, for example through a commit hook, the script stops before it tags or pushes. It undoes that commit unless `HEAD` has moved, and then it prints how to remove it.
+7. **Git push** — Tags the checked commit `vX.Y.Z`, then pushes that commit to `main` together with the tag. The push is atomic: both land or neither does. No other tag is pushed.
+8. **GitHub Release** — The tag triggers GoReleaser through `release-go.yml`. The script builds no cross-platform binaries itself.
+9. **Local install** — `wipnote build` installs the binary and mirrors the bundled trees.
 
 **Available Flags:**
 - `--no-confirm` — Skip confirmation prompts (recommended for AI)

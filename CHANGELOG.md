@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `wipnote cloud env write` stores one definition of a project's cloud environment in its wipnote store: name, network level, extra hosts, variables, setup steps and checks. It reads them from `go.mod`, `package.json` and the CI workflows. A later run keeps your edits and says what changed. `wipnote cloud env show` prints the steps to create the environment in Claude and in Codex, and `wipnote cloud env export <folder>` writes the setup script and the variables file. A value that looks like a secret is refused, and the message names only its variable. See `docs/guides/claude-projects.md`.
+
+### Changed
+- `scripts/cloud-env-setup.sh` installs the current release, 0.105.0 (was 0.85.0). The release script now moves that pin with every release.
+
 ## [0.105.0] - 2026-12-29
 
 ### Added

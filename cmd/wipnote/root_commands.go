@@ -148,6 +148,7 @@ func devCommands() []cliinternal.GroupedCommand {
 		buildCmd(),
 		worktreeCmd(),
 		laneCmd(),
+		cloudCmd(),
 		agentInitCmd(),
 		shCmd(),
 		clipCmd(),

@@ -24,7 +24,7 @@ can change without notice.
 
 | Part | What it is | How to add it |
 |---|---|---|
-| binary | `wipnote` on `PATH` | the cloud environment's setup script runs `scripts/cloud-env-setup.sh` |
+| binary | `wipnote` on `PATH` | the setup script that `wipnote cloud env export` writes |
 | plugin | the wipnote plugin | Project settings > Plugins |
 | hooks | the plugin's hooks, run in this session | come with the plugin; they call the binary, so add the binary first |
 | rules | a file the thread loads that names wipnote | `.claude/rules/wipnote.md` in the repository |
@@ -33,43 +33,61 @@ can change without notice.
 
 ### 1. Install the binary with the setup script
 
-`scripts/cloud-env-setup.sh` installs one pinned wipnote release (the binary
-and its bundled plugin trees) from the project's GitHub release assets, the
-same assets `scripts/install.sh` uses, and checks the tarball against the
-release's checksums file. It needs no secrets.
-
-A setup script is entered in the cloud environment's dialog (Setup script row:
-type or paste it, or use Choose file to load a file up to 64 KB). It runs as
-root before Claude Code launches, and the docs do not promise that the
-repository is checked out or is the working directory at that point, so do not
-point it at `bash scripts/cloud-env-setup.sh`. Load the script itself instead:
-select Choose file and pick `scripts/cloud-env-setup.sh`. To change a setting,
-add a line near the top of the loaded text, because the environment's variables
-are not set yet when the setup script runs:
+`wipnote` writes the setup script for you. Run these on your own machine, in
+the project:
 
 ```bash
-export WIPNOTE_BIN_DIR=/usr/local/bin   # a directory on the thread's PATH
+wipnote cloud env write              # read the project, store one definition
+wipnote cloud env show               # the steps to create the environment, for Claude and for Codex
+wipnote cloud env export ~/cloud     # write the setup script and the variables file
 ```
 
-After changing the pin, load the file again: the environment keeps its own copy.
-The script must exit 0 or the session fails to start, which is why it exits 0
-even when the install fails. A setup script that finishes in about five
-minutes is cached as a filesystem snapshot, so later sessions start with
-wipnote already installed and skip it.
+Then follow the steps that `show` prints. You create the environment by hand:
+neither Claude nor Codex documents a command for it.
 
-- **Pinned.** The version is `WIPNOTE_PIN` at the top of the script.
-  `WIPNOTE_VERSION=X.Y.Z` overrides it; `latest` is refused.
+**What `write` reads.** `go.mod` in every module, `package.json` with its
+`package-lock.json`, the install steps and plain variables of the CI workflows
+that run for a change, and shellcheck directives in shell scripts. It prints
+what it could not cover, such as a variable that CI fills from a secret.
+
+**The definition** is `cloud-environment.yaml` in the project's wipnote store
+(`wipnote status` prints where that is). It holds the name, the network level,
+extra hosts, variables, setup steps and checks. Edit it freely: the next `write`
+keeps what you changed, added or deleted and prints what it changed itself. It
+does not keep your comments. After a change, export again and load the script
+again, because the environment keeps its own copy.
+
+**No secrets.** Anyone who uses the environment can read its variables and its
+script. The commands refuse a value that looks like a secret and name only its
+variable. Use the environment's own secret settings instead.
+
+**The setup script** always exits 0, because a non-zero exit can stop the
+session from starting. Each step has 120 seconds. Its exit code and seconds go
+to `/var/tmp/wipnote-cloud-setup.txt`, and its output goes to
+`/var/tmp/wipnote-setup-<step>.log`. The script sets the variables itself, since
+the environment sets them only after it has run. Claude saves the result as a
+snapshot when the whole script takes less than about five minutes, and later
+sessions skip it.
+
+**The wipnote installer.** The last step runs `scripts/cloud-env-setup.sh`. It
+installs one pinned wipnote release (the binary and its bundled plugin trees)
+from the project's GitHub release assets, the same assets `scripts/install.sh`
+uses, and checks the tarball against the release's checksums file. It needs no
+secrets.
+
+- **Pinned.** The version is `WIPNOTE_PIN` at the top of the script. Each
+  release moves it. `WIPNOTE_VERSION=X.Y.Z` overrides it; `latest` is refused.
 - **Idempotent.** A second run downloads nothing when the recorded version, the
   version the binary reports and the plugin tree all match the pin; otherwise
   it reinstalls.
 - **Bounded.** Each download has a 15 s connect timeout and a 300 s limit, so a
   stalled host cannot hang the environment start.
-- **Never blocks startup.** When the download, checksum or install fails, the
-  script prints why and exits 0, so the environment still starts and the doctor
-  reports the missing binary. Set `WIPNOTE_SETUP_STRICT=1` to make it exit 1.
-- **Where it installs.** `~/.local/bin` and `~/.local/share/wipnote`. If
-  `~/.local/bin` is not on the thread's `PATH`, set `WIPNOTE_BIN_DIR` to a
-  directory that is (for example `/usr/local/bin`; the script runs as root).
+- **Never blocks startup.** Run on its own, it prints why an install failed and
+  exits 0. The generated script sets `WIPNOTE_SETUP_STRICT=1`, so the report
+  shows the failed step, and still exits 0 itself.
+- **Where it installs.** `~/.local/share/wipnote` and `~/.local/bin`. The
+  generated script sets `WIPNOTE_BIN_DIR=/usr/local/bin`, which is on every
+  thread's `PATH`.
 
 ### 2. Add the plugin in Project settings > Plugins
 
