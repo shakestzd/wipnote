@@ -34,7 +34,7 @@ func storeCmd() *cobra.Command {
 	// Hidden: a one-off migration step, run on request, that should not cost a
 	// line of the compact help agents read. `wipnote store --help` still works.
 	cmd := &cobra.Command{Use: "store", Short: "Manage wipnote's app-owned project stores", Hidden: true}
-	cmd.AddCommand(storeImportHomeCmd(), storeTrustCmd())
+	cmd.AddCommand(storeImportHomeCmd(), storeMoveCmd(), storeTrustCmd())
 	return cmd
 }
 
@@ -69,6 +69,7 @@ type importItem struct {
 }
 
 func runStoreImportHome(w io.Writer, dryRun bool) error {
+	paths.ClearGitLocation()
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return fmt.Errorf("store import-home: %w", err)
@@ -128,12 +129,21 @@ func skipImportEntry(rel string, d fs.DirEntry) bool {
 	if !strings.Contains(rel, string(filepath.Separator)) && importHomeSkipTop[rel] {
 		return true
 	}
+	return skipRuntimeEntry(d)
+}
+
+// skipRuntimeEntry: runtime files a store rebuilds, and anything that is not a
+// plain file or folder (symlinks, sockets).
+func skipRuntimeEntry(d fs.DirEntry) bool {
+	if d.IsDir() {
+		return false
+	}
 	for _, s := range importHomeSkipSuffix {
-		if !d.IsDir() && strings.HasSuffix(d.Name(), s) {
+		if strings.HasSuffix(d.Name(), s) {
 			return true
 		}
 	}
-	return !d.IsDir() && !d.Type().IsRegular()
+	return !d.Type().IsRegular()
 }
 
 func printImportPlan(w io.Writer, items []importItem, dest string) error {
@@ -152,31 +162,38 @@ func printImportPlan(w io.Writer, items []importItem, dest string) error {
 
 func copyImportHome(w io.Writer, src, destRoot string, items []importItem) error {
 	dest := filepath.Join(destRoot, ".wipnote")
-	copied, kept := 0, 0
+	var copied []string
+	kept := 0
 	for _, it := range items {
 		ok, err := copyNewFile(filepath.Join(src, it.rel), filepath.Join(dest, it.rel))
 		if err != nil {
-			return fmt.Errorf("store import-home: copy %s: %w (copied %d before it)", it.rel, err, copied)
+			return fmt.Errorf("store import-home: copy %s: %w (copied %d before it)", it.rel, err, len(copied))
 		}
 		if !ok {
 			kept++
 			continue
 		}
-		copied++
+		copied = append(copied, it.rel)
 		fmt.Fprintf(w, "copied  %s\n", it.rel)
 	}
-	if copied > 0 {
-		if err := commitImport(destRoot); err != nil {
+	if len(copied) > 0 {
+		if err := commitStoreFiles(destRoot, "Import the old home-folder store from ~/.wipnote", copied); err != nil {
 			fmt.Fprintf(w, "warning: the files are copied but the store commit failed: %v\n", err)
 		}
 	}
-	fmt.Fprintf(w, "Copied %d file(s) into %s; %d already there and left as they are. ~/.wipnote was not changed.\n", copied, dest, kept)
+	fmt.Fprintf(w, "Copied %d file(s) into %s; %d already there and left as they are. ~/.wipnote was not changed.\n", len(copied), dest, kept)
 	return nil
 }
 
-// copyNewFile copies src to dst unless dst exists, which it never overwrites.
+// copyNewFile copies src to dst unless dst exists, which it never overwrites. A
+// copy that fails leaves no dst.
 func copyNewFile(src, dst string) (bool, error) {
-	info, err := os.Stat(src)
+	in, err := os.Open(src)
+	if err != nil {
+		return false, err
+	}
+	defer in.Close()
+	info, err := in.Stat()
 	if err != nil {
 		return false, err
 	}
@@ -190,31 +207,49 @@ func copyNewFile(src, dst string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	in, err := os.Open(src)
-	if err != nil {
-		out.Close()
+	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Close()); err != nil {
+		os.Remove(dst) //nolint:errcheck // half a file would look like a record of its own
 		return false, err
 	}
-	defer in.Close()
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return false, err
-	}
-	return true, out.Close()
+	return true, nil
 }
 
-// commitImport records the imported files in the store's own repo. Files its
-// managed gitignore marks as runtime stay untracked, as in any store.
-func commitImport(destRoot string) error {
-	if out, err := exec.Command("git", "-C", destRoot, "add", "-A", "--", ".wipnote").CombinedOutput(); err != nil {
-		return fmt.Errorf("git add: %v: %s", err, strings.TrimSpace(string(out)))
+// commitStoreFiles records the files copied into a store, named relative to its
+// .wipnote folder, in the store's own repo. Files its managed gitignore marks as
+// runtime stay untracked, as in any store. Every other pending change there
+// belongs to the command that made it and stays pending.
+func commitStoreFiles(destRoot, message string, copied []string) error {
+	git := func(stdin string, args ...string) (string, error) {
+		cmd := exec.Command("git", append([]string{"-C", destRoot, "--literal-pathspecs"}, args...)...)
+		cmd.Stdin = strings.NewReader(stdin)
+		var out, warnings strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &warnings
+		if err := cmd.Run(); err != nil {
+			return "", fmt.Errorf("git %s: %v: %s", args[0], err, strings.TrimSpace(out.String()+warnings.String()))
+		}
+		return out.String(), nil
 	}
-	if exec.Command("git", "-C", destRoot, "diff", "--cached", "--quiet").Run() == nil {
+	pending, err := git("", "ls-files", "-z", "--others", "--modified", "--exclude-standard", "--", ".wipnote")
+	if err != nil {
+		return err
+	}
+	isCopied := map[string]bool{}
+	for _, rel := range copied {
+		isCopied[".wipnote/"+filepath.ToSlash(rel)] = true
+	}
+	var files strings.Builder
+	for _, path := range strings.Split(pending, "\x00") {
+		if isCopied[path] {
+			files.WriteString(path + "\x00")
+		}
+	}
+	if files.Len() == 0 {
 		return nil // everything copied is gitignored runtime state
 	}
-	out, err := exec.Command("git", "-C", destRoot, "commit", "--quiet", "--no-verify", "-m", "Import the old home-folder store from ~/.wipnote").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("git commit: %v: %s", err, strings.TrimSpace(string(out)))
+	if _, err := git(files.String(), "add", "--pathspec-from-file=-", "--pathspec-file-nul"); err != nil {
+		return err
 	}
-	return nil
+	_, err = git(files.String(), "commit", "--quiet", "--no-verify", "-m", message, "--pathspec-from-file=-", "--pathspec-file-nul")
+	return err
 }
