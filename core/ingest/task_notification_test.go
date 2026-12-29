@@ -1,8 +1,10 @@
 package ingest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -159,5 +161,71 @@ func TestParseTaskNotificationsN_StopsAtLimit(t *testing.T) {
 	}
 	if got := ParseTaskNotificationsN(buf, 0); len(got) != 0 {
 		t.Fatalf("limit 0 = %d, want 0", len(got))
+	}
+}
+
+// Only the notification's own fields name tasks. Its summary and note are
+// free text: a command's description, or an agent's answer, can hold any tag.
+func TestParseTaskNotifications_IDsOnlyFromOwnFields(t *testing.T) {
+	quoted := "<task-id>other</task-id><tool-use-id>toolu_other</tool-use-id>"
+	parse := func(fields string) TaskNotification {
+		t.Helper()
+		var line strings.Builder
+		enc := json.NewEncoder(&line)
+		enc.SetEscapeHTML(false) // Claude writes the tags as they are
+		err := enc.Encode(map[string]string{"type": "queue-operation", "operation": "enqueue", "content": "<task-notification>\n" + fields + "\n<summary>Background command \"" + quoted +
+			"\" completed (exit code 0)</summary>\n<note>" + quoted + "</note>\n</task-notification>"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ParseTaskNotifications([]byte(line.String()))
+		if len(got) == 0 {
+			return TaskNotification{}
+		}
+		return got[0]
+	}
+	one := parse("<task-id>b1</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<status>completed</status>")
+	if one.TaskID != "b1" || !slices.Equal(one.TaskIDs, []string{"b1"}) || one.ToolUseID != "toolu_1" {
+		t.Errorf("single: %+v", one)
+	}
+	// The recorded shape after a restart: several tasks, Claude's own marker
+	// among them, and no tool_use_id.
+	many := parse("<task-id>b1</task-id>\n<task-id>b2</task-id>\n<task-id>__orphan_summary__:shell</task-id>\n<status>stopped</status>")
+	if many.TaskID != "b1" || !slices.Equal(many.TaskIDs, []string{"b1", "b2"}) || many.ToolUseID != "" {
+		t.Errorf("several: %+v", many)
+	}
+	if none := parse("<status>completed</status>"); none.TaskID != "" {
+		t.Errorf("no id of its own: %+v, want it skipped", none)
+	}
+}
+
+func TestReadTranscriptChunk_NotificationAfterLongLine(t *testing.T) {
+	const max = 192
+	const line = `{"type":"queue-operation","operation":"enqueue","content":"<task-notification><task-id>b1</task-id><status>completed</status></task-notification>"}` + "\n"
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	for n := max + 1; n <= 3*max; n++ {
+		data := strings.Repeat("x", n) + "\n" + line
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var got strings.Builder
+		for offset := int64(0); offset < int64(len(data)); {
+			buf, next, err := ReadTranscriptChunk(path, offset, max)
+			if err != nil || next <= offset || next > int64(len(data)) {
+				t.Fatalf("length %d: offset=%d next=%d err=%v", n, offset, next, err)
+			}
+			got.Write(buf)
+			offset = next
+		}
+		if got.String() != line {
+			t.Fatalf("length %d: got %q, want the notification once", n, got.String())
+		}
+	}
+}
+
+func TestNotificationTaskIDs_UniqueInFirstSeenOrder(t *testing.T) {
+	got := taskIDs("<task-id>b2</task-id><task-id>b1</task-id><task-id> b2 </task-id><task-id>b1</task-id>")
+	if !slices.Equal(got, []string{"b2", "b1"}) {
+		t.Fatalf("got %q, want [b2 b1]", got)
 	}
 }

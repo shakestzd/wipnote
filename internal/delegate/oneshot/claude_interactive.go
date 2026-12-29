@@ -29,6 +29,11 @@ const (
 	DefaultStartTimeout = 90 * time.Second
 	// DefaultWorkerExitWait bounds each end phase (/exit, then SIGTERM).
 	DefaultWorkerExitWait = 10 * time.Second
+	// DefaultIdleGrace is how long a worker must stay idle with no result
+	// before the run fails. Claude's Stop hook can read a background shell's
+	// end just before Claude starts the turn that end wakes; until that
+	// turn's prompt event the worker looks idle.
+	DefaultIdleGrace = 3 * time.Second
 )
 
 // WorkerOptions turn a claude -p run inside herdr into an interactive worker.
@@ -44,8 +49,12 @@ type WorkerOptions struct {
 	ClaudeDir    string // where transcripts live; ClaudeDataDir() when empty
 	StartTimeout time.Duration
 	ExitWait     time.Duration
+	IdleGrace    time.Duration       // see DefaultIdleGrace
 	NewSessionID func() string       // a random UUID when nil
 	Signal       func(pid int) error // SIGTERM to one pid; syscall.Kill when nil
+
+	now   func() time.Time                     // the watch's clock; time.Now when nil
+	pause func(context.Context, time.Duration) // the watch's pause; sleep when nil
 }
 
 func (w *WorkerOptions) startTimeout() time.Duration {
@@ -60,6 +69,32 @@ func (w *WorkerOptions) exitWait() time.Duration {
 		return w.ExitWait
 	}
 	return DefaultWorkerExitWait
+}
+
+func (w *WorkerOptions) idleGrace() time.Duration {
+	if w.IdleGrace > 0 {
+		return w.IdleGrace
+	}
+	return DefaultIdleGrace
+}
+
+func (w *WorkerOptions) clock() time.Time {
+	if w.now != nil {
+		return w.now()
+	}
+	return time.Now()
+}
+
+// sleep waits d, or until ctx ends.
+func (w *WorkerOptions) sleep(ctx context.Context, d time.Duration) {
+	if w.pause != nil {
+		w.pause(ctx, d)
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
 }
 
 func (w *WorkerOptions) signal(pid int) error {
@@ -78,6 +113,7 @@ type worker struct {
 	sp   session.Spawned
 	rf   *runstore.RunFolder
 	info session.Info
+	idle idleGrace
 }
 
 // runClaudeWorker runs r as an interactive worker when it can. ok false

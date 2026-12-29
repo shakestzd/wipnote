@@ -33,6 +33,8 @@ type stubClaude struct {
 	clearNoAnswer                      bool    // /clear, then the successor session ends its turn with no answer
 	asks                               bool    // writes q1.json and ends its turn; answers later
 	bgShell                            bool    // ends its turn with a background shell running; answers later
+	stopReadsEnd                       bool    // with bgShell: the Stop hook reads the shell's end, just before Claude wakes
+	noWake                             bool    // with bgShell: no turn follows the shell's end
 }
 
 // workerHerdr is an in-memory herdr whose panes run a stubClaude when the
@@ -48,6 +50,8 @@ type workerHerdr struct {
 	panes   map[herdr.PaneID]*wpane
 	argv    []string
 	signals []int
+	looks   int           // pane reads: every look of the run's watch makes one
+	played  chan struct{} // gets one value when the stub has written its last event
 }
 
 type wpane struct {
@@ -59,7 +63,7 @@ type wpane struct {
 }
 
 func newWorkerHerdr(t *testing.T, store *runstore.Store, stub stubClaude) *workerHerdr {
-	return &workerHerdr{t: t, store: store, stub: stub, n: 10, panes: map[herdr.PaneID]*wpane{}}
+	return &workerHerdr{t: t, store: store, stub: stub, n: 10, panes: map[herdr.PaneID]*wpane{}, played: make(chan struct{}, 1)}
 }
 
 func (f *workerHerdr) log(format string, a ...any) {
@@ -119,6 +123,9 @@ func (f *workerHerdr) Split(_ context.Context, target herdr.PaneID, dir herdr.Di
 }
 
 func (f *workerHerdr) Get(_ context.Context, pane herdr.PaneID) (herdr.Pane, error) {
+	f.mu.Lock()
+	f.looks++
+	f.mu.Unlock()
 	p := f.pane(pane)
 	if p == nil || p.gone {
 		return herdr.Pane{}, &herdr.Error{Exit: 1, Code: "pane_not_found", Message: "gone"}
@@ -246,7 +253,10 @@ func (f *workerHerdr) Run(_ context.Context, pane herdr.PaneID, line string) err
 	p := f.panes[pane]
 	p.running, p.run = true, run
 	f.mu.Unlock()
-	go f.play(run)
+	go func() {
+		f.play(run)
+		f.played <- struct{}{}
+	}()
 	return nil
 }
 
@@ -290,10 +300,22 @@ func (f *workerHerdr) play(run string) {
 	f.finish(run, mb, info.Task)
 }
 
-// lateAnswer: the turn ends first (with a question pending or a shell
-// still running); the answer comes a while later, as a person's reply or
-// the shell's end would bring it.
-const lateAnswer = 300 * time.Millisecond
+// waitSeen returns once the run's watch has looked at the worker as it is
+// now: a look reads the events before the pane, so the second pane read from
+// here ends a whole look, and a third is a look after its verdict. The run
+// ending instead stops the looks; the deadline only lets this goroutine go.
+func (f *workerHerdr) waitSeen() {
+	first := f.lookCount()
+	for start := time.Now(); f.lookCount() < first+3 && time.Since(start) < 15*time.Second; {
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func (f *workerHerdr) lookCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.looks
+}
 
 func (f *workerHerdr) finish(run string, mb *runstore.Mailbox, task string) {
 	s := f.stub
@@ -312,24 +334,42 @@ func (f *workerHerdr) finish(run string, mb *runstore.Mailbox, task string) {
 	}
 }
 
+// shellEnded is the event of the shell's task-notification.
+var shellEnded = runstore.Event{Kind: runstore.KindToolEnd, Task: "b1"}
+
+// endTurnWaiting ends the turn with a question pending or a shell still
+// running; the answer comes in a later turn, as a person's reply or the
+// shell's end would bring it. The shell's events are the ones Claude's hooks
+// write: PostToolUse fires when the shell starts, so its tool_end is marked
+// background, and the real tool_end comes from the task-notification. The
+// Stop hook reads that when the shell ended before the turn did, else the
+// prompt hook of the turn it wakes, after its prompt event.
 func (f *workerHerdr) endTurnWaiting(run string, mb *runstore.Mailbox, task string) {
-	if f.stub.asks {
+	s := f.stub
+	if s.asks {
 		_ = os.WriteFile(filepath.Join(mb.Dir(), "outbox", task+"-q1.json"), []byte(`{"body":"which one?","options":["a","b"]}`), 0o600)
 	}
-	if f.stub.bgShell {
-		f.toolEvent(run, runstore.KindToolStart)
+	if s.bgShell {
+		f.shellEvent(run, runstore.Event{Kind: runstore.KindToolStart})
+		f.shellEvent(run, runstore.Event{Kind: runstore.KindToolEnd, Background: true, Task: "b1"})
 	}
 	f.event(run, runstore.KindStop, "")
-	time.Sleep(lateAnswer)
-	if f.stub.bgShell {
-		f.toolEvent(run, runstore.KindToolEnd)
+	if s.stopReadsEnd {
+		f.shellEvent(run, shellEnded)
 	}
+	if s.noWake {
+		return
+	}
+	f.waitSeen()
 	f.event(run, runstore.KindPrompt, "")
+	if s.bgShell {
+		f.shellEvent(run, shellEnded)
+	}
 	_ = mb.WriteResult(task, runstore.Message{Body: "the answer"})
 	f.event(run, runstore.KindStop, "")
 }
 
-func (f *workerHerdr) toolEvent(run, kind string) {
+func (f *workerHerdr) shellEvent(run string, ev runstore.Event) {
 	rf, err := f.store.Run(run)
 	if err != nil {
 		return
@@ -340,7 +380,8 @@ func (f *workerHerdr) toolEvent(run, kind string) {
 		return
 	}
 	defer w.Close()
-	_ = w.Append(runstore.Event{Kind: kind, SID: info.SessionID, Tool: "Bash", ToolUseID: "toolu_bg"})
+	ev.SID, ev.Tool, ev.ToolUseID = info.SessionID, "Bash", "toolu_bg"
+	_ = w.Append(ev)
 }
 
 func (f *workerHerdr) transcript(path string, turns int) {

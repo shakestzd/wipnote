@@ -58,6 +58,14 @@ type Event struct {
 	// Asks is set on an AskUserQuestion's question event (each question
 	// with its options) and on its tool_end (each answer).
 	Asks []EventAsk `json:"asks,omitempty"`
+	// Background marks a tool_end that Claude's hook wrote when a shell went
+	// to the background: the call returned, the shell still runs. Its real end
+	// is a later tool_end with no mark that names the same ToolUseID or Task,
+	// or the end of the subagent that started it.
+	Background bool `json:"background,omitempty"`
+	// Task is the harness's background task id: on a marked tool_end the
+	// shell that started, on any other one the shell or subagent that ended.
+	Task string `json:"task,omitempty"`
 	// Writer is the file the event was read from; it is not stored.
 	Writer string `json:"-"`
 }

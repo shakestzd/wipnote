@@ -40,30 +40,56 @@ var (
 
 const runOffsetFile = ".runs-transcript-offset"
 
-// syncTranscriptRunsFor runs one bounded pass for a Claude hook event.
-func syncTranscriptRunsFor(event *CloudEvent, projectDir, sessionID string, pass runPass) {
-	if event == nil || event.Harness != HarnessClaude || event.TranscriptPath == "" {
+// workerStopBytes bounds the transcript one Stop of a delegate worker reads.
+// The last pass can run a little over it.
+var workerStopBytes int64 = 256 << 20
+
+// syncTranscriptRunsAtStop is Stop's reader. A session makes one pass and
+// catches up over its next turns. A delegate worker reads up to 256MB: its
+// whole job can be one turn, longer than one pass, and no later hook may
+// come. A shell's end left unread would keep the worker at idle_shell for
+// good. The bound counts bytes, not passes: a pass ends at
+// its last whole line and can cover much less than its size.
+func syncTranscriptRunsAtStop(event *CloudEvent, projectDir, sessionID string) {
+	read := syncTranscriptRunsFor(event, projectDir, sessionID, runStopPass)
+	if !inDelegateWorker(event) {
 		return
 	}
-	syncTranscriptRuns(projectDir, sessionID, event.TranscriptPath, pass)
+	for total := read; read > 0 && total < workerStopBytes; total += read {
+		read = syncTranscriptRunsFor(event, projectDir, sessionID, runStopPass)
+	}
+}
+
+// syncTranscriptRunsFor runs one bounded pass for a Claude hook event and
+// returns how many bytes it moved on in the transcript.
+func syncTranscriptRunsFor(event *CloudEvent, projectDir, sessionID string, pass runPass) int64 {
+	if event == nil || event.Harness != HarnessClaude || event.TranscriptPath == "" {
+		return 0
+	}
+	_, read := syncTranscriptRuns(projectDir, sessionID, event.TranscriptPath, pass)
+	return read
 }
 
 // SyncTranscriptRuns appends an end event for every task-notification written
 // to the transcript since the last pass and returns how many it appended. It
 // is also the on-demand reader for commands that want ends up to date.
 func SyncTranscriptRuns(projectDir, sessionID, transcriptPath string) int {
-	return syncTranscriptRuns(projectDir, sessionID, transcriptPath, runStopPass)
+	n, _ := syncTranscriptRuns(projectDir, sessionID, transcriptPath, runStopPass)
+	return n
 }
 
-func syncTranscriptRuns(projectDir, sessionID, transcriptPath string, pass runPass) int {
+// syncTranscriptRuns returns how many ends one pass appended, and how many
+// bytes it moved on in the transcript: 0 when it read nothing new or could
+// not save where it stopped, since the next pass would read the same lines.
+func syncTranscriptRuns(projectDir, sessionID, transcriptPath string, pass runPass) (ends int, read int64) {
 	if projectDir == "" || sessionID == "" || transcriptPath == "" {
-		return 0
+		return 0, 0
 	}
 	offsetPath := filepath.Join(projectDir, ".wipnote", "sessions", sessionID, runOffsetFile)
 	offset := readRunOffset(offsetPath)
 	buf, next, err := ingest.ReadTranscriptChunk(transcriptPath, offset, pass.bytes)
 	if err != nil {
-		return 0
+		return 0, 0
 	}
 	notes := ingest.ParseTaskNotificationsN(buf, pass.ends)
 	if len(notes) == pass.ends && pass.ends > 0 {
@@ -72,12 +98,20 @@ func syncTranscriptRuns(projectDir, sessionID, transcriptPath string, pass runPa
 		next = next - int64(len(buf)) + int64(notes[len(notes)-1].LineEnd)
 	}
 	for _, note := range notes {
-		appendRunEvent(projectDir, notificationEnd(projectDir, sessionID, note))
+		recordDelegateTaskEnd(projectDir, sessionID, note)
+		for _, task := range note.TaskIDs {
+			note.TaskID = task
+			appendRunEvent(projectDir, notificationEnd(projectDir, sessionID, note))
+			ends++
+		}
 	}
-	if next != offset {
-		writeRunOffset(offsetPath, next)
+	if next == offset || writeRunOffset(offsetPath, next) != nil {
+		return ends, 0
 	}
-	return len(notes)
+	if next < offset {
+		return ends, next // the transcript was rewritten and read from its start
+	}
+	return ends, next - offset
 }
 
 // notificationEnd turns one notification into an end event. The output file
@@ -115,9 +149,9 @@ func readRunOffset(path string) int64 {
 	return n
 }
 
-func writeRunOffset(path string, offset int64) {
+func writeRunOffset(path string, offset int64) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return
+		return err
 	}
-	_ = os.WriteFile(path, []byte(strconv.FormatInt(offset, 10)+"\n"), 0o644)
+	return os.WriteFile(path, []byte(strconv.FormatInt(offset, 10)+"\n"), 0o644)
 }

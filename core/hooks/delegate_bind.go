@@ -38,6 +38,10 @@ type DelegateEvent struct {
 	ToolUseID string
 	Summary   string
 	Asks      []delegateAsk
+	// Background and Task are the marks of delegate_shell.go. They match
+	// runstore.Event in the root module, which reads them.
+	Background bool
+	Task       string
 }
 
 var (
@@ -61,6 +65,9 @@ type delegateLine struct {
 	ToolUseID string        `json:"tool_use_id,omitempty"`
 	Summary   string        `json:"summary,omitempty"`
 	Asks      []delegateAsk `json:"asks,omitempty"`
+
+	Background bool   `json:"background,omitempty"`
+	Task       string `json:"task,omitempty"`
 }
 
 // RecordDelegateEvent appends ev to the worker's events file when this
@@ -80,7 +87,8 @@ func RecordDelegateEvent(projectDir string, ev DelegateEvent) {
 	}
 	line := delegateLine{V: 1, TS: time.Now().UTC().Format(time.RFC3339Nano), Run: run, Kind: ev.Kind,
 		SID: ev.SID, AgentID: ev.AgentID, AgentType: ev.AgentType, Tool: ev.Tool, ToolUseID: ev.ToolUseID,
-		Summary: boundSummary(ev.Summary), Asks: ev.Asks}
+		Summary: boundSummary(ev.Summary), Asks: ev.Asks,
+		Background: ev.Background, Task: ev.Task}
 	seq, torn := delegateNextSeq(dir, path)
 	line.Seq = seq
 	data, err := json.Marshal(line)

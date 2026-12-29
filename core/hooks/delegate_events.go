@@ -20,7 +20,9 @@ import (
 //
 //   - PreToolUse writes tool_start, or question for AskUserQuestion (with the
 //     questions and options as a bounded summary);
-//   - PostToolUse and PostToolUseFailure write tool_end;
+//   - PostToolUse and PostToolUseFailure write tool_end; for a Claude
+//     background shell it is marked, and the real one comes from its
+//     task-notification (delegate_shell.go);
 //   - PermissionRequest writes permission_request when the prompt reaches the
 //     person (wipnote's auto-allow decided nothing);
 //   - UserPromptSubmit, after its prompt event, acks the newest inbox task
@@ -85,6 +87,8 @@ func recordDelegateToolEnd(event *CloudEvent, projectDir, sessionID string, fail
 		ev.Summary = "failed"
 	case event.ToolName == "AskUserQuestion":
 		ev.Asks = askAnswers(event)
+	default:
+		markBackgroundShell(&ev, event)
 	}
 	RecordDelegateEvent(projectDir, ev)
 }

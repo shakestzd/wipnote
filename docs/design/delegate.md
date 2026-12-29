@@ -227,9 +227,9 @@ names a run folder. The hook takes no lock and fails open. The next `list` moves
 **list** prints open runs (all with `--all`). An interactive run's state comes from one
 predicate (D2): `gone`, `blocked` (a folder-trust dialog, named by its labels; delegate presses no
 key on it), `starting` (no session bound), `question`, `working` (a prompt event with no stop
-after it), `done` (the turn ended and the newest task's result file exists), `idle_shell`,
-`idle_no_result`, or `ready`. Input-line text never makes a worker working (D8). `list` also
-renames the herdr agent to NAME and pins its terminal id once herdr lists an agent in the pane.
+after it), `done` (the turn ended and the newest task's result file exists), `idle_shell` (the turn
+ended while a background shell still runs), `idle_no_result`, or `ready`. Input-line text never
+makes a worker working (D8). `list` also renames the herdr agent to NAME and pins its terminal id once herdr lists an agent in the pane.
 
 **Overview groups (slice 25).** list, tree, the orchestra band and `run.html` also name each run's
 Projects Overview group (decision P). `internal/delegate/session/groups.go` holds the one table:
@@ -443,9 +443,35 @@ task that was neither hinted nor acked.
 
 **Worker hooks** (in addition to the bind events): PreToolUse writes `tool_start`, or `question`
 for AskUserQuestion with a bounded summary of the questions and options; PostToolUse and
-PostToolUseFailure write `tool_end`; PermissionRequest writes `permission_request` when the prompt
-reaches the person; UserPromptSubmit, after its `prompt` event, acks the newest inbox task. The
+PostToolUseFailure write `tool_end` (a Claude background shell: see below); PermissionRequest writes
+`permission_request` when the prompt reaches the person; UserPromptSubmit, after its `prompt` event, acks the newest inbox task. The
 Stop event records only that the turn ended.
+
+**Background shells.** Claude fires PostToolUse when a background shell starts, not
+when it ends. That `tool_end` carries `background: true` and the task id (`task`), and it does not
+close the shell. The real end is a second `tool_end` with no mark. Two things write it:
+
+- The Stop or UserPromptSubmit hook that reads the shell's task-notification in the transcript,
+  whatever its status. UserPromptSubmit writes its `prompt` event first, so a woken worker never
+  looks idle in between. A worker's Stop reads up to 256MB of new transcript.
+- The `TaskStop` call that ended the shell. Claude sends no notification then, so the event names the
+  `task`.
+
+A notification can name several tasks and no tool call. It then writes one `tool_end` for each `task`.
+
+A shell that a subagent started also closes when that subagent ends: at its `subagent_stop`, at its
+notification, or at the `TaskStop` that names it. Claude can report no end for such a shell. In
+older versions one could outlive its subagent. It does not hold the worker then.
+
+A shell that a person stops in Claude's own task view can leave no trace. The worker then stays at
+`idle_shell` until its next session starts. A `session_start` with a new id (`/clear`) starts the
+shell state over. One with the same id, after a compaction, does not. Codex and Antigravity fire PostToolUse at the shell's real
+end, so theirs carry no mark.
+
+A one-shot Claude run inside herdr waits through `idle_shell`. It fails with `no_result` only after
+the worker stayed at `idle_no_result` for 3 seconds (`WorkerOptions.IdleGrace`). A Stop hook can read
+a shell's end just before Claude starts the turn that end wakes. A new prompt or a result in that time
+cancels the failure. `wait` has no such grace and reports what it sees.
 
 | Exit | When |
 |---|---|
