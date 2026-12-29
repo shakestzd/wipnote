@@ -221,3 +221,133 @@ func TestLinkRemovePreservesRichPlanContent(t *testing.T) {
 		}
 	}
 }
+
+// setupLinkedFeatures creates a source feature with relates_to links to two
+// other features. It returns the wipnote dir and the three IDs.
+func setupLinkedFeatures(t *testing.T) (hgDir, fromID, goneID, keptID string) {
+	t.Helper()
+	tmpDir := t.TempDir()
+	hgDir = filepath.Join(tmpDir, ".wipnote")
+	for _, sub := range []string{"features", "bugs", "spikes", "tracks", "plans", "specs"} {
+		if err := os.MkdirAll(filepath.Join(hgDir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	projectDirFlag = tmpDir
+	t.Cleanup(func() { projectDirFlag = "" })
+
+	trackID := testSetupTrack(t, hgDir)
+	for _, title := range []string{"Source", "Deleted Target", "Kept Target"} {
+		if err := testCreate("feature", title, trackID, "medium", false, false); err != nil {
+			t.Fatalf("create feature %q: %v", title, err)
+		}
+	}
+	featFiles, err := filepath.Glob(filepath.Join(hgDir, "features", "feat-*.html"))
+	if err != nil || len(featFiles) != 3 {
+		t.Fatalf("find features: got %d, err %v", len(featFiles), err)
+	}
+	var ids []string
+	for _, f := range featFiles {
+		ids = append(ids, strings.TrimSuffix(filepath.Base(f), ".html"))
+	}
+	fromID, goneID, keptID = ids[0], ids[1], ids[2]
+
+	for _, to := range []string{goneID, keptID} {
+		if err := runLinkAdd(fromID, to, "relates_to"); err != nil {
+			t.Fatalf("runLinkAdd %s: %v", to, err)
+		}
+	}
+	return hgDir, fromID, goneID, keptID
+}
+
+func fileHasEdge(t *testing.T, path, rel, targetID string) bool {
+	t.Helper()
+	node, err := htmlparse.ParseFile(path)
+	if err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	for r, edges := range node.Edges {
+		for _, e := range edges {
+			if string(r) == rel && e.TargetID == targetID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestLinkRemoveDeletedTarget(t *testing.T) {
+	hgDir, fromID, goneID, keptID := setupLinkedFeatures(t)
+	fromPath := filepath.Join(hgDir, "features", fromID+".html")
+	if err := os.Remove(filepath.Join(hgDir, "features", goneID+".html")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runLinkRemove(fromID, goneID, "relates_to"); err != nil {
+		t.Fatalf("runLinkRemove: %v", err)
+	}
+
+	if fileHasEdge(t, fromPath, "relates_to", goneID) {
+		t.Errorf("link to deleted %s is still present", goneID)
+	}
+	if !fileHasEdge(t, fromPath, "relates_to", keptID) {
+		t.Errorf("link to %s was lost", keptID)
+	}
+}
+
+func TestLinkRemoveDeletedTargetFromPlan(t *testing.T) {
+	hgDir, planPath, planID, toID := setupRichPlanProject(t)
+	if err := runLinkAdd(planID, toID, "relates_to"); err != nil {
+		t.Fatalf("runLinkAdd: %v", err)
+	}
+	if err := os.Remove(filepath.Join(hgDir, "features", toID+".html")); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := runLinkRemove(planID, toID, "relates_to"); err != nil {
+		t.Fatalf("runLinkRemove: %v", err)
+	}
+
+	assertRichPlanContentIntact(t, planPath)
+	if fileHasEdge(t, planPath, "relates_to", toID) {
+		t.Errorf("link to deleted %s is still present", toID)
+	}
+}
+
+func TestLinkRemoveDeletedTargetWrongRel(t *testing.T) {
+	hgDir, fromID, goneID, _ := setupLinkedFeatures(t)
+	fromPath := filepath.Join(hgDir, "features", fromID+".html")
+	if err := os.Remove(filepath.Join(hgDir, "features", goneID+".html")); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(fromPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = runLinkRemove(fromID, goneID, "blocks")
+	if err == nil || !strings.Contains(err.Error(), "no blocks edge") {
+		t.Fatalf("expected 'no blocks edge' error, got %v", err)
+	}
+
+	after, err := os.ReadFile(fromPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(before) != string(after) {
+		t.Errorf("source changed after a failed remove")
+	}
+}
+
+func TestLinkRemovePartialIDOfLiveTarget(t *testing.T) {
+	hgDir, fromID, _, keptID := setupLinkedFeatures(t)
+	fromPath := filepath.Join(hgDir, "features", fromID+".html")
+
+	if err := runLinkRemove(fromID, keptID[:len(keptID)-1], "relates_to"); err != nil {
+		t.Fatalf("runLinkRemove: %v", err)
+	}
+	if fileHasEdge(t, fromPath, "relates_to", keptID) {
+		t.Errorf("link to %s is still present", keptID)
+	}
+}

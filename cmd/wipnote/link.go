@@ -140,7 +140,7 @@ func runLinkRemove(fromID, toID, rel string) error {
 	if err != nil {
 		return err
 	}
-	toID, err = workitem.ResolvePartialID(dir, toID)
+	toID, err = resolveLinkTarget(dir, fromID, toID)
 	if err != nil {
 		return err
 	}
@@ -166,6 +166,24 @@ func runLinkRemove(fromID, toID, rel string) error {
 
 	fmt.Printf("Unlinked: %s -[%s]-> %s\n", fromID, rel, toID)
 	return nil
+}
+
+// resolveLinkTarget resolves the target of a link to remove. An id the source
+// already links to is used as given, so a link to a deleted item can still be
+// removed. Anything else resolves like any other item id.
+func resolveLinkTarget(dir, fromID, toID string) (string, error) {
+	node, err := htmlparse.ParseFile(workitem.NodePath(dir, fromID))
+	if err != nil {
+		return "", fmt.Errorf("parse %s: %w", fromID, err)
+	}
+	for _, edges := range node.Edges {
+		for _, e := range edges {
+			if e.TargetID == toID {
+				return toID, nil
+			}
+		}
+	}
+	return workitem.ResolvePartialID(dir, toID)
 }
 
 func linkListCmd() *cobra.Command {
