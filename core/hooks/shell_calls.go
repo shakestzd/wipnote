@@ -14,6 +14,15 @@ type shellCall struct {
 	operands  []string
 	dir       string
 	sources   []shellSource
+	// globals are the options before sub, with their values.
+	globals []string
+	// texts are the words after sub with their text (shell_texts.go). assigned
+	// are the assignments in front of the command and stdin is its here-document.
+	texts    []string
+	assigned []string
+	stdin    *string
+	// elsewhere marks a copy of the command in a less likely folder.
+	elsewhere bool
 }
 
 // shellSource is a whole shell line and the folders it may start in. A call from an
@@ -38,7 +47,7 @@ var valueOptions = map[string]string{
 	"git add":          "--pathspec-from-file",
 	"git branch":       "-u --set-upstream-to --contains --no-contains --points-at --sort --format",
 	"git checkout":     "-b -B --orphan --conflict",
-	"git commit":       "-m --message -F --file -C --reuse-message -c --reedit-message -t --template --author --date --fixup --squash --trailer",
+	"git commit":       "-m --message -F --file -C --reuse-message -c --reedit-message -t --template --author --date --fixup --squash --trailer --pathspec-from-file",
 	"git merge":        "-m --message -F --file -s --strategy -X --strategy-option --into-name",
 	"git push":         "-o --push-option --repo --receive-pack --exec",
 	"git switch":       "-c --create -C --force-create --orphan --conflict",
@@ -76,34 +85,42 @@ func shellCalls(cmd string, cwds ...string) []shellCall {
 		if len(words) == 0 {
 			continue
 		}
-		call := shellCall{tool: tool, sources: []shellSource{source}}
+		call := shellCall{tool: tool, sources: []shellSource{source}, assigned: simple.assigned, stdin: simple.stdin}
 		valued, known := globalOptions[call.tool]
 		if !known {
 			continue
 		}
-		var moves []string
+		var moves, globals []string
 		skipGlobals := func() {
 			for len(words) > 0 && strings.HasPrefix(words[0], "-") {
 				if len(words) > 1 && slices.Contains(strings.Fields(valued), words[0]) {
 					if words[0] == "-C" {
 						moves = append(moves, words[1])
 					}
-					words = words[1:]
+					globals, words = append(globals, words[0]), words[1:]
 				}
-				words = words[1:]
+				globals, words = append(globals, words[0]), words[1:]
 			}
 		}
 		if skipGlobals(); len(words) == 0 {
 			continue
 		}
-		call.sub, words = words[0], words[1:]
+		call.sub, words, call.globals = words[0], words[1:], globals
 		if call.tool == "gh" {
 			if skipGlobals(); len(words) > 0 {
 				call.sub, words = call.sub+" "+words[0], words[1:]
 			}
+			if call.sub == "pr new" { // gh's other name for it
+				call.sub = "pr create"
+			}
+		}
+		call.texts = simple.texts[len(simple.texts)-len(words):]
+		if call.tool == "gh" { // it takes them after the subcommand too
+			words = slices.Concat(globals, words)
 		}
 		call.parse(words)
-		for _, call.dir = range simple.dirs {
+		for i := range simple.dirs {
+			call.dir, call.elsewhere = simple.dirs[i], i < len(simple.dirs)-1
 			for _, dir := range moves {
 				call.dir = joinDir(call.dir, dir)
 			}
@@ -138,6 +155,9 @@ func expandHome(path string) string {
 // options may share a dash.
 func (c *shellCall) parse(args []string) {
 	valued := strings.Fields(valueOptions[c.tool+" "+c.sub])
+	if c.tool == "gh" {
+		valued = append(valued, strings.Fields(globalOptions["gh"])...)
+	}
 	for len(args) > 0 {
 		arg := args[0]
 		args = args[1:]

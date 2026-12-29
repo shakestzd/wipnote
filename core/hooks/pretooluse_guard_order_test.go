@@ -22,6 +22,7 @@ func TestPreToolUse_GuardOrder(t *testing.T) {
 		"git-item-id",
 		"port-drift-commit",
 		"dependency-research-commit",
+		"pull-request",
 		"research-dispatch",
 		"spec-dispatch",
 		"yolo-work-item",

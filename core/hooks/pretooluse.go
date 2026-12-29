@@ -50,6 +50,7 @@ type preToolState struct {
 	orchestrationResearchAdvisory string
 	orchestratorAdvice            string
 	researchDispatchAdvisory      string
+	prAdvice                      string
 	researchAdvice                []string
 
 	subagentGrace bool
@@ -88,6 +89,7 @@ func preToolUseGuards() []preToolGuard {
 		{"git-item-id", guardGitItemID},
 		{"port-drift-commit", guardPortDriftCommit},
 		{"dependency-research-commit", guardDependencyResearchCommit},
+		{"pull-request", guardPullRequest},
 		{"research-dispatch", guardResearchDispatch},
 		{"spec-dispatch", guardSpecDispatch},
 		{"yolo-work-item", guardYoloWorkItem},
@@ -138,6 +140,7 @@ func (st *preToolState) recordAndAllow() (*HookResult, error) {
 		appendAdditionalContext(result, st.orchestrationResearchAdvisory)
 		appendAdditionalContext(result, st.researchDispatchAdvisory)
 		appendAdditionalContext(result, st.orchestratorAdvice)
+		appendAdditionalContext(result, st.prAdvice)
 		appendAdditionalContext(result, strings.Join(st.researchAdvice, "\n"))
 		// Usage levers last, on the input every earlier rewrite left.
 		applyUsagePreTool(st.event, st.ctx, result)

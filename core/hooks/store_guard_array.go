@@ -26,7 +26,7 @@ func (s *shellScanner) scanArray(b *shellCommandBuilder) {
 	}
 	values.endWord()
 	if strings.Contains(strings.Join(values.cmd.words, " "), substitutionMark) {
-		b.write(substitutionMark)
+		b.writeOutput(unknownText)
 	}
 }
 

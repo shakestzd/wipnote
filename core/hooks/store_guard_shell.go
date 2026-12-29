@@ -19,6 +19,12 @@ type shellSimpleCommand struct {
 	writes []string
 	reads  []string
 	dirs   []string
+	// texts are the words as a reader of their text needs them (shell_texts.go),
+	// assigned are those of the assignments in front of the command, and stdin is
+	// the text of its here-document, or nil.
+	texts    []string
+	assigned []string
+	stdin    *string
 }
 
 // substitutionMark stands in for the unknown output of a command substitution.
@@ -40,6 +46,7 @@ type shellHeredoc struct {
 	delim     string
 	quoted    bool // the shell does not expand the body
 	stripTabs bool
+	text      *string // where its body goes, for the command that reads it
 }
 
 // maxShellNesting is how many open groups and substitutions the scanner
@@ -211,12 +218,12 @@ func (s *shellScanner) scanInputRedirect(b *shellCommandBuilder) {
 	case s.at("<<"):
 		s.pos += 2
 		b.endFDPrefix()
-		s.scanHeredocStart()
+		s.scanHeredocStart(b)
 		return
 	case s.at("<("):
 		s.pos++
 		s.scanGroup()
-		b.write(substitutionMark)
+		b.writeOutput(unknownText)
 		return
 	case s.at("<&"):
 		s.pos += 2
@@ -232,7 +239,7 @@ func (s *shellScanner) scanOutputRedirect(b *shellCommandBuilder) {
 	if s.at(">(") {
 		s.pos++
 		s.scanGroup()
-		b.write(substitutionMark)
+		b.writeOutput(unknownText)
 		return
 	}
 	b.endFDPrefix()
@@ -243,8 +250,8 @@ func (s *shellScanner) scanOutputRedirect(b *shellCommandBuilder) {
 	b.next = operandWritten
 }
 
-func (s *shellScanner) scanHeredocStart() {
-	doc := shellHeredoc{}
+func (s *shellScanner) scanHeredocStart(b *shellCommandBuilder) {
+	doc := shellHeredoc{text: new(string)}
 	if s.at("-") {
 		doc.stripTabs = true
 		s.pos++
@@ -261,6 +268,7 @@ func (s *shellScanner) scanHeredocStart() {
 		doc.delim = delim.word.String()
 		doc.quoted = strings.ContainsAny(s.src[start:s.pos], `'"\`)
 		s.heredocs = append(s.heredocs, doc)
+		b.cmd.stdin = doc.text
 	}
 }
 
@@ -282,6 +290,7 @@ func (s *shellScanner) skipHeredocBodies() {
 				break
 			}
 		}
+		*doc.text = heredocText(s.src[start:end], doc.quoted)
 		if !doc.quoted {
 			s.scanExpansions(s.src[start:end])
 		}
@@ -309,9 +318,15 @@ func (s *shellScanner) scanWordPart(b *shellCommandBuilder) {
 	case c == '`':
 		s.scanBackticks(b)
 	default:
-		s.pos++
-		b.write(string([]byte{c}))
+		if !b.assigns && strings.IndexByte("*?[{", c) >= 0 {
+			b.text.WriteString(unknownText) // the shell expands a pattern
+		}
+		if s.scanPlain(b); c != '=' {
+			return
+		}
+		b.assigns = b.assigns || !b.settled && shellAssignment.MatchString(b.word.String())
 	}
+	b.settled = true
 }
 
 // scanEscape reads a backslash. Inside double quotes it only escapes the bytes
@@ -347,8 +362,7 @@ func (s *shellScanner) scanDoubleQuoted(b *shellCommandBuilder) {
 		case c == '`':
 			s.scanBackticks(b)
 		default:
-			s.pos++
-			b.write(string([]byte{c}))
+			s.scanPlain(b)
 		}
 	}
 }
@@ -361,6 +375,7 @@ func (s *shellScanner) scanANSIQuoted(b *shellCommandBuilder) {
 			s.pos++
 			return
 		case '\\':
+			b.text.WriteString(unknownText) // \n and the like are not read here
 			s.scanEscape(b, "")
 		default:
 			s.pos++
@@ -372,8 +387,9 @@ func (s *shellScanner) scanANSIQuoted(b *shellCommandBuilder) {
 // scanSubstitution reads "$( … )" or "$(( … ))", starting at the "$".
 func (s *shellScanner) scanSubstitution(b *shellCommandBuilder) {
 	s.pos++
+	before := len(s.commands)
 	s.scanGroup()
-	b.write(substitutionMark)
+	b.writeOutput(printedText(s.commands[before:]))
 }
 
 func (s *shellScanner) scanBackticks(b *shellCommandBuilder) {
@@ -389,7 +405,7 @@ func (s *shellScanner) scanBackticks(b *shellCommandBuilder) {
 	s.pos = min(end+1, len(s.src))
 	inner := &shellScanner{src: s.src[start:end], walk: s.walk.subshell()}
 	s.commands = append(s.commands, inner.scanAll()...)
-	b.write(substitutionMark)
+	b.writeOutput(unknownText)
 }
 
 // maxArithmetic is how far arithmeticEnd looks for the end of an expression, so
@@ -430,14 +446,19 @@ const (
 )
 
 type shellCommandBuilder struct {
-	cmd    shellSimpleCommand
-	word   strings.Builder
-	inWord bool
-	next   shellOperand
+	cmd     shellSimpleCommand
+	word    strings.Builder
+	text    strings.Builder // the word for shellSimpleCommand.texts
+	inWord  bool
+	settled bool // a quote, an escape, a substitution or a = was read, so assigns stays
+	assigns bool // the word is an assignment, whose name and = are bare
+	named   bool // the name of the command was read
+	next    shellOperand
 }
 
 func (b *shellCommandBuilder) write(text string) {
 	b.word.WriteString(text)
+	b.text.WriteString(text)
 	b.inWord = true
 }
 
@@ -451,14 +472,13 @@ func (b *shellCommandBuilder) endWord() {
 	}
 	switch b.next {
 	case operandWord:
-		b.cmd.words = append(b.cmd.words, b.word.String())
+		b.addWord()
 	case operandWritten:
 		b.cmd.writes = append(b.cmd.writes, b.word.String())
 	case operandRead:
 		b.cmd.reads = append(b.cmd.reads, b.word.String())
 	}
-	b.word.Reset()
-	b.inWord = false
+	b.dropWord()
 	b.next = operandWord
 }
 
@@ -466,8 +486,7 @@ func (b *shellCommandBuilder) endWord() {
 // file descriptor of that redirect ("2" in "2>file").
 func (b *shellCommandBuilder) endFDPrefix() {
 	if b.inWord && strings.Trim(b.word.String(), "0123456789") == "" {
-		b.word.Reset()
-		b.inWord = false
+		b.dropWord()
 	}
 	b.endWord()
 }
