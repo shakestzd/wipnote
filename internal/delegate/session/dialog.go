@@ -19,24 +19,40 @@ var trustDialogs = []struct {
 
 // loginScreens are a harness's first-run sign-in screens. A worker there never
 // binds a session, and without this wait reports only a timeout (Codex 0.166.0).
+// Claude's labels are read from the text of the 2.1.358 binary.
 var loginScreens = []struct {
-	harness string
-	labels  [2]string
+	harness, command string
+	labels           [2]string
 }{
-	{HarnessCodex, [2]string{"Welcome to Codex", "Sign in with ChatGPT"}},
+	{HarnessCodex, "codex login", [2]string{"Welcome to Codex", "Sign in with ChatGPT"}},
+	{HarnessClaude, "claude auth login", [2]string{"Select login method", "Claude account with subscription"}},
 }
 
+// SkipBreaks returns screen without its spaces and line breaks. A pane breaks a
+// line at its width, in the middle of a word too, so text on a screen is matched
+// in this form.
+func SkipBreaks(screen string) string { return strings.Join(strings.Fields(screen), "") }
+
 // TrustDialog names the folder-trust dialog or sign-in screen on screen, or
-// returns "".
+// returns "". The width of the pane does not matter.
 func TrustDialog(screen string) string {
+	text := SkipBreaks(screen)
+	shows := func(labels [2]string) bool {
+		for _, label := range labels {
+			if !strings.Contains(text, SkipBreaks(label)) {
+				return false
+			}
+		}
+		return true
+	}
 	for _, d := range trustDialogs {
-		if strings.Contains(screen, d.labels[0]) && strings.Contains(screen, d.labels[1]) {
+		if shows(d.labels) {
 			return d.harness + ` folder-trust dialog ("` + d.labels[0] + `" / "` + d.labels[1] + `")`
 		}
 	}
 	for _, d := range loginScreens {
-		if strings.Contains(screen, d.labels[0]) && strings.Contains(screen, d.labels[1]) {
-			return d.harness + " is not signed in: run `" + d.harness + " login`, or sign in in the pane"
+		if shows(d.labels) {
+			return d.harness + " is not signed in: run `" + d.command + "`, or sign in in the pane"
 		}
 	}
 	return ""
