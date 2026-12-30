@@ -18,7 +18,8 @@ import (
 // (absent, draft or ready) and base, and its head is origin's branch. It logs
 // each call, fails for one that the commands must not make, and runs
 // $FAKE_GH/after-ready when the pull request is marked ready. $FAKE_GH/open is
-// the list of all open pull requests; without it that call fails.
+// the list of all open pull requests, and $FAKE_GH/pulls what it says about the
+// pull requests with a commit; without its file such a call fails.
 const fakeGH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE_GH/calls"
 state=$(cat "$FAKE_GH/state" 2>/dev/null)
@@ -26,6 +27,11 @@ for a in "$@"; do case "$a" in
   --body-file=*) cp "${a#--body-file=}" "$FAKE_GH/body";;
   --base=*) base="${a#--base=}";;
 esac; done
+if [ "$1" = api ]; then
+  case "$*" in "api repos/acme/widgets/commits/"*"/pulls?per_page=100 --hostname github.example.test") ;; *) exit 9;; esac
+  [ -f "$FAKE_GH/pulls" ] || { echo "HTTP 502" >&2; exit 1; }
+  cat "$FAKE_GH/pulls"; exit
+fi
 case " $* " in *" --repo=github.example.test/acme/widgets "*) ;; *) echo "no repository: $*" >&2; exit 9;; esac
 pr() {
   draft=true; [ "$state" = ready ] && draft=false

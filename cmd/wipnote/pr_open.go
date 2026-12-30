@@ -58,7 +58,9 @@ func prOpenCmd() *cobra.Command {
 			"such as a home folder of somebody else, text after a word like password, or a token in a\n" +
 			"test file. stacked-branch refuses commits that the open pull request of another branch\n" +
 			"brings, unless --base names that branch. Any other branch with the same commits, such as\n" +
-			"a backup, is a notice. A notice fails nothing, and the reviewer gets the notices to judge.",
+			"a backup, is a notice. A notice fails nothing, and the reviewer gets the notices to judge.\n\n" +
+			"When a branch with findings starts with the commits of a merged pull request, one finding\n" +
+			"stands for all of them and names the rebase that drops them. wipnote asks GitHub for that.",
 		Args: cobra.NoArgs,
 		RunE: prRun(func(ctx context.Context, out io.Writer) error { return runPROpen(ctx, out, f) }),
 	}
@@ -144,6 +146,7 @@ func checkBranch(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, er
 	}
 	in.Title, in.Body, in.Reasons = p.title, p.body, overrides.Reasons()
 	in.OpenPulls = p.openPulls(ctx, in)
+	p.skipMerged(ctx, &in)
 	open, overridden := overrides.Split(prready.Check(in))
 	for _, f := range overridden {
 		fmt.Fprintf(out, "overridden (%s): [%s] %s\n", overrides[f.Rule], f.Rule, f.Reason)

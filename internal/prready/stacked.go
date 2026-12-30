@@ -22,10 +22,11 @@ type OpenPulls struct {
 // sharesAnotherBranch refuses commits that another open pull request brings.
 // Any other shared commits are a notice: a backup, a worker's branch, or an
 // upper branch on an older version of this one looks the same in git as the
-// branch that this one was cut from. No printed command drops a commit.
+// branch that this one was cut from. So a printed command drops only commits
+// that GitHub says are merged.
 func sharesAnotherBranch(in Input) []Finding {
 	b := in.Branch
-	var out []Finding
+	out := mergedAlready(b)
 	seen := map[string]bool{}
 	for _, s := range b.Stacked {
 		pull := in.OpenPulls.with(s, b)

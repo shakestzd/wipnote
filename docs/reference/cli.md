@@ -105,10 +105,12 @@ Commands for feature specs, test generation, code review, and quality enforcemen
     | `commit-count` | A push that publishes more than 10 commits |
     | `fix-commit` | A commit that fixes code the same branch added, a `fixup!`, `squash!` or `amend!` commit, a repeated subject |
     | `file-twice` | A file changed by more than one commit |
-    | `stacked-branch` | Commits that the base lacks and that the open pull request of another branch brings. Pass `--base <that branch>`, wait until it merges, or take them out |
+    | `stacked-branch` | Commits that the base lacks and that the open pull request of another branch brings. Pass `--base <that branch>`, wait until it merges, or take them out. Also a branch that starts with the commits of a merged pull request |
     | `changelog-section` | A line added to a changelog in a section other than Unreleased |
     | `item-id`, `home-path`, `credential` | A wipnote item id, the home folder of the user who runs the command, or a certain credential in anything that becomes public |
     | `description` | A description with no text under a section of the repository's pull request template. Without a template the sections are What and why, Risk tier, Proof it works, AI involvement, Where to look and How to revert |
+
+    A squash merge leaves the commits of a lower branch on the branch above it. When a branch has findings, wipnote asks GitHub once which merged pull requests hold its first commit. When one of them ends at a commit of the branch, one `stacked-branch` finding stands for all the merged commits, and its command drops them: `git rebase --onto origin/<base> <that head>`, after a fetch of the base. Without such a pull request the branch is judged as a whole. When the read fails too, and then one line says that this was not checked. With `stacked-branch` off, wipnote does not ask.
 
     The count and the subject rules see every commit that the push publishes. The rules about files leave out merges and the `.wipnote/` folder.
 

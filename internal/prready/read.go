@@ -30,6 +30,7 @@ type Branch struct {
 	// Patch is the whole change as a reviewer judges it, without wipnote's store.
 	Patch   string
 	Stacked []Stacked
+	Merged  *Merged // set by WithoutMerged
 	// Changelogs are the changelog files the branch adds lines to.
 	Changelogs  []File
 	HasTemplate bool // the base has a pull request template
@@ -179,7 +180,12 @@ func (g *repo) readChange(b *Branch, rev string) {
 	b.Patch = g.diff(slices.Concat([]string{"--full-index", b.Fork, b.Head}, notStore)...)
 	b.Files = parsePatch(g.diff("-a", "-U0", b.Fork, b.Head))
 	g.readCommits(b)
-	for _, f := range parsePatch(b.Patch) {
+	g.readChangelogs(b, parsePatch(b.Patch))
+}
+
+// readChangelogs reads the changelogs among files, a part of the change.
+func (g *repo) readChangelogs(b *Branch, files []filePatch) {
+	for _, f := range files {
 		if len(f.Added) > 0 && isChangelog(f.Path) {
 			b.Changelogs = append(b.Changelogs, File{f.Path, g.git("show", b.Head+":"+f.Path), f.Added})
 		}
@@ -209,7 +215,11 @@ func (g *repo) readStacked(b *Branch) {
 			continue
 		}
 		s := Stacked{Name: name, Head: head, Last: g.line("merge-base", head, b.Head)}
-		shared := g.line("log", "--no-show-signature", "--topo-order", "--reverse", "--abbrev="+strconv.Itoa(shortSHA), "--format=%h %s", b.BaseSHA+".."+s.Last)
+		args := []string{"log", "--no-show-signature", "--topo-order", "--reverse", "--abbrev=" + strconv.Itoa(shortSHA), "--format=%h %s", b.BaseSHA + ".." + s.Last}
+		if b.Merged != nil {
+			args = append(args, "^"+b.Merged.Head)
+		}
+		shared := g.line(args...)
 		s.Shared = strings.Split(shared, "\n")
 		b.Stacked = append(b.Stacked, s)
 	}

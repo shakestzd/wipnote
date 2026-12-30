@@ -332,8 +332,9 @@ func TestPROpen_FindingsStopBeforeAnyPush(t *testing.T) {
 			t.Fatalf("%v: err %v\n%s", extra, err, out)
 		}
 	}
-	if p.file("calls") != "" || p.git("ls-remote", "origin", "refs/heads/topic") != "" {
-		t.Errorf("a refused branch reached GitHub: %s", p.file("calls"))
+	if calls := strings.TrimSpace(p.file("calls")); strings.Count(calls, "\n") != 1 || strings.Count(calls, "api repos/acme/widgets/commits/") != 2 ||
+		p.git("ls-remote", "origin", "refs/heads/topic") != "" {
+		t.Errorf("want one read for each run and nothing else on GitHub: %s", calls)
 	}
 
 	// The person passes both rules, and the reviewers of the change see it.
