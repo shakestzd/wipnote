@@ -2,11 +2,11 @@ package usage
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
-	"runtime"
+	"errors"
+	"io/fs"
 	"strings"
 
+	"github.com/shakestzd/wipnote/core/claudesettings"
 	"github.com/shakestzd/wipnote/core/paths"
 )
 
@@ -25,63 +25,25 @@ type BashGuardRules struct {
 	All      bool
 }
 
-// settingsPaths are the Claude Code settings files for projectDir, lowest
-// precedence first. Which one wins does not matter here: a rule in any of
-// them is honoured.
-func settingsPaths(projectDir string) []string {
-	var paths []string
-	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
-		paths = append(paths, filepath.Join(dir, "settings.json"))
-	} else if home, err := os.UserHomeDir(); err == nil {
-		paths = append(paths, filepath.Join(home, ".claude", "settings.json"))
-	}
-	// Claude Code reads project settings from the checkout it was started
-	// in, which hooks get as CLAUDE_PROJECT_DIR. projectDir may be an
-	// app-owned shadow store's owner, so map it back to its checkout too.
-	seen := map[string]bool{}
-	for _, dir := range []string{os.Getenv("CLAUDE_PROJECT_DIR"), projectDir, codeRoot(projectDir)} {
-		if dir == "" || seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		paths = append(paths,
-			filepath.Join(dir, ".claude", "settings.json"),
-			filepath.Join(dir, ".claude", "settings.local.json"))
-	}
-	if ManagedSettingsPath != "" {
-		paths = append(paths, ManagedSettingsPath)
-	}
-	return paths
-}
-
-// ManagedSettingsPath is where Claude Code reads admin-managed settings on
-// this OS. A variable so tests can point it away from the machine's own.
-var ManagedSettingsPath = func() string {
-	switch runtime.GOOS {
-	case "darwin":
-		return "/Library/Application Support/ClaudeCode/managed-settings.json"
-	case "windows":
-		return `C:\Program Files\ClaudeCode\managed-settings.json`
-	default:
-		return "/etc/claude-code/managed-settings.json"
-	}
-}()
-
-func codeRoot(projectDir string) string {
-	if projectDir == "" {
-		return ""
-	}
-	return paths.CodeRoot(projectDir)
-}
-
 // LoadBashGuardRules reads the Bash deny and ask rules for projectDir. A
-// settings file that exists but does not parse counts as covering every
-// command, so a broken file never lets the wrapper hide a command from it.
+// settings file that exists but cannot be read or does not parse counts as
+// covering every command, so a broken file never lets the wrapper hide a command
+// from it.
 func LoadBashGuardRules(projectDir string) BashGuardRules {
 	var r BashGuardRules
-	for _, p := range settingsPaths(projectDir) {
-		data, err := os.ReadFile(p)
+	// projectDir may be an app-owned shadow store's owner, so map it back to its
+	// checkout too.
+	files, err := claudesettings.Files(claudesettings.LaunchDir(), projectDir, paths.CodeRoot(projectDir))
+	if err != nil {
+		r.All = true // a rule can be in the folder that cannot be read
+	}
+	for _, p := range files {
+		data, err := claudesettings.Read(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
 		if err != nil {
+			r.All = true
 			continue
 		}
 		var s struct {
@@ -101,16 +63,14 @@ func LoadBashGuardRules(projectDir string) BashGuardRules {
 	return r
 }
 
-func (r *BashGuardRules) add(rule string) {
-	rule = strings.TrimSpace(rule)
-	if rule == "Bash" {
-		r.All = true
+// add takes in a rule about Bash. Claude Code skips a malformed rule, and so
+// does the guard.
+func (r *BashGuardRules) add(text string) {
+	rule, err := claudesettings.ParseRule(text)
+	if err != nil || rule.Tool != "Bash" {
 		return
 	}
-	if !strings.HasPrefix(rule, "Bash(") || !strings.HasSuffix(rule, ")") {
-		return
-	}
-	inner := strings.TrimSuffix(strings.TrimPrefix(rule, "Bash("), ")")
+	inner := rule.Arguments
 	// The literal part before any wildcard: a command that starts with it
 	// could match the rule.
 	if i := strings.IndexByte(inner, '*'); i >= 0 {

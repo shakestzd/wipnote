@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/claudesettings"
 	"github.com/shakestzd/wipnote/core/usage"
 )
 
@@ -19,9 +20,9 @@ func usageTestProject(t *testing.T) string {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	orig := usage.ManagedSettingsPath
-	usage.ManagedSettingsPath = ""
-	t.Cleanup(func() { usage.ManagedSettingsPath = orig })
+	orig := claudesettings.ManagedPath
+	claudesettings.ManagedPath = ""
+	t.Cleanup(func() { claudesettings.ManagedPath = orig })
 	t.Setenv(usage.KillSwitchEnv, "")
 	clearNestedSessionEnv(t)
 	dir := t.TempDir()

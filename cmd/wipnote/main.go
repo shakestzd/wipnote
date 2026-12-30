@@ -74,8 +74,7 @@ func main() {
 	// bypass persistentPreRunE — sees the right version.)
 	provenance.SetCLIVersion(version)
 
-	selfHealGitdirIfStale()
-	root := buildRootFor(os.Args[1:])
+	root := startRoot(os.Args[1:])
 	if err := root.Execute(); err != nil {
 		msg := err.Error()
 		// Cobra's "unknown command" error doesn't tell the agent what to do
@@ -90,6 +89,16 @@ func main() {
 
 // buildRootFor is buildRoot with argv set as the command line, after the
 // launcher rewrite that forwards harness flags (forwardHarnessFlags).
+// startRoot is the command tree for argv, after the repair of a moved worktree.
+// A command that promises to change nothing gets no repair.
+func startRoot(argv []string) *cobra.Command {
+	root := buildRootFor(argv)
+	if cmd, _, err := root.Find(argv); err != nil || !readsConfig(cmd) {
+		selfHealGitdirIfStale()
+	}
+	return root
+}
+
 func buildRootFor(argv []string) *cobra.Command {
 	root := buildRoot()
 	root.SetArgs(forwardHarnessFlags(root, argv))
@@ -190,6 +199,9 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 		if p := cmd.Parent(); p != nil && p.Name() == "store" {
 			return nil
 		}
+	}
+	if readsConfig(cmd) {
+		return nil
 	}
 	// `wipnote status --all` reads every registered project and must write
 	// nothing: no session row, no registry upsert (feat-715f1d4f).

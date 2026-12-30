@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -261,26 +262,23 @@ type repoScope struct {
 // one store, so folders under it (and its linked worktrees) resolve as if no
 // repo were there.
 func scopeOf(dir string) (repoScope, bool) {
-	if dir == "" {
-		return repoScope{}, false
+	s, _ := findScope(dir)
+	return s, s.TopLevel != ""
+}
+
+// findScope is scopeOf for a caller that must tell "no repo" from "git failed".
+// The scope is empty where scopeOf has none. With an error it can be there
+// without the right main root.
+func findScope(dir string) (repoScope, error) {
+	tree, err := workTreeOf(dir)
+	if tree.super != "" { // a submodule belongs to its superproject's project
+		return findScope(tree.super)
 	}
-	out, err := gitOutput(dir, "rev-parse", "--show-superproject-working-tree", "--show-toplevel", "--git-common-dir")
-	if err != nil {
-		return repoScope{}, false
+	if tree.top == "" {
+		return repoScope{}, err
 	}
-	lines := strings.Split(out, "\n")
-	if len(lines) == 3 { // a submodule belongs to its superproject's project
-		return scopeOf(lines[0])
-	}
-	if len(lines) != 2 || lines[0] == "" {
-		return repoScope{}, false
-	}
-	top := realDir(lines[0])
-	main := mainRootOf(dir, lines[1], top)
-	if IsHomeDir(top) || IsHomeDir(main) {
-		return repoScope{}, false
-	}
-	return repoScope{TopLevel: top, MainRoot: main}, true
+	main, err := mainRootOf(dir, tree.commonDir, tree.top)
+	return tree.scope(main), err
 }
 
 // mainRootOf is the root every worktree of the repo shares. A common dir named
@@ -288,23 +286,30 @@ func scopeOf(dir string) (repoScope, bool) {
 // holding the worktrees, as ResolveViaGitCommonDir has always read both. A
 // separate git dir (--separate-git-dir) names the main worktree in git's list.
 // Submodules never get here: scopeOf hands them to their superproject.
-func mainRootOf(dir, commonDir, top string) string {
+// When git fails, it is top with the error.
+func mainRootOf(dir, commonDir, top string) (string, error) {
 	if !filepath.IsAbs(commonDir) {
 		commonDir = filepath.Join(dir, commonDir)
 	}
 	commonDir = filepath.Clean(commonDir)
 	if filepath.Base(commonDir) == ".git" {
-		return realDir(filepath.Dir(commonDir))
+		return realDir(filepath.Dir(commonDir)), nil
 	}
-	if bare, _ := gitOutput(dir, "--git-dir="+commonDir, "config", "--bool", "core.bare"); bare == "true" {
-		return realDir(filepath.Dir(commonDir))
+	bare, err := gitConfig(dir, commonDir, "--bool", "core.bare")
+	if err != nil {
+		return top, fmt.Errorf("find the main checkout of %s: %s", dir, gitMessage(err))
 	}
-	if list, err := gitOutput(dir, "worktree", "list", "--porcelain"); err == nil {
-		if first, ok := strings.CutPrefix(strings.SplitN(list, "\n", 2)[0], "worktree "); ok && first != "" {
-			return realDir(first)
-		}
+	if bare == "true" {
+		return realDir(filepath.Dir(commonDir)), nil
 	}
-	return top
+	list, err := gitOutput(dir, "worktree", "list", "--porcelain")
+	if err != nil {
+		return top, fmt.Errorf("find the main checkout of %s: %s", dir, gitMessage(err))
+	}
+	if first, ok := strings.CutPrefix(strings.SplitN(list, "\n", 2)[0], "worktree "); ok && first != "" {
+		return realDir(first), nil
+	}
+	return top, fmt.Errorf("find the main checkout of %s: git listed no worktree", dir)
 }
 
 // inRepoStore is the nearest folder from start up to the toplevel holding

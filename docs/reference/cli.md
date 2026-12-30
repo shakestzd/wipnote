@@ -168,6 +168,9 @@ Commands for autonomous development, building, agent configuration, and maintena
 | `cloud env write` | `wipnote cloud env write` | Read what the project's checks need and store one cloud environment definition; a later run keeps your edits and says what changed |
 | `cloud env show` | `wipnote cloud env show` | Print the steps to create the environment in Claude and in Codex |
 | `cloud env export` | `wipnote cloud env export <folder>` | Write the setup script and the variables file to a folder outside the repository |
+| `config list` | `wipnote config list [--json]` | List the settings files of Claude Code for the user and the project, with their usual writer and whether git tracks them |
+| `config show` | `wipnote config show <path> [--json]` | Show one settings file with the unsafe values hidden. See `docs/guides/config.md` |
+| `config why` | `wipnote config why <tool> [--json]` | Name the file, the list and the position of each permission rule for a tool, or list the files checked when none denies it |
 | `agent-init` | `wipnote agent-init` | Output shared agent context (safety, attribution, quality gates) |
 | `statusline` | `wipnote statusline --session <id>` / `--cache` | Print the active work item (icon + title, with track progress) as one line. For Claude Code, use the native `/statusline` and point it at `wipnote statusline`, e.g. `wipnote statusline --session "$(jq -r .session_id)"` (or the session-independent `wipnote statusline --cache`) |
 | `worktree` | `wipnote worktree list [--json]` / `wipnote worktree clean [--yes] [--json]` | List the repo's worktrees with dirty and merged state (including squash merges); `clean` dry-runs by default and with `--yes` removes clean, merged worktrees and their local branches |
