@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -46,16 +47,28 @@ var workItemRe = regexp.MustCompile(`\b(?:feat|bug|spk|trk)-[0-9a-f]{8}\b`)
 
 // DefaultRef finds the ref merged work is measured against: origin's HEAD,
 // else origin/main, origin/master, main, master.
-func DefaultRef(repoRoot string) string {
-	if out, err := git(repoRoot, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil && out != "" {
+func DefaultRef(repoRoot string) string { return defaultRef(context.Background(), repoRoot) }
+
+func defaultRef(ctx context.Context, repoRoot string) string {
+	if out, err := gitWithin(ctx, repoRoot, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"); err == nil && out != "" {
 		return out
 	}
 	for _, ref := range []string{"origin/main", "origin/master", "main", "master"} {
-		if _, err := git(repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
+		if _, err := gitWithin(ctx, repoRoot, "rev-parse", "--verify", "--quiet", ref+"^{commit}"); err == nil {
 			return ref
 		}
 	}
 	return ""
+}
+
+// DefaultBranch is the name of origin's default branch as this clone knows it,
+// or "" when it has no copy of one or ctx ends first. A pull request merges into it.
+func DefaultBranch(ctx context.Context, repoRoot string) string {
+	name, ok := strings.CutPrefix(defaultRef(ctx, repoRoot), "origin/")
+	if !ok {
+		return ""
+	}
+	return name
 }
 
 // MergedState says how tip is merged into defaultRef, by the first rule that

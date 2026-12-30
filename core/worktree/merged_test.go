@@ -1,6 +1,7 @@
 package worktree
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,5 +210,34 @@ func TestClean_KeepsBranchWithNoCommitsYet(t *testing.T) {
 	e := find(t, entries, fresh)
 	if e.Removable || e.Reason != "no commits yet" {
 		t.Fatalf("fresh worktree: removable=%v reason=%q", e.Removable, e.Reason)
+	}
+}
+
+func TestDefaultBranch(t *testing.T) {
+	dir := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		if out, err := git(dir, args...); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	run("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "base")
+	want := func(name string) {
+		t.Helper()
+		if got := DefaultBranch(t.Context(), dir); got != name {
+			t.Errorf("DefaultBranch = %q, want %q", got, name)
+		}
+	}
+	want("") // a local main says nothing about origin
+	run("update-ref", "refs/remotes/origin/master", "HEAD")
+	want("master")
+	run("update-ref", "refs/remotes/origin/release/next", "HEAD")
+	run("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/next")
+	want("release/next")
+	late, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := DefaultBranch(late, dir); got != "" {
+		t.Errorf("DefaultBranch = %q after the end of the time, want none", got)
 	}
 }
