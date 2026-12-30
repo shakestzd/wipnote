@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -9,7 +10,7 @@ func testLens() lens {
 	return newLens(folder{given: "/h/zoe"}, folder{given: "/h/zoe/work/acme"}, true)
 }
 
-func TestSafeKeepsKnownKeys(t *testing.T) {
+func TestSafeKeepsKnownKeysAndIsStable(t *testing.T) {
 	const input = `{"model":"opus","permissions":{"deny":["Bash(git push *)","Bash(curl -u a:CANARY)"]},
 		"env":{"A":"CANARY","B":1},"cleanupPeriodDays":9007199254740993,"theme":["CANARY"],"odd":{"a":1,"b":2},
 		"statusLine":{"type":"command","command":"/h/zoe/.claude/line.sh https://example.org/a?b=CANARY"}}`
@@ -25,6 +26,19 @@ func TestSafeKeepsKnownKeys(t *testing.T) {
 	}
 	if strings.Contains(string(out), "CANARY") {
 		t.Errorf("secret in\n%s", out)
+	}
+	if again, err := testLens().safe(src, out); err != nil || !bytes.Equal(again, out) {
+		t.Errorf("not stable: %v\n%s", err, again)
+	}
+}
+
+// The Config page needs the switches of the skills. Any other text stays hidden.
+func TestSkillSwitchesAreShown(t *testing.T) {
+	c := newConfig(t)
+	path := fixture(t, c.home.given, ".claude/settings.json", `{"skillOverrides":{"deploy":"off","odd":"a b/c"}}`)
+	out := shown(c, path)
+	if !strings.Contains(out, `"deploy": "off"`) || strings.Contains(out, "a b/c") {
+		t.Error(out)
 	}
 }
 
@@ -43,8 +57,12 @@ func TestUnsafeText(t *testing.T) {
 		"/h/zoe/work/acme/run.sh", "~/.claude/hooks/x.sh", "/usr/bin/env bash", "../docs/a.md", "../../.rules/a.md", "ls ../../*", `"$HOME"/.claude/x`, "curl -H 'Accept: text/html'",
 		"https://example.org/@scope/pkg", "Use the token budget.", "grep -H x", "bozoe",
 	} {
-		if _, why := l.text(s); why != "" {
+		out, why := l.text(s)
+		if why != "" {
 			t.Errorf("%q %s", s, why)
+		}
+		if l.expand(out) != s {
+			t.Errorf("%q does not come back from %q", s, out)
 		}
 	}
 }
@@ -85,17 +103,21 @@ func TestRuleArguments(t *testing.T) {
 	for rule, want := range map[string]string{
 		"Bash(git push *)": "", "Bash(npm run test:*)": "", "Read(./tokens/**)": "", "WebFetch(domain:docs.example.org)": "",
 		"mcp__a__list_tokens": "", "Read": "", "Bash(python3 *)": "",
-		"Read(/h/zoe/work/acme/src/**)": "Read(<wipnote:project>/src/**)",
-		"Bash(x aB3dE)":                 "Bash(<hidden: rule arguments>)",
-		"Bash(x 0123456789ab)":          "Bash(<hidden: rule arguments>)",
-		"Bash(curl -b abc h)":           "Bash(<hidden: rule arguments>)",
-		"Bash(x abc":                    "<hidden: string>",
-		"token=abc (x)":                 "<hidden: string>",
+		"mcp__15bba731-386e-4742-9447-7b21c6178070__get_values": "", "mcp__15bba731-386e-4742-9447-7b21c6178070": "",
+		"15bba731-386e-4742-9447-7b21c6178070":                    "<hidden: string>",
+		"mcp__15bba731-386e-4742-9447-7b21c6178070__aB3dE6gH1jK4": "<hidden: string>",
+		"mcp__15bba731-386e-4742-9447-7b21c6178070aB3dE6gH1jK4":   "<hidden: string>",
+		"Read(/h/zoe/work/acme/src/**)":                           "Read(<wipnote:project>/src/**)",
+		"Bash(x aB3dE)":                                           "Bash(<hidden: rule arguments>)",
+		"Bash(x 0123456789ab)":                                    "Bash(<hidden: rule arguments>)",
+		"Bash(curl -b abc h)":                                     "Bash(<hidden: rule arguments>)",
+		"Bash(x abc":                                              "<hidden: string>",
+		"token=abc (x)":                                           "<hidden: string>",
 	} {
 		if want == "" {
 			want = rule
 		}
-		if got := l.permission(rule); got != want {
+		if got := l.permission(rule); got != want || l.permission(got) != got {
 			t.Errorf("%s: %s", rule, got)
 		}
 	}

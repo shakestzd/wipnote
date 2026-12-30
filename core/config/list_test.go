@@ -82,3 +82,34 @@ func TestListKindsAndWriters(t *testing.T) {
 		t.Errorf("kinds\n%s\nwant\n%s", strings.Join(got, " "), want)
 	}
 }
+
+// A program that reads diff and log needs the name that a version gives a file.
+func TestListNamesEachFileAsTheVersionsDo(t *testing.T) {
+	c := newConfig(t)
+	fixture(t, c.home.given, ".claude/CLAUDE.md", "a\n")
+	fixture(t, c.project.given, "CLAUDE.md", "b\n")
+	entries, err := c.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Save(); err != nil {
+		t.Fatal(err)
+	}
+	h, err := c.openHistory(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tip, err := h.tip()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := h.files(tip)
+	if err != nil || len(entries) != 2 {
+		t.Fatal(err, entries)
+	}
+	for _, e := range entries {
+		if stored[e.Stored] == "" {
+			t.Errorf("%s is not in the version as %q", e.Path, e.Stored)
+		}
+	}
+}

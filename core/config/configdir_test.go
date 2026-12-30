@@ -56,3 +56,35 @@ func TestListAndShowReadTheConfigFolder(t *testing.T) {
 		t.Error("showed a file that Claude Code does not read")
 	}
 }
+
+// The history names the user's files by their place in ~/.claude, so the files
+// of another folder must not enter it.
+func TestVersionsAndChangesRefuseAConfigFolder(t *testing.T) {
+	home, project := homes(t)
+	dir := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	path := fixture(t, dir, "settings.json", `{"model":"a"}`)
+	c, err := New(home, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := Edit{Verb: "set", Path: path, Key: "model", Value: `"b"`}
+	preview := edit
+	preview.DryRun = true
+	for name, run := range map[string]func() error{
+		"save":     func() error { _, err := c.Save(); return err },
+		"log":      func() error { _, err := c.Log(""); return err },
+		"diff":     func() error { _, err := c.Diff("HEAD"); return err },
+		"rollback": func() error { _, err := c.Rollback("HEAD", path, Act{}); return err },
+		"set":      func() error { _, err := c.Write(edit); return err },
+		"preview":  func() error { _, err := c.Write(preview); return err },
+		"undo":     func() error { _, err := c.Undo(strings.Repeat("A", 26)); return err },
+	} {
+		if err := run(); err == nil || !strings.Contains(err.Error(), "CLAUDE_CONFIG_DIR") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".wipnote")); !os.IsNotExist(err) || readFile(t, path) != `{"model":"a"}` {
+		t.Error("something was written", err)
+	}
+}
