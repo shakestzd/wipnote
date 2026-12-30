@@ -32,6 +32,28 @@ func TestRedact_MasksEachPatternKind(t *testing.T) {
 	}
 }
 
+func TestQuotedAndBareAssignments(t *testing.T) {
+	const secret = "hunter2hunter2"
+	for _, in := range []string{
+		"password = " + secret, "password=" + secret, "password: " + secret,
+		`password = "` + secret + `"`, `{"password": "` + secret + `"}`,
+		"password = '" + secret + "'", "password='" + secret + "'", "password: '" + secret + "'", "{'password': '" + secret + "'}",
+		"API_KEY='" + secret + "'",
+	} {
+		if !Match([]byte(in)) {
+			t.Errorf("Match(%s) = false, want true", in)
+		}
+		if got := Redact(in); strings.Contains(got, secret) || strings.Count(got, "'") != strings.Count(in, "'") {
+			t.Errorf("Redact(%s) = %s, want the value masked and the quotes kept", in, got)
+		}
+	}
+	for _, in := range []string{"password = ''", `password = ""`, "it's a key 'thing'"} {
+		if Match([]byte(in)) {
+			t.Errorf("Match(%s) = true, want false: there is no value", in)
+		}
+	}
+}
+
 func TestMatch_PlainTextIsClean(t *testing.T) {
 	for _, in := range []string{"", "# Draft\n\nA plain paragraph about the plan.\n", "the keys are on the table"} {
 		if Match([]byte(in)) {

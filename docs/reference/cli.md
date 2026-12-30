@@ -47,6 +47,7 @@ Quick commands for finding work items and checking project state.
 | `snapshot` | `wipnote snapshot [--summary]` | Full project overview with counts and details |
 | `web` | `wipnote web fetch <url>` | Read a web page whole and keep a dated copy; `web find`, `list`, `show`, `forget` manage the copies |
 | `workshop` | `wipnote workshop new <name> --purpose "..."` | Make a lasting folder for a draft or small tool; `workshop find` searches this project's entries and saved scratch copies, `list` and `show` read them |
+| `scratch import` | `wipnote scratch import [--dry-run]` | Save scratch scripts and drafts that earlier sessions only listed and that are still on disk |
 
 ---
 

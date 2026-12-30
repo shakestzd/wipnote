@@ -265,3 +265,41 @@ func containsLine(text, line string) bool {
 	}
 	return false
 }
+
+// A Stop event saves a new top-level script too, so a later session can find
+// and run it.
+func TestStop_ScratchpadScriptSavedToStore(t *testing.T) {
+	projectDir, pad := scratchProject(t)
+	writeScratch(t, pad, "tool.py", "print(1)\n")
+	event := &CloudEvent{SessionID: scratchTestSession, CWD: projectDir, ScratchpadDir: pad}
+	if _, err := Stop(event); err != nil {
+		t.Fatal(err)
+	}
+	sessionID := resolveStopSessionID(event)
+	if r := scratchRow(t, projectDir, sessionID, "tool.py"); !r.Saved || r.Kind != scratch.KindScript {
+		t.Errorf("row = %+v, want a saved script", r)
+	}
+	saved := filepath.Join(projectDir, ".wipnote", "scratch", sessionID, "files", "tool.py")
+	if got, err := os.ReadFile(saved); err != nil || string(got) != "print(1)\n" {
+		t.Errorf("saved copy = %q, %v", got, err)
+	}
+}
+
+// A copy that cannot be written never fails the Stop event.
+func TestStop_ScratchWriteFailureIsQuiet(t *testing.T) {
+	projectDir, pad := scratchProject(t)
+	writeScratch(t, pad, "tool.py", "print(1)\n")
+	event := &CloudEvent{SessionID: scratchTestSession, CWD: projectDir, ScratchpadDir: pad}
+	dir := filepath.Join(projectDir, ".wipnote", "scratch", resolveStopSessionID(event))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "files"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var result *HookResult
+	var err error
+	if out := quietStderr(t, func() { result, err = Stop(event) }); err != nil || result == nil || !result.Continue || strings.Contains(out, "scratch") {
+		t.Errorf("Stop = %+v, %v, stderr %q; want a normal result", result, err, out)
+	}
+}

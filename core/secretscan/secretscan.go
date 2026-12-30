@@ -15,8 +15,9 @@ var patterns = []struct {
 	re   *regexp.Regexp
 	repl string
 }{
-	// key=value, key: value and "key": "value" for secret-sounding keys
-	{regexp.MustCompile(`(?i)\b((?:api[_-]?)?key|token|secret|passw(?:or)?d|pwd|credentials?|auth(?:orization)?)("?\s*[:=]\s*"?)[^\s"',;&]+`), "${1}${2}" + Mask},
+	// key=value, key: value and "key": "value" for secret-sounding keys, with
+	// single or double quotes
+	{regexp.MustCompile(`(?i)\b((?:api[_-]?)?key|token|secret|passw(?:or)?d|pwd|credentials?|auth(?:orization)?)(["']?\s*[:=]\s*["']?)[^\s"',;&]+`), "${1}${2}" + Mask},
 	{regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}`), "${1} " + Mask},
 	{regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{8,}`), Mask},
 	{regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`), Mask},

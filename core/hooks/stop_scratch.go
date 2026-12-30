@@ -38,7 +38,7 @@ func captureScratch(event *CloudEvent, projectDir, sessionID, workItem string) {
 		// release wrote must list scratch/ before any draft lands in it.
 		worktree.EnsureWipnoteGitignore(projectDir)
 	}
-	_, err := scratch.Capture(scratch.Request{
+	res, err := scratch.Capture(scratch.Request{
 		StoreDir:      storeDir,
 		SessionID:     sessionID,
 		ScratchpadDir: event.ScratchpadDir,
@@ -46,6 +46,9 @@ func captureScratch(event *CloudEvent, projectDir, sessionID, workItem string) {
 	})
 	if err != nil {
 		debugLog(projectDir, "scratch capture: %v", err)
+	}
+	for _, failed := range res.Failed {
+		debugLog(projectDir, "scratch capture: not saved: %v", failed)
 	}
 }
 

@@ -271,7 +271,6 @@ func TestCapture_SkipsOversizeBinaryLogSecret(t *testing.T) {
 	e.write("bin.txt", "abc\x00def")
 	e.write("run.log", "line\n")
 	e.write("creds.md", "use ghp_abcdefghijklmnopqrstuvwxyz0123 here\n")
-	e.write("tool.py", "print(1)\n")
 	e.write("shot.png", "\x89PNG\x00")
 
 	m, _ := e.capture("")
@@ -280,7 +279,6 @@ func TestCapture_SkipsOversizeBinaryLogSecret(t *testing.T) {
 	e.wantSkipped(m, "bin.txt", KindDocument, SkipBinary)
 	e.wantSkipped(m, "run.log", KindLog, SkipNotAuthored)
 	e.wantSkipped(m, "creds.md", KindDocument, SkipSecret)
-	e.wantSkipped(m, "tool.py", KindScript, SkipNotAuthored)
 	e.wantSkipped(m, "shot.png", KindImage, SkipNotAuthored)
 	if !row(t, m, "edge.md").Saved {
 		t.Error("a file exactly at the size cap must be saved")

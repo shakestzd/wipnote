@@ -16,6 +16,7 @@ type Request struct {
 	SessionID     string // names the folder under scratch/
 	ScratchpadDir string // the harness scratchpad, from the hook payload
 	WorkItem      string // the session's active work item, or ""
+	dryRun        bool   // set by Import: count, and write nothing
 }
 
 // Result reports what one pass did.
@@ -23,11 +24,17 @@ type Result struct {
 	Saved        int    // drafts copied by this pass
 	Wrote        bool   // the manifest changed on disk
 	StoppedEarly string // StopTimeBudget, StopFileCount or ""
+	// Skipped counts the files this pass met that have no current copy, by reason.
+	Skipped map[string]int
+	// Failed holds one error for each copy that could not be written. The pass
+	// makes no claim about those files, so the next one tries them again.
+	Failed []error
 }
 
-// Capture runs one bounded pass over the scratchpad. It copies new and
-// changed authored documents into the store and updates the manifest. An
-// empty or missing scratchpad, or a missing store, is a no-op and no error.
+// Capture runs one bounded pass over the scratchpad. It copies new and changed
+// authored documents and scripts into the store and updates the manifest. An
+// empty or missing scratchpad, or a missing store, is a no-op and no error. A
+// copy that could not be written is in Result.Failed and is no error either.
 func Capture(req Request) (Result, error) {
 	return capture(req, defaultLimits())
 }
@@ -45,14 +52,22 @@ func capture(req Request, lim limits) (Result, error) {
 		return Result{}, nil // nothing to list: leave no folder behind
 	}
 	p := &pass{
-		root: root, sessionDir: sessionDir, item: req.WorkItem, lim: lim,
+		root: root, sessionDir: sessionDir, item: req.WorkItem, lim: lim, dryRun: req.dryRun,
 		deadline: lim.now().Add(lim.budget),
 	}
-	wrote, err := update(sessionDir, func(m *Manifest) error {
-		p.run(m)
-		return nil
-	})
-	return Result{Saved: p.saved, Wrote: wrote, StoppedEarly: p.stopped}, err
+	wrote := false
+	if req.dryRun {
+		var m Manifest
+		if m, _, err = load(ManifestPath(sessionDir)); err == nil {
+			p.run(&m)
+		}
+	} else {
+		wrote, err = update(sessionDir, func(m *Manifest) error {
+			p.run(m)
+			return nil
+		})
+	}
+	return Result{Saved: p.saved, Wrote: wrote, StoppedEarly: p.stopped, Skipped: p.skipped(), Failed: p.failed}, err
 }
 
 // pass is the state of one walk, held under the manifest lock.
@@ -62,14 +77,18 @@ type pass struct {
 	item       string
 	lim        limits
 	deadline   time.Time
+	dryRun     bool
 
-	rows    map[string]*Row // by path
-	seen    map[string]bool // paths this walk met
-	blind   []string        // folder prefixes the walk could not read
-	expired map[string]bool // content hashes that retention dropped
-	used    int64           // bytes of saved copies
+	rows    map[string]*Row  // by path
+	seen    map[string]bool  // paths this walk met
+	blind   []string         // folder prefixes the walk could not read
+	expired map[string]bool  // content hashes that retention dropped
+	used    int64            // bytes of saved copies
+	usedBy  map[string]int64 // the same, by kind
+	scripts []found          // scripts the walk met, saved after it
 	visited int
 	saved   int
+	failed  []error
 	stopped string
 }
 
@@ -78,6 +97,7 @@ func (p *pass) run(m *Manifest) {
 	p.rows = make(map[string]*Row, len(m.Files))
 	p.seen = map[string]bool{}
 	p.expired = map[string]bool{}
+	p.usedBy = map[string]int64{}
 	for i := range m.Files {
 		r := m.Files[i]
 		p.rows[r.Path] = &r
@@ -85,11 +105,13 @@ func (p *pass) run(m *Manifest) {
 			p.expired[r.SHA256] = true
 		}
 		p.used += savedSize(&r)
+		p.usedBy[r.Kind] += savedSize(&r)
 	}
 	p.walk()
 	if p.stopped == "" {
 		p.markGone() // only a full walk proves a file is gone
 	}
+	p.saveScripts()
 	m.Version = ManifestVersion
 	m.SessionID = filepath.Base(p.sessionDir)
 	m.ScratchpadDir = p.root
@@ -181,9 +203,9 @@ func (p *pass) listDeep(f folder) {
 	p.skip(rel, KindTree, info, SkipDeep)
 }
 
-// visit lists one scratchpad entry and copies it when it is an authored
-// document. A symbolic link is listed and never opened. It reports whether
-// the entry is a folder to walk.
+// visit lists one scratchpad entry. It copies an authored document and leaves a
+// script for saveScripts. A symbolic link is listed and never opened. It reports
+// whether the entry is a folder to walk.
 func (p *pass) visit(path, rel string, d fs.DirEntry) (descend bool) {
 	p.seen[rel] = true
 	info, err := d.Info()
@@ -203,12 +225,47 @@ func (p *pass) visit(path, rel string, d fs.DirEntry) (descend bool) {
 		p.skip(rel, kindOf(rel), info, SkipSymlink)
 	case !info.Mode().IsRegular():
 		p.skip(rel, KindOther, info, SkipNotAuthored)
-	case kindOf(rel) != KindDocument:
-		p.skip(rel, kindOf(rel), info, SkipNotAuthored)
+	case kindOf(rel) == KindDocument:
+		p.draft(path, rel, KindDocument, info)
+	case kindOf(rel) == KindScript:
+		p.scripts = append(p.scripts, found{path: path, rel: rel, info: info})
 	default:
-		p.document(path, rel, info)
+		p.skip(rel, kindOf(rel), info, SkipNotAuthored)
 	}
 	return false
+}
+
+// found is one script the walk met.
+type found struct {
+	path, rel string
+	info      fs.FileInfo
+}
+
+// saveScripts copies the scripts the walk met, after every document it met. A
+// script that finds the time used up waits for the next pass.
+func (p *pass) saveScripts() {
+	for _, s := range p.scripts {
+		if old := p.rows[s.rel]; old != nil && unchanged(old, s.info) {
+			continue
+		}
+		if p.lim.now().After(p.deadline) {
+			p.stopped = StopTimeBudget
+			p.skip(s.rel, KindScript, s.info, SkipBudget)
+			continue
+		}
+		p.draft(s.path, s.rel, KindScript, s.info)
+	}
+}
+
+// skipped counts the entries this pass met that have no current copy.
+func (p *pass) skipped() map[string]int {
+	n := map[string]int{}
+	for path := range p.seen {
+		if r := p.rows[path]; r != nil && r.SkipReason != "" {
+			n[r.SkipReason]++
+		}
+	}
+	return n
 }
 
 // markGone flags rows whose file a full walk did not meet. Saved copies stay.

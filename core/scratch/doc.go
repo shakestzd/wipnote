@@ -2,7 +2,7 @@
 // store, so a restart or the harness's retention sweep cannot lose them.
 //
 // Capture walks the harness scratchpad folder once, within fixed limits. It
-// copies changed authored documents to <store>/scratch/<session>/files/ and
+// copies changed authored documents and scripts to <store>/scratch/<session>/files/ and
 // lists every scratch file in <store>/scratch/<session>/manifest.json. Every
 // writer of the manifest goes through Update, which holds one file lock, so
 // no writer drops another's rows.
