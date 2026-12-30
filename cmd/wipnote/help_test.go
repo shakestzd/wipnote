@@ -139,11 +139,12 @@ func TestRenderCompactHelp_RealTree_Under71Lines(t *testing.T) {
 	// 74: the top-level `lane` command (feat-7e33d2ab) added one line.
 	// 75: the top-level `usage` command (usage guard) added one line.
 	// 76: the top-level `note` command added one line. Agents record progress with it.
+	// 77: the top-level `workshop` command added one line. Agents look there before they build a tool.
 	root := buildRoot()
 	out := renderCompactHelp(root)
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(lines) > 76 {
-		t.Errorf("real CLI output exceeds 76 lines: got %d lines\noutput:\n%s", len(lines), out)
+	if len(lines) > 77 {
+		t.Errorf("real CLI output exceeds 77 lines: got %d lines\noutput:\n%s", len(lines), out)
 	}
 }
 

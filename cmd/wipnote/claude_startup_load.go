@@ -30,6 +30,11 @@ type startupLoad struct {
 	// HoldConnectors false connects every claude.ai connector at the start.
 	// Unset holds them: the wipnote-connectors mod turns one on when asked.
 	HoldConnectors *bool `json:"holdConnectors"`
+	// folders are folders outside the project the session may read and write.
+	// They go into the settings and not into --add-dir, because Claude Code
+	// loads skills, commands and subagents from an --add-dir folder, and an
+	// agent can write these.
+	folders []string
 }
 
 // holdConnectorsEnv set to 1 makes the wipnote-connectors mod hold the
@@ -52,16 +57,21 @@ func holdsConnectors(extra []string, getenv func(string) string, cfgPath string)
 // is added: lean and one-shot delegate workers do this. Every other delegate
 // worker keeps its tools, because one without Bash cannot reply. A caller's
 // --disallowedTools replaces only that flag. An unreadable value warns once on
-// warn and trims nothing.
-func withStartupLoad(extra []string, getenv func(string) string, cfgPath string, warn io.Writer) []string {
-	if getenv(fullStartupEnv) == "1" || hasClaudeFlag(extra, "--settings") {
+// warn and trims nothing. The session gets file access to folders in every case
+// but the caller's own --settings.
+func withStartupLoad(extra []string, getenv func(string) string, cfgPath string, warn io.Writer, folders ...string) []string {
+	if hasClaudeFlag(extra, "--settings") {
 		return extra
 	}
-	load, err := readStartupLoad(cfgPath)
-	if err != nil {
-		fmt.Fprintf(warn, "wipnote: ignoring launch.claude.startup in ~/.wipnote/config.json: %v\n", err)
-		return extra
+	var load startupLoad
+	if getenv(fullStartupEnv) != "1" {
+		var err error
+		if load, err = readStartupLoad(cfgPath); err != nil {
+			fmt.Fprintf(warn, "wipnote: ignoring launch.claude.startup in ~/.wipnote/config.json: %v\n", err)
+			load = startupLoad{}
+		}
 	}
+	load.folders = slices.DeleteFunc(folders, func(dir string) bool { return dir == "" })
 	var flags []string
 	if s := load.settings(); s != "" {
 		flags = append(flags, "--settings", s)
@@ -92,6 +102,9 @@ func (l startupLoad) settings() string {
 	}
 	if l.SkillListingFraction != nil {
 		m["skillListingBudgetFraction"] = *l.SkillListingFraction
+	}
+	if len(l.folders) > 0 {
+		m["permissions"] = map[string][]string{"additionalDirectories": l.folders}
 	}
 	if len(m) == 0 {
 		return ""

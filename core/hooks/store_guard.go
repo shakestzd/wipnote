@@ -14,7 +14,8 @@ import (
 // of path-taking git subcommands. The store path merely appearing in a message,
 // a comment, a heredoc body or quoted prose is never a target, so documenting
 // the rule cannot trip the guard. Runtime scratch directories the store never
-// commits (.wipnote/logs/) are exempt, see isWipnoteRuntimeExemptPath.
+// commits (.wipnote/logs/) are exempt, see isWipnoteRuntimeExemptPath, and so
+// is the workshop, see inWorkshopEntry.
 //
 // The guard keeps an agent on the sanctioned path. It is not a sandbox: a
 // `git add -A`, a `cd` into the store, a script file, or a target produced by
@@ -164,6 +165,9 @@ func isOutputRedirectOp(tok string) bool {
 // 's|.wipnote/|x|') is not a target.
 func isWipnoteStorePath(arg string) bool {
 	arg = strings.TrimRight(arg, ")};")
+	if inWorkshopEntry(arg) {
+		return false
+	}
 	if arg == ".wipnote" || strings.HasSuffix(arg, "/.wipnote") {
 		return true // the store root itself, not a runtime subpath under it
 	}
@@ -277,7 +281,7 @@ func pythonInlineCodeWritesStore(args []string) bool {
 	for i, a := range args {
 		if a == "-c" && i+1 < len(args) {
 			code := args[i+1]
-			return strings.Contains(code, ".wipnote/") && pythonStoreWrite.MatchString(code)
+			return codeNamesStore(code) && pythonStoreWrite.MatchString(code)
 		}
 	}
 	return false

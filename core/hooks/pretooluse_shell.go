@@ -45,13 +45,13 @@ func iswipnoteWrite(event *CloudEvent) bool {
 	}
 	if event.ToolName == "apply_patch" {
 		patch, _ := event.ToolInput["patch"].(string)
-		return containsWipnoteDir(patch)
+		return containsWipnoteDir(patch) && !patchStaysInWorkshop(patch)
 	}
 	path, _ := event.ToolInput["path"].(string)
 	if path == "" {
 		path, _ = event.ToolInput["file_path"].(string)
 	}
-	return containsWipnoteDir(path)
+	return containsWipnoteDir(path) && !inWorkshopEntry(path)
 }
 
 func containsWipnoteDir(path string) bool {

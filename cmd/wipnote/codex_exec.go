@@ -44,6 +44,9 @@ type codexLaunchOpts struct {
 	// WritableRoots are extra folders the session and its subagents may write:
 	// --add-dir for a new session, a config list for a resume (codexResumeArgs).
 	WritableRoots []string
+	// WorkshopDir is the shared folder for drafts and tools. withWorkshopRoot
+	// adds it to WritableRoots when the session can write at all.
+	WorkshopDir string
 	// NoDaemon passes --no-daemon. applyCodexHostFlags sets it in an hc
 	// terminal when the installed Codex accepts the flag.
 	NoDaemon bool
@@ -60,6 +63,7 @@ func execCodex(opts codexLaunchOpts) error {
 		// Commands in the sandbox (the wipnote CLI included) write the store.
 		opts.WritableRoots = append(opts.WritableRoots, opts.WipnoteRoot)
 	}
+	opts.WorkshopDir = workshopRootAtLaunch(os.Stderr)
 	codexPath, err := exec.LookPath("codex")
 	if err != nil {
 		return fmt.Errorf("codex not found in PATH: %w\nInstall Codex CLI first: https://github.com/openai/codex", err)

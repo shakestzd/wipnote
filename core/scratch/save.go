@@ -34,7 +34,7 @@ func (p *pass) document(path, rel string, info fs.FileInfo) {
 	switch {
 	case int64(len(data)) > p.lim.maxFile:
 		p.skip(rel, KindDocument, info, SkipOversize)
-	case isBinary(data):
+	case IsBinary(data):
 		p.skip(rel, KindDocument, info, SkipBinary)
 	case secretscan.Match(data):
 		p.skip(rel, KindDocument, info, SkipSecret)

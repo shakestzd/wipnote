@@ -66,7 +66,7 @@ func isTree(dir, name string) bool {
 	return false
 }
 
-// isBinary reports whether data holds a NUL byte, the same test git uses.
-func isBinary(data []byte) bool {
+// IsBinary reports whether data holds a NUL byte, the same test git uses.
+func IsBinary(data []byte) bool {
 	return bytes.IndexByte(data, 0) >= 0
 }

@@ -2,8 +2,6 @@ package paths
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -61,26 +59,6 @@ func DataDir() string {
 // ProjectsDir is the folder holding every shadow root.
 func ProjectsDir() string { return filepath.Join(DataDir(), "projects") }
 
-// maxShadowName bounds a shadow root's folder name; most filesystems stop at 255
-// and the store's temp name during creation is a little longer.
-const maxShadowName = 200
-
-// encodeProjectPath names a project's shadow root the way Claude Code names its
-// transcript folders: every character that is not an ASCII letter, digit or -
-// becomes -.
-func encodeProjectPath(realPath string) string {
-	var b strings.Builder
-	for _, r := range realPath {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-':
-			b.WriteRune(r)
-		default:
-			b.WriteByte('-')
-		}
-	}
-	return b.String()
-}
-
 // ShadowRootFor is the shadow root of the project at root (a git repo's main
 // root, or a non-git launch folder). Identity is the real path, so a moved
 // project gets a new store. Two paths can encode alike (/a-b, /a/b), so a folder
@@ -88,11 +66,9 @@ func encodeProjectPath(realPath string) string {
 // over maxShadowName is cut and gets the same suffix.
 func ShadowRootFor(root string) string {
 	real := realDir(root)
-	sum := sha256.Sum256([]byte(real))
-	suffix := "-" + hex.EncodeToString(sum[:4])
-	name := encodeProjectPath(real)
+	name, suffix := encodeProjectPath(real), pathSuffix(real)
 	if len(name) > maxShadowName {
-		return filepath.Join(ProjectsDir(), name[:maxShadowName-len(suffix)]+suffix)
+		return filepath.Join(ProjectsDir(), withSuffix(name, suffix))
 	}
 	primary := filepath.Join(ProjectsDir(), name)
 	pf, ok := readProjectFile(primary)

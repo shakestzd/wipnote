@@ -78,6 +78,7 @@ func queryCommands() []cliinternal.GroupedCommand {
 		executePreviewCmd(),
 		searchCmd(),
 		webCmd(),
+		workshopCmd(),
 		whoCmd(),
 	)
 }

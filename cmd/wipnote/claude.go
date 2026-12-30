@@ -192,7 +192,7 @@ func launchClaude(opts LaunchOpts) error {
 	// (feat-3fcabee6) reach every Claude launch: claude, yolo, dev and
 	// delegate workers.
 	holdConnectors := holdsConnectors(opts.ExtraArgs, os.Getenv, paths.UserConfigPath())
-	opts.ExtraArgs = withStartupLoad(opts.ExtraArgs, os.Getenv, paths.UserConfigPath(), os.Stderr)
+	opts.ExtraArgs = withStartupLoad(opts.ExtraArgs, os.Getenv, paths.UserConfigPath(), os.Stderr, workshopRootAtLaunch(os.Stderr))
 	opts.ExtraArgs = withAutoCompact(opts.ExtraArgs, os.Getenv, paths.UserConfigPath(), os.Stderr)
 	claudeArgs := buildClaudeArgs(opts, systemPromptFile)
 

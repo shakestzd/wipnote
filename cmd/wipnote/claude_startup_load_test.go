@@ -110,14 +110,16 @@ func TestLaunchClaudeAppliesStartupLoad(t *testing.T) {
 	}
 	t.Run("resume", func(t *testing.T) {
 		seen := launch(t, "")
-		for _, want := range []string{"--resume\nsid\n", "--settings\n" + startupSettings + "\n", "--disallowedTools=WebSearch,mcp__x__y\n", "hold=1\n"} {
+		workshop := `"permissions":{"additionalDirectories":["` + filepath.Join(os.Getenv("HOME"), ".wipnote", "workshop") + `"]},`
+		settings := strings.Replace(startupSettings, `"skill`, workshop+`"skill`, 1)
+		for _, want := range []string{"--resume\nsid\n", "--settings\n" + settings + "\n", "--disallowedTools=WebSearch,mcp__x__y\n", "hold=1\n"} {
 			if !strings.Contains(seen, want) {
 				t.Errorf("argv lacks %q:\n%s", want, seen)
 			}
 		}
 	})
 	t.Run("full startup covers one launch", func(t *testing.T) {
-		if seen := launch(t, "1"); strings.Contains(seen, "--settings") || !strings.Contains(seen, "full=\nhold=\n") {
+		if seen := launch(t, "1"); strings.Contains(seen, "deniedMcpServers") || strings.Contains(seen, "--disallowedTools") || !strings.Contains(seen, "full=\nhold=\n") {
 			t.Errorf("startup load applied, or %s reached the session:\n%s", fullStartupEnv, seen)
 		}
 	})
