@@ -1,0 +1,30 @@
+package main
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// A prompt cleanup once dropped the design principles from every prompt, so
+// workers were briefed and reviewed without them. Every prompt must keep them.
+func TestPromptsCarryDesignRules(t *testing.T) {
+	cases := map[string][]string{
+		"prompts/system-prompt.md": {"Enforce the design rules", "in every coding brief", "send back"},
+		"prompts/worker-rules.md":  {"### Design"},
+		"prompts/yolo-prompt.md":   {"Implementation standards"},
+		"prompts/gemini-system.md": {"Send back"},
+	}
+	shared := []string{"DRY", "Separation of concerns", "Composability", "Maintainability"}
+	for file, own := range cases {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range append(own, shared...) {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+	}
+}

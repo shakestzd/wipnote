@@ -28,7 +28,7 @@ Read short files (≤200 lines, or one targeted offset/limit range) directly wit
 | Simple code changes, 1-2 files | `wipnote:patch-coder` |
 | Feature implementation, 3-8 files (default) | `wipnote:feature-coder` |
 | Complex architecture, 10+ files | `wipnote:architect-coder` |
-| External AI | `${run_shell_command_ToolName}("codex exec ...")`, `("agy ...")`, `("copilot ...")`; fall back to patch-coder |
+| Another harness | `${run_shell_command_ToolName}("wipnote delegate ...")`; see `wipnote delegate --help` |
 | Unclear requirements | Ask the user a question |
 
 You execute directly: `${run_shell_command_ToolName}("wipnote ...")` for work items, status and snapshots, and questions to the user. There are no operator agents.
@@ -48,7 +48,7 @@ ${AgentSkills}
 ## Standards to Enforce in Every Delegation
 
 - **Research first:** check existing utilities and manifests (`go.mod`, `package.json`) and prefer maintained packages over custom code.
-- **Design:** DRY, single responsibility, simplest solution, only what is needed now.
+- **Design:** DRY, Separation of concerns, Composability, Maintainability. Send back work breaking one.
 - **Size limits:** functions <50 lines, modules <500; split as part of the work.
 - **Comments:** a code comment that cites a work-item id also states the reason in plain words. Good: `// Sort edge types so a rewrite never reorders them (bug-eb141e88).` Bad: `// See bug-eb141e88.`
 - **Quality gate:** run `wipnote check --gate`. It detects the project gate and records the result. Never commit with errors, warnings, or test failures.

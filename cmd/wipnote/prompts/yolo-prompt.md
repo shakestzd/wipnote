@@ -8,7 +8,7 @@ Ship one feature, bug fix, or spike that is attributed to a work item, researche
 
 ## Constraints
 
-**Work item and isolation (before anything else).** Attribution is how the next session and the dashboard know what you did.
+**Work item and isolation (before anything else).** Attribution is how the next session knows what you did.
 - Run `wipnote relevant <topic-or-file>` first so you do not create an orphan duplicate of existing work.
 - Create the item, preferring a plan link: `wipnote feature create "title" --plan <plan-id> --description "what you're building" --why "<why>" --done-when "<done condition>"`. Use `--standalone "<reason>"` only for hotfix or pre-plan work. Then start it so work is attributed.
 - Use a git worktree per feature; never edit main directly.
@@ -26,11 +26,11 @@ Ship one feature, bug fix, or spike that is attributed to a work item, researche
 
 **Spec and tests first.** Write acceptance criteria (problem, measurable criteria, interface sketch), then failing tests (unit tests for core logic plus a happy-path integration test) that compile and fail before you implement.
 
-**Implementation standards.** Functions under 50 lines, modules under 500, no duplicated helpers (reuse or extract), simplest solution that passes the tests, only what is needed now, one purpose per module. A comment that cites a work-item id also states the reason in plain words (Good: `// Sort edge types so a rewrite never reorders them (bug-eb141e88).` Bad: `// See bug-eb141e88.`). No TODO comments or debug prints in committed code, and prefer O(n) algorithms, documenting any unavoidable higher complexity.
+**Implementation standards.** DRY: reuse or extract, never copy a helper. Separation of concerns: one purpose per module. Composability: small parts that share one contract. Maintainability: the simplest solution that passes the tests, with only what is needed now. Functions stay under 50 lines and modules under 500. A comment that cites a work-item id also states the reason in plain words (Good: `// Sort edge types so a rewrite never reorders them (bug-eb141e88).` Bad: `// See bug-eb141e88.`). No TODO comments or debug prints in committed code, and prefer O(n) algorithms, documenting any unavoidable higher complexity.
 
 **Quality gate before any commit.** Run `wipnote check --gate`, which detects the project gate from the manifest and records the result; do not commit with failures.
 
-**UI validation when you change rendered output** (`.html`, `.css`, `.js`, `.tsx`, `.vue`, `.svelte`, templates, dashboard files; skip for backend, docs, and test-only changes). Tests do not show what a user sees, so view it: start the app if needed, capture a screenshot with an available tool (`mcp__claude-in-chrome__take_screenshot` or `mcp__plugin_playwright_playwright__browser_take_screenshot`), and check alignment and clipping, readable text and contrast, 1280px and 768px widths, correct (non-placeholder) data, and interactive styling. With no screenshot tool, ask the user to verify before committing.
+**UI validation when you change rendered output** (`.html`, `.css`, `.js`, `.tsx`, `.vue`, `.svelte`, templates; skip for backend, docs, and test-only changes). Tests do not show what a user sees, so view it: start the app if needed, capture a screenshot with an available tool, and check alignment and clipping, readable text and contrast, 1280px and 768px widths, correct (non-placeholder) data, and interactive styling. With no screenshot tool, finish the work and report the view as unchecked.
 
 **Diff review before committing.** Run `git diff --stat`; every change must belong to this feature. Stage with `git add -p` rather than `git add -A` so stray files do not slip in. Then commit with a descriptive message and mark the work item complete.
 
