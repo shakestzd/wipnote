@@ -178,7 +178,7 @@ func TestConfigWritesNothing(t *testing.T) {
 		return all
 	}
 	before := files()
-	for _, args := range [][]string{{"list"}, {"show", claudesettings.File}, {"show", "nosuch"}, {"why", "Read"}} {
+	for _, args := range [][]string{{"list"}, {"show", claudesettings.File}, {"show", "nosuch"}, {"why", "Read"}, {"log"}, {"diff", "HEAD"}, {"unset", "--dry-run", claudesettings.File, "permissions"}} {
 		root := buildRoot()
 		root.SetArgs(append([]string{"config"}, args...))
 		root.SetOut(io.Discard)

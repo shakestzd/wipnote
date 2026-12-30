@@ -90,10 +90,10 @@ func main() {
 // buildRootFor is buildRoot with argv set as the command line, after the
 // launcher rewrite that forwards harness flags (forwardHarnessFlags).
 // startRoot is the command tree for argv, after the repair of a moved worktree.
-// A command that promises to change nothing gets no repair.
+// A config command gets no repair, see isConfig.
 func startRoot(argv []string) *cobra.Command {
 	root := buildRootFor(argv)
-	if cmd, _, err := root.Find(argv); err != nil || !readsConfig(cmd) {
+	if cmd, _, err := root.Find(argv); err != nil || !isConfig(cmd) {
 		selfHealGitdirIfStale()
 	}
 	return root
@@ -200,7 +200,7 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 			return nil
 		}
 	}
-	if readsConfig(cmd) {
+	if isConfig(cmd) {
 		return nil
 	}
 	// `wipnote status --all` reads every registered project and must write

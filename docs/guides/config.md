@@ -1,17 +1,41 @@
-# Settings files: list, show and explain them
+# Settings files: read, version and change them
 
-`wipnote config` reads the settings files of Claude Code, of the user and of the
+`wipnote config` works on the settings files of Claude Code, of the user and of the
 current project: settings, MCP servers, instructions, rules, skills, agents and
-commands. Hook scripts are listed only. It changes nothing and
-records no session.
+commands. Hook scripts are listed only. `list`, `show` and `why` change nothing and
+record no session.
 
 | Task | Command |
 |---|---|
 | See the files and who usually writes them | `wipnote config list` |
 | See one file | `wipnote config show <path>` |
 | Find the rules that name a tool | `wipnote config why <tool>` |
+| Save a version | `wipnote config save` |
+| See and compare versions | `wipnote config log [path]`, `wipnote config diff <version>` |
+| Go back to a version | `wipnote config rollback <version> <path>` |
+| Change one key | `wipnote config set <file> <key> <json>` |
+| Take one change back | `wipnote config undo <backup>` |
 
-Add `--json` for output that a program can read.
+Add `--json` to `list`, `show` or `why` for output that a program can read. Add
+`--dry-run` to a change or a rollback to see it first. It prints a name after
+`Preview:`. Give that name back with `--preview`, and wipnote refuses when the file
+changed meanwhile and the change would no longer do what you saw.
+
+## The Config page in Herdr
+
+`wipnote config page` installs a page for the Herdr app. Open it from Herdr's palette:
+**Config**. It shows what loads and what needs you: permissions, plugins, skills, MCP
+servers, hooks, instructions, files and saved versions. Each change shows its lines
+first, writes only after you confirm, and offers Undo. The page reads and writes
+through the commands above, so it hides the same values.
+
+When the page is there already, the command refuses. `--replace` moves the old copy to
+a dated folder first. To remove the page, delete the folder that the command names.
+
+## Before the first save
+
+**Read `wipnote config show <path>` for each text file before the first
+`wipnote config save`.** A saved version keeps what `show` prints.
 
 ## Which files
 
@@ -40,9 +64,9 @@ Add `--json` for output that a program can read.
   `git log *`.
 - In a text file wipnote looks for credentials, variables set with `env` or a
   shell builtin such as `export`, private paths and your user name. A file with
-  one of them is not shown, and the message names the line. A variable set in
-  front of a command, as in `NAME=value make`, is found only when its name or
-  value looks like a credential. Text after another variable is not found, as in
+  one of them is not shown or stored, and the message names the line. A variable
+  set in front of a command, as in `NAME=value make`, is found only when its name
+  or value looks like a credential. Text after another variable is not found, as in
   `export URL=$HOST/name`.
 - JSON inside a text file, such as an example in `CLAUDE.md`, is checked as text
   only. The value of an unknown key is not hidden there.
@@ -52,6 +76,29 @@ Add `--json` for output that a program can read.
 **The check of text files is best effort.** A secret that looks like an ordinary
 word can pass, and so can a user name that is also a common word. Look at the
 output of `wipnote config show` before you pass it on.
+
+## Versions and changes
+
+- Versions are in `~/.wipnote/config-history`. wipnote writes their messages.
+- A version of a change to hidden values only shows no difference, but `log` with
+  the path of the file lists it.
+- `diff <version>` compares a file that git tracks only when the version holds it.
+- wipnote refuses a change that no version can hold, for example a new file whose
+  name holds your user name. It then writes nothing.
+- Each change first copies the whole file, secrets included, to
+  `~/.wipnote/config-backups`, which only you can read. Nothing deletes these
+  copies.
+- A rollback of a JSON file keeps the hidden values of the live file. It refuses,
+  and names the key, when one of them would be lost.
+- A rollback of a text file writes exactly the saved text or nothing. It refuses,
+  and names the lines, when a part was not saved or when the live file has a
+  part that is never saved. Such parts are the query, the fragment and the login
+  of a URL, and the full path of your home folder. Write `~` in place of that
+  path.
+- An undo of a deletion also restores the permissions of the file.
+- An undo refuses when the file changed since.
+- Changing an existing file works on Linux and macOS only.
+- Versions and changes work only when `CLAUDE_CONFIG_DIR` is not set.
 
 ## What why reads
 
