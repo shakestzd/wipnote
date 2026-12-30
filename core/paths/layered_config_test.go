@@ -113,3 +113,22 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+// A command can run in one project and ask about a folder with none.
+func TestReadLayeredConfig_NoProjectReadsTheUserFileAlone(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Chdir(dir)
+	for path, body := range map[string]string{
+		UserConfigPath():       `{"x":{"user":true}}`,
+		ProjectConfigPath(dir): `{"x":{"project":true}}`,
+		LocalConfigPath(dir):   `{"x":{"local":true}}`,
+	} {
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		must(t, os.WriteFile(path, []byte(body), 0o644))
+	}
+	var got struct{ User, Project, Local bool }
+	if !ReadLayeredConfig("", LayeredOptions{Section: "x"}, &got) || !got.User || got.Project || got.Local {
+		t.Errorf("%+v, want the user file alone", got)
+	}
+}

@@ -47,15 +47,21 @@ type LayeredOptions struct {
 
 // ReadLayeredConfig merges o.Section from the user, project and local files
 // key by key (a higher layer's key replaces a lower one's) and decodes the
-// result into v. A missing or malformed file is skipped. It reports whether
-// any layer held the section.
+// result into v. A missing or malformed file is skipped, and an empty
+// projectDir means the user file alone. It reports whether any layer held the
+// section.
 func ReadLayeredConfig(projectDir string, o LayeredOptions, v any) bool {
 	merged := map[string]json.RawMessage{}
 	found := false
-	for _, l := range []struct {
+	type layer struct {
 		path    string
 		project bool
-	}{{UserConfigPath(), false}, {ProjectConfigPath(projectDir), true}, {LocalConfigPath(projectDir), false}} {
+	}
+	layers := []layer{{UserConfigPath(), false}}
+	if projectDir != "" { // else the paths would name the working directory's files
+		layers = append(layers, layer{ProjectConfigPath(projectDir), true}, layer{LocalConfigPath(projectDir), false})
+	}
+	for _, l := range layers {
 		keys, ok := readSection(l.path, o.Section)
 		if !ok {
 			continue
