@@ -15,24 +15,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const configLong = `Read the settings files of Claude Code: settings, MCP servers, instructions,
-rules, skills, agents and commands of the user and of the current project. These
-commands change nothing. Hook scripts are listed only: their content is never
-shown.
+const configLong = `Read, version and change the settings files of Claude Code: settings, MCP
+servers, instructions, rules, skills, agents and commands of the user and of
+the current project. Hook scripts are listed only: their content is never shown
+or stored.
 
-The user's files are in ~/.claude, or in the folder that CLAUDE_CONFIG_DIR names.
-
-In a JSON file a value is shown only when its key is known to be safe. Every
-other key keeps its name, its type and its count. Values of env and headers are
-never shown. A command line is hidden whole, and so are the arguments of a
-permission rule unless they are a few plain words.
+In a JSON file a value is shown and stored only when its key is known to be
+safe. Every other key keeps its name, its type and its count. Values of env and
+headers are never shown or stored. A command line is hidden whole, and so are
+the arguments of a permission rule unless they are a few plain words.
 
 A text file with a credential, a variable that a shell command sets, a private
-path or the user name in it is not shown, and the message names the line. A
-private path is one below a folder with a person's files, such as /Users, /home,
-/Volumes, /mnt, /media, /private or a Windows profile, outside the project.
-Upper and lower case count as the same. JSON inside a text file is not checked
-key by key, so a value there can be shown whatever its key is.
+path or the user name in it is not shown or stored, and the message names the
+line. A private path is one below a folder with a person's files, such as
+/Users, /home, /Volumes, /mnt, /media, /private or a Windows profile, outside
+the project. Upper and lower case count as the same. JSON inside a text file is
+not checked key by key, so a value there can be shown whatever its key is.
 
 The paths and names of the settings files are always printed as they are, by
 list, by why and in messages. They can hold the user name or another private
@@ -40,7 +38,25 @@ name.
 
 This check of free text is best effort. A secret that looks like an ordinary
 word can pass, and so can a user name that is also a common word, such as dev or
-admin. Look at the output of "wipnote config show" before you pass it on.
+admin. Read "wipnote config show" for each text file before the first save.
+
+A rollback of a text file writes exactly the saved text, or refuses and names
+the lines that were not saved or that would be lost.
+
+A write changes one key, after a full copy of the file goes to
+~/.wipnote/config-backups. That copy holds the secrets of the file. The command
+prints how to undo the change. Undo refuses when the file changed since.
+
+Two wipnote commands never write at once. When another program changes the file
+before wipnote replaces it, that change stays and the command reports it. A
+program that keeps the old file open and writes to it later can still lose that
+one write.
+
+Changing an existing file works on Linux and macOS only, and on a disk that can
+swap two files in one step.
+
+The user's files are in ~/.claude, or in the folder that CLAUDE_CONFIG_DIR names.
+Versions and changes work only when CLAUDE_CONFIG_DIR is not set.
 
 The writer that list names is the usual one for the file, not a proof of who
 wrote a value. tracked=true means that a git repository holds the file.
@@ -60,14 +76,18 @@ and, unless --project-dir names a project, of the one that Claude Code was
 started in.`
 
 func configCmd() *cobra.Command {
-	root := &cobra.Command{Use: "config", Hidden: true, Short: "Read the Claude Code settings", Long: configLong}
-	root.PersistentFlags().Bool("json", false, "Print JSON")
-	add := func(use, short string, args cobra.PositionalArgs, run configRun) {
-		root.AddCommand(&cobra.Command{Use: use, Short: short, Args: args, SilenceUsage: true, RunE: run.withConfig})
+	root := &cobra.Command{Use: "config", Hidden: true, Short: "Read, version and change Claude Code settings", Long: configLong}
+	root.PersistentFlags().Bool("json", false, "Print JSON (list, show and why)")
+	add := func(use, short string, args cobra.PositionalArgs, run configRun) *cobra.Command {
+		cmd := &cobra.Command{Use: use, Short: short, Args: args, SilenceUsage: true, RunE: run.withConfig}
+		root.AddCommand(cmd)
+		return cmd
 	}
 	add("list", "List the settings files and what usually writes them", cobra.NoArgs, configList)
 	add("show <path>", "Show a settings file with the unsafe values hidden", cobra.ExactArgs(1), configShow)
 	add("why <tool>", "List the permission rules that name a tool, and where they are", cobra.ExactArgs(1), configWhy)
+	addConfigVersions(add)
+	addConfigWrites(add)
 	return root
 }
 

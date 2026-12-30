@@ -171,6 +171,11 @@ Commands for autonomous development, building, agent configuration, and maintena
 | `config list` | `wipnote config list [--json]` | List the settings files of Claude Code for the user and the project, with their usual writer and whether git tracks them |
 | `config show` | `wipnote config show <path> [--json]` | Show one settings file with the unsafe values hidden. See `docs/guides/config.md` |
 | `config why` | `wipnote config why <tool> [--json]` | Name the file, the list and the position of each permission rule for a tool, or list the files checked when none denies it |
+| `config save` / `log` / `diff` | `wipnote config save` / `wipnote config log [path]` / `wipnote config diff <version> [version] [path]` | Save a version of the untracked settings files, list the versions and compare them |
+| `config rollback` | `wipnote config rollback <version> <path> [--dry-run]` | Restore a saved file |
+| `config set` / `unset` / `add` / `remove` | `wipnote config set <file> <key> <json> [--tracked] [--dry-run]` | Change one key, after a backup |
+| `config create` / `replace` / `delete` | `wipnote config create <file> --from <file> [--tracked] [--dry-run]` | Create, replace or delete a rule, a skill, an agent or a command |
+| `config undo` | `wipnote config undo <backup>` | Take back one change, when the file did not change since |
 | `agent-init` | `wipnote agent-init` | Output shared agent context (safety, attribution, quality gates) |
 | `statusline` | `wipnote statusline --session <id>` / `--cache` | Print the active work item (icon + title, with track progress) as one line. For Claude Code, use the native `/statusline` and point it at `wipnote statusline`, e.g. `wipnote statusline --session "$(jq -r .session_id)"` (or the session-independent `wipnote statusline --cache`) |
 | `worktree` | `wipnote worktree list [--json]` / `wipnote worktree clean [--yes] [--json]` | List the repo's worktrees with dirty and merged state (including squash merges); `clean` dry-runs by default and with `--yes` removes clean, merged worktrees and their local branches |
