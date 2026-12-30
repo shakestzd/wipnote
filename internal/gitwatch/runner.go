@@ -37,6 +37,7 @@ type Runner interface {
 type ExecRunner struct {
 	Timeout time.Duration
 	Dir     string
+	Env     []string // set on top of this process's environment
 }
 
 // Run implements Runner.
@@ -58,6 +59,7 @@ func (r ExecRunner) exec(ctx context.Context, stdout io.Writer, name string, arg
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = r.Dir
+	cmd.Env = append(os.Environ(), r.Env...)
 	cmd.Stdout, cmd.Stderr = stdout, &stderr
 	cmd.WaitDelay = 2 * time.Second
 	err := cmd.Run()
