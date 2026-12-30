@@ -141,6 +141,24 @@ func TestRun_ClaudePrintStreamJSON(t *testing.T) {
 	}
 }
 
+// Env replaces the environment of the tool, and no file of the run keeps it.
+func TestRun_EnvReachesOnlyTheTool(t *testing.T) {
+	p := newProject(t)
+	argv := filepath.Join(t.TempDir(), "argv")
+	o := p.options("claude", "-p", "x")
+	o.Env = append(os.Environ(), "STUB_ARGV="+argv, "INVENTED=only-in-env")
+	res := p.run(o)
+	if _, err := os.Stat(argv); err != nil {
+		t.Fatalf("the tool did not get Env: %v", err)
+	}
+	files, _ := filepath.Glob(filepath.Join(p.runDir(res.RunID), "*"))
+	for _, f := range files {
+		if text, _ := os.ReadFile(f); strings.Contains(string(text), "only-in-env") {
+			t.Errorf("%s holds the environment", f)
+		}
+	}
+}
+
 // Only an explicit --label enters the ledger; a derived label goes to the
 // run folder's label file alone (q-label).
 func TestRun_DerivedLabelNotInLedger(t *testing.T) {

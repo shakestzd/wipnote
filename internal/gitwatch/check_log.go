@@ -10,8 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/shakestzd/wipnote/core/secretscan"
 )
 
 // The end of a failed check's log that a Finding carries.
@@ -28,7 +26,7 @@ const (
 func checkLog(ctx context.Context, r Runner, repo repoRef, link string) string {
 	text, err := readCheckLog(ctx, r, repo, link)
 	if err != nil {
-		return "log not read: " + secretscan.Redact(err.Error())
+		return "log not read: " + Mask(err.Error())
 	}
 	return text
 }
@@ -38,7 +36,7 @@ func readCheckLog(ctx context.Context, r Runner, repo repoRef, link string) (str
 	if !ok {
 		return "", errors.New("not a GitHub Actions job of this repository")
 	}
-	stdout, stderr, code, err := runTail(ctx, r, logWindow, "gh", "run", "view", "--job", job, "--log-failed")
+	stdout, stderr, code, err := RunTail(ctx, r, logWindow, "gh", "run", "view", "--job", job, "--log-failed")
 	if err != nil {
 		return "", err
 	}
@@ -84,7 +82,7 @@ func logEnd(log string) string {
 		}
 		return r
 	}, log)
-	return tail(strings.TrimSpace(secretscan.Redact(log)))
+	return tail(strings.TrimSpace(Mask(log)))
 }
 
 // tail keeps the last lines of s within both limits. The byte limit may cut

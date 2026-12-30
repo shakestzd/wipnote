@@ -55,6 +55,16 @@ func TestCheckLog_HidesSecrets(t *testing.T) {
 	}
 }
 
+// The byte limit can fall into the login of a URL, and half of one looks like text.
+func TestCheckLog_HidesALoginBeforeItCuts(t *testing.T) {
+	part := strings.Repeat("a1", 15)
+	for n := maxLogBytes - 60; n < maxLogBytes+20; n += 5 {
+		if got := logText(t, jobLink, FakeResult{Stdout: "https://me:" + part + "@example.test/o " + strings.Repeat("x", n)}); strings.Contains(got, "a1") {
+			t.Fatalf("%d bytes after it: %.60q", n, got)
+		}
+	}
+}
+
 func TestCheckLog_NotReadIsANote(t *testing.T) {
 	cases := map[string]struct {
 		link string

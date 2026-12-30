@@ -176,7 +176,7 @@ func codexMD(it cxItem) (string, bool) {
 	case "err":
 		return errquote(it.pre+it.text) + "\n", true
 	case "think":
-		return "**thinking**\n\n" + fenced(clip(it.text, 200), "") + "\n", true
+		return "**thinking**\n\n" + Fenced(clip(it.text, 200), "") + "\n", true
 	case "call":
 		if it.bare {
 			return "", false // shown once it completes, label and result together

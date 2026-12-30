@@ -50,8 +50,8 @@ func TestTrust(t *testing.T) {
 			t.Errorf("%s: trusted = %v, want %v", c.name, got, c.want)
 		}
 	}
-	if len(tr.notes) != 2 || !strings.Contains(tr.notes[0], "hidden") || !strings.Contains(tr.notes[1], "offline") {
-		t.Errorf("each unread permission is one note: %q", tr.notes)
+	if len(tr.unread) != 2 || !strings.Contains(tr.unread[0], "hidden") || !strings.Contains(tr.unread[1], "offline") {
+		t.Errorf("each unread permission is one note: %q", tr.unread)
 	}
 	for _, call := range f.Calls {
 		if strings.Contains(call, "..") {
@@ -67,7 +67,7 @@ func TestTrust_AsksOncePerPerson(t *testing.T) {
 		tr.trusts(context.Background(), &rawAuthor{"User", "writer"})
 		tr.trusts(context.Background(), &rawAuthor{"User", "gone"})
 	}
-	if len(f.Calls) != 2 || len(tr.notes) != 1 {
-		t.Errorf("calls %q, notes %q", f.Calls, tr.notes)
+	if len(f.Calls) != 2 || len(tr.unread) != 1 {
+		t.Errorf("calls %q, notes %q", f.Calls, tr.unread)
 	}
 }

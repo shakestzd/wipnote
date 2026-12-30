@@ -113,8 +113,28 @@ func TestBuildNeeds_Threads(t *testing.T) {
 		!strings.Contains(own.Text, "1 comment by others left out") {
 		t.Errorf("only trusted comments may be in the text: %q", own.Text)
 	}
-	if stranger.Trusted || stranger.Author != "mallory" || stranger.Version != "PRRC_9" || !strings.Contains(stranger.Text, "Late thread.") {
+	if stranger.Trusted || stranger.Author != "mallory" || !strings.HasPrefix(stranger.Version, "PRRC_9.") || !strings.Contains(stranger.Text, "Late thread.") {
 		t.Errorf("untrusted thread = %+v", stranger)
+	}
+}
+
+// A reply can take a request back. When GitHub does not say whether its author
+// has write access, the thread is not read whole.
+func TestBuildNeeds_AnUnreadPermissionIsNotComplete(t *testing.T) {
+	for name, c := range map[string]struct {
+		answer FakeResult
+		whole  bool
+	}{
+		"not read":  {FakeResult{Stdout: `{"message":"Server Error"}`, Stderr: "gh: HTTP 502", Exit: 1}, false},
+		"no answer": {FakeResult{Stderr: "gh: HTTP 502", Exit: 1}, false},
+		"no access": {FakeResult{Stdout: `{"permission":"none"}`}, true},
+	} {
+		f := needsFake(t)
+		f.Results[permissionArgv("mallory")] = c.answer
+		n := buildNeeds(t, f)
+		if own := n.Findings[3]; !own.Trusted || n.Complete != c.whole || (len(n.Notes) == 0) != c.whole {
+			t.Errorf("%s: complete %v, notes %q, thread %+v", name, n.Complete, n.Notes, own)
+		}
 	}
 }
 
@@ -127,12 +147,23 @@ func TestThreadVersion_IgnoresStrangersOnATrustedThread(t *testing.T) {
 	}}}
 	f := &FakeRunner{Results: map[string]FakeResult{permissionArgv("stranger"): {Stdout: `{"permission":"read"}`}}}
 	tr := newTrust(f, ghRepo)
-	if got := threadFinding(context.Background(), tr, thread); got.Version != "c1" || strings.Contains(got.Text, "me too") {
-		t.Errorf("finding = %+v", got)
+	version := func() string { return threadFinding(context.Background(), tr, thread).Version }
+	first := threadFinding(context.Background(), tr, thread)
+	if !strings.HasPrefix(first.Version, "c1.") || strings.Contains(first.Text, "me too") {
+		t.Errorf("finding = %+v", first)
+	}
+	thread.Comments.Nodes[1].Body = "edited by a stranger"
+	if version() != first.Version {
+		t.Error("a stranger's edit is a new version")
 	}
 	thread.Comments.Nodes = append(thread.Comments.Nodes, rawComment{ID: "c3", Body: "and this", Author: &rawAuthor{"User", "acme"}})
-	if got := threadFinding(context.Background(), tr, thread); got.Version != "c3" {
-		t.Errorf("a trusted reply is new: %+v", got)
+	reply := version()
+	if !strings.HasPrefix(reply, "c3.") {
+		t.Errorf("a trusted reply is new: %s", reply)
+	}
+	thread.Comments.Nodes[0].Body = "fix it another way"
+	if version() == reply {
+		t.Error("an edit of an earlier trusted comment is new too")
 	}
 	// A trusted reply does not make a stranger's thread trusted.
 	thread.Comments.Nodes = thread.Comments.Nodes[1:]

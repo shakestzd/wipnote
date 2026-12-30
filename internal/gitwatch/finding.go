@@ -9,7 +9,7 @@ const (
 
 // Finding is one thing a pull request needs before it can merge. ID stays the
 // same while the same thing is open. Version changes when there is something
-// new to act on: the head commit of a failed check, the last comment of a thread.
+// new to act on: the head commit of a failed check, the comments of a thread.
 type Finding struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind"`

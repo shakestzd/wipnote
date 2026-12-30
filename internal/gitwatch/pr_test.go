@@ -3,6 +3,7 @@ package gitwatch
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -111,5 +112,15 @@ func TestResolveBranchPR_EmptyBranchIsNoPR(t *testing.T) {
 	}
 	if len(f.Calls) != 0 {
 		t.Errorf("an empty branch needs no gh call, got %q", f.Calls)
+	}
+}
+
+// A fork's branch of the same name is not this branch.
+func TestOpenBranchPRs(t *testing.T) {
+	f := &FakeRunner{Results: map[string]FakeResult{
+		"gh pr list --head 123 --state open --limit 100 --json number,isCrossRepository": {Stdout: `[{"number":7},{"number":8,"isCrossRepository":true},{"number":9}]`},
+	}}
+	if got, all, err := OpenBranchPRs(context.Background(), f, "123"); err != nil || !all || !slices.Equal(got, []int{7, 9}) {
+		t.Fatalf("got %v, %v", got, err)
 	}
 }

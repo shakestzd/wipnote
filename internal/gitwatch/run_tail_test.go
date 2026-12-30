@@ -28,7 +28,7 @@ func TestTailBuffer(t *testing.T) {
 }
 
 func TestExecRunner_RunTail(t *testing.T) {
-	out, stderr, code, err := runTail(context.Background(), ExecRunner{}, 5, "sh", "-c", "echo 123456789; echo why >&2; exit 3")
+	out, stderr, code, err := RunTail(context.Background(), ExecRunner{}, 5, "sh", "-c", "echo 123456789; echo why >&2; exit 3")
 	if string(out) != "6789\n" || string(stderr) != "why\n" || code != 3 || err != nil {
 		t.Errorf("got %q %q %d %v", out, stderr, code, err)
 	}

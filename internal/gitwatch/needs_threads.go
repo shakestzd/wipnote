@@ -2,6 +2,7 @@ package gitwatch
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"strings"
 )
@@ -18,11 +19,15 @@ func (n *Needs) addThreads(ctx context.Context, tr *trust) {
 		}
 		n.Findings = append(n.Findings, threadFinding(ctx, tr, t))
 	}
-	n.Notes = append(n.Notes, tr.notes...)
+	// The comment left out can be a maintainer's who took the request back.
+	for _, why := range tr.unread {
+		n.miss(why)
+	}
 }
 
 // threadFinding turns t into a finding that is trusted when its first
-// comment is. The text and the version of a trusted thread come from trusted
+// comment is. The version is the last comment and a hash of all that count, so
+// an edit is new too. The text and the version of a trusted thread come from trusted
 // comments only, so nobody else can add to what a worker reads or start it
 // again. An untrusted thread waits for the person, with everything in it.
 func threadFinding(ctx context.Context, tr *trust, t rawThread) Finding {
@@ -33,14 +38,16 @@ func threadFinding(ctx context.Context, tr *trust, t rawThread) Finding {
 		f.Trusted = tr.trusts(ctx, comments[0].Author)
 	}
 	var parts []string
+	last := ""
 	for _, c := range comments {
 		if f.Trusted && !tr.trusts(ctx, c.Author) {
 			left++
 			continue
 		}
-		f.Version = c.ID
+		last = c.ID
 		parts = append(parts, authorName(c.Author)+":\n"+strings.TrimSpace(c.Body))
 	}
+	f.Version = fmt.Sprintf("%s.%x", last, sha256.Sum256([]byte(strings.Join(parts, "\n\n"))))[:len(last)+13]
 	if left > 0 {
 		parts = append(parts, fmt.Sprintf("(%s by others left out)", plural(left, "comment")))
 	}
