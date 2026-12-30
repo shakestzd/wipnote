@@ -200,6 +200,29 @@ func Adopt(owner, branch, itemID string) (string, error) {
 	return b.ItemID, nil
 }
 
+// Assign records branch as itemID's, also when it is recorded for another item.
+// It returns the item that the record had, or "". An itemID that owner's store
+// does not hold is an error.
+func Assign(owner, branch, itemID string) (replaced string, err error) {
+	id := ItemIDIn(owner, itemID)
+	if id == "" || !strings.EqualFold(id, itemID) {
+		return "", fmt.Errorf("the store has no work item %q", itemID)
+	}
+	err = update(owner, func(all *[]Branch) bool {
+		i := indexOf(*all, branch)
+		if i < 0 {
+			*all = append(*all, Branch{Name: branch, BaseSHA: forkPoint(paths.CodeRoot(owner), branch)})
+			i = len(*all) - 1
+		}
+		replaced, (*all)[i].ItemID = (*all)[i].ItemID, id
+		return replaced != id
+	})
+	if err != nil {
+		return "", fmt.Errorf("record the item of branch %s: %w", branch, err)
+	}
+	return replaced, nil
+}
+
 // reserve picks and records a branch in one step under the lock. With a withID
 // it first looks for the branch the item has: the recorded one, or one named
 // withID from before this rule, which may hold pushed work.

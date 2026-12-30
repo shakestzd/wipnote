@@ -209,6 +209,36 @@ func TestAdopt_ABrokenRecordIsAnError(t *testing.T) {
 	}
 }
 
+// The person's choice replaces the recorded item, and nothing else of the record.
+func TestAssign(t *testing.T) {
+	repo, owner := project(t)
+	run(t, repo, "checkout", "-q", "-b", "pr/topic")
+	cut := run(t, repo, "rev-parse", "HEAD")
+	commit(t, repo, "b.txt", "b")
+	if _, err := gitlink.Adopt(owner, "pr/topic", "bug-0a1b2c3d"); err != nil {
+		t.Fatal(err)
+	}
+	for _, unknown := range []string{"feat-99999999", "", "x", item + "x", "see " + item, "../features/" + item} {
+		if _, err := gitlink.Assign(owner, "pr/topic", unknown); err == nil || gitlink.ItemOf(owner, "pr/topic") != "bug-0a1b2c3d" {
+			t.Errorf("%q: err %v, item %q", unknown, err, gitlink.ItemOf(owner, "pr/topic"))
+		}
+	}
+	for _, want := range []string{"bug-0a1b2c3d", item} {
+		if replaced, err := gitlink.Assign(owner, "pr/topic", strings.ToUpper(item)); err != nil || replaced != want {
+			t.Errorf("replaced %q (%v), want %s", replaced, err, want)
+		}
+		if b := record(t, owner); b.ItemID != item || b.BaseSHA != cut {
+			t.Errorf("record = %+v, want %s and the same base", b, item)
+		}
+	}
+	if err := gitlink.Forget(owner, "pr/topic"); err != nil {
+		t.Fatal(err)
+	}
+	if replaced, err := gitlink.Assign(owner, "pr/topic", item); err != nil || replaced != "" || record(t, owner).BaseSHA != cut {
+		t.Errorf("a branch with no record: replaced %q (%v), %+v", replaced, err, record(t, owner))
+	}
+}
+
 func record(t *testing.T, owner string) gitlink.Branch {
 	t.Helper()
 	all := gitlink.ForItem(owner, item)

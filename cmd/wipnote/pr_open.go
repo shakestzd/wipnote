@@ -14,12 +14,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/shakestzd/wipnote/core/agent"
-	"github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/gitlink"
-	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/usage"
-	"github.com/shakestzd/wipnote/internal/gate"
 	"github.com/shakestzd/wipnote/internal/gitwatch"
 	"github.com/shakestzd/wipnote/internal/propen"
 	"github.com/shakestzd/wipnote/internal/prready"
@@ -30,9 +27,9 @@ import (
 const prCallTimeout = 10 * time.Minute
 
 type prOpenFlags struct {
-	title, bodyFile, base, reviewer string
-	overrides                       []string
-	check                           bool
+	title, bodyFile, base, reviewer, item string
+	overrides                             []string
+	check                                 bool
 }
 
 func prOpenCmd() *cobra.Command {
@@ -46,7 +43,9 @@ func prOpenCmd() *cobra.Command {
 			"stops at the draft. When the verdict is merge with no blocking finding, a person decides,\n" +
 			"and wipnote pr ready marks the pull request ready. Any other verdict fails the command:\n" +
 			"fold each fix into its commit and run it again.\n\n" +
-			"The work item that owns the branch keeps the verdict for the exact files that were read.\n" +
+			"The first line names the work item that owns the branch. The reviewer gets its text as the\n" +
+			"ticket, so pass --item <id> when it is the wrong one. A branch that no item owns goes to\n" +
+			"your active item. The item keeps the verdict for the exact files that were read.\n" +
 			"A fold that changes no file needs no new review. A changed file, or a rebase onto a base\n" +
 			"that changed, does. A pull request that is ready is never turned back into a draft.\n\n" +
 			"Rules: " + prready.RuleNames() + ".\n" +
@@ -70,7 +69,9 @@ func prOpenCmd() *cobra.Command {
 	fl.StringVar(&f.base, "base", "main", "branch the pull request merges into")
 	fl.StringVar(&f.reviewer, "reviewer", "", "codex, claude or agy (default: another harness than the author's)")
 	fl.StringArrayVar(&f.overrides, "override", nil, "pass a rule: <rule>=<reason>")
+	fl.StringVar(&f.item, "item", "", "work item to record the branch under, also when another one is recorded")
 	fl.BoolVar(&f.check, "check", false, "only run the checks")
+	cmd.MarkFlagsMutuallyExclusive("check", "item") // --check records nothing
 	_ = cmd.MarkFlagRequired("title")
 	_ = cmd.MarkFlagRequired("body-file")
 	return cmd
@@ -140,6 +141,14 @@ func checkBranch(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, er
 	if err != nil {
 		return nil, err
 	}
+	if f.item != "" {
+		if err := p.assign(ctx, f.item); err != nil {
+			return nil, err
+		}
+	}
+	if err := p.sayItem(); err != nil {
+		return nil, err
+	}
 	in, err := prready.NewInput(p.owner, p.branch)
 	if err != nil {
 		return nil, err
@@ -193,7 +202,7 @@ func newPROpen(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, erro
 // else: the recorded one, or the active item, which then owns it. The review
 // is kept there, so without an item the run stops before anything is public.
 func (p *prOpen) ownItem() (string, error) {
-	active, err := gate.ActiveWorkItem(p.owner, hooks.EnvSessionID(""), db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
+	active, err := p.activeItem()
 	if err != nil {
 		return "", err
 	}
@@ -202,10 +211,7 @@ func (p *prOpen) ownItem() (string, error) {
 		return "", err
 	}
 	if item == "" {
-		return "", errors.New("no work item owns this branch, and the review is kept on one: wipnote feature start <id>")
-	}
-	if active != "" && item != active {
-		fmt.Fprintf(p.out, "The branch %s belongs to %s and not to your active item %s, so the review is kept there.\n", p.branch.Name, item, active)
+		return "", errors.New("no work item owns this branch, and the review is kept on one: wipnote feature start <id>, or pass --item <id>")
 	}
 	return item, nil
 }
