@@ -27,35 +27,44 @@ moves the existing files to a dated folder in that home first. To remove the
 layout, delete the paths it prints.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			userHome, err := os.UserHomeDir()
-			if err != nil {
+			if err := installInHerdr(cmd, herdrapp.Layout, replace, herdrapp.AgentsMod, herdrapp.HeaderMod); err != nil {
 				return err
 			}
-			home := herdrapp.Home(os.Getenv, userHome)
-			out := cmd.OutOrStdout()
-			var wrote []string
-			if replace {
-				var moved string
-				wrote, moved, err = herdrapp.Replace(home, time.Now().Format("20060102-150405"))
-				if moved != "" {
-					fmt.Fprintln(out, "moved the existing files to", moved)
-				}
-			} else {
-				wrote, err = herdrapp.Install(home)
-			}
-			if err != nil {
-				return err
-			}
-			for _, p := range wrote {
-				fmt.Fprintln(out, "wrote", p)
-			}
-			for _, mod := range []string{herdrapp.AgentsMod, herdrapp.HeaderMod} {
-				fmt.Fprintf(out, "next: herdr-app check %s\n", filepath.Join(home, "mods", mod))
-			}
-			fmt.Fprintf(out, "then: herdr-app do layout.switch --name %s\n", herdrapp.LayoutName)
+			fmt.Fprintf(cmd.OutOrStdout(), "then: herdr-app do layout.switch --name %s\n", herdrapp.LayoutName)
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&replace, "replace", false, "move existing files aside instead of refusing")
 	return cmd
+}
+
+// installInHerdr writes a bundle into the app's home and says what it wrote and
+// how to check each of its mods.
+func installInHerdr(cmd *cobra.Command, bundle herdrapp.Bundle, replace bool, mods ...string) error {
+	userHome, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	home := herdrapp.Home(os.Getenv, userHome)
+	out := cmd.OutOrStdout()
+	var wrote []string
+	if replace {
+		var moved string
+		wrote, moved, err = bundle.Replace(home, time.Now().Format("20060102-150405"))
+		if moved != "" {
+			fmt.Fprintln(out, "moved the existing files to", moved)
+		}
+	} else {
+		wrote, err = bundle.Install(home)
+	}
+	if err != nil {
+		return err
+	}
+	for _, p := range wrote {
+		fmt.Fprintln(out, "wrote", p)
+	}
+	for _, mod := range mods {
+		fmt.Fprintf(out, "next: herdr-app check %s\n", filepath.Join(home, "mods", mod))
+	}
+	return nil
 }

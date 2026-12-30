@@ -11,7 +11,7 @@ import (
 
 func TestInstall_WritesLayoutAndModsOnly(t *testing.T) {
 	home := t.TempDir()
-	wrote, err := Install(home)
+	wrote, err := Layout.Install(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,6 +28,22 @@ func TestInstall_WritesLayoutAndModsOnly(t *testing.T) {
 	}
 }
 
+// The page's tests and recipe are for people who change it, not for its users.
+func TestConfigPage_InstallsTheModOnly(t *testing.T) {
+	home := t.TempDir()
+	if wrote, err := ConfigPage.Install(home); err != nil || len(wrote) != 1 {
+		t.Fatalf("wrote %q, err %v", wrote, err)
+	}
+	for _, rel := range []string{"mod.json", "main.js", "sections/overview.js", "overview.svg"} {
+		if _, err := os.Stat(filepath.Join(home, "mods", ConfigMod, rel)); err != nil {
+			t.Error(err)
+		}
+	}
+	if entries, _ := os.ReadDir(home); len(entries) != 1 {
+		t.Errorf("entries = %v, want mods alone", entries)
+	}
+}
+
 func TestInstall_NeverOverwrites(t *testing.T) {
 	for _, rel := range []string{"layouts/wipnote-main.json", "mods/wipnote-agents", "mods/wipnote-pane-header"} {
 		t.Run(rel, func(t *testing.T) {
@@ -39,7 +55,7 @@ func TestInstall_NeverOverwrites(t *testing.T) {
 			if err := os.WriteFile(target, []byte("mine"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			_, err := Install(home)
+			_, err := Layout.Install(home)
 			var c *Conflict
 			if !errors.As(err, &c) || c.Path != target {
 				t.Fatalf("err = %v, want a conflict on %s", err, target)
@@ -66,7 +82,7 @@ func TestReplace_MovesExistingAsideAndInstalls(t *testing.T) {
 	if err := os.WriteFile(old, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	wrote, moved, err := Replace(home, "stamp")
+	wrote, moved, err := Layout.Replace(home, "stamp")
 	if err != nil || len(wrote) != 3 {
 		t.Fatalf("wrote %q, err %v", wrote, err)
 	}
@@ -82,7 +98,7 @@ func TestReplace_MovesExistingAsideAndInstalls(t *testing.T) {
 }
 
 func TestReplace_NothingToMove(t *testing.T) {
-	if _, moved, err := Replace(t.TempDir(), "stamp"); err != nil || moved != "" {
+	if _, moved, err := Layout.Replace(t.TempDir(), "stamp"); err != nil || moved != "" {
 		t.Fatalf("moved %q, err %v", moved, err)
 	}
 }
@@ -127,17 +143,17 @@ func TestLayout_NamesItsModsAndNoLook(t *testing.T) {
 // the earlier backup untouched.
 func TestReplace_RefusesAnExistingBackupFolder(t *testing.T) {
 	home := t.TempDir()
-	if _, _, err := Replace(home, "stamp"); err != nil {
+	if _, _, err := Layout.Replace(home, "stamp"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Replace(home, "stamp"); err != nil {
+	if _, _, err := Layout.Replace(home, "stamp"); err != nil {
 		t.Fatal(err)
 	}
 	backup := filepath.Join(home, "wipnote-replaced-stamp", "mods", AgentsMod, "main.js")
 	if err := os.WriteFile(backup, []byte("kept"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Replace(home, "stamp"); err == nil {
+	if _, _, err := Layout.Replace(home, "stamp"); err == nil {
 		t.Fatal("a second replace into one folder must be refused")
 	}
 	if data, _ := os.ReadFile(backup); string(data) != "kept" {

@@ -1,4 +1,4 @@
-// Package herdrapp installs wipnote's layout and mod into the Herdr app's home
+// Package herdrapp installs wipnote's layout and mods into the Herdr app's home
 // (feat-190b388d). The files are embedded so every install path has them, and
 // follow the folder format of herdr.dev/layouts: layouts/<name>.json, its
 // mods/, a RECIPE.md.
@@ -16,10 +16,31 @@ import (
 // LayoutName is the layout this package installs.
 const LayoutName = "wipnote-main"
 
-//go:embed all:assets/wipnote-main
+//go:embed all:assets/wipnote-main all:assets/wipnote-config/mods
 var assets embed.FS
 
 const assetRoot = "assets/" + LayoutName
+
+// Bundle is a set of entries that are installed together. Paths are relative to
+// the home. Only these are written: the recipe describes the build and stays
+// out, as Herdr's own guide for adding a layout says.
+type Bundle struct {
+	root  string
+	Paths []string
+}
+
+// Layout is wipnote's main layout with the mods it names.
+var Layout = Bundle{assetRoot, []string{
+	path.Join("layouts", LayoutName+".json"),
+	path.Join("mods", AgentsMod),
+	path.Join("mods", HeaderMod),
+}}
+
+// ConfigMod is the page over `wipnote config`.
+const ConfigMod = "wipnote-config"
+
+// ConfigPage is the mod alone: it opens from Herdr's palette in any layout.
+var ConfigPage = Bundle{"assets/" + ConfigMod, []string{path.Join("mods", ConfigMod)}}
 
 // Home is the Herdr app's home: HERDR_APP_HOME, else ~/.config/herdr-app, as
 // its manual says.
@@ -37,17 +58,6 @@ const HeaderMod = "wipnote-pane-header"
 // nested row of a worker that has both a pane and a parent.
 const AgentsMod = "wipnote-agents"
 
-// Paths are the home's entries Install writes, relative to the home. Only
-// these three: the recipe describes the build and stays out, as Herdr's own guide
-// for adding a layout says.
-func Paths() []string {
-	return []string{
-		path.Join("layouts", LayoutName+".json"),
-		path.Join("mods", AgentsMod),
-		path.Join("mods", HeaderMod),
-	}
-}
-
 // Conflict reports an entry that already exists, so nothing was written.
 type Conflict struct{ Path string }
 
@@ -55,12 +65,12 @@ func (c *Conflict) Error() string {
 	return fmt.Sprintf("%s already exists: nothing was written. It may hold your edits; use --replace to move it aside and install again", c.Path)
 }
 
-// Install copies the layout and its mods into home. It never overwrites: if any
+// Install copies the bundle into home. It never overwrites: if any
 // target exists it returns a *Conflict and writes nothing, because the home's
 // files are the person's. It returns the paths it wrote.
-func Install(home string) ([]string, error) {
+func (b Bundle) Install(home string) ([]string, error) {
 	var wrote []string
-	for _, rel := range Paths() {
+	for _, rel := range b.Paths {
 		target := filepath.Join(home, filepath.FromSlash(rel))
 		if _, err := os.Lstat(target); err == nil {
 			return nil, &Conflict{Path: target}
@@ -69,8 +79,8 @@ func Install(home string) ([]string, error) {
 		}
 		wrote = append(wrote, target)
 	}
-	for _, rel := range Paths() {
-		if err := copyTree(path.Join(assetRoot, rel), filepath.Join(home, filepath.FromSlash(rel))); err != nil {
+	for _, rel := range b.Paths {
+		if err := copyTree(path.Join(b.root, rel), filepath.Join(home, filepath.FromSlash(rel))); err != nil {
 			return nil, err
 		}
 	}
@@ -82,9 +92,9 @@ func Install(home string) ([]string, error) {
 // had to move. The folder sits outside mods/ and layouts/, so the app does not
 // load what was moved. A folder that already exists is refused before anything
 // moves, so an earlier backup is never overwritten.
-func Replace(home, stamp string) ([]string, string, error) {
+func (b Bundle) Replace(home, stamp string) ([]string, string, error) {
 	var existing []string
-	for _, rel := range Paths() {
+	for _, rel := range b.Paths {
 		_, err := os.Lstat(filepath.Join(home, filepath.FromSlash(rel)))
 		if err == nil {
 			existing = append(existing, rel)
@@ -93,7 +103,7 @@ func Replace(home, stamp string) ([]string, string, error) {
 		}
 	}
 	if len(existing) == 0 {
-		wrote, err := Install(home)
+		wrote, err := b.Install(home)
 		return wrote, "", err
 	}
 	aside := filepath.Join(home, "wipnote-replaced-"+stamp)
@@ -109,7 +119,7 @@ func Replace(home, stamp string) ([]string, string, error) {
 			return nil, aside, err
 		}
 	}
-	wrote, err := Install(home)
+	wrote, err := b.Install(home)
 	return wrote, aside, err
 }
 
