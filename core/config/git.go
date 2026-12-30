@@ -14,10 +14,11 @@ const gitTimeout = 10 * time.Second
 
 // runGit runs git without the person's settings and without the variables
 // that would point it at another repository or index.
-func runGit(args ...string) (string, error) {
+func runGit(input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Stdin = strings.NewReader(input)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"}
 	out, err := cmd.Output()
 	return string(out), err
@@ -64,7 +65,7 @@ func markTracked(entries []Entry) error {
 		for path := range paths {
 			args = append(args, path)
 		}
-		out, err := runGit(args...)
+		out, err := runGit("", args...)
 		if err != nil {
 			return fmt.Errorf("ask git which files are tracked in %s: %w", dir, err)
 		}
@@ -85,7 +86,7 @@ const (
 // localWriter tells whether a tool likely maintains the project's local
 // settings: its mark is about the file, not about one rule in it.
 func localWriter(project folder) string {
-	out, err := runGit("-C", project.real, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+	out, err := runGit("", "-C", project.real, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
 	if err == nil {
 		name := strings.TrimSpace(out)
 		data, _ := place{filepath.Dir(name)}.read(filepath.Base(name))

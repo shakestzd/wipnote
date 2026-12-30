@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -11,20 +13,21 @@ import (
 )
 
 var (
-	errOutside = errors.New("path outside the allowed folder")
-	errLink    = errors.New("is a link, or was replaced while wipnote opened it; wipnote does not follow links here")
-	errNotFile = errors.New("is not a regular file")
-	errNotDir  = errors.New("is not a folder")
+	errOutside  = errors.New("path outside the allowed folder")
+	errLink     = errors.New("is a link, or was replaced while wipnote opened it; wipnote does not follow links here")
+	errHardLink = errors.New("has a second name (a hard link); wipnote does not write it")
+	errNotFile  = errors.New("is not a regular file")
+	errNotDir   = errors.New("is not a folder")
 )
 
-// place is a folder that config commands may read. Every settings file is
-// opened through it, by a name relative to the folder. It opens one path part
-// at a time and refuses a link at each one.
+// place is a folder that config commands may touch. Every settings file, the
+// history and the backups are opened through it, by a name relative to the
+// folder. It opens one path part at a time and refuses a link at each one.
 type place struct{ dir string }
 
-// parent opens the folder that holds rel. The caller closes it. The next step
-// uses this open folder, so swapping a parent for a link has no effect.
-func (p place) parent(rel string) (*os.Root, string, error) {
+// parent opens the folder that holds rel. The caller closes it. All later
+// steps use this open folder, so swapping a parent for a link has no effect.
+func (p place) parent(rel string, create bool) (*os.Root, string, error) {
 	if !filepath.IsLocal(rel) || filepath.Clean(rel) == "." {
 		return nil, "", errOutside
 	}
@@ -34,7 +37,7 @@ func (p place) parent(rel string) (*os.Root, string, error) {
 		return nil, "", err
 	}
 	for i, part := range parts[:len(parts)-1] {
-		next, err := descend(dir, part)
+		next, err := descend(dir, part, create)
 		_ = dir.Close()
 		if err != nil {
 			return nil, "", fmt.Errorf("%s: %w", filepath.Join(parts[:i+1]...), err)
@@ -44,8 +47,13 @@ func (p place) parent(rel string) (*os.Root, string, error) {
 	return dir, parts[len(parts)-1], nil
 }
 
-func descend(dir *os.Root, name string) (*os.Root, error) {
+func descend(dir *os.Root, name string, create bool) (*os.Root, error) {
 	info, err := dir.Lstat(name)
+	if create && errors.Is(err, fs.ErrNotExist) {
+		if err = dir.Mkdir(name, 0o700); err == nil || errors.Is(err, fs.ErrExist) {
+			info, err = dir.Lstat(name)
+		}
+	}
 	switch {
 	case err != nil:
 		return nil, err
@@ -80,6 +88,15 @@ func regular(dir *os.Root, name string) (fs.FileInfo, error) {
 	return info, nil
 }
 
+// writable is regular for a file that wipnote is about to change.
+func writable(dir *os.Root, name string) (fs.FileInfo, error) {
+	info, err := regular(dir, name)
+	if err == nil && hardLinked(info) {
+		return nil, errHardLink
+	}
+	return info, err
+}
+
 func readIn(dir *os.Root, name string) ([]byte, error) {
 	info, err := regular(dir, name)
 	if err != nil {
@@ -97,17 +114,26 @@ func readIn(dir *os.Root, name string) ([]byte, error) {
 }
 
 func (p place) stat(rel string) error {
-	dir, name, err := p.parent(rel)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	_, err = regular(dir, name)
+	_, err := p.mode(rel)
 	return err
 }
 
+// mode is the permissions of a regular file.
+func (p place) mode(rel string) (fs.FileMode, error) {
+	dir, name, err := p.parent(rel, false)
+	if err != nil {
+		return 0, err
+	}
+	defer dir.Close()
+	info, err := regular(dir, name)
+	if err != nil {
+		return 0, err
+	}
+	return info.Mode().Perm(), nil
+}
+
 func (p place) read(rel string) ([]byte, error) {
-	dir, name, err := p.parent(rel)
+	dir, name, err := p.parent(rel, false)
 	if err != nil {
 		return nil, err
 	}
@@ -116,15 +142,74 @@ func (p place) read(rel string) ([]byte, error) {
 }
 
 func (p place) list(rel string) ([]fs.DirEntry, error) {
-	dir, name, err := p.parent(rel)
+	return p.folder(rel, false)
+}
+
+// folder lists rel, and makes it first when create is set.
+func (p place) folder(rel string, create bool) ([]fs.DirEntry, error) {
+	dir, name, err := p.parent(rel, create)
 	if err != nil {
 		return nil, err
 	}
 	defer dir.Close()
-	sub, err := descend(dir, name)
+	sub, err := descend(dir, name, create)
 	if err != nil {
 		return nil, err
 	}
 	defer sub.Close()
 	return fs.ReadDir(sub.FS(), ".")
+}
+
+// create makes rel, and its folders, and never replaces a file.
+func (p place) create(rel string, data []byte, mode fs.FileMode) error {
+	dir, name, err := p.parent(rel, true)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	tmp, err := writeNew(dir, data, mode)
+	if err != nil {
+		return err
+	}
+	if err := linkFile(dir, tmp, name); err != nil {
+		return errors.Join(err, dir.Remove(tmp))
+	}
+	err = dir.Remove(tmp)
+	if err == nil || missing(err) {
+		return nil
+	}
+	// A file with two names cannot be changed or undone here, so it does not stay.
+	if holds(dir, name, data) {
+		err = errors.Join(err, dir.Remove(name))
+	}
+	return fmt.Errorf("remove the temporary name of the new file: %v", err) // %w would show only the last part
+}
+
+// privateMode is for a new file: only this user can read it.
+const privateMode fs.FileMode = 0o600
+
+func tempName() string { return ".wipnote-config-" + rand.Text() }
+
+func writeNew(dir *os.Root, data []byte, mode fs.FileMode) (string, error) {
+	name := tempName()
+	f, err := dir.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return "", err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return "", errors.Join(err, dir.Remove(name))
+	}
+	return name, nil
+}
+
+func holds(dir *os.Root, name string, want []byte) bool {
+	got, err := readIn(dir, name)
+	return err == nil && bytes.Equal(got, want)
 }

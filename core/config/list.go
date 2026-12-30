@@ -86,7 +86,7 @@ func (c Config) importTarget(dir, word string) (string, bool) {
 
 func (e Entry) read() ([]byte, error) { return e.root.place().read(e.name) }
 
-// safe is what may be shown of e's live content.
+// safe is what may be shown and stored of e's live content.
 func (c Config) safe(e Entry, live []byte) ([]byte, error) {
 	out, err := c.lens(e.Scope).live(e.src, live)
 	return out, e.wrap(err)

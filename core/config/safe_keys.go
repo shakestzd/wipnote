@@ -29,7 +29,7 @@ func each(kind how, r rule) rule        { return rule{how: kind, each: &r} }
 // names keeps the key names and hides every value, for env and headers.
 var names = each(dictionary, rule{})
 
-// The keys whose values may be shown. Every other key keeps only
+// The keys whose values may be shown and stored. Every other key keeps only
 // its name, its type and its count. Add a key only when nobody can put a
 // credential or a private path in it.
 var (
@@ -88,5 +88,5 @@ var (
 )
 
 // stateKey is the only part of the harness's state file that config commands
-// read. The rest holds other projects and session data.
+// read, change or restore. The rest holds other projects and session data.
 const stateKey = "mcpServers"

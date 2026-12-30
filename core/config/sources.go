@@ -11,12 +11,14 @@ import (
 
 // source is a place where the harness reads settings: one file, a folder tree
 // of files with one extension, or a folder of skills. The table below is the
-// only list of them, with the settings files named by claudesettings.
+// only list of them, with the settings files named by claudesettings. list, save,
+// create and the history names follow it.
 type source struct {
 	scope, path, kind, writer string
 
 	tree, skills bool   // path is a folder
 	ext          string // with tree: the files that count, "" for all
+	creatable    bool   // config create may add a file here
 }
 
 const (
@@ -31,11 +33,11 @@ var sources = []source{
 	{scope: userScope, path: stateFile, kind: "state", writer: "Claude Code, claude mcp add"},
 	{scope: userScope, path: ".claude/plugins/installed_plugins.json", kind: "plugins", writer: "claude plugin install"},
 	{scope: userScope, path: ".claude/plugins/known_marketplaces.json", kind: "marketplaces", writer: "claude plugin marketplace add"},
-	{scope: userScope, path: ".claude/agents", kind: "agent", writer: "person", tree: true, ext: ".md"},
-	{scope: userScope, path: ".claude/commands", kind: "command", writer: "person", tree: true, ext: ".md"},
+	{scope: userScope, path: ".claude/agents", kind: "agent", writer: "person", tree: true, ext: ".md", creatable: true},
+	{scope: userScope, path: ".claude/commands", kind: "command", writer: "person", tree: true, ext: ".md", creatable: true},
 	{scope: userScope, path: ".claude/hooks", kind: hookKind, writer: "person", tree: true},
-	{scope: userScope, path: ".claude/skills", kind: "skill", writer: "person and installers", skills: true},
-	{scope: userScope, path: ".claude/rules", kind: "rule", writer: "person", tree: true, ext: ".md"},
+	{scope: userScope, path: ".claude/skills", kind: "skill", writer: "person and installers", skills: true, creatable: true},
+	{scope: userScope, path: ".claude/rules", kind: "rule", writer: "person", tree: true, ext: ".md", creatable: true},
 	{scope: projectScope, path: claudesettings.File, kind: "settings", writer: "team"},
 	{scope: projectScope, path: claudesettings.LocalFile, kind: "settings", writer: "Claude Code"},
 	{scope: projectScope, path: ".mcp.json", kind: "mcp", writer: "team"},
@@ -43,11 +45,11 @@ var sources = []source{
 	{scope: projectScope, path: memoryFile, kind: "instructions", writer: "team"},
 	{scope: projectScope, path: "CLAUDE.local.md", kind: "instructions", writer: "person"},
 	{scope: projectScope, path: "AGENTS.md", kind: "instructions", writer: "team"},
-	{scope: projectScope, path: ".claude/rules", kind: "rule", writer: "team", tree: true, ext: ".md"},
-	{scope: projectScope, path: ".claude/agents", kind: "agent", writer: "team", tree: true, ext: ".md"},
-	{scope: projectScope, path: ".claude/commands", kind: "command", writer: "team", tree: true, ext: ".md"},
+	{scope: projectScope, path: ".claude/rules", kind: "rule", writer: "team", tree: true, ext: ".md", creatable: true},
+	{scope: projectScope, path: ".claude/agents", kind: "agent", writer: "team", tree: true, ext: ".md", creatable: true},
+	{scope: projectScope, path: ".claude/commands", kind: "command", writer: "team", tree: true, ext: ".md", creatable: true},
 	{scope: projectScope, path: ".claude/hooks", kind: hookKind, writer: "team", tree: true},
-	{scope: projectScope, path: ".claude/skills", kind: "skill", writer: "team", skills: true},
+	{scope: projectScope, path: ".claude/skills", kind: "skill", writer: "team", skills: true, creatable: true},
 }
 
 const (
@@ -108,10 +110,12 @@ type Entry struct {
 	src  source
 	root folder // where the file is, and its name there
 	name string
+	mode fs.FileMode // for a file that comes back, 0 when unknown
 }
 
 // discovery finds the files of every source. Something that exists and cannot
-// be read becomes an entry with an error, never a silent gap.
+// be read becomes an entry with an error, never a silent gap: a save would
+// take the gap for a deletion.
 type discovery struct {
 	c       Config
 	entries map[string]Entry

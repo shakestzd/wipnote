@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -9,7 +10,7 @@ func testLens() lens {
 	return newLens(folder{given: "/h/zoe"}, folder{given: "/h/zoe/work/acme"}, true)
 }
 
-func TestSafeKeepsKnownKeys(t *testing.T) {
+func TestSafeKeepsKnownKeysAndIsStable(t *testing.T) {
 	const input = `{"model":"opus","permissions":{"deny":["Bash(git push *)","Bash(curl -u a:CANARY)"]},
 		"env":{"A":"CANARY","B":1},"cleanupPeriodDays":9007199254740993,"theme":["CANARY"],"odd":{"a":1,"b":2},
 		"statusLine":{"type":"command","command":"/h/zoe/.claude/line.sh https://example.org/a?b=CANARY"}}`
@@ -25,6 +26,9 @@ func TestSafeKeepsKnownKeys(t *testing.T) {
 	}
 	if strings.Contains(string(out), "CANARY") {
 		t.Errorf("secret in\n%s", out)
+	}
+	if again, err := testLens().safe(src, out); err != nil || !bytes.Equal(again, out) {
+		t.Errorf("not stable: %v\n%s", err, again)
 	}
 }
 
@@ -43,8 +47,12 @@ func TestUnsafeText(t *testing.T) {
 		"/h/zoe/work/acme/run.sh", "~/.claude/hooks/x.sh", "/usr/bin/env bash", "../docs/a.md", "../../.rules/a.md", "ls ../../*", `"$HOME"/.claude/x`, "curl -H 'Accept: text/html'",
 		"https://example.org/@scope/pkg", "Use the token budget.", "grep -H x", "bozoe",
 	} {
-		if _, why := l.text(s); why != "" {
+		out, why := l.text(s)
+		if why != "" {
 			t.Errorf("%q %s", s, why)
+		}
+		if l.expand(out) != s {
+			t.Errorf("%q does not come back from %q", s, out)
 		}
 	}
 }
@@ -95,7 +103,7 @@ func TestRuleArguments(t *testing.T) {
 		if want == "" {
 			want = rule
 		}
-		if got := l.permission(rule); got != want {
+		if got := l.permission(rule); got != want || l.permission(got) != got {
 			t.Errorf("%s: %s", rule, got)
 		}
 	}
