@@ -1,0 +1,206 @@
+// Package cloud starts a delegate worker in a harness's cloud, so its builds
+// and tests leave the person's computer. Adapter is what a harness implements.
+//
+// A cloud session clones GitHub. A start therefore runs in wipnote's own clean
+// clone of the project (clone.go), and refuses a branch with unpushed commits.
+package cloud
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/internal/delegate/runstore"
+)
+
+// Adapter starts and follows cloud sessions of one harness. A session belongs
+// to a run of the run store, and every call names it by the run's id.
+type Adapter interface {
+	// Start starts a session. An error with no state is a refusal: nothing was
+	// started and no run was made. Every other end is the session's state.
+	Start(ctx context.Context, r StartRequest) (Session, error)
+	// Look looks again at a start that had not ended, or whose pane is still
+	// open, and returns the session.
+	Look(ctx context.Context, runID string) (Session, error)
+	// FollowUp sends a message to a started session. It does not read a reply.
+	FollowUp(ctx context.Context, runID, message string) error
+}
+
+// StartRequest is one start. RunID is the id of the run's ledger row, whose run
+// folder Start makes. ProjectDir is a checkout of the project.
+type StartRequest struct {
+	RunID, ProjectDir, Branch, Brief string
+}
+
+// State is how far a start came.
+type State string
+
+const (
+	StateStarting State = "starting"  // the harness runs and has not answered
+	StateStarted  State = "started"   // the cloud session exists
+	StateWaiting  State = "waiting"   // a trust or sign-in prompt waits for the person
+	StateFailed   State = "failed"    // the harness ended with no usable session
+	StateTimedOut State = "timed_out" // still starting when the time was up
+)
+
+// ended reports a final state.
+func (s State) ended() bool { return s == StateStarted || s == StateFailed }
+
+// rank orders the states. A run's state never moves to a lower rank, so a run
+// that waited for the person stays waiting until claude ends.
+func (s State) rank() int {
+	switch s {
+	case StateTimedOut:
+		return 1
+	case StateWaiting:
+		return 2
+	case StateStarted, StateFailed:
+		return 3
+	}
+	return 0
+}
+
+// Reason says why a record is in its state. It is one of a fixed list, because a
+// screen can hold a credential: the text stays in the pane.
+type Reason string
+
+const (
+	ReasonPrompt      Reason = "prompt"
+	ReasonNoAnswer    Reason = "no_answer"
+	ReasonNotRun      Reason = "not_run"
+	ReasonOtherBranch Reason = "other_branch"
+	ReasonExitStatus  Reason = "exit_status"
+	ReasonOutputCut   Reason = "output_cut"
+	ReasonNoSession   Reason = "no_session"
+	ReasonPaneClosed  Reason = "pane_closed"
+	ReasonPaneOpen    Reason = "pane_open"
+)
+
+const seePane = ". The pane is still open and holds the details"
+
+var reasonTexts = map[Reason]string{
+	ReasonPrompt:      "a folder-trust or sign-in prompt waits in the pane. Answer it there",
+	ReasonNoAnswer:    "claude had not answered when the time was up" + seePane,
+	ReasonNotRun:      "the start line did not run. If a pane was opened, it is still open",
+	ReasonOtherBranch: "claude did not find the branch on GitHub and started from another one" + seePane,
+	ReasonExitStatus:  "claude ended with an error" + seePane,
+	ReasonOutputCut:   "the output is too long to read from its beginning, so a warning about the branch can be missing" + seePane,
+	ReasonNoSession:   "claude ended and named no session that wipnote can read" + seePane,
+	ReasonPaneClosed:  "the pane was closed before wipnote saw a session. If one was made, it is at https://claude.ai/code",
+	ReasonPaneOpen:    "the session started. Its pane is still open, because something runs in it or herdr did not close it. The next look tries again",
+}
+
+// String is the reason in words for a person.
+func (r Reason) String() string { return reasonTexts[r] }
+
+// Session is a run's cloud record (runstore.FileCloud).
+type Session struct {
+	State     State  `json:"state"`
+	Reason    Reason `json:"reason,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Branch    string `json:"branch"`
+	Commit    string `json:"commit"` // the branch's commit on GitHub at the start
+	// Pane and TerminalID are the herdr pane of the start. A started session
+	// has none once its pane is closed.
+	Pane       string `json:"pane,omitempty"`
+	TerminalID string `json:"terminal_id,omitempty"`
+}
+
+// valid reports whether the state is a known one and has the fields it needs.
+func (s Session) valid() bool {
+	if s.Branch == "" || s.Commit == "" || (s.Reason != "" && s.Reason.String() == "") {
+		return false
+	}
+	switch s.State {
+	case StateStarting:
+		return s.Pane != "" && s.TerminalID != ""
+	case StateWaiting, StateTimedOut:
+		return s.Pane != "" && s.TerminalID != "" && s.Reason != ""
+	case StateStarted:
+		return s.SessionID != "" && s.URL != "" && (s.Pane == "") == (s.TerminalID == "")
+	case StateFailed:
+		return s.Reason != ""
+	}
+	return false
+}
+
+// ErrNotStarted refuses a follow-up to a run with no started session.
+var ErrNotStarted = errors.New("cloud: the run has no started cloud session")
+
+var errRecord = errors.New("cloud: the record has no known state or lacks a field that its state needs")
+
+// advance moves a run's state on. decide makes the next record from the one that
+// holds (empty before the first). A final state is never replaced, and no state
+// moves back: the record then stays as it is.
+func advance(run *runstore.RunFolder, decide func(Session) (Session, error)) (Session, error) {
+	return update(run, func(s Session) (Session, error) {
+		if s.State.ended() {
+			return s, nil
+		}
+		next, err := decide(s)
+		if err != nil || next.State.rank() < s.State.rank() {
+			return s, err
+		}
+		return next, nil
+	})
+}
+
+// update is the one way a run's record changes: read, change and save under the
+// run's lock. It returns the record that holds now, or the changed one with an
+// error when it could not be saved.
+func update(run *runstore.RunFolder, change func(Session) (Session, error)) (Session, error) {
+	release, err := filelock.GuardStrict(filepath.Join(run.Dir(), runstore.FileCloud))
+	if err != nil {
+		return Session{}, err
+	}
+	defer release()
+	s, err := load(run)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Session{}, err
+	}
+	next, err := change(s)
+	if err != nil || next == s {
+		return s, err
+	}
+	return next, save(run, next)
+}
+
+// save writes the record. Only update calls it. A failed start also ends the
+// run; a started session goes on in the cloud, so its run stays open.
+func save(run *runstore.RunFolder, s Session) error {
+	if !s.valid() {
+		return errRecord
+	}
+	data, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := run.WriteFile(runstore.FileCloud, append(data, '\n')); err != nil {
+		return err
+	}
+	if s.State == StateFailed {
+		return run.Finish(1, time.Now())
+	}
+	return nil
+}
+
+func load(run *runstore.RunFolder) (Session, error) {
+	data, _, err := run.ReadFrom(runstore.FileCloud, 0)
+	if err != nil {
+		return Session{}, fmt.Errorf("cloud: run %s has no cloud record: %w", run.ID(), err)
+	}
+	var s Session
+	if err := json.Unmarshal(data, &s); err != nil {
+		return Session{}, fmt.Errorf("cloud: run %s has an unreadable cloud record: %w", run.ID(), err)
+	}
+	if !s.valid() {
+		return Session{}, fmt.Errorf("run %s: %w", run.ID(), errRecord)
+	}
+	return s, nil
+}

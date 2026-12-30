@@ -72,9 +72,17 @@ const (
 	FileStatus         = "status.json"
 )
 
+// Files a cloud run holds: the session it started, or how its start ended
+// (internal/delegate/cloud.Session), and the exit status of the harness's start
+// command, which the pane's script writes.
+const (
+	FileCloud     = "cloud.json"
+	FileCloudExit = "cloud-exit"
+)
+
 // RunnerFiles lists the files beside the contract that WriteFile accepts.
 var RunnerFiles = []string{FileOut, FileJob, FileSession, FileBrief, FileState, FileContainer, FileUpLog,
-	FileClaudeSettings, FileStatus}
+	FileClaudeSettings, FileStatus, FileCloud, FileCloudExit}
 
 // Hosts a run can name in its host file.
 const (

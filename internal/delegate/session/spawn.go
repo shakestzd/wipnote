@@ -371,39 +371,49 @@ func writeRunFiles(d Deps, rf *runstore.RunFolder, info *Info, brief string) err
 // terminal, the row ends gone and, when this call closed it, the run folder
 // is finished.
 func abandon(d Deps, run string, rf *runstore.RunFolder, placed Info) {
-	closeOwnPane(context.Background(), d.Herdr, placed)
+	CloseOwnPane(context.Background(), d.Herdr, placed)
 	closed, err := closeWorkerRow(d, run, delegationledger.EndGone)
 	if err == nil && closed && rf != nil {
 		_ = rf.Finish(1, d.now())
 	}
 }
 
-// boot waits for the new pane's shell to settle, then types the boot line.
-// It never types blind: an unsettled shell is ErrShellNotReady.
-func boot(ctx context.Context, d Deps, o SpawnOptions, info Info) (string, error) {
-	wait, poll := o.ShellWait, o.Poll
+// AwaitShell waits until pane is positively a bare shell, so a line can be
+// typed into it. An unsettled shell is ErrShellNotReady. A wait or poll of zero
+// is the default.
+func AwaitShell(ctx context.Context, c herdr.Client, pane herdr.PaneID, wait, poll time.Duration) error {
 	if wait <= 0 {
 		wait = DefaultShellWait
 	}
 	if poll <= 0 {
 		poll = DefaultPoll
 	}
-	pane := herdr.PaneID(info.Pane)
 	deadline := time.Now().Add(wait)
 	for {
-		pi, err := d.Herdr.Processes(ctx, pane)
+		pi, err := c.Processes(ctx, pane)
 		if err == nil && bareShell(pi) {
-			break
+			return nil
 		}
 		if time.Now().After(deadline) {
-			return "", fmt.Errorf("%w within %s (pane %s); nothing was typed", ErrShellNotReady, wait, pane)
+			return fmt.Errorf("%w within %s (pane %s); nothing was typed", ErrShellNotReady, wait, pane)
 		}
 		if err := sleepCtx(ctx, poll); err != nil {
-			return "", err
+			return err
 		}
 	}
+}
+
+// boot waits for the new pane's shell to settle, then types the boot line.
+// It never types blind.
+func boot(ctx context.Context, d Deps, o SpawnOptions, info Info) (string, error) {
+	pane := herdr.PaneID(info.Pane)
+	if err := AwaitShell(ctx, d.Herdr, pane, o.ShellWait, o.Poll); err != nil {
+		return "", err
+	}
+	// Checked here so that a folder is not trusted for a pane that is not ours,
+	// and again right before the line.
 	if ok, why := ownPane(ctx, d.Herdr, info); !ok {
-		return "", fmt.Errorf("delegate: %s; the boot line was not typed", why)
+		return "", fmt.Errorf("delegate: %s; the start line was not typed", why)
 	}
 	// Seed trust here, as the last step before the line is typed. Why: seeded
 	// before the pane existed, a spawn that then failed left the working
@@ -412,7 +422,7 @@ func boot(ctx context.Context, d Deps, o SpawnOptions, info Info) (string, error
 	// (bug-65bf54aa). A boot line that herdr refuses to run still leaves the
 	// seed behind.
 	warn := seedTrust(d, o)
-	if err := d.Herdr.Run(ctx, pane, o.BootLine(info.Run)); err != nil {
+	if err := RunInOwnPane(ctx, d.Herdr, info, o.BootLine(info.Run)); err != nil {
 		return warn, fmt.Errorf("delegate: herdr would not run the boot line in %s: %w", pane, err)
 	}
 	return warn, nil

@@ -127,7 +127,7 @@ func Stop(ctx context.Context, d Deps, name string, o StopOptions) (StopResult, 
 		res.Why, res.ExitTyped = why, typed
 		return res, nil
 	}
-	closed := closeOwnPane(ctx, d.Herdr, info)
+	closed := CloseOwnPane(ctx, d.Herdr, info)
 	if !closed && !paneAbsent(ctx, d, info) {
 		res.Why = fmt.Sprintf("pane %s was not closed: herdr refused, or it no longer holds the worker's terminal %s", info.Pane, info.TerminalID)
 		return res, nil

@@ -154,3 +154,17 @@ func TestTrustDialog_CodexSignIn(t *testing.T) {
 		t.Fatalf("one label must not match: %q", got)
 	}
 }
+
+func TestTrustDialog_ClaudeSignIn(t *testing.T) {
+	screen := "Select login method:\n\n> 1. Claude account with subscription\n  2. Anthropic Console account\n"
+	if got := TrustDialog(screen); !strings.Contains(got, "claude is not signed in: run `claude auth login`") {
+		t.Fatalf("TrustDialog = %q", got)
+	}
+}
+
+// A narrow pane breaks the labels anywhere.
+func TestTrustDialog_IgnoresLineBreaks(t *testing.T) {
+	if got := TrustDialog("> No, e\nxit\n  Yes, I trust\nthis fol\nder\n"); !strings.HasPrefix(got, "claude folder-trust") {
+		t.Fatalf("TrustDialog = %q", got)
+	}
+}

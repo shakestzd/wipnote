@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
@@ -42,8 +43,18 @@ func ownPane(ctx context.Context, c herdr.Client, info Info) (bool, string) {
 	return true, ""
 }
 
-// closeOwnPane closes the worker's pane only while it holds its terminal.
-func closeOwnPane(ctx context.Context, c herdr.Client, info Info) bool {
+// RunInOwnPane types line into the pane of info, and nothing when the pane no
+// longer holds its terminal: herdr can give a pane id to another one. Every
+// start line of a local worker and of a cloud start is sent here.
+func RunInOwnPane(ctx context.Context, c herdr.Client, info Info, line string) error {
+	if ok, why := ownPane(ctx, c, info); !ok {
+		return fmt.Errorf("delegate: %s; the start line was not typed", why)
+	}
+	return c.Run(ctx, herdr.PaneID(info.Pane), line)
+}
+
+// CloseOwnPane closes the worker's pane only while it holds its terminal.
+func CloseOwnPane(ctx context.Context, c herdr.Client, info Info) bool {
 	if c == nil || info.Pane == "" {
 		return false
 	}
@@ -51,6 +62,19 @@ func closeOwnPane(ctx context.Context, c herdr.Client, info Info) bool {
 		return false
 	}
 	return c.Close(ctx, herdr.PaneID(info.Pane)) == nil
+}
+
+// CloseIdlePane closes the pane of info only at a bare shell, because the person
+// may have started something in it. A command that just ended gets wait to leave.
+// It reports whether the pane is gone: one that is absent, or whose id names
+// another terminal, needs no close.
+func CloseIdlePane(ctx context.Context, c herdr.Client, info Info, wait, poll time.Duration) bool {
+	pane := herdr.PaneID(info.Pane)
+	p, err := c.Get(ctx, pane)
+	if herdr.IsAbsent(err) || (err == nil && p.TerminalID != info.TerminalID) {
+		return true
+	}
+	return err == nil && AwaitShell(ctx, c, pane, wait, poll) == nil && CloseOwnPane(ctx, c, info)
 }
 
 // loseWorker is the worker-loss path (workerLost): no worker process is left
@@ -72,7 +96,7 @@ func loseWorker(ctx context.Context, d Deps, r delegationledger.Record, rf *runs
 // or reused pane is only dropped from the record, and herdr is not touched.
 func unplace(ctx context.Context, d Deps, w *Workers, info Info, ob Observation) {
 	w.dropRun(info.Run)
-	if !ob.Exited || ob.Reused || !closeOwnPane(ctx, d.Herdr, info) {
+	if !ob.Exited || ob.Reused || !CloseOwnPane(ctx, d.Herdr, info) {
 		return
 	}
 	if closed, err := release(ctx, d.Herdr, w, herdr.PaneID(info.Pane)); err == nil && closed {

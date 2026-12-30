@@ -90,6 +90,26 @@ func TestSpawn_WaitsForShellBeforeTyping(t *testing.T) {
 	}
 }
 
+// The trust seed runs after the first look at the pane, and the pane can become
+// another terminal's meanwhile.
+func TestSpawn_PaneReusedBeforeTheLine(t *testing.T) {
+	e := newEnv(t)
+	e.deps.PreseedTrust = func(string) error {
+		e.herdr.mu.Lock()
+		defer e.herdr.mu.Unlock()
+		for _, p := range e.herdr.panes {
+			p.terminal = "someone-else"
+		}
+		return nil
+	}
+	o := e.opts("w1")
+	o.WorkDir = e.dir
+	_, err := Spawn(context.Background(), e.deps, o)
+	if err == nil || !strings.Contains(err.Error(), "someone-else") || hasCall(e.herdr.Calls(), "run ") {
+		t.Fatalf("err %v calls %v", err, e.herdr.Calls())
+	}
+}
+
 func TestSpawn_SecondWorkerSplitsWorkersTab(t *testing.T) {
 	e := newEnv(t)
 	a := e.spawn("w1")
