@@ -3,7 +3,11 @@
 // refuses to copy a file that holds one (Match).
 package secretscan
 
-import "regexp"
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
 
 // Mask replaces a matched credential in Redact's output.
 const Mask = "***"
@@ -45,4 +49,27 @@ func Match(b []byte) bool {
 		}
 	}
 	return false
+}
+
+// Spans returns the start and the end of each credential that the patterns
+// match in s, in order. What Redact keeps in front of one is not part of it.
+func Spans(s string) [][2]int {
+	var all [][2]int
+	for _, p := range patterns {
+		for _, m := range p.re.FindAllStringSubmatchIndex(s, -1) {
+			start, end := slices.Max(append(m[2:len(m):len(m)], m[0])), m[1] // the groups are what is kept
+			start = end - len(strings.TrimLeft(s[start:end], " \t\r\n"))
+			all = append(all, [2]int{start, end})
+		}
+	}
+	slices.SortFunc(all, func(a, b [2]int) int { return a[0] - b[0] })
+	var out [][2]int
+	for _, span := range all {
+		if last := len(out) - 1; last >= 0 && span[0] < out[last][1] { // two patterns, one credential
+			out[last][1] = max(out[last][1], span[1])
+		} else {
+			out = append(out, span)
+		}
+	}
+	return out
 }
