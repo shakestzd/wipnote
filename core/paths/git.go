@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"slices"
@@ -72,17 +73,47 @@ func gitOutput(dir string, args ...string) (string, error) {
 	return gitOutputWithin(gitProbeTimeout, dir, args...)
 }
 
+// gitConfig is what the config of gitDir has for the key that args end with, or ""
+// without an error where it has none: git exits with 1 then.
+func gitConfig(dir, gitDir string, args ...string) (string, error) {
+	out, err := gitOutput(dir, append([]string{"--git-dir=" + gitDir, "config"}, args...)...)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	return out, err
+}
+
 // gitOutputWithin is gitOutput with its own time limit, for git commands that
 // write a whole store and so take longer than a probe.
 func gitOutputWithin(limit time.Duration, dir string, args ...string) (string, error) {
 	cmd, cancel := boundedGitWithin(limit, dir, args...)
 	defer cancel()
-	cmd.Env = GitEnv()
+	cmd.Env = append(GitEnv(), "LC_ALL=C") // outsideWorkTree reads the message
 	out, err := cmd.Output()
 	if err != nil {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// outsideWorkTree reports that git ran and said that dir is in no work tree, or
+// that there is no dir. Every other error leaves open where dir belongs.
+func outsideWorkTree(dir string, err error) bool {
+	if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
+		return true
+	}
+	said := gitMessage(err)
+	return strings.Contains(said, "not a git repository (or any") || strings.Contains(said, "must be run in a work tree")
+}
+
+// gitMessage is what git wrote about its error, or the error itself.
+func gitMessage(err error) string {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && len(exit.Stderr) > 0 {
+		return strings.TrimSpace(string(exit.Stderr))
+	}
+	return err.Error()
 }
 
 // gitProbeTimeout bounds a git probe. Resolution runs in every hook, and a
