@@ -14,6 +14,7 @@ import (
 	dbpkg "github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/db/dbtest"
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 func TestLooksLikeFilePath(t *testing.T) {
@@ -321,8 +322,8 @@ func TestIsTestFilePath(t *testing.T) {
 		{"README.md", false},
 	}
 	for _, tt := range tests {
-		if got := isTestFilePath(tt.path); got != tt.want {
-			t.Errorf("isTestFilePath(%q) = %v, want %v", tt.path, got, tt.want)
+		if got := paths.IsTestFile(tt.path); got != tt.want {
+			t.Errorf("paths.IsTestFile(%q) = %v, want %v", tt.path, got, tt.want)
 		}
 	}
 }

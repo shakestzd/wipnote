@@ -627,31 +627,38 @@ func MatchAllowlist(commandName, output string, entries []AllowlistEntry) []Allo
 	return hits
 }
 
+// ActiveWorkItemForGate is ActiveWorkItem for a caller that goes on without an
+// item when the claims cannot be read.
 func ActiveWorkItemForGate(projectRoot, sessionID, agentID string) string {
+	id, _ := ActiveWorkItem(projectRoot, sessionID, agentID)
+	return id
+}
+
+// ActiveWorkItem is the item that the session has claimed, the agent's own
+// claim first, or "". An error means that the claims could not be read.
+func ActiveWorkItem(projectRoot, sessionID, agentID string) (string, error) {
 	if strings.TrimSpace(sessionID) == "" {
-		return ""
+		return "", nil
 	}
 	normalisedAgent := dbpkg.NormaliseAgentID(agentID)
-	wipnoteDir := filepath.Join(projectRoot, ".wipnote")
-	episodes, err := claimledger.NewStore(wipnoteDir).ReadAll()
-	if err == nil {
-		for i := len(episodes) - 1; i >= 0; i-- {
-			e := episodes[i]
-			if !e.IsOpen() || e.SessionID != sessionID {
-				continue
-			}
-			if dbpkg.NormaliseAgentID(e.AgentID) == normalisedAgent {
-				return e.WorkItemID
-			}
+	episodes, err := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote")).ReadAll()
+	if err != nil {
+		return "", fmt.Errorf("read the claimed work items: %w", err)
+	}
+	session := ""
+	for i := len(episodes) - 1; i >= 0; i-- {
+		e := episodes[i]
+		if !e.IsOpen() || e.SessionID != sessionID {
+			continue
 		}
-		for i := len(episodes) - 1; i >= 0; i-- {
-			e := episodes[i]
-			if e.IsOpen() && e.SessionID == sessionID {
-				return e.WorkItemID
-			}
+		if dbpkg.NormaliseAgentID(e.AgentID) == normalisedAgent {
+			return e.WorkItemID, nil
+		}
+		if session == "" {
+			session = e.WorkItemID
 		}
 	}
-	return ""
+	return session, nil
 }
 
 func ResolveWorkItem(projectRoot, sessionID, agentID, flagValue string, w io.Writer) string {

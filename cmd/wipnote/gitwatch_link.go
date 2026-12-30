@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"path/filepath"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/internal/gitwatch"
 )
 
@@ -15,6 +17,24 @@ import (
 // TestMain swaps in a runner with no gh.
 var linkRunner gitwatch.Runner = gitwatch.ExecRunner{}
 
+// itemLink is the item with the branches the store records for it. A record
+// that cannot be read is an error: without it a lookup would send the id to
+// GitHub. No store here means that nothing is recorded.
+func itemLink(id string) (gitwatch.ItemLink, error) {
+	link := gitwatch.ItemLink{ID: id}
+	dir, err := findExistingWipnoteDir()
+	if err != nil {
+		return link, nil
+	}
+	all, err := gitlink.Branches(filepath.Dir(dir))
+	for _, b := range all {
+		if b.ItemID == id {
+			link.Branches = append(link.Branches, b.Name)
+		}
+	}
+	return link, err
+}
+
 // writeGatePRWarning prints the one WARN line when workItemID's linked PR
 // has failed or cancelled checks, a conflict or unresolved threads. No
 // work item, no PR, no gh or any gh failure prints nothing; the lookup is
@@ -23,7 +43,12 @@ func writeGatePRWarning(w io.Writer, r gitwatch.Runner, workItemID string) {
 	if !gitwatch.WorkItemPattern.MatchString(workItemID) {
 		return
 	}
-	if line := gitwatch.GateWarning(context.Background(), r, workItemID, gitwatch.LinkTimeout); line != "" {
+	link, err := itemLink(workItemID)
+	if err != nil {
+		fmt.Fprintf(w, "WARN: the linked PR was not looked up: %v\n", err)
+		return
+	}
+	if line := gitwatch.GateWarning(context.Background(), r, link, gitwatch.LinkTimeout); line != "" {
 		fmt.Fprintln(w, line)
 	}
 }
@@ -35,7 +60,11 @@ func printLinkedPRLine(w io.Writer, r gitwatch.Runner, id string) {
 	if !gitwatch.WorkItemPattern.MatchString(id) {
 		return
 	}
-	if line := gitwatch.ShowLine(context.Background(), r, id, gitwatch.ShowTimeout); line != "" {
+	link, err := itemLink(id)
+	if err != nil {
+		return
+	}
+	if line := gitwatch.ShowLine(context.Background(), r, link, gitwatch.ShowTimeout); line != "" {
 		fmt.Fprintf(w, "  %s\n", line)
 	}
 }
@@ -46,7 +75,11 @@ func runCIStatusWorkItem(ctx context.Context, w io.Writer, r gitwatch.Runner, id
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	snap, err := gitwatch.BuildSnapshotForWorkItem(ctx, r, id, time.Now)
+	link, err := itemLink(id)
+	if err != nil {
+		return err
+	}
+	snap, err := gitwatch.BuildSnapshotForWorkItem(ctx, r, link, time.Now)
 	if err != nil {
 		return err
 	}

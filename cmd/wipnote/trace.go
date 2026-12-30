@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	dbpkg "github.com/shakestzd/wipnote/core/db"
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/slug"
 	"github.com/spf13/cobra"
 )
@@ -69,21 +70,6 @@ func looksLikeFilePath(s string) bool {
 // looksLikeWorkItemID returns true when the argument is a work item ID prefix.
 func looksLikeWorkItemID(s string) bool {
 	return workItemIDRe.MatchString(s)
-}
-
-// testFilePathRe recognizes common test-file naming conventions across the
-// languages present in this repo: Go's _test.go suffix, Python's test_*.py /
-// *_test.py, and the *.test.js|ts / *.spec.js|ts convention used by JS/TS
-// tooling. feature_files stores whatever path a session touched — there is
-// no "is this a test" flag in the schema — so this is a path-naming
-// heuristic, not a semantic oracle. It only decides whether a file *looks*
-// like a test by name.
-var testFilePathRe = regexp.MustCompile(`(?i)(_test\.go|(^|/)test_[^/]+\.py|_test\.py|\.(test|spec)\.[jt]sx?)$`)
-
-// isTestFilePath returns true when path matches a recognized test-file naming
-// convention.
-func isTestFilePath(path string) bool {
-	return testFilePathRe.MatchString(path)
 }
 
 func runTrace(arg string, jsonOut, testsOnly bool) error {
@@ -247,7 +233,7 @@ func runTraceFile(filePath string, jsonOut bool) error {
 	}
 
 	if jsonOut {
-		out := traceFileJSON{Query: filePath, IsTest: isTestFilePath(filePath), Features: make([]traceFileHit, 0, len(results))}
+		out := traceFileJSON{Query: filePath, IsTest: paths.IsTestFile(filePath), Features: make([]traceFileHit, 0, len(results))}
 		trackSet := make(map[string]bool)
 		for _, r := range results {
 			out.Features = append(out.Features, traceFileHit{
@@ -276,7 +262,7 @@ func runTraceFile(filePath string, jsonOut bool) error {
 	sep := strings.Repeat("─", 60)
 	fmt.Println(sep)
 	fmt.Printf("  Trace: %s\n", filePath)
-	if isTestFilePath(filePath) {
+	if paths.IsTestFile(filePath) {
 		fmt.Println("  (test file)")
 	}
 	fmt.Println(sep)

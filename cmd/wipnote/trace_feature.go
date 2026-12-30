@@ -8,6 +8,7 @@ import (
 
 	dbpkg "github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/slug"
 )
 
@@ -86,11 +87,11 @@ func traceFeatureData(database *sql.DB, featureID string) ([]models.GitCommit, [
 }
 
 // filterTestFiles returns the subset of files whose path looks like a test
-// file (see isTestFilePath). Order is preserved from the input.
+// file (see paths.IsTestFile). Order is preserved from the input.
 func filterTestFiles(files []models.FeatureFile) []models.FeatureFile {
 	out := make([]models.FeatureFile, 0, len(files))
 	for _, f := range files {
-		if isTestFilePath(f.FilePath) {
+		if paths.IsTestFile(f.FilePath) {
 			out = append(out, f)
 		}
 	}

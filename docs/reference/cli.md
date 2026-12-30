@@ -92,7 +92,36 @@ Commands for feature specs, test generation, code review, and quality enforcemen
 | `compliance` | `wipnote compliance <feature-id>` | Score implementation against spec |
 | `check` | `wipnote check` | Run automated quality gate checks |
 | `pr needs` | `wipnote pr needs [pr\|branch] [--json]` | List what a pull request needs: failed checks with the end of their log, open review threads, a conflict with the base. Changes nothing on GitHub |
+| `pr open` | `wipnote pr open --title T --body-file F [--base B] [--reviewer codex\|claude\|agy] [--check]` | Check the branch, push it, open or update its draft pull request, and get a critical review of it |
+| `pr ready` | `wipnote pr ready [--base B]` | Mark the reviewed pull request ready, after the owner agreed |
 | `health` | `wipnote health` | Code health metrics (module sizes, function lengths) |
+
+!!! note "`pr` (config key)"
+    `wipnote pr open` refuses a branch until every rule passes. Each finding names the command that fixes it.
+
+    | Rule | Refuses |
+    |------|---------|
+    | `commit-count` | A push that publishes more than 10 commits |
+    | `fix-commit` | A commit that fixes code the same branch added, a `fixup!`, `squash!` or `amend!` commit, a repeated subject |
+    | `file-twice` | A file changed by more than one commit |
+    | `stacked-branch` | A branch that shares commits with another branch and the base lacks them. Git cannot say whose they are, so the finding names them and you decide |
+    | `changelog-section` | A line added to a changelog in a section other than Unreleased |
+    | `item-id`, `home-path`, `credential` | A wipnote item id, a home folder path or text that looks like a credential in anything that becomes public |
+    | `description` | A description with no text under a section of the repository's pull request template. Without a template the sections are What and why, Risk tier, Proof it works, AI involvement, Where to look and How to revert |
+
+    The count and the subject rules see every commit that the push publishes. The rules about files leave out merges and the `.wipnote/` folder.
+
+    The three text rules read the branch name, the title, the description and every commit that the push publishes: its message, the names of new files and each added line. That includes merges, binary files, text that a later commit removes and the `.wipnote/` folder. In a test file, or a `testdata` or `fixtures` folder, an item id counts only when your store holds it. In `.wipnote/` ids pass when the project lets them into its git history (`git.itemIds`).
+
+    Set `{"pr": {"maxCommits": 15, "off": ["file-twice"]}}` in `.wipnote/config.json` to change the limit or turn a rule off. `--override '<rule>=<reason>'` passes one rule for one run, and the description shows the reason.
+
+    The branch is compared with `origin/<base>` as this clone last fetched it. The push stops when origin has moved on: fetch and run the command again. It goes to origin's push address, and an origin with several is refused.
+
+    The review uses the principal review brief and runs in a new session, in another harness than the author's when one is installed. The reviewer gets the pull request, the checkout and the title and text of the work item, and not the item's notes. Claude gets no tool that writes and Codex a read-only sandbox. Antigravity runs in its plan mode, and wipnote cannot check that this mode writes nothing.
+
+    `wipnote pr open` prints the report and always stops at the draft. It fails unless the verdict is merge with no blocking finding, and then prints the state of the pull request. An answer whose last two lines are missing or do not agree with its findings has no verdict. The work item that owns the branch keeps the verdict for the exact files and the base branch. A fold that changes no file needs no new review. A rebase onto a changed base does.
+
+    `wipnote pr ready` compares the pull request's head on GitHub with the reviewed files and then marks it ready. GitHub has no call that does both at once. So the command reads the pull request again, and sets it back to draft when its commit or base changed in between. For that short time it was ready, and a push after the second read is not seen. When GitHub refuses the mark, or does not show the pull request open and ready after it, the command fails, changes nothing more and prints the state it finds.
 
 ---
 

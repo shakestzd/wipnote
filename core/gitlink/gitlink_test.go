@@ -1,6 +1,7 @@
 package gitlink_test
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -146,6 +147,65 @@ func TestIDsAllowed_ConfigDecidesBeforeTheStoreKind(t *testing.T) {
 	}
 	if !gitlink.IDsAllowed(owner) {
 		t.Error("git.itemIds=true must allow ids")
+	}
+}
+
+func TestAdopt_RecordsABranchOnceWithWhereItLeftMain(t *testing.T) {
+	repo, owner := project(t)
+	run(t, repo, "checkout", "-q", "-b", "pr/topic")
+	cut := run(t, repo, "rev-parse", "HEAD")
+	commit(t, repo, "b.txt", "b")
+	if got, err := gitlink.Adopt(owner, "pr/topic", ""); got != "" || err != nil {
+		t.Fatalf("a branch that nobody owns: %q (%v)", got, err)
+	}
+	if got, err := gitlink.Adopt(owner, "pr/topic", item); got != item || err != nil {
+		t.Fatalf("owner %q (%v), want %s", got, err, item)
+	}
+	if b := record(t, owner); b.Name != "pr/topic" || b.BaseSHA != cut {
+		t.Errorf("record = %+v, want pr/topic cut from %s", b, cut)
+	}
+	for _, asked := range []string{"bug-0a1b2c3d", ""} {
+		if got, err := gitlink.Adopt(owner, "pr/topic", asked); got != item || err != nil {
+			t.Errorf("asked for %q: owner %q (%v), want %s", asked, got, err, item)
+		}
+	}
+}
+
+// Of items that adopt one branch at once, one wins and every caller hears it.
+func TestAdopt_ARaceHasOneOwner(t *testing.T) {
+	repo, owner := project(t)
+	run(t, repo, "branch", "pr/topic")
+	got := make(chan string, 8)
+	for i := range cap(got) {
+		go func() {
+			id, err := gitlink.Adopt(owner, "pr/topic", fmt.Sprintf("bug-0000000%d", i))
+			if err != nil {
+				id = err.Error()
+			}
+			got <- id
+		}()
+	}
+	first := <-got
+	for range cap(got) - 1 {
+		if id := <-got; id != first {
+			t.Errorf("two owners: %s and %s", first, id)
+		}
+	}
+	if gitlink.ItemOf(owner, "pr/topic") != first {
+		t.Errorf("the store has %q, the callers were told %q", gitlink.ItemOf(owner, "pr/topic"), first)
+	}
+}
+
+// A record that cannot be read is a failure, and never "nobody owns it".
+func TestAdopt_ABrokenRecordIsAnError(t *testing.T) {
+	_, owner := project(t)
+	if err := os.WriteFile(filepath.Join(owner, ".wipnote", gitlink.FileName), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, asked := range []string{"", item} {
+		if got, err := gitlink.Adopt(owner, "pr/topic", asked); err == nil || got != "" {
+			t.Errorf("asked for %q: owner %q, no error", asked, got)
+		}
 	}
 }
 

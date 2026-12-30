@@ -26,6 +26,21 @@ func ghJSON(ctx context.Context, r Runner, out any, args ...string) error {
 	if len(strings.TrimSpace(string(stdout))) > 0 && json.Unmarshal(stdout, out) == nil {
 		return nil
 	}
+	return ghError(args, stderr, code)
+}
+
+// GH runs a gh command whose stdout is plain text and returns it trimmed. A
+// non-zero exit is an error.
+func GH(ctx context.Context, r Runner, args ...string) (string, error) {
+	stdout, stderr, code, err := r.Run(ctx, "gh", args...)
+	if err == nil && code != 0 {
+		err = ghError(args, stderr, code)
+	}
+	return strings.TrimSpace(string(stdout)), err
+}
+
+// ghError is a failed gh call in gh's own words: the first line of stderr.
+func ghError(args []string, stderr []byte, code int) error {
 	first := firstLine(stderr)
 	if code == ghExitAuth || hasAuthHint(first) {
 		return fmt.Errorf("gh is not signed in (%s): %w", first, ErrNotAvailable)

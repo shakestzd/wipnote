@@ -40,6 +40,10 @@ var (
 	bracketedRe = regexp.MustCompile(`[ \t]*[(\[]?` + idPattern + `[)\]]?:?`)
 )
 
+// IDIn returns the first text shaped like an item id, or "". It does not ask
+// whether a store holds the item; ItemIDIn does.
+func IDIn(text string) string { return idRe.FindString(text) }
+
 // ItemIDIn returns the first id in text that names an item in owner's store,
 // or "". A look-alike that names nothing here is not wipnote's.
 func ItemIDIn(owner, text string) string {

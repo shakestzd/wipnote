@@ -270,6 +270,12 @@ func (s statusV2) track() string {
 	return ""
 }
 
+// Git runs git where r runs it and returns stdout. A non-zero exit is an
+// error carrying the first line of stderr.
+func Git(ctx context.Context, r Runner, args ...string) (string, error) {
+	return gitOut(ctx, r, "", args...)
+}
+
 // gitOut runs git (in dir when set) and returns stdout. A non-zero exit is
 // an error carrying the first line of stderr.
 func gitOut(ctx context.Context, r Runner, dir string, args ...string) (string, error) {
@@ -290,6 +296,8 @@ func gitRun(ctx context.Context, r Runner, dir string, args ...string) (stdout, 
 	if dir != "" {
 		args = append([]string{"-C", dir}, args...)
 	}
+	// A push sends the original of an object that this clone replaces.
+	args = append([]string{"--no-replace-objects"}, args...)
 	out, errOut, code, err := r.Run(ctx, "git", args...)
 	return string(out), string(errOut), code, err
 }
