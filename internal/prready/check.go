@@ -3,7 +3,11 @@
 // Check judges them without any further read.
 package prready
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/shakestzd/wipnote/core/gitlink"
+)
 
 // The rules, by the names that a finding, the "pr" settings and an override use.
 const (
@@ -51,6 +55,7 @@ type Finding struct {
 	Rule   string
 	Reason string
 	Fix    string
+	hits   []hit
 }
 
 // Input is what Check judges.
@@ -65,6 +70,20 @@ type Input struct {
 	// StoreIDs allows item ids in wipnote's own store when a branch carries it:
 	// the project keeps its records in git and lets ids appear there.
 	StoreIDs bool
+}
+
+// NewInput is the input for a branch of the project that owner's store serves.
+// owner is "" where there is no store. The caller adds the text of the pull request.
+func NewInput(owner string, b Branch) (Input, error) {
+	settings, err := LoadSettings(owner)
+	return Input{Branch: b, Settings: settings,
+		KnownID: func(text string) string {
+			if owner == "" {
+				return ""
+			}
+			return gitlink.ItemIDIn(owner, text)
+		},
+		StoreIDs: owner != "" && gitlink.IDsAllowed(owner)}, err
 }
 
 // Check returns the findings of every rule that is on.

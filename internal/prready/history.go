@@ -97,6 +97,7 @@ func inBoth(a, b []filePatch) []filePatch {
 			other[l] = true
 		}
 		f.New = f.New && b[i].New
+		f.Gone, f.Removed = false, nil // a parent can have taken it out
 		f.Added = slices.DeleteFunc(f.Added, func(l AddedLine) bool { return !other[l] })
 		out = append(out, f)
 	}

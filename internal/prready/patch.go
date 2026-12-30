@@ -21,9 +21,12 @@ type hunk struct{ Start, Count int }
 type filePatch struct {
 	Path  string
 	New   bool // the old side does not have the file
+	Gone  bool // the new side does not have it
 	Repo  bool // a submodule, which has no lines of its own
 	Hunks []hunk
 	Added []AddedLine
+	// Removed are the texts of the lines taken out.
+	Removed []string
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
@@ -41,6 +44,7 @@ func parsePatch(patch string) []filePatch {
 				f.Added = append(f.Added, AddedLine{Path: f.Path, Line: newLine, Text: line[1:]})
 				newLeft, newLine = newLeft-1, newLine+1
 			case strings.HasPrefix(line, "-"):
+				f.Removed = append(f.Removed, line[1:])
 				oldLeft--
 			case strings.HasPrefix(line, `\`): // no newline at the end of the file
 			default:
@@ -52,6 +56,8 @@ func parsePatch(patch string) []filePatch {
 			files = append(files, filePatch{Path: patchPath(names)})
 		} else if len(files) > 0 && strings.HasPrefix(line, "new file mode ") {
 			files[len(files)-1].New = true
+		} else if len(files) > 0 && strings.HasPrefix(line, "deleted file mode ") {
+			files[len(files)-1].Gone = true
 		} else if len(files) > 0 && strings.HasPrefix(line, "index ") {
 			files[len(files)-1].Repo = strings.HasSuffix(line, " 160000")
 		} else if m := hunkHeader.FindStringSubmatch(line); m != nil && len(files) > 0 {

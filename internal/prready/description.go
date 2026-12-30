@@ -67,7 +67,7 @@ func missingSections(in Input) []Finding {
 	for _, title := range want {
 		if !filled[strings.ToLower(title)] {
 			out = append(out, Finding{Reason: "the description has no text under the section " + title,
-				Fix: "add \"## " + title + "\" with its text to the --body-file and run wipnote pr open again"})
+				Fix: "add \"## " + title + "\" with its text to the --body-file and run wipnote pr open again", hits: about(title)})
 		}
 	}
 	return out

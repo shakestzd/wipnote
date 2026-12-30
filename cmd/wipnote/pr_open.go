@@ -131,12 +131,11 @@ func checkBranch(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, er
 	if err != nil {
 		return nil, err
 	}
-	in := prready.Input{Branch: p.branch, Title: p.title, Body: p.body, Reasons: overrides.Reasons(),
-		KnownID: func(text string) string { return gitlink.ItemIDIn(p.owner, text) }}
-	in.StoreIDs = p.owner != "" && gitlink.IDsAllowed(p.owner)
-	if in.Settings, err = prready.LoadSettings(p.owner); err != nil {
+	in, err := prready.NewInput(p.owner, p.branch)
+	if err != nil {
 		return nil, err
 	}
+	in.Title, in.Body, in.Reasons = p.title, p.body, overrides.Reasons()
 	open, overridden := overrides.Split(prready.Check(in))
 	for _, f := range overridden {
 		fmt.Fprintf(out, "overridden (%s): [%s] %s\n", overrides[f.Rule], f.Rule, f.Reason)
