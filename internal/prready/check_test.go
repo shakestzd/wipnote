@@ -63,7 +63,7 @@ func TestGrown(t *testing.T) {
 			f.write("b.go", home("somebody")+login("a"))
 			f.commit("feat-11111111")
 			in := f.input()
-			before := Check(in)
+			before := judge(in)
 			if len(before) != 3 {
 				t.Fatalf("the branch has %+v", before)
 			}
@@ -72,7 +72,7 @@ func TestGrown(t *testing.T) {
 			f.git("commit", "-q", "--amend", "--no-edit")
 			in.Branch = f.read()
 			var got []string
-			for _, finding := range Grown(before, Check(in)) {
+			for _, finding := range Grown(before, judge(in)) {
 				got = append(got, finding.Rule)
 			}
 			if !slices.Equal(got, c.rules) {
@@ -130,7 +130,7 @@ func TestGrown_ARenameOnTopIsNotNew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := Check(Input{Branch: b, Settings: Settings{MaxCommits: 9, Off: []string{RuleSections}}})
+	now := judge(Input{Branch: b, Settings: Settings{MaxCommits: 9, Off: []string{RuleSections}}})
 	if len(now) != 3 {
 		t.Errorf("the rename has %+v, want the name, the home path and the credential", now)
 	}
@@ -204,7 +204,7 @@ func TestGrown_OfARuleThatCounts(t *testing.T) {
 // finding.
 func TestGrown_AcrossARebase(t *testing.T) {
 	f := newFixture(t)
-	home := "// /home/" + "somebody/x\n"
+	home := "// " + homePath + "\n"
 	f.write("CHANGELOG.md", strings.Replace(releasedLog, "- first\n", "- first\n- late\n", 1))
 	f.write("b.go", "package a\n"+home)
 	f.commit("add b")
@@ -215,6 +215,7 @@ func TestGrown_AcrossARebase(t *testing.T) {
 	f.git("branch", "other", "topic~1")
 	in := f.input()
 	in.Title, in.Body, in.MaxCommits = "feat-11111111", "", 1
+	in.OpenPulls.List = []gitwatch.OpenPR{f.open(5, "other", "main")}
 	before := Check(in)
 	seen := map[string]bool{}
 	for _, one := range before {

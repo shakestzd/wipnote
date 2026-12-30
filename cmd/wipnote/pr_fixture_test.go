@@ -17,7 +17,8 @@ import (
 // fakeGH is a gh with at most one pull request: $FAKE_GH holds its state
 // (absent, draft or ready) and base, and its head is origin's branch. It logs
 // each call, fails for one that the commands must not make, and runs
-// $FAKE_GH/after-ready when the pull request is marked ready.
+// $FAKE_GH/after-ready when the pull request is marked ready. $FAKE_GH/open is
+// the list of all open pull requests; without it that call fails.
 const fakeGH = `#!/usr/bin/env bash
 echo "$*" >> "$FAKE_GH/calls"
 state=$(cat "$FAKE_GH/state" 2>/dev/null)
@@ -31,7 +32,9 @@ pr() {
   echo "{\"number\":7,\"url\":\"https://github.com/acme/widgets/pull/7\",\"isDraft\":$draft,\"state\":\"OPEN\",\"headRefName\":\"topic\",\"headRefOid\":\"$(git --git-dir="$FAKE_ORIGIN" rev-parse topic)\",\"baseRefName\":\"$(cat "$FAKE_GH/base")\"}"
 }
 case "$1 $2" in
-"pr list") if [ -z "$state" ]; then echo '[]'; else echo "[$(pr)]"; fi;;
+"pr list")
+  case "$*" in *--head=*) ;; *) [ -f "$FAKE_GH/open" ] || { echo "HTTP 502" >&2; exit 1; }; cat "$FAKE_GH/open"; exit;; esac
+  if [ -z "$state" ]; then echo '[]'; else echo "[$(pr)]"; fi;;
 "pr view") pr;;
 "pr create") echo draft > "$FAKE_GH/state"; echo "$base" > "$FAKE_GH/base"; echo "https://github.com/acme/widgets/pull/7";;
 "pr edit") [ -z "$base" ] || exit 9;;

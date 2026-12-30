@@ -80,22 +80,6 @@ func filesChangedTwice(in Input) []Finding {
 	return out
 }
 
-// sharesAnotherBranch names the shared commits and prints no command that
-// drops them: a backup or a worker's branch, cut from this one, looks the same
-// in git as the branch that this one was cut from.
-func sharesAnotherBranch(in Input) []Finding {
-	s := in.Branch.Stacked
-	if s == nil {
-		return nil
-	}
-	return []Finding{{Reason: fmt.Sprintf("the branch shares %d commits with %s that %s does not have: %s",
-		len(s.Shared), s.Name, in.Branch.Base, strings.Join(s.Shared, "; ")),
-		Fix: fmt.Sprintf("decide whose they are: git log --stat %s..%s\n"+
-			"         If they are the work of %s, wait until it merges or take them out of this branch.\n"+
-			"         If they belong here, pass --override '%s=<reason>'.",
-			usage.ShellQuote(in.Branch.Base), short(s.Last), s.Name, RuleStacked), hits: about(s.Shared...)}}
-}
-
 // rebaseCommand opens the branch's commits for a change. It keeps merges.
 func rebaseCommand(b Branch) string {
 	if slices.ContainsFunc(b.Commits, func(c Commit) bool { return c.Merge }) {

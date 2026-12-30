@@ -19,11 +19,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"RESULT: fi
 `
 }
 
-// Built from parts, so that this file holds neither.
+// Built from parts, so that this file holds none of them.
 var (
 	prHomePath   = "/home/" + "somebody/project"
-	prOtherHome  = "/home/" + "other/project"
 	prCredential = "ghp_" + strings.Repeat("a", 36)
+	prOther      = "ghp_" + strings.Repeat("b", 36)
+	prUnsure     = "pass" + "word=hunter2"
 )
 
 const (
@@ -46,21 +47,22 @@ func (w *prFollowWorld) wantPushed(pushed bool) string {
 
 func TestPRFollow_AFixThatBreaksARuleIsNotPushed(t *testing.T) {
 	for name, c := range map[string]struct{ claude, reviews, file, rule, words, fix string }{
-		"a home path":            {prStub("one.txt", prHomePath, "--fixup=HEAD"), "", "one.txt", "[home-path]", "holds a home folder path", "mark"},
-		"a login":                {prStub("one.txt", prCredential, "--fixup=HEAD"), "", "one.txt", "[credential]", "holds text that looks like a credential", "mark"},
-		"a login as a name":      {prStub(prCredential, "x", "--fixup=HEAD"), "", "***", "[credential]", "the name of ***", "mark"},
-		"after a review":         {prStub("one.txt", prHomePath, prNewCommit), prPersonReview, "one.txt", "[home-path]", "holds a home folder path", "mark"},
-		"a login after a review": {prStub("one.txt", prCredential, prNewCommit), prPersonReview, "one.txt", "[credential]", "holds text that looks like a credential", "mark"},
-		"an id after a review":   {prStub("one.txt", "feat-11111111", prNewCommit), prPersonReview, "one.txt", "[item-id]", "holds a wipnote item id", "mark"},
-		"a fixup nobody folds":   {prStub("one.txt", "fixed", "--fixup=HEAD"), prPersonReview, "add one.txt", "[fix-commit]", "is not squashed", "--autosquash"},
-		"a commit with nothing":  {prStub("one.txt", "one.txt", "--allow-empty", "-m again"), prPersonReview, "", "", "changes no file", ""},
+		"the own home":          {prStub("one.txt", "'\"$HOME\"'/x", "--fixup=HEAD"), "", "one.txt", "[home-path]", "holds the home folder path", "mark"},
+		"an unsure credential":  {prStub("one.txt", prUnsure, "--fixup=HEAD"), "", "one.txt", "[credential]", "holds text that looks like a credential", "mark"},
+		"a token in a test":     {prStub("one_test.go", prCredential, "--fixup=HEAD"), "", "one_test.go", "[credential]", "which a test file can invent", "mark"},
+		"a login":               {prStub("one.txt", prCredential, "--fixup=HEAD"), "", "one.txt", "[credential]", "holds a credential in a known format", "mark"},
+		"a login as a name":     {prStub(prCredential, "x", "--fixup=HEAD"), "", "***", "[credential]", "the name of ***", "mark"},
+		"after a review":        {prStub("one.txt", prCredential, prNewCommit), prPersonReview, "one.txt", "[credential]", "holds a credential in a known format", "mark"},
+		"a fixup nobody folds":  {prStub("one.txt", "fixed", "--fixup=HEAD"), prPersonReview, "add one.txt", "[fix-commit]", "is not squashed", "--autosquash"},
+		"a commit with nothing": {prStub("one.txt", "one.txt", "--allow-empty", "-m again"), prPersonReview, "", "", "changes no file", ""},
+		"an id after a review":  {prStub("one.txt", "feat-11111111", prNewCommit), prPersonReview, "one.txt", "[item-id]", "holds a wipnote item id", "mark"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newPRFollowWorld(t, c.claude)
 			w.reviews = c.reviews
 			out := w.wantPushed(false)
 			for where, text := range map[string]string{"the follow": out, "the next brief": w.stubFile("")} {
-				if !strings.Contains(text, "not pushed") && !strings.Contains(text, "was not pushed") || strings.Contains(text, prCredential) {
+				if !strings.Contains(text, "not pushed") && !strings.Contains(text, "was not pushed") || strings.Contains(text, prCredential) || strings.Contains(text, os.Getenv("HOME")+"/x") {
 					t.Errorf("%s:\n%s", where, text)
 				}
 				for _, want := range []string{c.file, c.rule, c.words, c.fix} {
@@ -96,9 +98,9 @@ func TestPRFollow_OnlyWhatTheWorkerAddedStopsAPush(t *testing.T) {
 		"after a review":          {prStub("one.txt", "fixed", prNewCommit), prPersonReview, true},
 		"another file name":       {"git mv old.txt new.txt\n" + prStub("three.txt", "fixed", "--fixup=HEAD"), "", true},
 		"another name on top":     {"git mv old.txt new.txt\n" + prStub("three.txt", "fixed", prNewCommit), prPersonReview, true},
-		"one more":                {prStub("old.txt", prHomePath+"\n"+prOtherHome, "--fixup=HEAD"), "", false},
-		"another in its place":    {prStub("old.txt", prOtherHome, "--fixup=HEAD"), "", false},
-		"one more after a review": {prStub("old.txt", prOtherHome, prNewCommit), prPersonReview, false},
+		"one more":                {prStub("old.txt", prCredential+"\n"+prOther, "--fixup=HEAD"), "", false},
+		"another in its place":    {prStub("old.txt", prOther, "--fixup=HEAD"), "", false},
+		"one more after a review": {prStub("old.txt", prOther, prNewCommit), prPersonReview, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newPRFollowWorld(t, c.claude)
@@ -106,34 +108,34 @@ func TestPRFollow_OnlyWhatTheWorkerAddedStopsAPush(t *testing.T) {
 			prConfig(t, `{"pr":{"maxCommits":2}}`)
 			w.write("one.txt", "again")
 			w.git(w.work, "commit", "-q", "-a", "-m", "change one.txt for feat-11111111")
-			w.write("old.txt", prHomePath)
+			w.write("old.txt", prCredential)
 			w.commitAll("add old.txt")
 			w.git(w.work, "push", "-q", "origin", "fix/one")
 			w.first = w.remote()
 			out := w.wantPushed(c.pushed)
-			if strings.Contains(out, "[home-path] ") == c.pushed || strings.Count(out, "Fix: ") > 4 {
-				t.Errorf("want only the home path as a reason:\n%s", out)
+			if strings.Contains(out, "[credential] ") == c.pushed || strings.Count(out, "Fix: ") > 4 {
+				t.Errorf("want only the credential as a reason:\n%s", out)
 			}
 		})
 	}
 }
 
-// The base has a home path that the pull request took out, and the worker puts
+// The base has a credential that the pull request took out, and the worker puts
 // it back.
 func TestPRFollow_WhatTheBaseHasStopsOnlyACommitOnTop(t *testing.T) {
 	for name, c := range map[string]struct {
 		claude, reviews string
 		pushed          bool
 	}{
-		"folded":        {prStub("base.txt", prHomePath, "--fixup=HEAD"), "", true},
-		"folded, twice": {prStub("base.txt", prHomePath+"\n"+prHomePath, "--fixup=HEAD"), "", false},
-		"on top":        {prStub("base.txt", prHomePath, prNewCommit), prPersonReview, false},
+		"folded":        {prStub("base.txt", prCredential, "--fixup=HEAD"), "", true},
+		"folded, twice": {prStub("base.txt", prCredential+"\n"+prCredential, "--fixup=HEAD"), "", false},
+		"on top":        {prStub("base.txt", prCredential, prNewCommit), prPersonReview, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newPRFollowWorld(t, c.claude)
 			w.reviews = c.reviews
 			w.git(w.work, "checkout", "-q", "main")
-			w.write("base.txt", prHomePath)
+			w.write("base.txt", prCredential)
 			w.commitAll("change base.txt")
 			w.git(w.work, "push", "-q", "origin", "main")
 			w.git(w.work, "checkout", "-q", "fix/one")
@@ -148,10 +150,19 @@ func TestPRFollow_WhatTheBaseHasStopsOnlyACommitOnTop(t *testing.T) {
 	}
 }
 
+// A home path that is not the user's stops nothing, and the person sees it.
+func TestPRFollow_AnUnsureHomePathIsANotice(t *testing.T) {
+	w := newPRFollowWorld(t, prStub("one.txt", prHomePath, "--fixup=HEAD"))
+	out := w.wantPushed(true)
+	if strings.Count(out, "notice: ") != 1 || !strings.Contains(out, "notice: one.txt - [home-path] line 1") {
+		t.Errorf("want one notice:\n%s", out)
+	}
+}
+
 // The person is on another branch, in a folder of it, and never fetched the
 // base. The check reads neither.
 func TestPRFollow_TheCheckJudgesTheGivenCommit(t *testing.T) {
-	for text, pushed := range map[string]bool{"fixed": true, prHomePath: false} {
+	for text, pushed := range map[string]bool{"fixed": true, prHomePath: true, prCredential: false} {
 		w := newPRFollowWorld(t, prStub("one.txt", text, "--fixup=HEAD"))
 		w.git(w.work, "checkout", "-q", "-b", "mine", "main")
 		w.write("mine/mine.txt", prCredential)
@@ -166,7 +177,7 @@ func TestPRFollow_TheCheckJudgesTheGivenCommit(t *testing.T) {
 // The end of the time limit is no fault of the repository.
 func TestPRCheck_AnEndedContextIsItsError(t *testing.T) {
 	w := newPRFollowWorld(t, prStubFixes)
-	check, err := newPRCheck(prFollowPlace{dir: w.work, store: w.work}, "fix/one")
+	check, err := newPRCheck(prFollowPlace{dir: w.work, store: w.work}, "fix/one", func(string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,6 +17,9 @@ type hit struct {
 	files  int
 	reason string // of a text rule, whose finding can hold several
 	line   int
+	// For a notice: the file, "" for another text, and the place in words.
+	file, where string
+	certain     bool
 }
 
 func contentID(content string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(content))) }
@@ -76,7 +79,7 @@ func Grown(before, now []Finding) []Finding {
 			continue
 		}
 		if f.hits[0].reason != "" {
-			f.Reason = summary(f.hits)
+			f.Reason, f.shown = summary(f.hits), f.hits
 		}
 		out = append(out, f)
 	}

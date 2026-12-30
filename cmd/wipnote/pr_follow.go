@@ -34,13 +34,15 @@ and is not ready.
 
 Before each push, wipnote checks the commit by the rules of 'wipnote pr open', with the
 same settings. A finding that the pull request had before does not stop a push, also when
-its file has another name now. One more credential, home path or item id does: another
-one, a copy, or one that comes back. A folded fix may bring back one that the base branch
-holds, as long as the files then have no more of it than the base. A commit on top may
-not. The description is not checked. What the check finds goes into the brief of the next
-attempt. A fix that leaves the pull request without a change is not pushed and waits for
-you. wipnote's own store does not count as a change. wipnote does not check that the
-worker ran the tests; the checks of the pull request do that.
+its file has another name now. One more credential, item id or path in your home folder
+does: another one, a copy, or one that comes back. A folded fix may bring back one that
+the base branch holds, as long as the files then have no more of it than the base. A
+commit on top may not. Nobody reads the commit before the push, so text that only looks
+like a credential, or a token in a test file, stops it too. Any other home folder path is
+a notice and stops nothing. The description is not checked. What the check finds goes
+into the brief of the next attempt. A fix that leaves the pull request without a change
+is not pushed and waits for you. wipnote's own store does not count as a change. wipnote
+does not check that the worker ran the tests; the checks of the pull request do that.
 
 The worker commits in a worktree of its own, made new for each attempt at the pull
 request's newest commit. No code in your checkout changes. The notes go to wipnote's store,
@@ -221,7 +223,7 @@ func prFollowOptions(ctx context.Context, env prFollowEnv, gate *prfollow.Gate, 
 	if err := gate.Allow(prfollow.Target{Branch: pull.Branch, URL: url, Dir: place.dir}); err != nil {
 		return none, nil, err
 	}
-	check, err := newPRCheck(place, pull.Branch)
+	check, err := newPRCheck(place, pull.Branch, env.say)
 	if err != nil {
 		return none, nil, err
 	}

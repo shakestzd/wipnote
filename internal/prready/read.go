@@ -29,7 +29,7 @@ type Branch struct {
 	Commits []Commit // every one that a push makes public, oldest first
 	// Patch is the whole change as a reviewer judges it, without wipnote's store.
 	Patch   string
-	Stacked *Stacked
+	Stacked []Stacked
 	// Changelogs are the changelog files the branch adds lines to.
 	Changelogs  []File
 	HasTemplate bool // the base has a pull request template
@@ -39,7 +39,8 @@ type Branch struct {
 // Stacked is another branch with commits of this one that the base lacks. Git
 // does not say which of the two they were made for.
 type Stacked struct {
-	Name   string
+	Name   string // a branch and its copy of a remote have the same one
+	Head   string
 	Shared []string // each as "<short sha> <subject>", oldest first
 	Last   string   // the last shared commit
 }
@@ -190,15 +191,16 @@ func isChangelog(file string) bool {
 	return strings.EqualFold(strings.TrimSuffix(name, path.Ext(name)), "changelog")
 }
 
-// readStacked finds another branch that holds the oldest commit of this one
-// and not its head: the two share work that the base lacks.
+// readStacked finds the other branches that hold the oldest commit of this one
+// and not its head: they share work that the base lacks.
 func (g *repo) readStacked(b *Branch) {
 	if g.err != nil || len(b.Commits) == 0 {
 		return
 	}
 	out := g.git("for-each-ref", "--contains", b.Commits[0].SHA, "--no-contains", b.Head,
-		"--format=%(refname)", "refs/heads", "refs/remotes")
-	for _, ref := range strings.Fields(out) {
+		"--format=%(refname) %(objectname)", "refs/heads", "refs/remotes")
+	for line := range strings.Lines(out) {
+		ref, head, _ := strings.Cut(strings.TrimSpace(line), " ")
 		name, local := strings.CutPrefix(ref, "refs/heads/")
 		if !local {
 			_, name, _ = strings.Cut(strings.TrimPrefix(ref, "refs/remotes/"), "/")
@@ -206,11 +208,10 @@ func (g *repo) readStacked(b *Branch) {
 		if name == b.Name || name == "HEAD" {
 			continue
 		}
-		s := &Stacked{Name: name, Last: g.line("merge-base", ref, b.Head)}
+		s := Stacked{Name: name, Head: head, Last: g.line("merge-base", head, b.Head)}
 		shared := g.line("log", "--no-show-signature", "--topo-order", "--reverse", "--abbrev="+strconv.Itoa(shortSHA), "--format=%h %s", b.BaseSHA+".."+s.Last)
 		s.Shared = strings.Split(shared, "\n")
-		b.Stacked = s
-		return
+		b.Stacked = append(b.Stacked, s)
 	}
 }
 

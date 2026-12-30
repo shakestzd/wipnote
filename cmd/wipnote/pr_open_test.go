@@ -392,6 +392,34 @@ func TestPROpen_PrintsNoCredential(t *testing.T) {
 	}
 }
 
+// A notice fails nothing. The reviewer gets it with the change and not in the
+// prompt.
+func TestPROpen_ANoticeGoesToTheReviewer(t *testing.T) {
+	p := newPRProject(t)
+	p.write("c.go", "// /home/"+"somebody/x\n// pass"+"word=hunter2\n")
+	p.git("commit", "-q", "-m", "feat: add c")
+	const want = "c.go - [home-path] line 1; [credential] line 2"
+	out, err := p.open(merge, "--check")
+	if err != nil || strings.Count(out, "notice: ") != 1 || !strings.Contains(out, "notice: "+want+"\n") ||
+		strings.Contains(out, "hunter2") {
+		t.Fatalf("err %v\n%s", err, out)
+	}
+	bin, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
+	script := "#!/bin/sh\ncp \"$TMPDIR\"/wipnote-review-*/change.txt '" + seen + "'\n" +
+		`printf 'VERDICT: merge\nBLOCKING FINDINGS: 0\n'` + "\n"
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := p.open("", "--reviewer", "agy"); err != nil {
+		t.Fatalf("err %v\n%s", err, out)
+	}
+	if data, err := os.ReadFile(seen); err != nil || !strings.Contains(string(data), "NOTICES\n"+want) {
+		t.Errorf("err %v; the reviewer got\n%s", err, data)
+	}
+}
+
 func TestPROpen_CheckOnlyRunsTheChecks(t *testing.T) {
 	p := newPRProject(t)
 	if out, err := p.open(merge, "--check"); err != nil {

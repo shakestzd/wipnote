@@ -2,6 +2,7 @@ package prready
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -97,7 +98,14 @@ func TestCheck_AFileInTwoCommits(t *testing.T) {
 	only(t, ofRule(Check(f.input()), RuleFile), RuleFile, name, first, second)
 }
 
-// It is a finding also after the other branch moved on.
+// open is an open pull request of branch, at the commit it has here.
+func (f fixture) open(number int, branch, base string) gitwatch.OpenPR {
+	f.t.Helper()
+	return gitwatch.OpenPR{Number: number, Branch: branch, Base: base, HeadSHA: f.git("rev-parse", branch)}
+}
+
+// It is a finding when the other branch brings the commits to the base in a pull
+// request of its own, also after it moved on. Only then is the check sure.
 func TestCheck_ABranchFromAnotherBranch(t *testing.T) {
 	f := newFixture(t)
 	f.git("checkout", "-q", "-b", "parent")
@@ -110,7 +118,64 @@ func TestCheck_ABranchFromAnotherBranch(t *testing.T) {
 	f.write("q.go", "package a\n")
 	f.commit("more parent work")
 	f.git("checkout", "-q", "topic")
-	only(t, Check(f.input()), RuleStacked, "shares 1 commits with parent that origin/main does not have: "+shared+" parent work")
+	in := f.input()
+	in.OpenPulls.List = []gitwatch.OpenPR{f.open(4, "main", "x"), f.open(5, "parent", "main")}
+	got := Check(in)
+	only(t, got, RuleStacked, "shares 1 commits with parent that origin/main does not have", "#5", shared+" parent work")
+	if !strings.Contains(got[0].Fix, "--base 'parent'") || len(Notices(in)) != 0 {
+		t.Errorf("fix %q, notices %+v", got[0].Fix, Notices(in))
+	}
+
+	fork, moved := f.open(5, "parent", "main"), f.open(5, "parent", "main")
+	fork.Fork, moved.HeadSHA = true, f.git("rev-parse", "main")
+	for name, pulls := range map[string]OpenPulls{
+		"no pull request":         {},
+		"a fork's":                {List: []gitwatch.OpenPR{fork}},
+		"at an unknown commit":    {List: []gitwatch.OpenPR{moved}},
+		"its base is this branch": {List: []gitwatch.OpenPR{f.open(5, "parent", "topic")}},
+	} {
+		in.OpenPulls = pulls
+		if got := Check(in); len(got) != 0 {
+			t.Errorf("%s: findings %+v, want none", name, got)
+		}
+		notice(t, in, "[stacked-branch]", "with parent", shared+" parent work")
+	}
+	in.OpenPulls = OpenPulls{List: []gitwatch.OpenPR{f.open(5, "parent", "main")}}
+	in.Branch.BaseName = "parent" // on top of it, with an old copy of it here
+	notice(t, in, "with parent")
+}
+
+// An upper branch sits on an older version of this one, so the two share its
+// first commit. That is no reason to refuse, also when the upper one and one on
+// top of it have pull requests.
+func TestCheck_AnUpperBranchOnAnOlderVersion(t *testing.T) {
+	f := newFixture(t)
+	f.write("a.go", "package a\n")
+	shared := f.commit("first")
+	f.write("b.go", "package a\n")
+	f.commit("second")
+	f.git("checkout", "-q", "-b", "upper")
+	f.write("c.go", "package a\n")
+	f.commit("upper work")
+	f.git("checkout", "-q", "-b", "upper-two")
+	f.write("d.go", "package a\n")
+	f.commit("more upper work")
+	f.git("checkout", "-q", "topic")
+	f.write("b.go", "package a // new\n")
+	f.git("commit", "-q", "-a", "--amend", "-m", "second")
+	in := f.input()
+	in.OpenPulls.List = []gitwatch.OpenPR{f.open(6, "upper", "topic"), f.open(7, "upper-two", "upper")}
+	if got := Check(in); len(got) != 0 {
+		t.Errorf("findings %+v, want none", got)
+	}
+	got := NoticeLines(Notices(in))
+	if len(got) != 2 || !strings.Contains(got[0], "with upper that") || !strings.Contains(got[1], "with upper-two that") || !strings.Contains(got[0], shared+" first") {
+		t.Errorf("notices %q, want one for each branch", got)
+	}
+	in.OpenPulls = OpenPulls{Err: errors.New("HTTP 502")}
+	if got := NoticeLines(Notices(in)); len(Check(in)) != 0 || !strings.Contains(got[0], "Not checked whether they are in an open pull request: HTTP 502") {
+		t.Errorf("after a failed read: %q", got)
+	}
 }
 
 // A backup made from this branch looks like a parent. No printed command may
@@ -122,8 +187,14 @@ func TestCheck_ABackupBranchLosesNoWork(t *testing.T) {
 	f.git("branch", "backup")
 	f.write("b.go", "package a\n")
 	f.commit("my second commit")
-	got := Check(f.input())
-	only(t, got, RuleStacked, "backup", mine+" my first commit")
+	in := f.input()
+	if got := Check(in); len(got) != 0 {
+		t.Errorf("findings %+v, want none", got)
+	}
+	notice(t, in, "backup", mine+" my first commit")
+	in.OpenPulls.List = []gitwatch.OpenPR{f.open(5, "backup", "main")}
+	got := Check(in)
+	only(t, got, RuleStacked, "backup")
 	if strings.Contains(got[0].Fix, "rebase") || strings.Contains(got[0].Fix, "--onto") {
 		t.Errorf("the fix can drop work: %q", got[0].Fix)
 	}
@@ -140,8 +211,8 @@ func TestCheck_CommandsQuoteNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.Stacked = &Stacked{Name: "other", Last: "0123456789"}
-	in := Input{Branch: b, Title: "t", Body: goodBody} // MaxCommits 0 brings the count finding too
+	b.Stacked = []Stacked{{Name: "other", Last: "0123456789"}}
+	in := Input{Branch: b, Title: "t", Body: goodBody, OpenPulls: OpenPulls{List: []gitwatch.OpenPR{{Branch: "other"}}}} // MaxCommits 0 brings the count finding too
 	got := Check(in)
 	if len(got) != 3 {
 		t.Fatalf("findings %+v, want 3", got)

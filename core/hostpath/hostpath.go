@@ -89,6 +89,20 @@ func containsPathPrefix(value, dir string) bool {
 	}
 }
 
+// Own is the one test that a home folder path is certain to be private: it
+// counts where s names the home folder of the user who runs the command, and
+// returns s with "~" in its place. What Find reports in the rest can be an
+// invented path. The homes of root and of the CI runner name nobody.
+func Own(s string) (n int, rest string) {
+	home := userHome()
+	if home == "" || home == "/root" || ciAllowPattern.MatchString(home) || !strings.Contains(s, home) {
+		return 0, s
+	}
+	// "/home/ann" is not in "/home/anna" or "/home/ann.b", and it is before a full stop.
+	own := regexp.MustCompile(regexp.QuoteMeta(home) + `($|[^\w.-]|\.(?:$|[^\w]))`)
+	return len(own.FindAllStringIndex(s, -1)), own.ReplaceAllString(s, "~${1}")
+}
+
 func refusal(field, match string) error {
 	return fmt.Errorf("%s holds a host-local path (%s); record a relative path or an id instead", field, match)
 }

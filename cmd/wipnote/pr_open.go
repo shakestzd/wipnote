@@ -52,7 +52,13 @@ func prOpenCmd() *cobra.Command {
 			"Rules: " + prready.RuleNames() + ".\n" +
 			"The \"pr\" object of the wipnote config sets maxCommits and turns rules off:\n" +
 			`{"pr": {"maxCommits": 10, "off": ["file-twice"]}}` + "\n" +
-			"--override passes one rule once. Its reason is shown in the description.",
+			"--override passes one rule once. Its reason is shown in the description.\n\n" +
+			"home-path refuses only the home folder of the user who runs the command, and credential\n" +
+			"only a token in a known format or a private key with a body. Any other match is a notice,\n" +
+			"such as a home folder of somebody else, text after a word like password, or a token in a\n" +
+			"test file. stacked-branch refuses commits that the open pull request of another branch\n" +
+			"brings, unless --base names that branch. Any other branch with the same commits, such as\n" +
+			"a backup, is a notice. A notice fails nothing, and the reviewer gets the notices to judge.",
 		Args: cobra.NoArgs,
 		RunE: prRun(func(ctx context.Context, out io.Writer) error { return runPROpen(ctx, out, f) }),
 	}
@@ -76,6 +82,7 @@ type prOpen struct {
 	owner       string // the store's owner; "" when --check finds no store
 	branch      prready.Branch
 	title, body string
+	notices     []string // what the checks are not sure of, for the reviewer
 }
 
 func runPROpen(ctx context.Context, out io.Writer, f prOpenFlags) error {
@@ -120,8 +127,8 @@ func runPROpen(ctx context.Context, out io.Writer, f prOpenFlags) error {
 	return nil
 }
 
-// checkBranch reads the branch and applies the rules. It prints each finding,
-// and fails while one is not overridden.
+// checkBranch reads the branch and applies the rules. It prints each finding
+// and each notice, and fails while a finding is not overridden.
 func checkBranch(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, error) {
 	overrides, err := prready.ParseOverrides(f.overrides)
 	if err != nil {
@@ -136,12 +143,17 @@ func checkBranch(ctx context.Context, out io.Writer, f prOpenFlags) (*prOpen, er
 		return nil, err
 	}
 	in.Title, in.Body, in.Reasons = p.title, p.body, overrides.Reasons()
+	in.OpenPulls = p.openPulls(ctx, in)
 	open, overridden := overrides.Split(prready.Check(in))
 	for _, f := range overridden {
 		fmt.Fprintf(out, "overridden (%s): [%s] %s\n", overrides[f.Rule], f.Rule, f.Reason)
 	}
 	for _, f := range open {
 		fmt.Fprintf(out, "[%s] %s\n    fix: %s\n", f.Rule, f.Reason, f.Fix)
+	}
+	p.notices = prready.NoticeLines(prready.Notices(in))
+	for _, line := range p.notices {
+		fmt.Fprintf(out, "notice: %s\n", line)
 	}
 	if len(open) > 0 {
 		return nil, fmt.Errorf("%d findings: fix them, or pass a rule with --override '<rule>=<reason>'", len(open))

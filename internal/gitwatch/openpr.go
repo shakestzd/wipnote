@@ -92,6 +92,15 @@ func FindOpenPR(ctx context.Context, r Runner, repo, branch, base string) (*Open
 	return nil, ErrNoPR
 }
 
+// OpenPulls are the open pull requests of repo, up to 1000.
+func OpenPulls(ctx context.Context, r Runner, repo string) ([]OpenPR, error) {
+	var list []OpenPR
+	if err := ghJSON(ctx, r, &list, "pr", "list", "--repo="+repo, "--state=open", "--limit=1000", "--json="+openPRFields); err != nil {
+		return nil, fmt.Errorf("read the open pull requests: %w", err)
+	}
+	return list, nil
+}
+
 // ReadOpenPR reads one pull request of repo as GitHub has it now.
 func ReadOpenPR(ctx context.Context, r Runner, repo string, number int) (*OpenPR, error) {
 	var pr OpenPR

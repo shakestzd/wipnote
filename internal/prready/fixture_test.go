@@ -21,7 +21,7 @@ const releasedLog = "# Changelog\n\n## [Unreleased]\n\n### Added\n- next\n\n## [
 
 func newFixture(t *testing.T) fixture {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HOME", "/home/"+"alice") // homePath is in it, and nothing reads the folder
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	f := fixture{t, t.TempDir()}

@@ -77,7 +77,7 @@ func (p *prOpen) ask(ctx context.Context, reviewers []string, ticket string) (re
 		return "", "", "", err
 	}
 	defer os.RemoveAll(dir)
-	prompt, err := propen.WriteReview(dir, propen.Inputs{Branch: p.branch, Title: p.title, Body: p.body, Ticket: ticket})
+	prompt, err := propen.WriteReview(dir, propen.Inputs{Branch: p.branch, Title: p.title, Body: p.body, Ticket: ticket, Notices: p.notices})
 	if err != nil {
 		return "", "", "", err
 	}

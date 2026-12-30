@@ -45,3 +45,28 @@ func TestCheck_RefusesHostPathAndHomeDirectory(t *testing.T) {
 		}
 	}
 }
+
+// TestOwn: only the home folder of the user who runs the command is certain,
+// with or without a path in it. The rest holds the paths of others.
+func TestOwn(t *testing.T) {
+	for _, tc := range []struct {
+		home, in string
+		n        int
+		rest     string
+	}{
+		{"/home/ann", "see /home/ann/x and /home/bob/x", 1, "see ~/x and /home/bob/x"},
+		{"/home/ann", "/home/ann:/home/bob/x", 1, "~:/home/bob/x"},
+		{"/home/ann", "`/home/ann`, (/home/ann) and /home/ann.", 3, "`~`, (~) and ~."},
+		{"/home/ann", "/home/anna/x /home/ann.b/x /home/ann-b", 0, "/home/anna/x /home/ann.b/x /home/ann-b"},
+		{"/srv/people/ann/", "cwd=/srv/people/ann", 1, "cwd=~"},
+		{"/root", "/root/x", 0, "/root/x"},
+		{"/home/runner", "/home/runner/work", 0, "/home/runner/work"},
+		{"/", "/x", 0, "/x"},
+		{"", "/home/ann/x", 0, "/home/ann/x"},
+	} {
+		t.Setenv("HOME", tc.home)
+		if n, rest := Own(tc.in); n != tc.n || rest != tc.rest {
+			t.Errorf("home %q: Own(%q) = %d, %q, want %d, %q", tc.home, tc.in, n, rest, tc.n, tc.rest)
+		}
+	}
+}

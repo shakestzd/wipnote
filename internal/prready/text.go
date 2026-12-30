@@ -17,6 +17,7 @@ import (
 // place is a text that the push or the pull request makes public.
 type place struct {
 	where   string
+	file    string      // that has it, or whose name it is
 	commit  *Commit     // that has it in a file, else nil
 	lines   []AddedLine // of one file, or a single one with no path
 	fix     string
@@ -46,7 +47,8 @@ func places(in Input) []place {
 		for _, f := range c.Files {
 			fix := fmt.Sprintf("%s  # mark %s edit, clean %s, then git commit -a --amend && git rebase --continue",
 				rebaseCommand(b), short(c.SHA), usage.ShellQuote(f.Path))
-			p := place{where: "commit " + short(c.SHA), commit: &b.Commits[i], lines: f.Added, fix: fix, fixture: isFixture(f.Path), store: inStore(f.Path)}
+			p := place{where: "commit " + short(c.SHA), file: f.Path, commit: &b.Commits[i], lines: withKeys(f.Added), fix: fix,
+				fixture: isFixture(f.Path), store: inStore(f.Path)}
 			out = append(out, p)
 			if f.New {
 				p.where, p.lines = "the name of "+f.Path+" in "+p.where, []AddedLine{{Text: f.Path}}
@@ -64,8 +66,34 @@ func isFixture(file string) bool {
 	return paths.IsTestFile(file) || slices.Contains(dirs, "testdata") || slices.Contains(dirs, "fixtures")
 }
 
-// match is a text that a rule refuses, and how its finding describes it.
-type match struct{ content, what string }
+// withKeys puts each private key in lines on the one line where it starts.
+func withKeys(lines []AddedLine) []AddedLine {
+	texts := make([]string, len(lines))
+	for i, l := range lines {
+		texts[i] = l.Text
+	}
+	out := slices.Clone(lines)
+	for i, text := range secretscan.JoinKeys(texts) {
+		out[i].Text = text
+	}
+	return out
+}
+
+// match is a text that a rule finds, and how its finding describes it. One that
+// is not certain is a notice.
+type match struct {
+	content, what string
+	certain       bool
+}
+
+// id keeps certain and unsure matches of one content apart, so that a token
+// that moves out of a test file is new.
+func (m match) id() string {
+	if m.certain {
+		return contentID(m.content)
+	}
+	return contentID("unsure\x00" + m.content)
+}
 
 type finder func(in Input, p place, s string) []match
 
@@ -76,13 +104,13 @@ func (find finder) added(in Input, files []filePatch) map[string]int {
 	for _, f := range files {
 		count := func(s string, by int) {
 			for _, m := range find(in, place{fixture: isFixture(f.Path), store: inStore(f.Path)}, s) {
-				out[contentID(m.content)] += by
+				out[m.id()] += by
 			}
 		}
-		for _, l := range f.Added {
+		for _, l := range withKeys(f.Added) {
 			count(l.Text, 1)
 		}
-		for _, s := range f.Removed {
+		for _, s := range secretscan.JoinKeys(f.Removed) {
 			count(s, -1)
 		}
 		if f.New {
@@ -96,8 +124,8 @@ func (find finder) added(in Input, files []filePatch) map[string]int {
 }
 
 // privateText is the rule that refuses what find names in any place. A place
-// is one finding, at its first such line. What a commit only moved is in the
-// finding's reason, and is no hit.
+// is one finding, at its first such line, and one notice for the matches that
+// are not certain. What a commit only moved is in the reason, and is no hit.
 func privateText(find finder) func(Input) []Finding {
 	return func(in Input) []Finding {
 		var out []Finding
@@ -108,38 +136,44 @@ func privateText(find finder) func(Input) []Finding {
 			if p.commit != nil && p.commit != commit {
 				commit, left = p.commit, find.added(in, p.commit.Files)
 			}
-			all := find.hits(in, p)
-			if len(all) == 0 {
-				continue
-			}
-			f := Finding{Reason: summary(all), Fix: p.fix}
-			for _, h := range all {
-				if p.commit != nil {
-					if left[h.id]--; left[h.id] < 0 {
-						continue
-					}
+			certain, unsure := find.hits(in, p)
+			for _, all := range [][]hit{certain, unsure} {
+				if len(all) == 0 {
+					continue
 				}
-				h.files = files[h.id]
-				f.hits = append(f.hits, h)
+				f := Finding{Reason: summary(all), Fix: p.fix, shown: all, notice: !all[0].certain}
+				for _, h := range all {
+					if p.commit != nil {
+						if left[h.id]--; left[h.id] < 0 {
+							continue
+						}
+					}
+					h.files = files[h.id]
+					f.hits = append(f.hits, h)
+				}
+				out = append(out, f)
 			}
-			out = append(out, f)
 		}
 		return out
 	}
 }
 
-func (find finder) hits(in Input, p place) []hit {
-	var out []hit
+func (find finder) hits(in Input, p place) (certain, unsure []hit) {
+	where, file := hideHome(p.where), hideHome(p.file)
 	for _, l := range p.lines {
 		for _, m := range find(in, p, l.Text) {
-			reason := p.where + " holds " + m.what
+			h := hit{id: m.id(), reason: where + " holds " + m.what, line: l.Line, file: file, where: where, certain: m.certain}
 			if l.Line > 0 {
-				reason = fmt.Sprintf("%s:%d in %s", l.Path, l.Line, reason)
+				h.reason = fmt.Sprintf("%s:%d in %s", file, l.Line, h.reason)
 			}
-			out = append(out, hit{id: contentID(m.content), reason: reason, line: l.Line})
+			if m.certain {
+				certain = append(certain, h)
+			} else {
+				unsure = append(unsure, h)
+			}
 		}
 	}
-	return out
+	return certain, unsure
 }
 
 func itemIDIn(in Input, p place, s string) []match {
@@ -152,25 +186,43 @@ func itemIDIn(in Input, p place, s string) []match {
 	}
 	var out []match
 	for id := first(s); id != ""; id = first(s) {
-		out = append(out, match{strings.ToLower(id), "a wipnote item id (" + id + ")"})
+		out = append(out, match{strings.ToLower(id), "a wipnote item id (" + id + ")", true})
 		s = s[regexp.MustCompile("(?i)" + regexp.QuoteMeta(id)).FindStringIndex(s)[1]:]
 	}
 	return out
 }
 
 func homePathIn(_ Input, _ place, s string) []match {
-	var out []match
-	for _, path := range hostpath.Find(s) {
-		out = append(out, match{path, "a home folder path (" + path + ")"})
+	n, others := hostpath.Own(s)
+	out := slices.Repeat([]match{{"~", "the home folder path of the user who runs the check", true}}, n)
+	for _, path := range hostpath.Find(others) {
+		out = append(out, match{path, "a home folder path of somebody else, or an invented one (" + path + ")", false})
 	}
 	return out
 }
 
-func credentialIn(_ Input, _ place, s string) []match {
+func hideHome(s string) string {
+	_, s = hostpath.Own(s)
+	return s
+}
+
+func credentialIn(in Input, p place, s string) []match {
 	var out []match
+	add := func(value string) {
+		m := match{value, "text that looks like a credential, in no known token format", in.NoReader}
+		if secretscan.Certain(value) {
+			m.what, m.certain = "a credential in a known format", in.NoReader || !p.fixture
+			if p.fixture {
+				m.what += ", which a test file can invent"
+			}
+		}
+		out = append(out, m)
+	}
 	for _, span := range secretscan.Spans(s) {
-		value := strings.Join(strings.Fields(s[span[0]:span[1]]), " ")
-		out = append(out, match{value, "text that looks like a credential"})
+		add(strings.Join(strings.Fields(s[span[0]:span[1]]), " "))
+	}
+	if key := secretscan.PrivateKey(s); key != "" {
+		add(key)
 	}
 	return out
 }

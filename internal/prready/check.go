@@ -50,12 +50,16 @@ type Settings struct {
 }
 
 // Finding is one reason not to ask for a review yet, with the command that
-// fixes it. It can quote a credential from the branch, which the command masks.
+// fixes it. A notice has the same form and is no reason: what the check is not
+// sure of (Notices). Both can quote a credential from the branch, which
+// the command masks. Neither shows the home folder of the user.
 type Finding struct {
 	Rule   string
 	Reason string
 	Fix    string
 	hits   []hit
+	shown  []hit // what Reason sums up, for NoticeLines
+	notice bool
 }
 
 // Input is what Check judges.
@@ -70,6 +74,11 @@ type Input struct {
 	// StoreIDs allows item ids in wipnote's own store when a branch carries it:
 	// the project keeps its records in git and lets ids appear there.
 	StoreIDs bool
+	// NoReader says that nobody reads the change before it is public. Then a
+	// credential that the check is not sure of is a finding too.
+	NoReader bool
+	// OpenPulls tells whose the commits are that the branch shares with another.
+	OpenPulls OpenPulls
 }
 
 // NewInput is the input for a branch of the project that owner's store serves.
@@ -88,13 +97,22 @@ func NewInput(owner string, b Branch) (Input, error) {
 
 // Check returns the findings of every rule that is on.
 func Check(in Input) []Finding {
+	return slices.DeleteFunc(judge(in), func(f Finding) bool { return f.notice })
+}
+
+// Notices returns what the rules match and are not sure of. It refuses nothing.
+func Notices(in Input) []Finding {
+	return slices.DeleteFunc(judge(in), func(f Finding) bool { return !f.notice })
+}
+
+func judge(in Input) []Finding {
 	var out []Finding
 	for _, r := range rules {
 		if slices.Contains(in.Off, r.name) {
 			continue
 		}
 		for _, f := range r.check(in) {
-			f.Rule = r.name
+			f.Rule, f.Reason, f.Fix = r.name, hideHome(f.Reason), hideHome(f.Fix)
 			out = append(out, f)
 		}
 	}
