@@ -71,8 +71,10 @@ leaves the whole command alone.
 Claude Code checks deny and ask rules against the rewritten command, so the
 wrapper never rewrites a command that a Bash deny or ask rule in your settings
 files could match (`~/.claude/settings.json`, `.claude/settings.json`,
-`.claude/settings.local.json`, managed settings). A settings file that does not
-parse stops all wrapping. Rules passed on the command line
+`.claude/settings.local.json`, also the one at the root of the main checkout,
+and managed settings with `managed-settings.d`). A settings file that cannot
+be read or does not parse, a `managed-settings.d` that cannot be read, or a git
+that fails to name the checkout stops all wrapping. Rules passed on the command line
 (`--disallowedTools`, `--settings`) are not visible to a hook, which is one
 reason the wrapper runs only in `usage.clip_bash_modes`. It also skips
 container workers.

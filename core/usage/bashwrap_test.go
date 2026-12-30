@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/shakestzd/wipnote/core/claudesettings"
 )
 
 // wipnote:size-ok: one table of cases; splitting it would scatter the wrapper's rules.
@@ -122,9 +124,9 @@ func TestBashGuardRules_Covers(t *testing.T) {
 func TestLoadBashGuardRules_ReadsProjectSettings(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	orig := ManagedSettingsPath
-	ManagedSettingsPath = ""
-	t.Cleanup(func() { ManagedSettingsPath = orig })
+	orig := claudesettings.ManagedPath
+	claudesettings.ManagedPath = ""
+	t.Cleanup(func() { claudesettings.ManagedPath = orig })
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
@@ -149,9 +151,9 @@ func TestLoadBashGuardRules_ReadsProjectSettings(t *testing.T) {
 func TestLoadBashGuardRules_FollowsShadowStoreToCheckout(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv("CLAUDE_PROJECT_DIR", "")
-	orig := ManagedSettingsPath
-	ManagedSettingsPath = ""
-	t.Cleanup(func() { ManagedSettingsPath = orig })
+	orig := claudesettings.ManagedPath
+	claudesettings.ManagedPath = ""
+	t.Cleanup(func() { claudesettings.ManagedPath = orig })
 	checkout, shadow := t.TempDir(), t.TempDir()
 	if err := os.MkdirAll(filepath.Join(checkout, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
@@ -166,5 +168,89 @@ func TestLoadBashGuardRules_FollowsShadowStoreToCheckout(t *testing.T) {
 	}
 	if !LoadBashGuardRules(shadow).Covers("git diff main") {
 		t.Error("deny rule in the checkout not found through the shadow store")
+	}
+}
+
+// The project that Claude Code was started in counts too, and the guard reads a
+// rule as Claude Code does.
+func TestLoadBashGuardRules_LaunchProjectAndRuleForms(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	orig := claudesettings.ManagedPath
+	claudesettings.ManagedPath = ""
+	t.Cleanup(func() { claudesettings.ManagedPath = orig })
+	launch := t.TempDir()
+	t.Setenv("CLAUDE_PROJECT_DIR", launch)
+	if err := os.MkdirAll(filepath.Join(launch, ".claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for rule, all := range map[string]bool{"Bash": true, "Bash()": true, "Bash(*)": true, "Bash(:*)": true, "Bash(git push:*)": false, "Bash(git": false, "Read(": false, "Read": false} {
+		body := `{"permissions":{"deny":["` + rule + `"]}}`
+		if err := os.WriteFile(filepath.Join(launch, claudesettings.File), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := LoadBashGuardRules(t.TempDir()); got.All != all || (len(got.Prefixes) > 0) != (rule == "Bash(git push:*)") {
+			t.Errorf("%s: %+v", rule, got)
+		}
+	}
+}
+
+func TestLoadBashGuardRules_ManagedFolder(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	orig := claudesettings.ManagedPath
+	claudesettings.ManagedPath = filepath.Join(t.TempDir(), "managed-settings.json")
+	t.Cleanup(func() { claudesettings.ManagedPath = orig })
+	dir := strings.TrimSuffix(claudesettings.ManagedPath, ".json") + ".d"
+	if got := LoadBashGuardRules(t.TempDir()); got.All {
+		t.Error("a folder that is not there is normal")
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "10-a.json"), []byte(`{"permissions":{"deny":["Bash(git push:*)"]}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadBashGuardRules(t.TempDir()); got.All || !got.Covers("git push origin") {
+		t.Errorf("the rule in the managed folder: %+v", got)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadBashGuardRules(t.TempDir()); !got.All {
+		t.Error("a managed folder that cannot be read must stop all wrapping")
+	}
+}
+
+// Only a missing file is normal. A folder in place of the file cannot be read.
+func TestLoadBashGuardRules_FileThatCannotBeRead(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, claudesettings.File), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !LoadBashGuardRules(dir).All {
+		t.Error("a settings file that cannot be read must stop all wrapping")
+	}
+}
+
+// A git that fails hides where the rules are. A folder outside a repository is
+// no failure.
+func TestLoadBashGuardRules_GitThatFails(t *testing.T) {
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", "")
+	bin := t.TempDir()
+	if LoadBashGuardRules(t.TempDir()).All {
+		t.Error("a folder outside a repository has no rules")
+	}
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if !LoadBashGuardRules(t.TempDir()).All {
+		t.Error("a git that fails must stop all wrapping")
 	}
 }
