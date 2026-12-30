@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ type fakeHerdr struct {
 type fakePane struct {
 	screen lockedBuffer
 	reused bool // the id now names another terminal
-	kill   context.CancelFunc
+	stop   func()
 	// Both make the shell busy: the typed line, and what the person started.
 	running, person atomic.Bool
 }
@@ -132,12 +133,22 @@ func (f *fakeHerdr) Run(_ context.Context, id herdr.PaneID, line string) error {
 	}
 	fmt.Fprintf(&p.screen, "user@host %% %s\n", line)
 	ctx, cancel := context.WithCancel(context.Background())
-	p.kill = cancel
+	done := make(chan struct{})
+	p.stop = func() {
+		cancel()
+		<-done
+	}
 	cmd := exec.CommandContext(ctx, "sh", "-c", line)
+	// End the whole pane, including children that could still write to the run.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	cmd.Dir = os.TempDir() // a shell profile may leave the folder the pane was given
 	cmd.Stdout, cmd.Stderr, cmd.WaitDelay = &p.screen, &p.screen, time.Second
 	p.running.Store(true)
 	go func() {
+		defer close(done)
 		defer p.running.Store(false)
 		_ = cmd.Run()
 		fmt.Fprint(&p.screen, "user@host % ")
@@ -172,8 +183,8 @@ func (f *fakeHerdr) Close(_ context.Context, id herdr.PaneID) error {
 		return f.closeErr
 	}
 	f.closed = append(f.closed, id)
-	if p := f.panes[id]; p != nil && p.kill != nil {
-		p.kill()
+	if p := f.panes[id]; p != nil && p.stop != nil {
+		p.stop()
 	}
 	return nil
 }
@@ -207,12 +218,12 @@ func newEnv(t *testing.T, body string) env {
 	}
 	e.claude = &Claude{Store: store, Herdr: e.herdr, StartTimeout: 20 * time.Second, Poll: 10 * time.Millisecond}
 	t.Cleanup(func() {
-		_ = os.RemoveAll(e.bin)
 		for _, p := range e.herdr.panes {
-			if p.kill != nil {
-				p.kill()
+			if p.stop != nil {
+				p.stop()
 			}
 		}
+		_ = os.RemoveAll(e.bin)
 	})
 	return e
 }

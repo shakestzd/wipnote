@@ -43,7 +43,9 @@ func makeShared(dir string) error {
 			return err
 		}
 	}
+	// Keep Git from creating or removing lock files while tests copy the template.
 	config := "[user]\n\tname = Test\n\temail = test@example.com\n[init]\n\tdefaultBranch = main\n" +
+		"[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n" +
 		"[url \"" + shared.github + "/\"]\n\tinsteadOf = https://github.com/acme/\n\tinsteadOf = git@github.com:Acme/\n"
 	script := strings.ReplaceAll(fakeClaude, "SHARED", shared.claude)
 	err := errors.Join(
@@ -147,8 +149,8 @@ printf '%s' "$2" >"$here/brief"
 created() {
   printf 'Created cloud session: Fix it\nView: https://claude.ai/code/session_%s?from=cli&m=0\nResume with: claude --teleport session_%s\n' "$1" "$1"
 }
-# The end of a pane does not reach this script, so the end of the test does: it
-# removes the folder.
+# Closing the pane kills the whole process group, including this script.
+# The folder check is a fallback in case the test removes the folder first.
 untilAnswered() { while [ ! -e "$here/answered" ]; do [ -e "$here" ] || exit 1; sleep 0.02; done; }
 . "$here/start"
 `
