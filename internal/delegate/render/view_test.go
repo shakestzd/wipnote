@@ -73,7 +73,7 @@ func finishRun(t *testing.T, rf *runstore.RunFolder, answer, usage string) {
 	}
 }
 
-// The viewer prints clean.md as it grows, keeps following while the run is
+// The viewer prints raw events as they arrive, keeps following while the run is
 // live, and returns once the exit file appears, with the status and answer.
 func TestView_FollowsToExit(t *testing.T) {
 	rf := newRun(t)
@@ -81,16 +81,16 @@ func TestView_FollowsToExit(t *testing.T) {
 	if err := rf.WriteStart(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	md := "### Assistant\n\nI will list the files.\n\n"
-	write(t, rf, runstore.FileCleanMD, md)
+	raw := strings.Replace(messageEvent, "Checking the files.", "I will list the files.", 1)
+	write(t, rf, runstore.FileRawLog, raw)
 	out := &lockedBuffer{}
 	done := make(chan error, 1)
 	go func() { done <- View(context.Background(), rf, out, ViewOptions{Poll: 5 * time.Millisecond}) }()
 
 	waitFor(t, "the first prose", func() bool { return strings.Contains(out.String(), "I will list the files.") })
-	md += "<!-- fold closed: Bash: ls · exit 0 · 2 lines -->\n**Bash** `ls`\n\n```\na\nb\n```\n<!-- /fold -->\n\npartial"
-	write(t, rf, runstore.FileCleanMD, md)
-	waitFor(t, "the fold", func() bool { return strings.Contains(out.String(), "✓ Bash: ls · exit 0 · 2 lines") })
+	raw += execution("ls", "a\nb", 0) + strings.TrimSuffix(strings.Replace(messageEvent, "Checking the files.", "partial", 1), "\n")
+	write(t, rf, runstore.FileRawLog, raw)
+	waitFor(t, "the command", func() bool { return strings.Contains(out.String(), "✓ $ ls") })
 	time.Sleep(30 * time.Millisecond)
 	select {
 	case err := <-done:
@@ -146,7 +146,7 @@ func TestView_FallbacksAndFailedFold(t *testing.T) {
 	if err := View(context.Background(), rf2, out2, ViewOptions{Poll: time.Millisecond}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out2.String(), "✗ Bash: cat x · exit 1 · 1 line\n    nope") {
+	if !strings.Contains(out2.String(), "✗ $ cat x\n    nope") {
 		t.Errorf("failed fold output:\n%s", out2.String())
 	}
 }
@@ -237,13 +237,13 @@ func TestView_StyleOnlyWhenColour(t *testing.T) {
 	if plainOut != forcedOff || strings.Contains(plainOut, "\x1b[") {
 		t.Errorf("non-terminal output was styled:\n%q", plainOut)
 	}
-	for _, want := range []string{"### Assistant", "some **bold** text", "✓ Bash: ls"} {
+	for _, want := range []string{"some **bold** text", "✓ $ ls"} {
 		if !strings.Contains(plainOut, want) {
 			t.Errorf("raw output lacks %q", want)
 		}
 	}
 	if !strings.Contains(styled, "\x1b[") || strings.Contains(styled, "### ") ||
-		!strings.Contains(ansi.Strip(styled), "✓ Bash: ls") || !strings.Contains(ansi.Strip(styled), "  **raw**") {
+		!strings.Contains(ansi.Strip(styled), "✓ $ ls") || !strings.Contains(ansi.Strip(styled), "  **raw**") {
 		t.Errorf("styled output wrong:\n%q", styled)
 	}
 }

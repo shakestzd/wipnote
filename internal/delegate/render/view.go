@@ -1,11 +1,11 @@
 package render
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -26,165 +26,199 @@ type ViewOptions struct {
 	// terminal and NO_COLOR is unset.
 	Color *bool
 	// Width reads the terminal width for each line; nil asks the terminal,
-	// and zero or less means no wrapping.
+	// falling back to 80 columns for files. An explicit zero disables wrapping.
 	Width func() int
 }
 
 // tailAnswer is how much of clean.log stands in for a missing answer.
 const tailAnswer = 6000
 
-// View follows one run in a plain terminal (wipnote delegate view, which
-// replaces the mod's Textual viewer): clean.md as it grows, each tool result
-// one line (a failed one with its output), clean.log while there is no
-// clean.md. Only complete lines are printed until the run ends. When the
-// exit file appears it prints the rest, the status and the answer, and
-// returns.
+// View appends settled entries to scrollback and replaces only the live tail.
 func View(ctx context.Context, rf *runstore.RunFolder, w io.Writer, opts ViewOptions) error {
 	if opts.Poll <= 0 {
 		opts.Poll = 400 * time.Millisecond
 	}
-	info, err := rf.Read()
-	if err != nil {
-		return err
-	}
-	label := info.Label
-	if label == "" {
-		label = "Delegation run"
-	}
-	fmt.Fprintf(w, "%s\n\n", label)
-	v := &viewer{rf: rf, w: w}
+	v := viewer{rf: rf, w: w}
 	v.colour, v.width = styleMode(w, opts)
+	size := terminalSize(w)
+	defer v.clearTail()
 	for {
-		info, err := rf.Read()
+		info, err := rf.ReadForView()
 		if err != nil {
 			return err
 		}
-		v.step(info.Finished)
-		v.asks(opts.Asks)
+		now := time.Now()
+		if err := v.refresh(info.Finished, now); err != nil {
+			return err
+		}
+		v.cols = v.width()
+
+		var asks []string
+		if opts.Asks != nil {
+			asks = opts.Asks()
+		}
+		if size != nil {
+			cols, rows := size()
+			v.rows = rows
+			if opts.Width == nil {
+				v.cols = cols
+			} else if v.cols <= 0 {
+				v.rows = 0
+			}
+		}
+		if err := v.appendOutput(info, now, asks); err != nil {
+			return err
+		}
 		if info.Finished {
-			return v.finish(info)
+			return nil
 		}
 		select {
 		case <-ctx.Done():
+			v.cancelTail(now)
 			return ctx.Err()
 		case <-time.After(opts.Poll):
 		}
 	}
 }
 
+func (v *viewer) refresh(final bool, now time.Time) error {
+	if v.harness == "" {
+		v.job(v.rf)
+	}
+	if !v.headerSent {
+		now = time.Time{}
+	}
+	v.read(v.rf, final, now)
+	return v.readErr
+}
+
 type viewer struct {
-	rf  *runstore.RunFolder
-	w   io.Writer
-	src string // the file followed
-	ask string // the asks last printed
-	off int64
-	doc docReader
-
-	colour bool       // style lines: a terminal, NO_COLOR unset
-	width  func() int // the terminal width, read per line
-	sty    lineStyle
+	lastMessage string
+	paneReader
+	rf                       *runstore.RunFolder
+	w                        io.Writer
+	width                    func() int
+	colour, headerSent       bool
+	rows                     int
+	tail                     string
+	hasBody, lastStep, blank bool
+	cols                     int
+	ask                      string
+	sty                      lineStyle
 }
 
-// asks prints the pending asks when they changed.
-func (v *viewer) asks(list func() []string) {
-	if list == nil {
-		return
+func terminalSize(w io.Writer) func() (int, int) {
+	if p, ok := w.(interface{ paneSize() (int, int) }); ok {
+		return p.paneSize
 	}
-	cur := list()
-	key := strings.Join(cur, "\n")
-	if key == v.ask {
-		return
+	f, ok := w.(*os.File)
+	if !ok || !term.IsTerminal(f.Fd()) {
+		return nil
 	}
-	v.ask = key
-	for _, a := range cur {
-		fmt.Fprintf(v.w, "[pending] %s\n", a)
+	return func() (int, int) {
+		cols, rows, err := term.GetSize(f.Fd())
+		if err != nil || cols < 1 || rows < 1 {
+			return 80, 24
+		}
+		return cols, rows
 	}
 }
 
-// step prints what is new; final takes a trailing partial line too.
-func (v *viewer) step(final bool) {
-	if v.src != runstore.FileCleanMD {
-		if _, _, err := v.rf.ReadFrom(runstore.FileCleanMD, 0); err == nil {
-			if v.off > 0 {
-				fmt.Fprintln(v.w, "--- clean.md ---")
-			}
-			v.src, v.off, v.doc = runstore.FileCleanMD, 0, docReader{}
-			v.sty.reset()
-		} else {
-			v.src = runstore.FileCleanLog
+func pendingText(asks []string) string {
+	var b strings.Builder
+	for _, a := range asks {
+		fmt.Fprintln(&b, "[pending]", stripControls(a))
+	}
+	return b.String()
+}
+
+func (v *viewer) appendOutput(info runstore.RunInfo, now time.Time, asks []string) error {
+	if info.Finished {
+		v.interrupt()
+	}
+	if !v.headerSent {
+		if _, err := fmt.Fprintln(v.w, v.header(info)); err != nil {
+			return err
+		}
+		v.headerSent = true
+	}
+	answer := ""
+	if info.Finished {
+		last, _, err := v.rf.ReadFrom(runstore.FileLastMD, 0)
+		v.checkRead(runstore.FileLastMD, err)
+		if v.readErr != nil {
+			return v.readErr
+		}
+		answer = trimSpace(stripControls(v.withoutStatus(string(last))))
+	}
+	end := v.settled(info.Finished)
+	body := v.body(v.entries[v.sent:end], now, v.answerBody(answer))
+	v.sent = end
+	pending := pendingText(asks)
+	if v.rows > 0 && !info.Finished {
+		return v.drawTail(info, now, body, pending)
+	}
+	v.clearTail()
+	if pending != v.ask {
+		v.ask = pending
+		body += pending
+	}
+	if _, err := io.WriteString(v.w, body); err != nil {
+		return err
+	}
+	if info.Finished {
+		return v.finish(info, answer)
+	}
+	return nil
+}
+
+// A ccx run without an answer leaves only its quoted status, which becomes a row.
+func (v *viewer) withoutStatus(last string) string {
+	status, body, ok := strings.Cut(last, "\n\n")
+	if v.harness != "ccx" || !ok || !strings.HasPrefix(status, "> ") || trimSpace(body) != "" {
+		return last
+	}
+	if status = trimSpace(status[2:]); status != "" {
+		v.add(paneEntry{text: status, diagnostic: true})
+	}
+	return ""
+}
+
+// ccx quotes its status before the answer in last.md.
+func (v *viewer) answerBody(answer string) string {
+	if v.harness == "ccx" && strings.HasPrefix(answer, "> ") {
+		if _, body, ok := strings.Cut(answer, "\n\n"); ok {
+			return trimSpace(body)
 		}
 	}
-	data, size, err := v.rf.ReadFrom(v.src, v.off)
-	if err != nil {
-		return
+	return answer
+}
+
+func (v *viewer) finish(info runstore.RunInfo, answer string) error {
+	v.sty.reset()
+	status := Status(statusOf(info))
+	if info.Start.IsZero() || info.End.IsZero() {
+		status = strings.Replace(status, " in "+clock(statusOf(info).Seconds), "", 1)
 	}
-	if size < v.off { // replaced by something shorter: start over
-		fmt.Fprintf(v.w, "--- %s was rewritten ---\n", v.src)
-		v.off, v.doc = 0, docReader{}
-		v.sty.reset()
-		data, _, _ = v.rf.ReadFrom(v.src, 0)
-	}
-	if !final {
-		data = data[:bytes.LastIndexByte(data, '\n')+1]
-	}
-	v.off += int64(len(data))
-	for _, l := range splitLines([]byte(stripControls(string(data)))) {
-		v.print(l)
-	}
-	if final && v.src == runstore.FileCleanMD {
-		if p, ok := v.doc.flush(); ok {
-			v.printFold(p)
+	fmt.Fprintln(v.w, "\n"+v.wrap(stripControls(status)+" · "+v.stepCount()+v.warningCount()))
+	if answer != "" {
+		if v.lastMessage == v.answerBody(answer) {
+			return nil
 		}
-	}
-}
-
-func (v *viewer) print(l string) {
-	if v.src != runstore.FileCleanMD {
-		fmt.Fprintln(v.w, l)
-		return
-	}
-	switch kind, p := v.doc.line(l); kind {
-	case lineProse:
-		fmt.Fprintln(v.w, v.sty.style(l, v.width(), v.colour))
-	case lineFoldEnd:
-		v.printFold(p)
-	}
-}
-
-var (
-	fenceLineRe = regexp.MustCompile("^ {0,3}(`{3,}|~{3,})")
-	headLineRe  = regexp.MustCompile(`^#{1,6} `)
-)
-
-// printFold is one line per tool result; a failed one shows its output
-// (without fences, its label and its error quote) indented under it.
-func (v *viewer) printFold(p Part) {
-	if !p.Failed {
-		fmt.Fprintf(v.w, "%s\n", v.mark("✓", styles.ok, p.Title))
-		return
-	}
-	fmt.Fprintf(v.w, "%s\n", v.mark("✗", styles.fail, p.Title))
-	for _, l := range strings.Split(p.Body, "\n") {
-		if trimSpace(l) == "" || fenceLineRe.MatchString(l) || headLineRe.MatchString(l) ||
-			strings.HasPrefix(l, "> **error**") || labelRe.MatchString(l) {
-			continue
-		}
-		fmt.Fprintf(v.w, "    %s\n", l)
-	}
-}
-
-// finish prints the status and the answer, or the end of clean.log.
-func (v *viewer) finish(info runstore.RunInfo) error {
-	v.sty.reset() // an unclosed fence ends with the run
-	fmt.Fprintf(v.w, "\n%s\n", Status(statusOf(info)))
-	last, _, err := v.rf.ReadFrom(runstore.FileLastMD, 0)
-	if answer := trimSpace(stripControls(string(last))); err == nil && answer != "" {
 		fmt.Fprintf(v.w, "\n%s\n", v.dimmed("--- answer ---"))
 		return v.printBlock(answer, true)
 	}
+	if v.steps > 0 || v.structured && v.plainLines() {
+		_, err := fmt.Fprintln(v.w, "\nNo answer was written. See", stripControls(filepath.Join(v.rf.Dir(), runstore.FileCleanLog)))
+		return err
+	}
 	tail, err := v.rf.Tail(runstore.FileCleanLog, tailAnswer)
-	if log := trimSpace(stripControls(string(tail))); err == nil && log != "" {
-		fmt.Fprintf(v.w, "\n--- end of clean.log ---\n")
+	v.checkRead(runstore.FileCleanLog, err)
+	if v.readErr != nil {
+		return v.readErr
+	}
+	if log := trimSpace(stripControls(strings.Join(v.withoutShown(splitLines(tail)), "\n"))); err == nil && log != "" {
+		fmt.Fprintln(v.w, "\n--- end of clean.log ---")
 		return v.printBlock(log, looksMarkdown(log))
 	}
 	_, err = fmt.Fprintln(v.w, "\n(no answer was written)")
@@ -210,11 +244,11 @@ func styleMode(w io.Writer, opts ViewOptions) (bool, func() int) {
 	if width == nil {
 		width = func() int {
 			if !isFile {
-				return 0
+				return 80
 			}
 			cols, _, err := term.GetSize(f.Fd())
-			if err != nil {
-				return 0
+			if err != nil || cols < 1 {
+				return 80
 			}
 			return cols
 		}
@@ -230,20 +264,15 @@ func (v *viewer) dimmed(l string) string {
 	return styles.dim.Render(l)
 }
 
-// printBlock prints text line by line; markdown lines go through a fresh
-// styler, so a fence open in the transcript does not leak into them.
+// Start a fresh Markdown block even when the transcript ended inside a fence.
 func (v *viewer) printBlock(text string, markdown bool) error {
-	var sty lineStyle
-	w := v.width()
-	for _, l := range strings.Split(text, "\n") {
-		if markdown {
-			l = sty.style(l, w, v.colour)
-		}
-		if _, err := fmt.Fprintln(v.w, l); err != nil {
-			return err
-		}
+	if markdown {
+		text = v.markdown(text, &lineStyle{})
+	} else {
+		text = v.wrap(text)
 	}
-	return nil
+	_, err := fmt.Fprintln(v.w, text)
+	return err
 }
 
 var mdHintRe = regexp.MustCompile("(?m)^ {0,3}(#{1,6} |`{3}|~{3})|\\*\\*[^*\\n]+\\*\\*|`[^`\\n]+`")

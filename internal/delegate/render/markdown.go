@@ -130,6 +130,37 @@ func result(text string, maxChars int, isErr bool, msg string) string {
 	return out
 }
 
+// The fold writers and the pane share the result suffix vocabulary.
+const (
+	resultSep    = " · "
+	resultExit   = resultSep + "exit "
+	resultError  = resultSep + "error"
+	resultEmpty  = "no output"
+	resultSingle = "1 line"
+	resultPlural = " lines"
+)
+
+var (
+	resultEnd = regexp.MustCompile(resultSep + `(?:` + resultEmpty + `|` + resultSingle + `|[0-9]+` + resultPlural + `)(?:` + resultError + `)?$`)
+	exitEnd   = regexp.MustCompile(resultExit + `(-?[0-9]+|\?)$`)
+)
+
+// splitResultTitle removes only the final metadata. A tool argument can
+// itself contain separators, including text that looks like an exit code.
+func splitResultTitle(title string, codex bool) (string, string) {
+	end := resultEnd.FindStringIndex(title)
+	if end == nil {
+		return title, ""
+	}
+	title = title[:end[0]]
+	if codex {
+		if exit := exitEnd.FindStringSubmatchIndex(title); exit != nil {
+			return title[:exit[0]], title[exit[2]:exit[3]]
+		}
+	}
+	return title, ""
+}
+
 // resultsize is how many lines a result shows, for a fold's title.
 func resultsize(text string) string {
 	n := 0
@@ -140,11 +171,11 @@ func resultsize(text string) string {
 	}
 	switch n {
 	case 0:
-		return "no output"
+		return resultEmpty
 	case 1:
-		return "1 line"
+		return resultSingle
 	}
-	return fmt.Sprintf("%d lines", n)
+	return fmt.Sprintf("%d", n) + resultPlural
 }
 
 // fenceState is an open CommonMark fence: its character and length.
@@ -225,11 +256,21 @@ func fold(title string, open bool, body string) string {
 // dropped, the collapsed MCP warning an italic note, anything else in a
 // text fence. ok is false when the line shows nothing.
 func mdline(line string) (string, bool) {
+	text, literal := diagnosticText(line)
+	if !literal {
+		return text, text != ""
+	}
+	return fenced(text, "text"), true
+}
+
+// Both the Markdown log and the pane use the same notes for non-event lines.
+// Literal output needs fencing only in the Markdown file.
+func diagnosticText(line string) (string, bool) {
 	switch {
 	case mcpNoteRe.MatchString(line):
-		return mcpNote, true
+		return mcpNote, false
 	case stdinRe.MatchString(line), line == "":
 		return "", false
 	}
-	return fenced(plain(line), "text"), true
+	return plain(line), true
 }

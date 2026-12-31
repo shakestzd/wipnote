@@ -16,6 +16,7 @@ import (
 type clItem struct {
 	k, id, name, arg, text string
 	err                    bool
+	wholeInput             bool // arg is the input as JSON, for want of a known field
 	done                   clDone
 }
 
@@ -38,7 +39,8 @@ func claudeEvents(o obj) []clItem {
 					out = append(out, clItem{k: "say", text: s})
 				}
 			case "tool_use":
-				out = append(out, clItem{k: "call", id: idOf(c["id"]), name: tostring(c["name"]), arg: summary(c["input"])})
+				arg, whole := callArgument(c["input"])
+				out = append(out, clItem{k: "call", id: idOf(c["id"]), name: tostring(c["name"]), arg: arg, wholeInput: whole})
 			}
 		}
 		return out
@@ -69,16 +71,16 @@ func idOf(r json.RawMessage) string {
 	return tostring(r)
 }
 
-// summary is a call's argument: its command, path, pattern, url,
-// description or prompt, else its whole input as JSON, clipped to 100.
-func summary(input json.RawMessage) string {
+// callArgument is a call's argument: its command, path, pattern, url,
+// description or prompt, else its whole input as JSON (whole).
+func callArgument(input json.RawMessage) (arg string, whole bool) {
 	in := obj{}
 	_ = json.Unmarshal(input, &in)
 	v := alt(in["command"], in["file_path"], in["path"], in["pattern"], in["url"], in["description"], in["prompt"])
 	if v == nil {
-		v = input
+		return tostring(input), true
 	}
-	return clip(tostring(v), 100)
+	return tostring(v), false
 }
 
 // body is a tool result's text: an array's text parts joined by a space.
@@ -149,9 +151,9 @@ func claudeTxt(it clItem) string {
 func block(it clItem) string { return result(it.text, 1500, it.err, "") }
 
 func resulttail(it clItem) string {
-	s := " · " + resultsize(it.text)
+	s := resultSep + resultsize(it.text)
 	if it.err {
-		s += " · error"
+		s += resultError
 	}
 	return s
 }

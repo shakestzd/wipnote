@@ -205,6 +205,6 @@ func commandFold(it cxItem) string {
 		title = "Bash: " + cut(collapse(c), 240)
 		label = toolline("Bash", cut(c, 2000)) + "\n\n"
 	}
-	title += " · exit " + it.code + " · " + resultsize(it.text)
+	title += resultExit + it.code + resultSep + resultsize(it.text)
 	return fold(title, it.err, label+result(it.text, 1500, it.err, "exit "+it.code))
 }

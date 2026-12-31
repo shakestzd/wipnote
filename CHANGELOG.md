@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - The questions band and the orchestra pane no longer run `wipnote question list` every five seconds in each open session. They compare the modified times of the item folders, and run the command only when one changed or after five minutes. They watch the store folder that wipnote itself reads. `wipnote question list` has the new field `raised_at` in its JSON and the new `--format json-store`, which adds the store folder.
+- The delegated run pane shows the tool’s result. ✓ means exit code 0. ✗ marks a reported failure. • means no exit code. Only structured reads and searches group together. Commands stay visible, including Bash titles from `clean.md`. Codex tool rows show available server and tool names without arguments. Commands keep repeated spaces and show ⏎ for line breaks. They wrap to three lines and count omitted characters. Later steps appear immediately. The pane repeats an open command when its result arrives. It prints viewer errors except cancellation and keeps the worker’s exit code.
 - `scripts/cloud-env-setup.sh` installs the current release, 0.105.0 (was 0.85.0). The release script now moves that pin with every release.
 
 ### Fixed
