@@ -44,6 +44,110 @@
 #   jq -r 'select(.Action=="run") | .Test' <log> | tail -1
 set -uo pipefail
 
+# Perl can distinguish a sandbox denial from other open errors. Exec keeps
+# the supervisor PID and descriptor 9 through the return to bash.
+if [[ "${WIPNOTE_STREAM_SETUP:-}" != "$$" ]]; then
+  exec perl -MFcntl=:flock,:DEFAULT,:mode -MPOSIX=dup2 -e '
+    use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC sleep);
+    my $wait_limit = $ENV{WIPNOTE_CHECK_WAIT_SECONDS} // "";
+    # Match the largest whole second that fits in a Go duration.
+    $wait_limit = 1800 unless $wait_limit =~ /\A[0-9]+\z/ && $wait_limit <= 9223372036;
+    my $deadline = clock_gettime(CLOCK_MONOTONIC) + $wait_limit;
+    my $home = ($ENV{HOME} // "") . "/.wipnote";
+    my $path = "$home/locks/check.lock";
+    my $lock;
+    sub fail {
+      my $reason = "$path: $!";
+      die "$reason\n" unless $!{EACCES} || $!{EPERM} || $!{EROFS};
+      run_unlocked($reason);
+    }
+    sub run_unlocked {
+      warn "warning: running without the check lock at $_[0]\n";
+      delete $ENV{WIPNOTE_CHECK_HOLDER};
+      close $lock if defined $lock && defined fileno($lock);
+      exec @ARGV or die "run streaming tests: $!";
+    }
+    $ENV{WIPNOTE_STREAM_SETUP} = $$;
+    run_unlocked("$path: no home folder for the check lock") unless ($ENV{HOME} // "") =~ m{\A/};
+    die "$home/locks is a symbolic link\n" if -l "$home/locks";
+    for my $dir ($home, "$home/locks") {
+      next if -d $dir;
+      mkdir($dir, 0700) or $!{EEXIST} or fail();
+    }
+    sub validate {
+      my @st = @_;
+      die "$path: expected a regular lock file owned by this user with one link\n"
+        unless S_ISREG($st[2]) && $st[3] == 1 && $st[4] == $>;
+    }
+    sub current {
+      my @fd = stat($lock) or die "$path: $!\n";
+      my @name = lstat($path);
+      return 0 if !@name && $!{ENOENT};
+      die "$path: $!\n" unless @name;
+      return 0 if $fd[0] != $name[0] || $fd[1] != $name[1];
+      validate(@fd);
+      return 1;
+    }
+    my $announced = 0;
+    my $tries = 3;
+    OPEN_LOCK: while (1) {
+      close $lock if defined $lock && defined fileno($lock);
+      die "$path: check lock file replaced while waiting\n" unless $tries--;
+      unless (sysopen($lock, $path, O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK, 0600)) {
+        my $error = 0 + $!;
+        my @st = lstat($path);
+        validate(@st) if @st && !S_ISDIR($st[2]);
+        $! = $error;
+        fail();
+      }
+      next unless current();
+      while (!flock($lock, LOCK_EX | LOCK_NB)) {
+        fail() unless $!{EWOULDBLOCK};
+        my $remaining = $deadline - clock_gettime(CLOCK_MONOTONIC);
+        if ($announced && $remaining > 0) {
+          sleep($remaining < 0.2 ? $remaining : 0.2);
+          next;
+        }
+        seek($lock, 0, 0) or die "$path: $!\n";
+        my $holder = "";
+        defined sysread($lock, $holder, 256) or die "$path: $!\n";
+        $holder ||= "another check is starting\n";
+        my $pid = $ENV{WIPNOTE_CHECK_HOLDER} // "";
+        next OPEN_LOCK unless current();
+        if (!$announced && $pid =~ /^[1-9][0-9]*\z/ && $pid <= 2147483647 &&
+            $holder =~ / PID $pid$/ && kill(0, $pid)) {
+          exec @ARGV or die "run streaming tests: $!";
+        }
+        warn "Waiting for heavy check: $holder" unless $announced++;
+        if ($remaining <= 0) {
+          $ENV{WIPNOTE_CHECK_WAIT_SECONDS} = 0;
+          chomp $holder;
+          run_unlocked("$path: wait limit reached for heavy check: $holder");
+        }
+      }
+      last if current();
+    }
+    seek($lock, 0, 0) or fail();
+    truncate($lock, 0) or fail();
+    syswrite($lock, "go-test-streaming.sh PID $$\n") or fail();
+    if (fileno($lock) == 9) {
+      fcntl($lock, F_SETFD, 0) or die "inherit check lock: $!";
+    } else {
+      defined dup2(fileno($lock), 9) or die "inherit check lock: $!";
+    }
+    $ENV{WIPNOTE_CHECK_HOLDER} = $$;
+    exec @ARGV or die "run streaming tests: $!";
+  ' "$BASH" "$0" "$@"
+fi
+unset WIPNOTE_STREAM_SETUP
+if [[ "${WIPNOTE_CHECK_HOLDER:-}" == "$$" ]]; then
+  clear_check_holder() {
+    perl -e 'open my $lock, "+<&=9" or die "inherit check lock: $!";
+             truncate($lock, 0) or die "clear check holder: $!";'
+  }
+  trap clear_check_holder EXIT
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel 2>/dev/null)"; then
     :
@@ -84,7 +188,7 @@ echo "go-test-streaming: raw event log -> ${LOG_FILE}"
 echo
 
 set -o pipefail
-go test -json ${TIMEOUT_ARGS[@]+"${TIMEOUT_ARGS[@]}"} "${ARGS[@]}" 2>&1 | tee "$LOG_FILE" | jq -r '.Output // empty'
+go test -json ${TIMEOUT_ARGS[@]+"${TIMEOUT_ARGS[@]}"} "${ARGS[@]}" 9>&- 2>&1 | tee "$LOG_FILE" 9>&- | jq 9>&- -r '.Output // empty'
 STATUS=${PIPESTATUS[0]}
 
 echo

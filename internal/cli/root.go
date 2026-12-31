@@ -1,6 +1,24 @@
 package cli
 
-import "github.com/spf13/cobra"
+import (
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+// CommandIndex skips the root's persistent flag and its argument.
+func CommandIndex(argv []string) int {
+	for i := 0; i < len(argv); i++ {
+		switch a := argv[i]; {
+		case a == "--project-dir":
+			i++
+		case strings.HasPrefix(a, "--project-dir="):
+		default:
+			return i
+		}
+	}
+	return -1
+}
 
 type GroupedCommand struct {
 	GroupID string

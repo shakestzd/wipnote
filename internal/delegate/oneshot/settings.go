@@ -1,6 +1,7 @@
 package oneshot
 
 import (
+	"encoding/json"
 	"io"
 	"regexp"
 	"strings"
@@ -8,12 +9,14 @@ import (
 
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
+	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
 
 // Settings are the mod's userConfig (plugin.json) as wipnote settings: the
 // "delegate" object of the layered wipnote config, with the mod's names and
 // defaults. The Textual viewer setting is gone (q-viewer: the Go viewer).
 type Settings struct {
+	session.LoadLimits
 	Layout          string // auto | tile | right | down
 	Direction       string // legacy: right | down, honoured only when layout is auto or unset
 	MaxPanes        int    // tile: live one-shot panes before a run goes headless
@@ -30,24 +33,28 @@ type Settings struct {
 
 // DefaultSettings are the mod's defaults (register.ts).
 func DefaultSettings() Settings {
-	return Settings{Layout: "auto", Direction: "right", MaxPanes: 6, ClosePane: "always", CloseDelay: 3,
+	return Settings{LoadLimits: session.LoadLimits{MaxLoadPerCore: 4, MinFreeSwapMiB: 512, MaxLocalWorkers: herdr.MaxWorkers},
+		Layout: "auto", Direction: "right", MaxPanes: 6, ClosePane: "always", CloseDelay: 3,
 		TailLines: 200, MaxReturnLines: 60, LeanProfile: true, LeanProfileName: "lean", CcxWaitSeconds: 30, KeepDays: 7}
 }
 
 // rawSettings is the "delegate" object, merged over the config layers.
 type rawSettings struct {
-	Layout          *string `json:"layout"`
-	Direction       *string `json:"direction"`
-	MaxPanes        *int    `json:"maxPanes"`
-	ClosePane       *string `json:"closePane"`
-	CloseDelay      *int    `json:"closeDelay"`
-	TailLines       *int    `json:"tailLines"`
-	MaxReturnLines  *int    `json:"maxReturnLines"`
-	LeanProfile     *bool   `json:"leanProfile"`
-	LeanProfileName *string `json:"leanProfileName"`
-	CcxRunsDir      *string `json:"ccxRunsDir"`
-	CcxWaitSeconds  *int    `json:"ccxWaitSeconds"`
-	KeepDays        *int    `json:"keepDays"`
+	MaxLoadPerCore  *float64        `json:"maxLoadPerCore"`
+	MinFreeSwapMiB  json.RawMessage `json:"minFreeSwapMiB"`
+	MaxLocalWorkers *int            `json:"maxLocalWorkers"`
+	Layout          *string         `json:"layout"`
+	Direction       *string         `json:"direction"`
+	MaxPanes        *int            `json:"maxPanes"`
+	ClosePane       *string         `json:"closePane"`
+	CloseDelay      *int            `json:"closeDelay"`
+	TailLines       *int            `json:"tailLines"`
+	MaxReturnLines  *int            `json:"maxReturnLines"`
+	LeanProfile     *bool           `json:"leanProfile"`
+	LeanProfileName *string         `json:"leanProfileName"`
+	CcxRunsDir      *string         `json:"ccxRunsDir"`
+	CcxWaitSeconds  *int            `json:"ccxWaitSeconds"`
+	KeepDays        *int            `json:"keepDays"`
 }
 
 // pathKeys are the delegate settings that hold host paths: read only from
@@ -69,6 +76,16 @@ func LoadSettings(projectDir string, warn io.Writer) Settings {
 	pick(&s.Direction, d.Direction, "right", "down")
 	pick(&s.ClosePane, d.ClosePane, "always", "success", "never")
 	atLeast(&s.MaxPanes, d.MaxPanes, 1)
+	if d.MaxLoadPerCore != nil && *d.MaxLoadPerCore > 0 {
+		s.MaxLoadPerCore = *d.MaxLoadPerCore
+	}
+	// Only an explicit integer zero disables the swap floor.
+	var swap *int
+	if json.Unmarshal(d.MinFreeSwapMiB, &swap) == nil && swap != nil && *swap >= 0 {
+		s.MinFreeSwapMiB = *swap
+		s.SwapFloorConfigured = true
+	}
+	atLeast(&s.MaxLocalWorkers, d.MaxLocalWorkers, 1)
 	atLeast(&s.CloseDelay, d.CloseDelay, 0)
 	atLeast(&s.TailLines, d.TailLines, 1)
 	atLeast(&s.MaxReturnLines, d.MaxReturnLines, 0)

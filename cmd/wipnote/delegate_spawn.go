@@ -56,6 +56,7 @@ func delegateSpawnCmd() *cobra.Command {
 				brief: text, container: inContainer, resume: resumeFrom, model: model, effort: effort, profile: profile, tools: tools, mcp: mcp, plugins: plugins, userRules: userRules, projectRules: projectRules, cacheTTL: cacheTTL, extra: args[len(names):], worktree: inWorktree, base: base})
 		},
 	}
+	registerLoadFlag(cmd)
 	registerSpawnFlags(cmd, &spawnFlagVars{harness: &harness, workItem: &workItem, brief: &brief, briefFile: &briefFile, inContainer: &inContainer, model: &model, profile: &profile, tools: &tools, mcp: &mcp, plugins: &plugins, userRules: &userRules, projectRules: &projectRules, cacheTTL: &cacheTTL, effort: &effort, resumeFrom: &resumeFrom, inWorktree: &inWorktree, base: &base})
 	return cmd
 }
@@ -271,6 +272,9 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 func prepareDelegateSpawn(cmd *cobra.Command, o session.SpawnOptions, resume, reason string) error {
 	wipnoteDir, err := findWipnoteDir()
 	if err != nil {
+		return err
+	}
+	if err := checkDelegateLoad(cmd, oneshot.LoadSettings(filepath.Dir(wipnoteDir), cmd.ErrOrStderr())); err != nil {
 		return err
 	}
 	// projectDir is the store owner: the run store, the ledgers and the

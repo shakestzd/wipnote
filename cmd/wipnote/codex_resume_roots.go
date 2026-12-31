@@ -87,7 +87,7 @@ func codexConfiguredRoots(opts codexLaunchOpts) []string {
 			if l.layer.WritableRoots == nil || (l.projectDir != "") != project {
 				continue
 			}
-			if !project || codexTrustLevel(user, codexTrustDirs(l.projectDir)) == "trusted" {
+			if l.canGrantRoots(user) {
 				return l.layer.WritableRoots
 			}
 		}
