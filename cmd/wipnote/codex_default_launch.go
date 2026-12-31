@@ -49,7 +49,7 @@ func launchCodexDefaultWithMarketplace(resumeID, trackID, featureID, worktreePat
 	}
 	configPath := codexConfigPath()
 
-	setupDetails, err := prepareCodexMarketplace(configPath, source, dryRun)
+	setupDetails, err := prepareCodexMarketplace(configPath, l.projectRoot, source, dryRun, &l.extraArgs)
 	if err != nil {
 		return err
 	}

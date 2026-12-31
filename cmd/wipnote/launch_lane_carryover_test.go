@@ -20,20 +20,10 @@ import (
 func setupDevCodexMarketplace(t *testing.T, repo string) {
 	t.Helper()
 	mp := filepath.Join(repo, "port", "packages", "codex-marketplace")
-	files := map[string]string{
-		"marketplace.json":                          `{"plugins":[{"name":"wipnote","source":{"source":"local","path":"./.agents/plugins"}}]}`,
-		".agents/plugins/.codex-plugin/plugin.json": `{"name":"wipnote"}`,
-		".agents/plugins/hooks.json":                `{"hooks":{}}`,
-	}
-	for rel, body := range files {
-		p := filepath.Join(mp, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeRepairPlugin(t, filepath.Join(mp, ".agents", "plugins"))
+	writeFiles(t, mp, map[string]string{
+		"marketplace.json": `{"plugins":[{"name":"wipnote","source":{"source":"local","path":"./.agents/plugins"}}]}`,
+	})
 	home := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
 		t.Fatal(err)

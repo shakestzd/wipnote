@@ -199,6 +199,15 @@ func (s Setup) String() string {
 
 // setup is the Setup a spawn chose.
 func (o SpawnOptions) setup() Setup {
+	if o.Harness == HarnessCodex {
+		for _, u := range flagUnits(o.Harness, o.Flags) {
+			if u.name == "c:model_reasoning_effort" {
+				_, pair := flagParts(o.Harness, u.words)
+				_, value, _ := strings.Cut(pair, "=")
+				o.Effort = strings.Trim(strings.TrimSpace(value), "\"'")
+			}
+		}
+	}
 	return Setup{Profile: o.Profile, Model: o.Model, Effort: o.Effort, Tools: o.Tools, MCP: o.MCP,
 		Plugins: o.Plugins, UserRules: o.UserRules, ProjectRules: o.ProjectRules, CacheTTL: o.CacheTTL, Settings: o.settings}
 }
@@ -241,32 +250,51 @@ func unionNames(lists ...[]string) []string {
 	return out
 }
 
+var codexProfiles = []string{DefaultProfile, ProfileReview, ProfileFull}
+
+func CodexProfileNames() string { return strings.Join(codexProfiles, ", ") }
+
 // checkSetup refuses what a Codex or Antigravity worker cannot take.
 func checkSetup(o SpawnOptions) error {
 	if o.Harness == HarnessAntigravity {
 		// No agy profile is verified, the read-only review profile included.
 		if (o.Profile != "" && o.Profile != DefaultProfile) || o.choseSetup() {
-			return fmt.Errorf("%w: --profile, --tool, --mcp, --plugin, --user-rules, --project-rules and --cache-ttl are for Claude workers; --model and --effort work on Antigravity", ErrBadSetup)
+			return fmt.Errorf("%w: --profile, --tool, --mcp, --plugin, --user-rules, --project-rules and --cache-ttl are unavailable on Antigravity; --model and --effort work on Antigravity", ErrBadSetup)
 		}
 		return nil
 	}
 	if o.Harness != HarnessCodex {
 		return nil
 	}
-	if o.RequiresClaude() {
-		return fmt.Errorf("%w: --profile, --tool, --mcp, --plugin, --user-rules, --project-rules and --cache-ttl are for Claude workers; --model and --effort work on Codex", ErrBadSetup)
+	if o.Profile != "" && !slices.Contains(codexProfiles, o.Profile) {
+		return fmt.Errorf("%w: unknown Codex profile %q, valid profiles are %s", ErrBadSetup, o.Profile, CodexProfileNames())
+	}
+	// A plain resume carries the required wipnote plugin in its saved setup.
+	savedDefault := o.inherited && slices.Equal(o.Plugins, []string{CodexPluginID})
+	if o.Profile == ProfileReview && (len(o.MCP) > 0 || (len(o.Plugins) > 0 && !savedDefault)) {
+		return fmt.Errorf("%w: --plugin and --mcp can write outside the review sandbox. Use --profile standard", ErrBadSetup)
+	}
+	if o.Profile == ProfileFull && !o.inherited && len(o.Plugins)+len(o.MCP) > 0 {
+		return fmt.Errorf("%w: --profile full cannot be combined with --plugin or --mcp", ErrBadSetup)
+	}
+	if o.claudeFlags() {
+		return fmt.Errorf("%w: --tool, --user-rules, --project-rules and --cache-ttl are for Claude workers; --model and --effort work on Codex", ErrBadSetup)
 	}
 	return nil
 }
 
 // RequiresClaude identifies setup choices unavailable to both other workers.
 func (o SpawnOptions) RequiresClaude() bool {
-	return (o.Profile != "" && o.Profile != DefaultProfile && o.Profile != ProfileReview) || o.choseSetup()
+	return (o.Profile != "" && !slices.Contains(codexProfiles, o.Profile)) || o.claudeFlags()
+}
+
+func (o SpawnOptions) claudeFlags() bool {
+	return len(o.Tools) > 0 || o.UserRules || o.ProjectRules || o.CacheTTL != ""
 }
 
 // choseSetup reports that the spawn asked for capabilities itself.
 func (o SpawnOptions) choseSetup() bool {
-	return len(o.Tools)+len(o.MCP)+len(o.Plugins) > 0 || o.UserRules || o.ProjectRules || o.CacheTTL != ""
+	return len(o.MCP)+len(o.Plugins) > 0 || o.claudeFlags()
 }
 
 // ProfileRow is one line of the table delegate profiles prints.

@@ -230,6 +230,11 @@ Spawn chooses an eligible harness and explains the choice in `harness_reason`.
 Set `delegate.harnessOrder` in `~/.wipnote/config.json` to a list of harness names in preference order.
 Spawn still considers unlisted harnesses in the default order of Codex, Antigravity, then Claude.
 Use `--harness claude|codex|antigravity` to override the choice.
+Codex and Claude both support `--profile standard`, `--profile full` and `--profile review`.
+The default order tries Codex first for standard and full.
+For a new worker, specify `--harness` for `--plugin` or `--mcp`. Each harness has its own inventory.
+A resume keeps the recorded harness.
+Claude-only profiles, `--tool`, `--user-rules`, `--project-rules` and `--cache-ttl` select Claude.
 Reviews prefer another harness within its weekly pace, then the caller's harness within pace.
 If all run ahead, spawn chooses the harness with the most quota left. Unknown usage counts as within pace.
 Container reviews require Claude because Codex needs full access there.
@@ -482,6 +487,26 @@ with the worker's own claim line, and list, stop, wait and spawn close a lost wo
 like every close) with its run folder finished and its claim episodes expired. After a clean stop the
 worker's SessionEnd closes its episodes as abandoned; Antigravity sends none, so stop closes them.
 
+**Codex worker setup.** Codex workers start with only the wipnote plugin and no configured MCP servers.
+Run `wipnote codex --init` first if the plugin or its hooks are missing.
+Host workers reuse the recorded Codex home at boot and resume. They leave the owner's config and hook trust unchanged.
+
+The `--mcp` flag reads system servers from `/etc/codex/config.toml` and user servers from `config.toml` in the Codex home. Add project-only servers there before selecting them.
+
+- Use `--profile standard` to add a configured plugin with `--plugin NAME` or a server with `--mcp NAME`. Repeat either flag for more names.
+- Use `--profile review` for a read-only sandbox. Review rejects both flags on spawn and resume.
+  Plugins and MCP servers can write outside the sandbox.
+- Use `--profile full` alone to keep configured plugins and MCP servers. It requires wipnote enabled and rejects `--plugin` and `--mcp`.
+- Resume with `--resume` to keep the selection. A new profile replaces it.
+- Use `--container` for a separate Codex home. The container runs setup and resolves names there. Its full access rules out review.
+
+Codex reads sandbox and approval choices from the base configuration.
+Remove the unsupported top-level `profile` key from `config.toml`. Move named settings to `NAME.config.toml` for explicit Codex launches.
+Worker files named `wipnote-worker-*.config.toml` contain only plugin and MCP server switches. Each launch replaces the matching file atomically.
+Project settings outrank the profile. The launcher uses command-line overrides to enable selected entries and disable the rest.
+Names containing dots or equals signs may keep their project settings. Check the spawn warning.
+A full container reports `null` for both lists until its own configuration is known.
+
 **Worker setup (feat-d6db84fc).** A Claude worker starts lean, and the delegator chooses its setup per
 task; spawn never infers it from the brief. `--profile` is one of `simple` (haiku, low), `standard`
 (sonnet, medium; the default), `deep` (opus, high) or `full` (Claude's own start: no lean flags, the
@@ -489,7 +514,7 @@ user's model and effort, the orchestrator prompt). A user profile in `~/.wipnote
 (`delegate.claude.profiles.<name>`: model, effort, tools, mcp, plugins, userRules, projectRules) replaces a built-in
 of the same name, and `delegate.claude.defaultProfile` picks the default. `--model`, `--effort`,
 `--tool T`, `--mcp NAME`, `--plugin NAME`, `--user-rules` and `--project-rules` add to or override the profile; raw flags
-after `--` win. Codex refuses all but `--model` and `--effort`. Lean workers cache for 5 minutes
+after `--` win. Lean Claude workers cache for 5 minutes
 (`promptCacheTtl`) unless `--cache-ttl 1h` or a profile's `cacheTTL` says otherwise. `simple` and `standard`
 leave out the project's `CLAUDE.md` and rules, and tell the worker so; `deep` and `--project-rules` keep them.
 A managed policy `CLAUDE.md` cannot be excluded. Measured results

@@ -72,9 +72,7 @@ func pruneCodexGlobalHooksInstalled(hooksPath, pluginDir string) (bool, error) {
 	return true, nil
 }
 
-// pluginHookCommands returns the hook commands the plugin's hooks.json
-// declares, plus their flag-less legacy forms.
-func pluginHookCommands(pluginDir string) (map[string]struct{}, error) {
+func readPluginHooks(pluginDir string) (*codexHooksFile, error) {
 	sourcePath := filepath.Join(pluginDir, "hooks.json")
 	sourceData, err := os.ReadFile(sourcePath)
 	if err != nil {
@@ -83,6 +81,16 @@ func pluginHookCommands(pluginDir string) (map[string]struct{}, error) {
 	var source codexHooksFile
 	if err := json.Unmarshal(sourceData, &source); err != nil {
 		return nil, fmt.Errorf("parsing plugin hooks %s: %w", sourcePath, err)
+	}
+	return &source, nil
+}
+
+// pluginHookCommands returns the hook commands the plugin's hooks.json
+// declares, plus their flag-less legacy forms.
+func pluginHookCommands(pluginDir string) (map[string]struct{}, error) {
+	source, err := readPluginHooks(pluginDir)
+	if err != nil {
+		return nil, err
 	}
 	commands := map[string]struct{}{}
 	for _, groups := range source.Hooks {

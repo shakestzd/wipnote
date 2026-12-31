@@ -14,11 +14,6 @@ import (
 	"github.com/shakestzd/wipnote/internal/propen"
 )
 
-type spawnResult struct {
-	session.Spawned
-	HarnessReason string `json:"harness_reason"`
-}
-
 // Connect the shared host login check here when one exists.
 var spawnLogin = func(string) session.LoginState { return session.LoginUnknown }
 
@@ -47,7 +42,9 @@ func routeSpawn(o *session.SpawnOptions, resume string, order []string, profileG
 		return "explicit --harness", nil
 	case resume != "":
 		return "--resume keeps the recorded harness", nil
-	case o.RequiresClaude() || (profileGiven && o.Profile == session.DefaultProfile):
+	case len(o.Plugins)+len(o.MCP) > 0:
+		return "", fmt.Errorf("delegate spawn: specify --harness for --plugin or --mcp")
+	case o.RequiresClaude():
 		claudeReason = "profile or flags require Claude"
 	case len(o.Extra) > 0:
 		return "", fmt.Errorf("delegate spawn: specify --harness for flags after --")
@@ -63,7 +60,7 @@ func routeSpawn(o *session.SpawnOptions, resume string, order []string, profileG
 		o.Harness = session.HarnessClaude
 		return cmp.Or(claudeReason, "container setup requires Claude"), nil
 	}
-	candidates, err := spawnCandidates(o, claudeReason != "")
+	candidates, err := spawnCandidates(o, claudeReason != "", profileGiven)
 	if err != nil {
 		return "", err
 	}
@@ -75,7 +72,7 @@ func routeSpawn(o *session.SpawnOptions, resume string, order []string, profileG
 	return cmp.Or(claudeReason, reason), nil
 }
 
-func spawnCandidates(o *session.SpawnOptions, claudeOnly bool) ([]session.Candidate, error) {
+func spawnCandidates(o *session.SpawnOptions, claudeOnly, profileGiven bool) ([]session.Candidate, error) {
 	programs, err := propen.Reviewers("", "", exec.LookPath)
 	if err != nil && !o.Container {
 		return nil, fmt.Errorf("delegate spawn: %w", err)
@@ -86,6 +83,9 @@ func spawnCandidates(o *session.SpawnOptions, claudeOnly bool) ([]session.Candid
 	var candidates []session.Candidate
 	for _, name := range programs {
 		if name == "agy" {
+			if profileGiven {
+				continue
+			}
 			name = session.HarnessAntigravity
 		}
 		if claudeOnly && name != session.HarnessClaude {

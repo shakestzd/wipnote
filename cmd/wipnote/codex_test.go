@@ -271,15 +271,7 @@ func TestEnsureCodexLocalPluginInstalled(t *testing.T) {
 	marketplaceRoot := filepath.Join(tmpdir, "codex-marketplace")
 	marketplaceDir := filepath.Join(marketplaceRoot, ".agents", "plugins")
 	pluginDir := filepath.Join(marketplaceDir, "wipnote")
-	if err := os.MkdirAll(filepath.Join(pluginDir, ".codex-plugin"), 0755); err != nil {
-		t.Fatalf("MkdirAll plugin: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(pluginDir, ".codex-plugin", "plugin.json"), []byte(`{"name":"wipnote"}`), 0644); err != nil {
-		t.Fatalf("WriteFile plugin manifest: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "hooks.json"), []byte(`{}`), 0644); err != nil {
-		t.Fatalf("WriteFile hooks: %v", err)
-	}
+	writeRepairPlugin(t, pluginDir)
 	marketplaceJSON := filepath.Join(marketplaceDir, "marketplace.json")
 	body := `{"plugins":[{"name":"wipnote","source":{"source":"local","path":"./.agents/plugins/wipnote"}}]}`
 	if err := os.WriteFile(marketplaceJSON, []byte(body), 0644); err != nil {
@@ -318,15 +310,7 @@ func TestEnsureCodexLocalPluginInstalledFilePathBranch(t *testing.T) {
 	marketplaceRoot := filepath.Join(tmpdir, "codex-marketplace")
 	marketplaceDir := filepath.Join(marketplaceRoot, ".agents", "plugins")
 	pluginDir := filepath.Join(marketplaceDir, "wipnote")
-	if err := os.MkdirAll(filepath.Join(pluginDir, ".codex-plugin"), 0755); err != nil {
-		t.Fatalf("MkdirAll plugin: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(pluginDir, ".codex-plugin", "plugin.json"), []byte(`{"name":"wipnote"}`), 0644); err != nil {
-		t.Fatalf("WriteFile plugin manifest: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(pluginDir, "hooks.json"), []byte(`{}`), 0644); err != nil {
-		t.Fatalf("WriteFile hooks: %v", err)
-	}
+	writeRepairPlugin(t, pluginDir)
 	marketplaceJSON := filepath.Join(marketplaceDir, "marketplace.json")
 	body := `{"plugins":[{"name":"wipnote","source":{"source":"local","path":"./.agents/plugins/wipnote"}}]}`
 	if err := os.WriteFile(marketplaceJSON, []byte(body), 0644); err != nil {
@@ -786,12 +770,7 @@ func TestPrepareCodexDevMarketplace_RefreshesLocalCache(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(marketplaceDir, "marketplace.json"), []byte(marketplaceJSON), 0o644); err != nil {
 		t.Fatalf("write marketplace.json: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", ".codex-plugin", "plugin.json"), []byte(`{"name":"wipnote"}`), 0o644); err != nil {
-		t.Fatalf("write plugin.json: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", "hooks.json"), []byte(`{"hooks":{}}`), 0o644); err != nil {
-		t.Fatalf("write hooks.json: %v", err)
-	}
+	writeRepairPlugin(t, filepath.Join(marketplaceDir, ".agents", "plugins"))
 
 	home := filepath.Join(repo, "home")
 	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
@@ -914,10 +893,10 @@ func TestPrepareCodexBundledMarketplace_RepairsWhenAlreadyInstalled(t *testing.T
 	if err := os.WriteFile(filepath.Join(marketplaceDir, "marketplace.json"), []byte(`{"plugins":[{"name":"wipnote","source":{"source":"local","path":"./.agents/plugins"}}]}`), 0o644); err != nil {
 		t.Fatalf("write marketplace.json: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", ".codex-plugin", "plugin.json"), []byte(`{"name":"wipnote"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", ".codex-plugin", "plugin.json"), []byte(`{"name":"wipnote","hooks":"./hooks.json"}`), 0o644); err != nil {
 		t.Fatalf("write plugin.json: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", "hooks.json"), []byte(`{"hooks":{}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(marketplaceDir, ".agents", "plugins", "hooks.json"), []byte(workerHooks), 0o644); err != nil {
 		t.Fatalf("write hooks.json: %v", err)
 	}
 	home := filepath.Join(repo, "home")
@@ -931,6 +910,8 @@ func TestPrepareCodexBundledMarketplace_RepairsWhenAlreadyInstalled(t *testing.T
 		t.Fatalf("write hooks.json: %v", err)
 	}
 
+	t.Setenv("WIPNOTE_CODEX_DIR", marketplaceDir)
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", os.Getenv("PATH"))
 	oldWD, _ := os.Getwd()

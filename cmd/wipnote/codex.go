@@ -45,7 +45,6 @@ func codexProjectAgentsPath(projectRoot string) string {
 	return filepath.Join(projectRoot, ".codex", "agents")
 }
 
-const codexPluginID = "wipnote@wipnote"
 const codexLocalPluginCacheVersion = "local"
 
 // renderCodexWarningBanner renders a visually distinct warning notice.

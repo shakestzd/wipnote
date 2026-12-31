@@ -11,6 +11,20 @@ import (
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
 
+var codexWorkerHelp = `For --profile standard and --profile full, spawn tries Codex before Claude by default.
+For a new worker, specify --harness for --plugin or --mcp. Each harness has its own inventory.
+
+Codex workers start with only the wipnote plugin and no configured MCP servers.
+Codex profiles are ` + session.CodexProfileNames() + `. Use --profile standard for --plugin and --mcp.
+Review refuses both flags on spawn and resume because these tools can write outside the sandbox.
+Use --profile full alone to keep configured plugins and MCP servers.
+Remove the unsupported top-level profile key from config.toml. Move named settings to NAME.config.toml.
+Use --profile review for read-only access.
+A --resume keeps the selection. Small profile files stay in the Codex home for reuse.
+A --container worker uses its own installation and full access, so review is unavailable.
+The --mcp flag accepts servers from /etc/codex/config.toml and the Codex home config.toml.
+Project entries with dots or equals signs may override the selection. Check the spawn warning.`
+
 // delegateProfilesCmd is `wipnote delegate profiles` (feat-8f910039): the
 // worker profile table, read from internal/delegate/session so the help cannot
 // drift from what spawn does. It replaces the table in the retired delegate
@@ -23,9 +37,9 @@ func delegateProfilesCmd() *cobra.Command {
 		Long: `Prints each profile delegate spawn --profile accepts: the built-in ones and any
 you set in ~/.wipnote/config.json under delegate.claude.profiles. A profile of a
 built-in's name replaces it, and delegate.claude.defaultProfile picks the default.
-Pick the lowest effort that suits the task. Add only what the task needs with
---tool, --mcp or --plugin. Claude workers only, except that review also works on
-a Codex worker, where it means --sandbox read-only.`,
+Pick the lowest effort that suits the task. Use --tool to add a Claude tool.
+
+` + codexWorkerHelp,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg := session.LoadClaudeConfig(paths.UserConfigPath())

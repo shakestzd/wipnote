@@ -62,7 +62,7 @@ func delegateSpawnCmd() *cobra.Command {
 }
 
 // delegateSpawnLong is the long help text of delegate spawn.
-const delegateSpawnLong = `Starts an interactive worker under Claude, Codex or Antigravity in a split of
+var delegateSpawnLong = `Starts an interactive worker under Claude, Codex or Antigravity in a split of
 the project's workers tab (one tab per project, at most 6 workers). In the Herdr app
 the tab shows in the tab bar and each worker is a child of its caller. The wipnote-main
 layout (delegate install-layout) lists a worker once, nested under its caller; Herdr's
@@ -78,8 +78,8 @@ Set delegate.harnessOrder in ~/.wipnote/config.json to move your choices first
 Spawn skips known sign-outs and workers ahead of their weekly pace. If all
 run ahead, it picks the worker with the most quota left. Host sign-in and
 quota readings are currently unknown. --profile review prefers a different
-harness from the caller and supports Codex and Claude. Claude-only options
-select Claude, including an explicit --profile standard. --resume keeps the original harness.
+harness from the caller and supports Codex and Claude. A resume keeps the original harness.
+Claude profiles such as deep, --tool, --user-rules, --project-rules and --cache-ttl select Claude.
 Without those choices, specify --harness for flags after -- or an unfamiliar
 model. Built-in Claude aliases and claude-* names select Claude with --model.
 Automatic container routing allows Claude and, on opted-in hosts, Codex.
@@ -145,6 +145,8 @@ one in your Codex or agy settings. A Codex or agy too old for the flag starts
 without it. --profile review and a Codex worker in the devcontainer keep their
 own sandbox.
 
+` + codexWorkerHelp + `
+
 A Claude worker starts lean, and YOU choose its setup per task:
 --profile simple (haiku, low effort: small, well-defined work), standard (sonnet,
 medium; the default), deep (opus, high) or full (Claude's own start: your model
@@ -165,8 +167,7 @@ Your own profiles go in ~/.wipnote/config.json under delegate.claude.profiles
 (model, effort, tools, mcp, plugins, userRules, projectRules, cacheTTL), and delegate.claude.defaultProfile
 picks the default. A --tools, --chrome, --settings or --strict-mcp-config after
 -- replaces its default (your --settings replaces the whole overlay). The result shows profile,
-model, effort, tools, mcp, plugins and cacheTTL. Codex workers (which refuse these flags)
-and delegate run are unchanged.
+model, effort, tools, mcp, plugins and cacheTTL. Delegate run is unchanged.
 
 Claim rules. The worker co-claims your work item and you keep your claim: the two
 count as one family, so the claim gate refuses neither. There is one live worker
@@ -200,10 +201,10 @@ func registerSpawnFlags(cmd *cobra.Command, v *spawnFlagVars) {
 	f.StringVar(v.briefFile, "brief-file", "", "read the first task from a file (- for stdin)")
 	f.BoolVar(v.inContainer, "container", false, "start the worker in the project's own devcontainer")
 	f.StringVar(v.model, "model", "", "the worker's model, such as haiku")
-	f.StringVar(v.profile, "profile", "", "Claude worker profile: simple, standard (default), deep, full, or one from delegate.claude.profiles")
+	f.StringVar(v.profile, "profile", "", "worker profile: "+session.CodexProfileNames()+" (standard by default), or for Claude, simple, deep or a custom profile")
 	f.StringArrayVar(v.tools, "tool", nil, "add a built-in Claude tool to Bash,Read,Edit,Write,Grep,Glob (repeatable), such as WebFetch")
-	f.StringArrayVar(v.mcp, "mcp", nil, "turn on exactly this MCP server (repeatable); claude.ai connectors and plugin servers by their `claude mcp list` name")
-	f.StringArrayVar(v.plugins, "plugin", nil, "turn on exactly this Claude plugin (repeatable), name or name@marketplace")
+	f.StringArrayVar(v.mcp, "mcp", nil, "turn on this MCP server (repeatable, Codex standard only), claude.ai connectors and plugin servers by their `claude mcp list` name")
+	f.StringArrayVar(v.plugins, "plugin", nil, "turn on this plugin (repeatable, Codex standard only), name or name@marketplace")
 	f.BoolVar(v.userRules, "user-rules", false, "keep ~/.claude/CLAUDE.md for the worker")
 	f.BoolVar(v.projectRules, "project-rules", false, "keep the project CLAUDE.md and rules (off in simple and standard)")
 	f.StringVar(v.cacheTTL, "cache-ttl", "", "prompt cache lifetime, 5m (default) or 1h; 1h for a worker that sits idle between tasks")
@@ -260,7 +261,9 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		Name: a.name, Harness: a.harness, WorkItem: a.workItem, Brief: a.brief, Container: a.container, Model: a.model, Effort: a.effort, Profile: a.profile,
 		Tools: a.tools, MCP: a.mcp, Plugins: a.plugins, UserRules: a.userRules, ProjectRules: a.projectRules, CacheTTL: a.cacheTTL,
 		Config: cfg.Claude, Extra: a.extra, Worktree: a.worktree, Base: a.base, BriefWait: session.BriefWait,
-		CodexOptIn: (a.container || a.resume != "") && hostOptedIn(),
+		CheckCodexPlugin: checkWorkerPlugin, CodexProjectDirs: workerProjectDirs, CodexSystemConfig: codexSystemConfigPath,
+		ReadCodexConfig: session.CodexConfigReader(codexConfigPath()),
+		CodexOptIn:      (a.container || a.resume != "") && hostOptedIn(),
 	}
 	reason, err := routeSpawn(&o, a.resume, cfg.HarnessOrder, a.profileGiven)
 	if err != nil {
@@ -338,7 +341,8 @@ func launchDelegateSpawn(cmd *cobra.Command, d session.Deps, o session.SpawnOpti
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), spawnNextHint(s.Name))
 	fmt.Fprintln(cmd.ErrOrStderr(), spawnWatchHint)
-	return writeJSON(cmd.OutOrStdout(), spawnResult{Spawned: s, HarnessReason: reason})
+	s.HarnessReason = reason
+	return writeJSON(cmd.OutOrStdout(), s)
 }
 
 // spawnNextHint names the commands that follow a spawn, so the caller needs no

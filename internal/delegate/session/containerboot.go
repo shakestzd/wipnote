@@ -99,6 +99,9 @@ func ContainerBoot(ctx context.Context, store *runstore.Store, run, caller strin
 		return nil, err
 	}
 	env := append(container.WorkerEnv(run, caller), termEnv()...)
+	if info.Harness == HarnessCodex && info.Setup.Profile != ProfileFull && len(info.Setup.Plugins) > 0 {
+		env = append(env, CodexSelectionEnv+"="+selectionJSON(info.Setup.Plugins, info.Setup.MCP))
+	}
 	return container.ExecArgv(info.Root, env, container.InDir(cwd, up.RemoteWorkspaceFolder, containerArgv(info, brief))), nil
 }
 
@@ -168,11 +171,7 @@ func mapMCPConfig(m container.Mapper, flags []string) ([]string, error) {
 func containerArgv(info Info, brief string) []string {
 	flags := info.Flags
 	if info.Harness == HarnessCodex {
-		info.Flags = []string{"--sandbox", string(codex.DangerFullAccess)}
-		if brief != "" {
-			info.Flags = append(info.Flags, brief)
-		}
-		info.Flags = append(info.Flags, flags...)
+		info.Flags = codexSandboxFlags(flags, true, brief)
 		return BootArgv("wipnote", info, "")
 	}
 	info.Flags = nil // they follow the brief, as on the host

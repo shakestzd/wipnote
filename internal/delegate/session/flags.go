@@ -8,6 +8,7 @@ import (
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -30,8 +31,46 @@ var reservedFlags = map[string]map[string]string{
 	},
 }
 
+func checkCodexFlags(flags []string, saved bool) error {
+	overrides, err := workerFeatureFlags(flags)
+	if err != nil {
+		return err
+	}
+	if key := disabledWorkerFeature(overrides.Features); key != "" {
+		return fmt.Errorf("%w: Codex workers require %s", ErrBadFlag, key)
+	}
+	for _, u := range flagUnits(HarnessCodex, flags) {
+		key, _, _ := strings.Cut(u.name, ".")
+		switch key {
+		case "profile":
+			// The worker generates --profile, never a raw profile override.
+			if saved {
+				continue
+			}
+		case "c:profile", "c:profiles", "c:plugins", "c:mcp_servers", "dangerously-bypass-hook-trust":
+			if saved {
+				return fmt.Errorf("%w: saved %s conflicts with worker settings. Start a new worker with wipnote delegate spawn without --resume", ErrBadFlag, key)
+			}
+		default:
+			continue
+		}
+		return fmt.Errorf("%w: %s conflicts with the worker setup", ErrBadFlag, key)
+	}
+	return nil
+}
+
 // checkExtra refuses a reserved flag after -- and a model given twice.
 func checkExtra(o SpawnOptions) error {
+	if o.Harness == HarnessCodex {
+		if err := checkCodexFlags(o.Extra, false); err != nil {
+			return err
+		}
+		for _, saved := range [][]string{o.Flags, o.oldFlags} {
+			if err := checkCodexFlags(saved, true); err != nil {
+				return err
+			}
+		}
+	}
 	for _, f := range o.Extra {
 		name, _, _ := strings.Cut(f, "=")
 		if why, ok := reservedFlags[o.Harness][name]; ok {
@@ -80,7 +119,7 @@ func harnessFlags(ctx context.Context, o *SpawnOptions) error {
 	flags := modelEffortFlags(o)
 	o.Flags = append(flags, o.Extra...)
 	if o.Harness == HarnessCodex && o.Profile == ProfileReview {
-		o.Flags = append(o.Flags, "--sandbox", string(codex.ReadOnly))
+		o.Flags = codexSandboxFlags(o.Flags, false, "")
 	}
 	if o.Harness == HarnessClaude && hasFlag(o.Extra, "--settings") {
 		o.settings = settingsCaller
@@ -94,6 +133,24 @@ func harnessFlags(ctx context.Context, o *SpawnOptions) error {
 		o.Model = inExtra
 	}
 	return nil
+}
+
+// A container owns the sandbox and puts its brief immediately after it.
+// A host review replaces any sandbox inherited from the original run.
+func codexSandboxFlags(flags []string, container bool, brief string) []string {
+	if !container {
+		return changeFlags(HarnessCodex, flags, []string{"--sandbox", string(codex.ReadOnly)}, nil)
+	}
+	out := []string{"--sandbox", string(codex.DangerFullAccess)}
+	if brief != "" {
+		out = append(out, brief)
+	}
+	for _, u := range flagUnits(HarnessCodex, flags) {
+		if !slices.Contains(reviewWideningFlags[HarnessCodex], u.name) {
+			out = append(out, u.words...)
+		}
+	}
+	return append(out, flags[len(ownFlags(flags)):]...)
 }
 
 // modelEffortFlags are --model and the effort flag the harness takes.
