@@ -204,7 +204,7 @@ func TestConfigShowGivesATextFileAsAString(t *testing.T) {
 }
 
 // Other commands repair the link of a moved worktree before they start.
-func TestConfigRepairsNoWorktree(t *testing.T) {
+func TestConfigAndDoctorRepairNoWorktree(t *testing.T) {
 	_, tree := configHomes(t)
 	moved := t.TempDir()
 	configGit(t, moved, "init", "-q")
@@ -212,14 +212,21 @@ func TestConfigRepairsNoWorktree(t *testing.T) {
 	const stale = "gitdir: /nowhere/.git/worktrees/x\n"
 	writeTestFile(t, filepath.Join(tree, ".git"), stale)
 	t.Setenv("WIPNOTE_PROJECT_DIR", moved)
-	for _, argv := range [][]string{{"config", "list"}, {"--project-dir", tree, "config", "why", "Read"}, {"config", "show", "x", "--json"}} {
+	for _, argv := range [][]string{
+		{"config", "list"}, {"--project-dir", tree, "config", "why", "Read"}, {"config", "show", "x", "--json"},
+		{"doctor", "--project-thread"}, {"--project-dir", tree, "doctor", "--project-thread=true"},
+		{"doctor", "--project-thread", "--help"},
+	} {
 		startRoot(argv)
 		if got := configContent(t, filepath.Join(tree, ".git")); got != stale {
 			t.Errorf("%v changed the link to %q", argv, got)
 		}
 	}
-	startRoot([]string{"status"})
-	if configContent(t, filepath.Join(tree, ".git")) == stale {
-		t.Error("another command must still repair the link")
+	for _, argv := range [][]string{{"status"}, {"doctor"}, {"doctor", "--project-thread=false"}} {
+		writeTestFile(t, filepath.Join(tree, ".git"), stale)
+		startRoot(argv)
+		if configContent(t, filepath.Join(tree, ".git")) == stale {
+			t.Errorf("%v must still repair the link", argv)
+		}
 	}
 }

@@ -90,6 +90,17 @@ func writeEnsuredActiveSession(sessionID, projectDir, agentID string) {
 	if projectDir == "" || containerwrite.Active() { // shared file: never from a container worker
 		return
 	}
+	path := filepath.Join(projectDir, ".wipnote", ".active-session")
+	// SessionStart's own entry says more: its harness tag proves the hook ran.
+	// A child can carry its parent's id here, so its native id counts too.
+	var have struct {
+		SessionID string `json:"session_id"`
+		Harness   string `json:"harness"`
+	}
+	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &have) == nil && have.Harness != "" &&
+		(have.SessionID == sessionID || have.SessionID == HarnessNativeEnvSessionID()) {
+		return
+	}
 	data := ensuredActiveSession{
 		SessionID:     sessionID,
 		ParentSession: sessionID,
@@ -103,6 +114,5 @@ func writeEnsuredActiveSession(sessionID, projectDir, agentID string) {
 	if err != nil {
 		return
 	}
-	path := filepath.Join(projectDir, ".wipnote", ".active-session")
 	_ = os.WriteFile(path, b, 0o644)
 }

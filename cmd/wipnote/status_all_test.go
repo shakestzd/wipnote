@@ -69,6 +69,9 @@ func statusAllTree(t *testing.T, root string) string {
 func TestStatusAll_TextListsEveryProjectAndWritesNothing(t *testing.T) {
 	good, regPath := statusAllFixture(t)
 	isolateProjectDir(t, good)
+	t.Setenv("TMPDIR", t.TempDir())
+	hint := filepath.Join(os.TempDir(), "wipnote-project-dir.hint")
+	writeTestFile(t, hint, "old")
 	regBefore, _ := os.ReadFile(regPath)
 	treeBefore := statusAllTree(t, filepath.Join(good, ".wipnote"))
 
@@ -86,6 +89,9 @@ func TestStatusAll_TextListsEveryProjectAndWritesNothing(t *testing.T) {
 	}
 	if treeAfter := statusAllTree(t, filepath.Join(good, ".wipnote")); treeAfter != treeBefore {
 		t.Fatalf("status --all wrote into .wipnote/:\nbefore\n%s\nafter\n%s", treeBefore, treeAfter)
+	}
+	if _, err := os.Stat(hint); err != nil {
+		t.Errorf("status --all removed a temporary file: %v", err)
 	}
 }
 

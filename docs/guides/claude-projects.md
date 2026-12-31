@@ -1,7 +1,7 @@
 # wipnote in Claude project threads
 
 A Claude project runs each thread as a Claude Code cloud session in a cloud
-environment. A thread reads the repository, but it does not load most of the
+environment. A thread reads the repository, but it does not load all of the
 repository's Claude Code setup. This guide lists what a thread loads and how to
 add wipnote to it.
 
@@ -9,23 +9,34 @@ add wipnote to it.
 
 | Loads in a thread | Does not load in a thread |
 |---|---|
-| `CLAUDE.md` at the repository root | repo hooks (`.claude/settings.json` `hooks`) |
-| `.claude/CLAUDE.md` | repo plugins and plugin settings |
-| `.claude/rules/*.md` | repo skills, agents and slash commands |
-| Project instructions (Project settings > Memory) | `.mcp.json` servers |
-| Plugins added in Project settings > Plugins | permission rules and `env` from `.claude/settings.json` |
+| `CLAUDE.md` and `.claude/CLAUDE.md` | `.mcp.json` servers |
+| `.claude/rules/` files (path-specific rules not at the start) | hooks in `.claude/settings.json` |
+| repo skills, agents and commands under `.claude/` (exceptions below) | permission rules in `.claude/settings.json` |
+| Project instructions (Project settings > General > Project instructions) | `env` in `.claude/settings.json` |
+| Plugins enabled for your claude.ai account at claude.ai/customize/plugins | |
 | Tools the cloud environment's setup script installs | |
 
-Source: the Claude Code docs on Claude projects and on Claude Code on the web
-(checked 2026-10-25). Re-check them when this table looks wrong: the contract
-can change without notice.
+A thread does not load repository skills, agents or commands in cases such as
+these:
+
+- The thread started before October 1, 2026.
+- A repository name other than `.github` or `.permissions` starts with a dot,
+  and the thread started before December 8, 2026.
+- The environment is self-hosted. Add them to the runner image.
+
+The Claude projects page does not say whether plugins enabled in a
+repository's settings load, so do not count on them.
+
+Source: the Claude Code docs page on Claude projects
+(<https://code.claude.com/docs/en/claude-projects>, checked 2026-12-30).
+Re-check it when this table looks wrong: the contract can change without notice.
 
 ## The four parts wipnote needs
 
 | Part | What it is | How to add it |
 |---|---|---|
 | binary | `wipnote` on `PATH` | the setup script that `wipnote cloud env export` writes |
-| plugin | the wipnote plugin | Project settings > Plugins |
+| plugin | the wipnote plugin | claude.ai/customize/plugins |
 | hooks | the plugin's hooks, run in this session | come with the plugin; they call the binary, so add the binary first |
 | rules | a file the thread loads that names wipnote | `.claude/rules/wipnote.md` in the repository |
 
@@ -45,9 +56,10 @@ wipnote cloud env export ~/cloud     # write the setup script and the variables 
 Then follow the steps that `show` prints. You create the environment by hand:
 neither Claude nor Codex documents a command for it.
 
-**What `write` reads.** `go.mod` in every module, `package.json` with its
-`package-lock.json`, the install steps and plain variables of the CI workflows
-that run for a change, and shellcheck directives in shell scripts. It prints
+**What `write` reads.** It reads `go.mod` in every module and `package.json`
+with its `package-lock.json`. It reads the install steps and plain variables of
+the CI workflows that run for a change. It also reads shellcheck directives in
+shell scripts. It prints
 what it could not cover, such as a variable that CI fills from a secret.
 
 **The definition** is `cloud-environment.yaml` in the project's wipnote store
@@ -65,20 +77,20 @@ variable. Use the environment's own secret settings instead.
 session from starting. Each step has 120 seconds. Its exit code and seconds go
 to `/var/tmp/wipnote-cloud-setup.txt`, and its output goes to
 `/var/tmp/wipnote-setup-<step>.log`. The script sets the variables itself, since
-the environment sets them only after it has run. Claude saves the result as a
+the environment sets them only after the script runs. Claude saves the result as a
 snapshot when the whole script takes less than about five minutes, and later
 sessions skip it.
 
 **The wipnote installer.** The last step runs `scripts/cloud-env-setup.sh`. It
-installs one pinned wipnote release (the binary and its bundled plugin trees)
-from the project's GitHub release assets, the same assets `scripts/install.sh`
-uses, and checks the tarball against the release's checksums file. It needs no
+installs one pinned wipnote release (the binary and its bundled plugin trees).
+The release comes from the project's GitHub release assets, which
+`scripts/install.sh` also uses. The step checks the tarball against the release's checksums file. It needs no
 secrets.
 
 - **Pinned.** The version is `WIPNOTE_PIN` at the top of the script. Each
-  release moves it. `WIPNOTE_VERSION=X.Y.Z` overrides it; `latest` is refused.
+  release moves it. `WIPNOTE_VERSION=X.Y.Z` overrides it. The script refuses `latest`.
 - **Idempotent.** A second run downloads nothing when the recorded version, the
-  version the binary reports and the plugin tree all match the pin; otherwise
+  version the binary reports and the plugin tree all match the pin. Otherwise
   it reinstalls.
 - **Bounded.** Each download has a 15 s connect timeout and a 300 s limit, so a
   stalled host cannot hang the environment start.
@@ -89,20 +101,28 @@ secrets.
   generated script sets `WIPNOTE_BIN_DIR=/usr/local/bin`, which is on every
   thread's `PATH`.
 
-### 2. Add the plugin in Project settings > Plugins
+### 2. Enable the plugin at claude.ai/customize/plugins
 
-Add the wipnote plugin marketplace (the wipnote GitHub repository, whose
-`.claude-plugin/marketplace.json` lists the `wipnote` plugin) and enable the
-`wipnote` plugin. The plugin brings wipnote's hooks, agents, skills and slash
-commands into every new thread. A plugin enabled in the repository's
-`.claude/settings.json` does not count: threads do not read it.
+Enable the `wipnote` plugin for your claude.ai account at
+<https://claude.ai/customize/plugins>. Cloud threads that Claude starts load
+the plugins enabled there. The plugin brings wipnote's hooks and agents.
 
-Start a new thread after adding the plugin: a running thread does not pick it up.
+If `wipnote` is not in the list, add its marketplace first:
+
+1. Click **Add**, then **Add marketplace**.
+2. Choose **Add from a repository** and enter `shakestzd/wipnote`.
+3. Add the `wipnote` plugin from that marketplace.
+
+Your organization can limit which marketplaces you may add. The steps come from
+[Use plugins in Claude](https://support.claude.com/en/articles/13837440-use-plugins-in-claude),
+read on 2026-12-31.
+
+Start a new thread after enabling the plugin.
 
 ### 3. Add a rule the thread loads
 
-Threads load `.claude/rules/**/*.md` (subdirectories included), so a rule is the one part that lives in the
-repository. A `CLAUDE.md` that already names wipnote is enough. Otherwise
+At startup, threads load `.claude/rules/**/*.md` files without `paths` in their front matter.
+A `CLAUDE.md` that already names wipnote is enough. Otherwise
 commit `.claude/rules/wipnote.md`:
 
 ```markdown
@@ -119,8 +139,8 @@ live in `.wipnote/` and are the source of truth.
 ```
 
 For a plan's context, paste the output of
-`wipnote plan project-instructions <plan-id>` into Project settings > Memory >
-Project instructions. The plan in `.wipnote/` stays canonical; the project
+`wipnote plan project-instructions <plan-id>` into Project settings > General >
+Project instructions. The plan in `.wipnote/` stays canonical. The project
 holds a copy, so paste it again after the plan changes.
 
 ### 4. Check the thread with the doctor
@@ -129,40 +149,46 @@ holds a copy, so paste it again after the plan changes.
 wipnote doctor --project-thread
 ```
 
-It prints one line per part, `pass` or `fail`, and under each failed part the
-fix. It exits non-zero when a part is missing. It only reads; it changes nothing.
+It prints one line per part: `pass`, `fail`, or `warn` when it cannot tell. Under
+each `fail` or `warn` stands the fix. It exits non-zero only on a `fail`. It only
+reads and changes nothing.
 
 ```text
 pass  binary: ~/.local/bin/wipnote
 fail  plugin: the wipnote plugin is not installed
-        fix: add the wipnote plugin in Project settings > Plugins (...)
-fail  hooks: no wipnote hook has run in this session (WIPNOTE_SESSION_ID is not set)
-        fix: add the wipnote plugin in Project settings > Plugins and start a new thread; (...)
+        fix: enable the wipnote plugin for your claude.ai account at claude.ai/customize/plugins
+fail  hooks: no wipnote hook is recorded for this session (.wipnote/.active-session does not name it)
+        fix: enable the wipnote plugin at claude.ai/customize/plugins and start a new thread; (...)
 pass  rules: .claude/rules/wipnote.md names wipnote
 ```
 
 How it decides each part:
 
-- **binary**: `wipnote` is found on `PATH`.
-- **plugin**: Claude Code loaded it (`CLAUDE_PLUGIN_ROOT` points at it), or
-  `~/.claude/plugins/installed_plugins.json` records a `wipnote@<marketplace>`
-  install that `enabledPlugins` in `~/.claude/settings.json` sets to `true`, or
-  it was synced from claude.ai (`~/.claude/plugins/synced/`) and
-  `wipnote@synced` is not set to `false`, or the hooks ran. A marketplace clone
-  or a cached copy with no enabled install does not count.
-- **hooks**: the SessionStart hook ran for this session: `WIPNOTE_SESSION_ID`
-  is set (the hook exports it), or `.wipnote/.active-session` names this
-  session. Only SessionStart is checked; every other hook depends on it.
+- **binary**: `wipnote` is on `PATH`.
+- **plugin**: any one of these passes:
+  - Claude Code loaded it (`CLAUDE_PLUGIN_ROOT` points at it).
+  - `~/.claude/plugins/installed_plugins.json` records a `wipnote@<marketplace>`
+    install, and `enabledPlugins` in `~/.claude/settings.json` sets it to `true`.
+  - claude.ai synced it to `~/.claude/plugins/synced/`, and your settings do not
+    set `wipnote@synced` to `false`.
+  - The hooks ran.
+
+  A marketplace clone or a cached copy with no enabled install does not count.
+- **hooks**: the SessionStart hook ran for this session, so
+  `.wipnote/.active-session` names it. Sessions share that file, so another
+  session that starts later can hide this one. The doctor checks only
+  SessionStart, and every other hook depends on it. Without a session id from
+  Claude Code it cannot tell, and warns.
 - **rules**: `CLAUDE.md`, `.claude/CLAUDE.md` or a `.claude/rules/**/*.md` names
-  wipnote. `@` imports are not followed.
+  wipnote. The doctor skips path-specific rules and does not follow `@` imports.
 
 ## Delegation in a thread
 
 A thread has no herdr, so `wipnote delegate run` runs headless. Its record does
-not depend on hooks: the run folder under `.wipnote/delegate/runs/` holds the
-answer and exit files, the ledger row in `.wipnote/delegations-ledger.html` is
-opened and closed by `delegate run` itself, and `delegate view <run-id>` reads
-the run back. For an interactive worker, `delegate wait` ends on the worker's
+not depend on hooks. The run folder under `.wipnote/delegate/runs/` holds the
+answer and exit files. `delegate run` itself opens and closes the ledger row in
+`.wipnote/delegations-ledger.html`. `delegate view <run-id>` reads the run
+back. For an interactive worker, `delegate wait` ends on the worker's
 result file and `delegate result` prints it, with no hook event needed. Starting
 an interactive worker (`delegate spawn`) needs herdr panes, which a thread does
 not have.

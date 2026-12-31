@@ -1,5 +1,5 @@
 // Package projectbrief turns a wipnote plan into the text a Claude project
-// takes as its project instructions (Project settings > Memory > Project
+// takes as its project instructions (Project settings > General > Project
 // instructions). The plan YAML stays canonical: the brief is a printed copy
 // and nothing reads it back.
 //
