@@ -141,18 +141,18 @@ for (const scenario of [
     stamps.clear()
     await tick()
     await tick()
-    expect(calls).toBe(6)
+    expect(calls).toBe(5)
     await $.command.run({ command: 'close', args: 'wipnote-questions' } as never)
     await tick()
-    expect(calls).toBe(6)
+    expect(calls).toBe(5)
   })
 }
 
 function cachedPane(on: Parameters<Parameters<typeof test>[1]>[1], list?: () => ReturnType<typeof ok>) {
   const clock = mock.clock(on, { now: Date.parse('2026-01-01T00:00:00Z') })
-  const store = { calls: 0, spikes: true, denied: false, stamp: 100, session: 'first' }
+  const store = { cwd: '/code', calls: 0, spikes: true, denied: false, stamp: 100, session: 'first' }
   on('session.id', async () => ({ value: store.session }))
-  on('session.cwd', async () => ({ value: '/code' }))
+  on('session.cwd', async () => ({ value: store.cwd }))
   on('env.get', async () => ({ value: '/store' }))
   on('fs.stat', async (_, e) => {
     if (e.path.endsWith('/spikes')) {
@@ -214,7 +214,7 @@ test('an hour on the pane clock shows 1h with only twelve scheduled refreshes', 
   await ui.unmount()
 })
 
-test('a missing folder stays quiet until it appears and permission failures retry', async ($, on) => {
+test('a missing folder stays quiet until it appears and losing permission triggers one read', async ($, on) => {
   const { store, advance } = cachedPane(on)
   store.spikes = false
   await $.session.start({ cwd: '/code', surface: 'terminal', isInteractive: true })
@@ -228,7 +228,7 @@ test('a missing folder stays quiet until it appears and permission failures retr
   store.denied = true
   await advance(5000)
   await advance(5000)
-  expect(store.calls).toBe(5)
+  expect(store.calls).toBe(4)
 })
 
 test('directory, environment and store disappearance each trigger discovery and one follow-up', async ($, on) => {
@@ -290,6 +290,17 @@ test('a save during the first list appears on the next tick', async ($, on) => {
   await ui.unmount()
 })
 
+test('explicitly reopening the pane retries a failed list before the timer', async ($, on) => {
+  const { store, advance } = cachedPane(on, () => ({ value: { ...ok('').value, exitCode: 1 } }))
+  await $.session.start({ cwd: '/code', surface: 'terminal', isInteractive: true })
+  const open = () => $.command.run({ command: 'questions-pane', args: '' } as never)
+  await open()
+  await advance(5000)
+  expect(store.calls).toBe(1)
+  await open()
+  expect(store.calls).toBe(2)
+})
+
 test('the pane preserves a format refusal and tells the user to update wipnote', async ($, on) => {
   const error = 'Error: unknown --format "json-store" (text or json)'
   const { store, advance } = cachedPane(on, () => ({ value: { ...ok('').value, exitCode: 1, stderr: `${error}\nUsage:` } }))
@@ -303,6 +314,8 @@ test('the pane preserves a format refusal and tells the user to update wipnote',
   expect(store.calls).toBe(1)
   await advance(5000)
   expect(store.calls).toBe(2)
+  await $.command.run({ command: 'questions-pane', args: '' } as never)
+  expect(store.calls).toBe(3)
   await ui.unmount()
 })
 
@@ -319,5 +332,20 @@ test('a live session swap refreshes the pane count on the next tick with unchang
   await advance(5000)
   expect(store.calls).toBe(3)
   expect(await ui.find({ type: 'Text', text: /1 open · 0 blocking/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a failed first list in B removes the rows from A', async ($, on) => {
+  const { store, advance } = cachedPane(on, () =>
+    store.cwd === '/code' ? ok(JSON.stringify({ store: '/store', questions: [row] })) : { value: { ...ok('').value, exitCode: 1, stderr: 'B failed' } },
+  )
+  await $.session.start({ cwd: '/code', surface: 'terminal', isInteractive: true })
+  await $.command.run({ command: 'questions-pane', args: '' } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /1 open/ })).toBeDefined()
+  store.cwd = '/b'
+  await advance(5000)
+  expect(await ui.find({ type: 'Text', text: /1 open/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /B failed/ })).toBeDefined()
   await ui.unmount()
 })

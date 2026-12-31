@@ -2,7 +2,7 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import { atom, read, update } from 'claude-code'
 import type { Answer, Listing } from '../types'
 import { answerArgv, countLine, failReason, fullOutput, optionKey, optionLabel, parseAnswerArgs, parseQuestions, rowLine, shortID, toastLine } from './model'
-import { questionPoll } from './questionPoll'
+import { questionPoll } from './poll'
 
 const PANE = 'wipnote-questions'
 // Change the tag when a stored shape changes: it declines what an earlier version stored.
@@ -23,9 +23,9 @@ function stopPoll() {
 
 const pollQuestions = questionPoll()
 
-async function refresh($: EngineInterface) {
+async function refresh($: EngineInterface, reopen = false) {
   const now = await $.clock.now()
-  await pollQuestions(
+  await pollQuestions.check(
     now,
     {
       context: () =>
@@ -46,6 +46,7 @@ async function refresh($: EngineInterface) {
       await update($, listing, () => next)
       return next.state === 'loaded'
     },
+    reopen,
   )
   // Wake the mounted pane between list reads without starting another timer.
   await update($, listing, l => (l?.state === 'loaded' && l.rows.length && now - l.at >= 60_000 ? { ...l, at: now } : l))
@@ -84,7 +85,7 @@ async function runAnswer($: EngineInterface, questionId: string, a: Answer) {
 }
 
 async function show($: EngineInterface) {
-  await refresh($)
+  await refresh($, true)
   const r = await $.ui.open({ id: PANE, title: 'Questions' })
   if (r.isPlaced) startPoll($)
   else $.ui.toast(`Questions pane is waiting (${r.reason}). Type /questions-pane to show it.`)

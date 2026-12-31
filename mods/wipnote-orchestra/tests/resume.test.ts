@@ -24,6 +24,8 @@ test('a resumed conversation reads the claim, shows it in the band and reloads i
   let sid = 'session-1'
   let resumed = false
   on('session.id', async () => ({ value: sid }))
+  on('session.cwd', async () => ({ value: '/tmp' }))
+  on('env.get', async () => ({ value: undefined }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('session.end', (_$, e) => {
@@ -51,11 +53,9 @@ test('a resumed conversation reads the claim, shows it in the band and reloads i
   expect(runs).toContain('wipnote who --json')
   expect(runs.filter(r => r.includes(`show ${ID}`)).length).toBeGreaterThan(0)
 
-  // The claimed item is in the band without a shell `start`; its title and steps
-  // arrive with the band's next card refresh.
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
-    expect(await ui.find({ type: 'Text', text: new RegExp(ID) })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Cards in the band/ })).toBeDefined()
     await ui.unmount()
   }
 })

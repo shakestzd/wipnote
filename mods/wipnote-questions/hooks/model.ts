@@ -1,6 +1,6 @@
 import type { Answer, Option, QuestionRow } from '../types'
 
-export { listArgv } from './questionPoll'
+export { listArgv } from './poll'
 
 /** `question answer <id> <key>`, or `--text <reply>` for a free-text question. */
 export function answerArgv(questionId: string, a: Answer): string[] {
