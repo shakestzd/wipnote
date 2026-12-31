@@ -118,6 +118,57 @@ test('a press opens a run to its facts and whole last.md; a second press closes 
   expect(fs.ops.filter(one => one.op === 'fs.write')).toEqual([]) // read-only
 })
 
+test('a stopped run moves to the group Go writes in its state.json later', { timeoutMs: 20_000 }, async ($, on) => {
+  const { clock, fs } = await start($, on)
+  const ui = await $.ui.mount(PANE)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeUndefined()
+  fs.files.set(`${ROOT}/${RUNS}/dlg-0a0000000005/state.json`, '{"state":"ended","pr_state":"approved","group":"landing"}\n')
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a settled run ignores a linked state.json and does not read it', { timeoutMs: 20_000 }, async ($, on) => {
+  const { clock, fs } = await start($, on)
+  const ui = await $.ui.mount(PANE)
+  const statePath = `${ROOT}/${RUNS}/dlg-0a0000000005/state.json`
+  fs.files.set(statePath, '{"state":"ended","pr_state":"approved","group":"landing"}\n')
+  fs.links.add(statePath)
+  const beforeOps = fs.ops.length
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeUndefined()
+  expect(fs.ops.slice(beforeOps).some(one => one.op === 'fs.read' && one.path === statePath)).toBe(false)
+  await ui.unmount()
+})
+
+test('a settled run drops its old group when state.json becomes bad or goes away', { timeoutMs: 20_000 }, async ($, on) => {
+  const { clock, fs } = await start($, on)
+  const ui = await $.ui.mount(PANE)
+  const statePath = `${ROOT}/${RUNS}/dlg-0a0000000005/state.json`
+  fs.files.set(statePath, '{"state":"ended","pr_state":"approved","group":"landing"}\n')
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeDefined()
+
+  fs.files.set(statePath, '{not json\n')
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeUndefined()
+
+  fs.files.set(statePath, '{"state":"ended","pr_state":"approved","group":"landing"}\n')
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeDefined()
+  fs.files.set(statePath, '{"state":"ended"}\n')
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeUndefined()
+
+  fs.files.set(statePath, '{"state":"ended","pr_state":"approved","group":"landing"}\n')
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeDefined()
+  fs.files.delete(statePath)
+  await clock.advance(2000)
+  expect(await ui.find({ type: 'Text', text: /^Landing$/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test("an open live run's answer follows last.md as the worker writes it", { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, fs } = await start($, on)
   const ui = await $.ui.mount(PANE)

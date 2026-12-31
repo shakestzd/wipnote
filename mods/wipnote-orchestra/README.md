@@ -59,7 +59,7 @@ Waiting on you
   the tests still fail
 ```
 
-- **Groups**: runs sit under their Projects Overview group, in this order: Waiting on you, Ready for review, Working, Landing, Idle, Resolved.
+- **Groups**: runs sit under their Projects Overview group, in this order: Waiting on you, Ready for review, Working, Landing, Idle, Resolved. The group is the one the last `wipnote delegate list` wrote in `state.json`, which counts the run's pull request.
 - **Rows**: a row shows the run's name or label, harness and mode, and `● live` or how it ended. A closed row shows the first line of `last.md` under it.
 - **Open a row**: press Enter on it or click it. It shows the run id, the work item and model the ledger names, the delegate state, start and end times, the exit code, and the whole `last.md` as Markdown. A live run's answer is read again every second while its row is open. A `last.md` longer than `DETAIL_MAX` characters is cut, and the pane says so.
 - **Which runs**: every live run, oldest first, then the newest `ENDED_CAP` ended runs. A closing line counts the older ones.
@@ -141,7 +141,7 @@ does not show there.
 
 ```bash
 claude plugin validate mods/wipnote-orchestra
-claude plugin test mods/wipnote-orchestra     # 100 tests
+claude plugin test mods/wipnote-orchestra     # 157 tests
 tsc -p mods/wipnote-orchestra                 # after a load lays .claude-plugin/types/
 ```
 

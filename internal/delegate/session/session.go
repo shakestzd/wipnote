@@ -117,6 +117,10 @@ type Deps struct {
 	// PreseedAgyTrust adds a folder to agy's trustedWorkspaces before an
 	// Antigravity worker starts there; nil skips it.
 	PreseedAgyTrust func(dir string) error
+	// PRStates reads PRs by branch, newest update first. A branch with no
+	// pull request is left out. A nil slice marks incomplete results.
+	// Only List asks, once for all runs. Nil disables the lookup.
+	PRStates func(ctx context.Context, branches []string) (map[string][]PullRequest, error)
 
 	// endRun is the run these deps end, and endFile the file that says so
 	// (HoldEnd).

@@ -27,3 +27,10 @@ func TestDelegateProfiles_ListsReview(t *testing.T) {
 		t.Errorf("review line = %q", reviewLine)
 	}
 }
+
+func TestDelegateList_IncompleteBranchHelp(t *testing.T) {
+	help := strings.Join(strings.Fields(delegateListCmd().Long), " ")
+	if !strings.Contains(help, "more than 20 pull requests") || !strings.Contains(help, "saved pull request state") {
+		t.Error("list help must explain the saved pull request state for branches with more than 20 pull requests")
+	}
+}

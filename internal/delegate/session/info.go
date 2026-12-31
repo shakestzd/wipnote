@@ -86,13 +86,18 @@ func (i Info) Pin() herdr.Pin {
 	return herdr.Pin{Pane: herdr.PaneID(i.Pane), TerminalID: i.TerminalID}
 }
 
+// lockSession serializes updates to session.json and its observed state.
+func lockSession(rf *runstore.RunFolder) func() {
+	return filelock.Guard(filepath.Join(rf.Dir(), runstore.FileSession))
+}
+
 // UpdateInfo is the one read-modify-write of session.json: under the run's
 // session lock it re-reads the file, lets set change only the fields its
 // caller owns (spawn: Pane; adoption: TerminalID, Renamed; the boot:
 // Workspace), and replaces the file by rename. It returns the info written.
 // Every writer of session.json runs on the host, where the lock holds.
 func UpdateInfo(rf *runstore.RunFolder, set func(*Info)) (Info, error) {
-	release := filelock.Guard(filepath.Join(rf.Dir(), runstore.FileSession))
+	release := lockSession(rf)
 	defer release()
 	info, err := ReadInfo(rf)
 	if err != nil {

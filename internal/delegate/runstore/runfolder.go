@@ -50,9 +50,9 @@ const (
 const (
 	FileSession = "session.json" // internal/delegate/session.Info
 	FileBrief   = "brief.md"     // the brief plus the result preamble
-	// FileState is the worker's state as list last observed it, with its
-	// Overview group (slice 25), so the band and tree, which run no
-	// readiness predicate, show what list shows.
+	// FileState is the run's state and pull request as list last observed
+	// them, with its Overview group, so the band and tree, which run no
+	// readiness predicate and ask GitHub nothing, show what list shows.
 	FileState = "state.json"
 )
 

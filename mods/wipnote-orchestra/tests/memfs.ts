@@ -8,6 +8,7 @@ import type { On } from 'claude-code'
  */
 export type MemFs = {
   files: Map<string, string>
+  links: Set<string>
   ops: { op: string; path: string }[]
 }
 
@@ -31,17 +32,19 @@ const missing = (path: string) => Object.assign(new Error(`ENOENT: ${path}`), { 
 /** Hooks fs.list, fs.read, fs.exists, fs.stat and fs.write on `on` over `files`, at `mtimeMs`. */
 export function memFs(on: On, root: string, rel: Record<string, string>, mtimeMs: number): MemFs {
   const files = new Map(Object.entries(rel).map(([path, text]) => [`${root}/${path}`, text]))
-  const fs: MemFs = { files, ops: [] }
+  const links = new Set<string>()
+  const fs: MemFs = { files, links, ops: [] }
   const log = (op: string, path: string) => fs.ops.push({ op, path })
   on('fs.list', async (_$, e) => {
     log('fs.list', e.path)
     if (!isDir(files, e.path)) throw missing(e.path)
+    const prefix = e.path.endsWith('/') ? e.path : `${e.path}/`
     const entries = [...childrenOf(files, e.path)].map(([name, it]) => ({
       name,
       kind: it.kind,
       size: it.size,
       mtimeMs: it.kind === 'file' ? mtimeMs : 0,
-      isLink: false,
+      isLink: links.has(`${prefix}${name}`),
     }))
     return { value: entries }
   })
@@ -59,7 +62,7 @@ export function memFs(on: On, root: string, rel: Record<string, string>, mtimeMs
     log('fs.stat', e.path)
     const text = files.get(e.path)
     if (text === undefined && !isDir(files, e.path)) throw missing(e.path)
-    return { value: { kind: text === undefined ? 'dir' : 'file', size: text?.length ?? 0, mtimeMs, isLink: false } }
+    return { value: { kind: text === undefined ? 'dir' : 'file', size: text?.length ?? 0, mtimeMs, isLink: links.has(e.path) } }
   })
   on('fs.write', async (_$, e) => {
     log('fs.write', e.path)

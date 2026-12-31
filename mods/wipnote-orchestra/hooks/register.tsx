@@ -57,15 +57,17 @@ import {
   ledgerKey,
   ledgerRead,
   newRunCache,
+  observedIn,
   parentDir,
   plainFiles,
   RUNS_DIR,
   runIds,
   runRow,
   runsText,
+  STATE_FILE,
   visibleRuns,
 } from './runs'
-import { drawRunsPane, PANE_ID } from './runspane'
+import { drawRunsPane, PANE_ID, paneRuns } from './runspane'
 import type { SwapState } from './swap'
 import { swapSeen, swapStarted } from './swap'
 import type { WorkView } from './workview'
@@ -794,11 +796,32 @@ async function readRuns($: EngineInterface, project: string, cache: RunCache): P
   const dir = `${project}/${RUNS_DIR}`
   const ids = runIds(await $.fs.list(dir).catch(() => []), cache)
   const rows: RunRow[] = []
+  const settled = new Set(cache.settled.keys())
   for (const id of ids) {
     const facts = cache.settled.get(id) ?? (await readFolder($, `${dir}/${id}`).catch(() => undefined))
     if (facts !== undefined) rows.push(runRow(id, facts, cache))
   }
-  return rows
+  const drawn = new Set(paneRuns(rows).shown.map(one => one.id))
+  return Promise.all(rows.map(row => (settled.has(row.id) && drawn.has(row.id) ? followRow($, `${dir}/${row.id}`, row, cache) : row)))
+}
+
+/** A plain file (not a link) in `dir`, or empty when absent or unreadable. */
+async function readPlainFile($: EngineInterface, dir: string, name: string): Promise<string> {
+  const files = plainFiles(await $.fs.list(dir).catch(() => []))
+  if (!files.has(name)) return ''
+  return $.fs
+    .read(`${dir}/${name}`)
+    .then(String)
+    .catch(() => '')
+}
+
+/** A settled run's row with its state.json read again. */
+async function followRow($: EngineInterface, dir: string, row: RunRow, cache: RunCache): Promise<RunRow> {
+  const facts = cache.settled.get(row.id)
+  if (facts === undefined) return row
+  const json = await readPlainFile($, dir, STATE_FILE)
+  const { observed: _o, observedGroup: _g, ...base } = facts
+  return runRow(row.id, { ...base, ...observedIn(json) }, cache)
 }
 
 /**
@@ -817,14 +840,7 @@ function resetRunsProject() {
 
 /** An open row's last.md, whole: a plain file only, as the run reader reads the folder. */
 async function readAnswer($: EngineInterface, dir: string): Promise<string> {
-  const files = plainFiles(await $.fs.list(dir).catch(() => []))
-  if (!files.has('last.md')) return ''
-  return detailText(
-    await $.fs
-      .read(`${dir}/last.md`)
-      .then(String)
-      .catch(() => ''),
-  )
+  return detailText(await readPlainFile($, dir, 'last.md'))
 }
 
 /** Open rows whose run had ended when its last.md was read: that text is final and is not read again. */

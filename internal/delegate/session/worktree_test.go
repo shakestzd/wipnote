@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/delegationledger"
@@ -206,6 +207,8 @@ func TestStopWorktree_RemovesCleanKeepsDirty(t *testing.T) {
 func TestResumeWorktree_RunsInKeptWorktree(t *testing.T) {
 	e, _ := gitEnv(t)
 	o := e.wtOpts("w1")
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	e.deps.Now = func() time.Time { return start }
 	e.herdr.exitOnEnter = true
 	sp, err := Spawn(context.Background(), e.deps, o)
 	if err != nil {
@@ -219,9 +222,18 @@ func TestResumeWorktree_RunsInKeptWorktree(t *testing.T) {
 		t.Fatalf("stop %+v", res)
 	}
 	r := e.resumeOpts("w2")
+	e.deps.Now = func() time.Time { return start.Add(time.Hour) }
 	_, info := resume(t, e, r, "w1")
 	if info.WorkDir != e.wtPath("w1") || info.Worktree != e.wtPath("w1") || info.Branch != "delegate/w1" || info.Cwd != e.wtPath("w1") {
 		t.Fatalf("resumed info %+v", info)
+	}
+	original, err := e.runFolder(sp.Run).Read()
+	if err != nil || !original.Start.Equal(start) {
+		t.Fatalf("original start %v err %v", original.Start, err)
+	}
+	resumed, err := e.runFolder(info.Run).Read()
+	if err != nil || !resumed.Start.Equal(start.Add(time.Hour)) || info.ResumedFrom != sp.Run {
+		t.Fatalf("resume start %v from %s err %v", resumed.Start, info.ResumedFrom, err)
 	}
 	// A resumed worktree worker is parallel too: its item is not exclusive.
 	if _, err := Spawn(context.Background(), e.deps, e.wtOpts("w3")); err != nil {

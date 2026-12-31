@@ -1,5 +1,5 @@
 import type { RunRow } from '../types'
-import { groupOf } from './model'
+import { GROUP_LABELS, groupOf } from './model'
 
 /**
  * Delegate runs (wipnote delegate, plan-28b4a7f6): the run folders under
@@ -102,6 +102,8 @@ export type FolderFacts = {
   answer: string
   /** The worker's state from state.json, as `wipnote delegate list` last observed it. */
   observed?: string
+  /** The group Go wrote beside that state: it counts the run's pull request, which no file here explains. */
+  observedGroup?: string
 }
 
 const unixMs = (text: string) => (/^\d+$/.test(text.trim()) && Number(text) > 0 ? Number(text.trim()) * 1000 : undefined)
@@ -121,6 +123,12 @@ export function statusOf(ended: boolean, exit: number | undefined, facts: Folder
   return exit !== undefined && exit !== 0 ? 'failed' : 'ended'
 }
 
+/** A run's group: the one Go wrote for this very state, else the state's own. */
+function groupFor(status: string, facts: FolderFacts): string {
+  const written = facts.observed === status ? (facts.observedGroup ?? '') : ''
+  return Object.hasOwn(GROUP_LABELS, written) ? written : (groupOf(status) ?? '')
+}
+
 /** The row for one run: its folder's files, and its ledger row when there is one. */
 export function rowOf(id: string, facts: FolderFacts, ledger?: LedgerRow): RunRow {
   const ended = facts.exit !== undefined || ledger?.closed === true
@@ -137,7 +145,7 @@ export function rowOf(id: string, facts: FolderFacts, ledger?: LedgerRow): RunRo
     ...(ended && exit !== undefined ? { exit } : {}),
     ...(ended && reason ? { reason } : {}),
     status,
-    group: groupOf(status) ?? '',
+    group: groupFor(status, facts),
     ...(facts.startedAt !== undefined ? { startedAt: facts.startedAt } : {}),
     ...(ended && endedAt !== undefined ? { endedAt } : {}),
     answer: facts.answer,
@@ -154,18 +162,22 @@ export function visibleRuns(rows: readonly RunRow[], now: number): RunRow[] {
   return [...live, ...ended]
 }
 
-/** The state named in a worker's state.json, or undefined when it has none or cannot be read. */
-export function observedState(json: string): string | undefined {
+/** The state and group named in a run's state.json; empty when it has none or cannot be read. */
+export function observedIn(json: string): Pick<FolderFacts, 'observed' | 'observedGroup'> {
   try {
-    const state = (JSON.parse(json) as { state?: unknown }).state
-    return typeof state === 'string' && state !== '' ? state : undefined
+    const { state, group } = JSON.parse(json) as { state?: unknown; group?: unknown }
+    if (typeof state !== 'string' || state === '') return {}
+    return { observed: state, ...(typeof group === 'string' ? { observedGroup: group } : {}) }
   } catch {
-    return undefined
+    return {}
   }
 }
 
+/** The file Go keeps a run's state and group in. */
+export const STATE_FILE = 'state.json'
+
 /** The files of a run folder worth reading: plain files, not links. */
-export const FOLDER_FILES = ['label', 'start', 'end', 'exit', 'last.md', 'state.json']
+export const FOLDER_FILES = ['label', 'start', 'end', 'exit', 'last.md', STATE_FILE]
 
 /** An entry of a folder listing (`$.fs.list`). */
 export type Entry = { name: string; kind: string; isLink?: boolean; mtimeMs?: number }
@@ -178,14 +190,13 @@ export const plainFiles = (entries: readonly Entry[]): Map<string, Entry> =>
 export function folderFacts(files: ReadonlyMap<string, Entry>, texts: readonly string[]): FolderFacts {
   const [label = '', start = '', end = '', exit = '', last = '', state = ''] = texts
   const code = exit.trim()
-  const observed = observedState(state)
   return {
     label: label.trim().split('\n')[0] ?? '',
     startedAt: unixMs(start),
     endedAt: unixMs(end) ?? (files.has('exit') ? files.get('exit')?.mtimeMs || undefined : undefined),
     exit: files.has('exit') ? (/^-?\d+$/.test(code) ? Number(code) : 1) : undefined,
     answer: firstLine(last),
-    ...(observed !== undefined ? { observed } : {}),
+    ...observedIn(state),
   }
 }
 
@@ -226,7 +237,8 @@ export function runIds(entries: readonly Entry[], cache: RunCache): string[] {
 
 /**
  * One run's row. A folder is read again on every call while its run is open; once it has an
- * exit file or a closed ledger row its facts are kept in `cache`.
+ * exit file or a closed ledger row its facts are kept in `cache`, and only its state.json is
+ * read again, since its pull request still moves.
  */
 export function runRow(id: string, facts: FolderFacts, cache: RunCache): RunRow {
   const row = rowOf(id, facts, cache.ledger.rows.get(id))
