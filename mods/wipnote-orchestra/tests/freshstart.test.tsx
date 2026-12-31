@@ -17,6 +17,7 @@ test('opened: this conversation is kept, the row goes and stays gone for the sam
   expect(await offered($)).toBe(false)
   // The next idle gap is a new offer.
   seen.gap = '2026-12-26T15:00:00Z'
+  await $.turn.complete({ answer: 'done', reason: 'answer' } as never)
   await clock.advance(16_000)
   await settle()
   expect(await offered($)).toBe(true)

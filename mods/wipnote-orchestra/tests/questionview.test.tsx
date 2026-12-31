@@ -1,3 +1,4 @@
+import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 const ID = 'feat-1a2b3c4d'
@@ -15,7 +16,7 @@ const none = { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: 
 
 const filled = JSON.stringify({ store: '/store/.wipnote', questions: JSON.parse(ROWS) })
 
-function wire(on: Parameters<Parameters<typeof test>[1]>[1], list = () => filled) {
+function wire(on: On, list = () => filled) {
   const clock = mock.clock(on)
   on('session.id', async () => ({ value: 'session-1' }))
   on('process.run', async (_$, e) => {
@@ -40,9 +41,12 @@ test('a ref card lists its item open questions', async ($, on) => {
   await ui.unmount()
 })
 
-test('the band keeps a filled count after a null envelope and retries on the next tick', async ($, on) => {
+test('the band keeps a filled count after a null envelope and retries after a minute', async ($, on) => {
   let calls = 0
   const clock = wire(on, () => (++calls === 1 ? filled : 'null'))
+  on('session.cwd', async () => ({ value: '/code' }))
+  on('env.get', async () => ({ value: undefined }))
+  on('fs.stat', async () => ({ value: { kind: 'dir', size: 0, mtimeMs: 1, isLink: false } }))
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.advance(5000)
   for (let i = 0; i < 20; i++) await settle()
@@ -54,10 +58,14 @@ test('the band keeps a filled count after a null envelope and retries on the nex
   } as never)
   expect(await ui.find({ type: 'Text', text: /2 open questions · 1 blocking/ })).toBeDefined()
   expect(calls).toBe(1)
-  for (let i = 2; i <= 3; i++) {
-    await clock.advance(5000)
+  for (const [elapsed, expected] of [
+    [5000, 2],
+    [55_000, 2],
+    [5000, 3],
+  ] as const) {
+    await clock.advance(elapsed)
     for (let j = 0; j < 10; j++) await settle()
-    expect(calls).toBe(i)
+    expect(calls).toBe(expected)
     expect(await ui.find({ type: 'Text', text: /2 open questions · 1 blocking/ })).toBeDefined()
   }
   await ui.unmount()

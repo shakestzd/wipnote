@@ -1,3 +1,4 @@
+import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 // The band polls `question list --open` only while it is shown, and never
@@ -10,8 +11,13 @@ type Ran = { value: { exitCode: number; stdout: string; stderr: string; isStdout
 const ok = (stdout: string): Ran => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 const none: Ran = { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
 
+function readableStore(on: On) {
+  on('env.get', async () => ({ value: undefined }))
+  on('fs.stat', async () => ({ value: { kind: 'dir', size: 0, mtimeMs: 1, isLink: false } }))
+}
+
 /** Wires the engine; listCalls counts `question list --open` calls (not the per-item ones). */
-function wire(on: Parameters<Parameters<typeof test>[1]>[1], answer: () => Promise<Ran>) {
+function wire(on: On, answer: () => Promise<Ran>) {
   const clock = mock.clock(on)
   const seen = { listCalls: 0, toasts: [] as string[], session: 'session-1' }
   on('ui.toast', (_, e) => {
@@ -35,18 +41,19 @@ function wire(on: Parameters<Parameters<typeof test>[1]>[1], answer: () => Promi
   return { clock, seen }
 }
 
-test('with the band off, question list is not polled', { timeoutMs: 20_000 }, async ($, on) => {
+test('with the band off, only the cold check discovers the store', { timeoutMs: 20_000 }, async ($, on) => {
   const { clock, seen } = wire(on, async () => ok('[]'))
+  readableStore(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'orchestra', args: 'off' } as never)
   await clock.advance(30_000)
   for (let i = 0; i < 10; i++) await settle()
-  expect(seen.listCalls).toBe(0)
+  expect(seen.listCalls).toBe(1)
 
   await $.command.run({ command: 'orchestra', args: 'full' } as never)
   await clock.advance(10_000)
   for (let i = 0; i < 10; i++) await settle()
-  expect(seen.listCalls).toBeGreaterThan(0)
+  expect(seen.listCalls).toBeGreaterThan(1)
 })
 
 test('a tick skips question list while the previous call is in flight', { timeoutMs: 20_000 }, async ($, on) => {
@@ -55,6 +62,7 @@ test('a tick skips question list while the previous call is in flight', { timeou
     release = resolve
   })
   const { clock, seen } = wire(on, () => slow)
+  readableStore(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await clock.advance(30_000)
   for (let i = 0; i < 10; i++) await settle()
@@ -92,7 +100,7 @@ test('the band skips an idle minute and reads a changed feature on the next tick
   expect(seen.listCalls).toBe(3)
 })
 
-test('a failed list retries even when the store stays unchanged', async ($, on) => {
+test('a failed first list waits a minute, then discovery gets its quick second read', { timeoutMs: 20_000 }, async ($, on) => {
   let failed = false
   const { clock, seen } = wire(on, async () => {
     if (failed) return ok('[]')
@@ -102,7 +110,11 @@ test('a failed list retries even when the store stays unchanged', async ($, on) 
   on('env.get', async (_, e) => ({ value: e.name === 'WIPNOTE_PROJECT_DIR' ? '/stale' : undefined }))
   on('fs.stat', async () => ({ value: { kind: 'dir', size: 0, mtimeMs: 1, isLink: false } }))
   await $.session.start({ cwd: '/code', surface: 'terminal', isInteractive: true })
-  for (let i = 0; i < 4; i++) await fiveSeconds(clock)
+  for (let i = 0; i < 12; i++) await fiveSeconds(clock)
+  expect(seen.listCalls).toBe(1)
+  await fiveSeconds(clock)
+  expect(seen.listCalls).toBe(2)
+  await fiveSeconds(clock)
   expect(seen.listCalls).toBe(3)
 })
 
@@ -126,14 +138,14 @@ test('an old CLI costs one call and one update toast in twelve ticks, then retri
 test('a live session swap refreshes the band count on the next tick with unchanged folders', async ($, on) => {
   let rows = '[]'
   const { clock, seen } = wire(on, async () => ok(rows))
-  on('env.get', async () => ({ value: undefined }))
-  on('fs.stat', async () => ({ value: { kind: 'dir', size: 0, mtimeMs: 1, isLink: false } }))
+  readableStore(on)
   await $.session.start({ cwd: '/code', surface: 'terminal', isInteractive: true })
   for (let i = 0; i < 3; i++) await fiveSeconds(clock)
   expect(seen.listCalls).toBe(2)
   seen.session = 'session-2'
   rows = '[{"item_id":"item","question_id":"q-1","text":"Ready?","blocking":false}]'
-  await fiveSeconds(clock)
+  await clock.advance(1000)
+  for (let i = 0; i < 10; i++) await settle()
   expect(seen.listCalls).toBe(3)
   const ui = await $.ui.mount({
     plugin: 'wipnote-orchestra',
@@ -144,3 +156,29 @@ test('a live session swap refreshes the band count on the next tick with unchang
   expect(await ui.find({ type: 'Text', text: /1 open question · 0 blocking/ })).toBeDefined()
   await ui.unmount()
 })
+
+for (const result of [
+  ok('[{"item_id":"i","question_id":"q","text":"Ready?","blocking":true}]'),
+  { value: { ...none.value, stderr: 'unknown --format "json-store"' } },
+]) {
+  test(`turning off the band silences a late question result with exit code ${result.value.exitCode}`, async ($, on) => {
+    let release = () => {}
+    const held = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const { clock, seen } = wire(on, async () => {
+      if (seen.listCalls === 1) return ok('[]')
+      await held
+      return result
+    })
+    readableStore(on)
+    await $.session.start({ cwd: '/code', surface: 'terminal', isInteractive: true })
+    await fiveSeconds(clock)
+    await fiveSeconds(clock)
+    expect(seen.listCalls).toBe(2)
+    await $.command.run({ command: 'orchestra', args: 'off' } as never)
+    release()
+    await settle()
+    expect(seen.toasts).toEqual([])
+  })
+}

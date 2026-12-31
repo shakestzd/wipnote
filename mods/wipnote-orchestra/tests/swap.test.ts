@@ -31,6 +31,8 @@ function engine(on: On) {
   const clock = mock.clock(on, { now: 1000 })
   const ok = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('session.id', async () => ({ value: w.sid }))
+  on('session.cwd', async () => ({ value: '/tmp' }))
+  on('env.get', async () => ({ value: undefined }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('process.run', async (_$, e) => {
@@ -78,7 +80,7 @@ test('a /clear rehydrates the band from session.end alone, with no classic event
   await settle()
   expect(w.whos).toBe(whos + 1)
   expect(w.reads).toBe(reads + 1)
-  expect(await bandShows($, new RegExp(ID))).toBe(true)
+  expect(await bandShows($, /Swapped in/)).toBe(true)
 })
 
 test('a resume is caught by the changed session id within a tick, with no classic event', async ($, on) => {
@@ -93,7 +95,7 @@ test('a resume is caught by the changed session id within a tick, with no classi
   await clock.advance(1000)
   await settle()
   expect(w.reads).toBe(reads + 1)
-  expect(await bandShows($, new RegExp(ID))).toBe(true)
+  expect(await bandShows($, /Swapped in/)).toBe(true)
 
   await clock.advance(5000)
   await settle()
@@ -135,7 +137,7 @@ test('a classic.SessionStart alone rehydrates nothing; the changed id does, on t
   await clock.advance(1000)
   await settle()
   expect(w.reads).toBe(reads + 1)
-  expect(await bandShows($, new RegExp(ID))).toBe(true)
+  expect(await bandShows($, /Swapped in/)).toBe(true)
   await clock.advance(3000)
   await settle()
   expect(w.reads).toBe(reads + 1)

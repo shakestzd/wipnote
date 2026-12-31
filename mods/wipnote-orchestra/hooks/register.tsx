@@ -7,6 +7,7 @@ import type { Hint } from './agents'
 import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
 import type { BandData } from './band'
 import { drawBand } from './band'
+import { cardPoll } from './cardPoll'
 import {
   COLD_ARGV,
   COLD_EVERY_TICKS,
@@ -23,9 +24,11 @@ import {
   parseFresh,
   putBack,
 } from './cold'
+import { coldPoll, coldSignal } from './coldPoll'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
 import { applyWipnote, describeCall, modelLabel, parseItemJson, parseTrackText, pillIndent, showArgv, zoneOf } from './model'
-import { questionPoll } from './questionPoll'
+import type { Session } from './poll'
+import { contextKey, questionPoll } from './poll'
 import type { OpenQuestion } from './questions'
 import { fresh, itemQuestionsArgv, parseOpen, questionsText } from './questions'
 import {
@@ -44,7 +47,7 @@ import {
   transcriptIds,
 } from './refcards'
 import type { CliResult } from './refs'
-import { CARDS_EVERY_TICKS, cardsBusy, Latest, parseWho, splitRefs } from './refs'
+import { CARDS_EVERY_TICKS, Latest, parseWho, splitRefs } from './refs'
 import type { LedgerCache, RunCache } from './runs'
 import {
   commonCheckout,
@@ -120,12 +123,66 @@ async function wipnoteJSON($: EngineInterface, argv: string[], timeoutMs = CLI_T
   }
 }
 
+function sessionReaders($: EngineInterface): Session {
+  return {
+    context: () =>
+      Promise.all([$.session.id(), $.session.cwd(), $.env.get('WIPNOTE_PROJECT_DIR'), $.env.get('CLAUDE_PROJECT_DIR'), $.env.get('WIPNOTE_SESSION_ID')]),
+    stat: path => $.fs.stat(path),
+    list: path => $.fs.list(path),
+  }
+}
+
+/** What only a visible band reads. A mode change starts it again. */
+const newView = () => ({ cards: cardPoll(), busy: false })
+type View = ReturnType<typeof newView>
+/** Everything read for one place: a session, its folder and its project variables. */
+const timers = () => ({ view: newView(), questions: questionPoll(), cold: coldPoll(), discovery: undefined as number | undefined })
+let active = timers()
+const swap: SwapState = {}
+
+/** Whether an answer still belongs to this place. The tick can be up to a second late to see a change. */
+async function isHere($: EngineInterface, batch: typeof active) {
+  await checkSwap($)
+  return batch === active
+}
+
+const runQuestionList = ($: EngineInterface, batch: typeof active) => async (argv: string[]) =>
+  batch === active ? $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined) : undefined
+
+/** With the band off, learn the store without publishing questions or toasts. */
+async function coldInputs($: EngineInterface, now: number, batch: typeof active) {
+  const readers = sessionReaders($)
+  const [session, home] = await Promise.all([$.session.id(), $.env.get('HOME')])
+  const store = () => batch.questions.store(readers)
+  let root = await store()
+  if (!root && (await read($, mode)) === 'off') {
+    await batch.questions.check(now, readers, argv => {
+      batch.discovery = now
+      return runQuestionList($, batch)(argv)
+    })
+    root = await store()
+  }
+  if (root) batch.discovery = undefined
+  return coldSignal(root, home, session, async path => ((await $.fs.exists(path)) ? (await $.fs.stat(path)).mtimeMs : null), batch.discovery)
+}
+
 /** The fresh-start offer: shown while the cache is cold and the context large enough to pay for it, until a new session took it. */
-async function refreshCold($: EngineInterface) {
-  const r = await wipnoteJSON($, COLD_ARGV)
-  const offer = r.ok ? parseCold(r.stdout) : null
-  const taken = offer !== null && offer.gap !== '' && offer.gap === restart.openedGap
-  await update($, cold, () => (taken ? null : offer))
+async function refreshCold($: EngineInterface, batch = active) {
+  const now = await $.clock.now()
+  await batch.cold.check(
+    now,
+    () => coldInputs($, now, batch),
+    async () => {
+      const r = await wipnoteJSON($, COLD_ARGV)
+      return r.ok ? r.stdout : undefined
+    },
+    async text => {
+      if (!(await isHere($, batch))) return
+      const offer = parseCold(text)
+      const taken = offer !== null && offer.gap !== '' && offer.gap === restart.openedGap
+      await update($, cold, () => (taken ? null : offer))
+    },
+  )
 }
 
 // Texts the prompt box is still to get, unsent: a draft that arrived from the old session, or what a fresh
@@ -294,6 +351,7 @@ async function freshStart($: EngineInterface) {
     try {
       await $.command.run({ command: 'clear' })
     } catch {
+      active.cold.invalidate() // Restore the offer on the next tick while /clear waits for Enter.
       const last = await readDraft($, kept)
       if (last.stays) return await keepAttachment($)
       restart.draft = last.text
@@ -327,11 +385,12 @@ function setEntry($: EngineInterface, id: string, entry: CardEntry): Promise<unk
  * not one for the band and one for its card. It takes a ticket like loadCard, so it never
  * overwrites a newer lookup.
  */
-async function storeCard($: EngineInterface, id: string, stdout: string): Promise<void> {
+async function storeCard($: EngineInterface, id: string, stdout: string, current: () => boolean): Promise<void> {
   const ticket = latest.take(`card:${id}`)
   const card = cardOf(id, stdout)
   if (card === undefined) return
-  if (latest.isNewest(`card:${id}`, ticket)) await setEntry($, id, { state: 'loaded', card, at: await $.clock.now() })
+  const at = await $.clock.now()
+  if (current() && latest.isNewest(`card:${id}`, ticket)) await setEntry($, id, { state: 'loaded', card, at })
 }
 
 /** Reads the item's open questions into the atom, for its card; a failed read keeps the last ones. */
@@ -405,86 +464,95 @@ async function endAgentCall($: EngineInterface, id: string) {
   }
 }
 
+async function refreshVisibleCards($: EngineInterface, view = active.view) {
+  if ((await read($, mode)) === 'off' || view !== active.view || view.busy) return
+  view.busy = true
+  try {
+    await refreshCards($, view)
+  } finally {
+    view.busy = false
+  }
+}
+
 /** Titles, status and track progress for the work items in view: the session's own and the agents'. */
-async function refreshCards($: EngineInterface) {
+async function refreshCards($: EngineInterface, view: View) {
+  const current = () => view === active.view
+  const { questions: store } = active
   const [work, rows] = await Promise.all([activeItems($), read($, agents)])
   const ids = [...new Set([...work, ...rows.map(row => row.workItem).filter((id): id is string => id !== undefined)])]
+  const readers = sessionReaders($)
+  const root = store.store(readers)
+  const { lookup, finish } = view.cards(await $.clock.now(), { ...readers, store: () => root }, async argv => {
+    if (!current()) return undefined
+    const ran = await $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined)
+    return ran?.exitCode === 0 ? ran.stdout : undefined
+  })
   const found: WorkCard[] = []
   for (const id of ids.slice(0, 12)) {
     const argv = showArgv(id)
     if (argv === undefined) continue
-    const ran = await $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined)
-    const item = ran?.exitCode === 0 ? parseItemJson(ran.stdout) : undefined
-    if (item === undefined || ran === undefined) continue
+    const { value: item, fresh } = await lookup(argv, parseItemJson)
+    if (!current()) return
+    if (item === undefined) continue
     found.push({ id, ...item })
-    await storeCard($, id, ran.stdout)
+    if (fresh !== undefined) await storeCard($, id, fresh, current)
   }
   const tracks = new Map<string, ReturnType<typeof parseTrackText>>()
   for (const trackId of trackIds(found)) {
-    const ran = await $.process.run(['wipnote', 'track', 'show', trackId], { timeoutMs: 5000 }).catch(() => undefined)
-    tracks.set(trackId, ran?.exitCode === 0 ? parseTrackText(ran.stdout) : undefined)
+    // A track without linked features has a status line but no progress.
+    const { value } = await lookup(['wipnote', 'track', 'show', trackId], text => parseTrackText(text) ?? (/^\s*Status\s+/m.test(text) ? null : undefined))
+    if (!current()) return
+    tracks.set(trackId, value ?? undefined)
   }
+  if (!current()) return
   await update($, cards, () => withTracks(found, tracks))
-  await refreshCounts($)
-}
-
-/** The project's in-progress and open counts for the band's summary line; the last ones stay on a failure. */
-async function refreshCounts($: EngineInterface) {
-  const ran = await $.process.run(['wipnote', 'status'], { timeoutMs: 5000 }).catch(() => undefined)
-  const found = ran?.exitCode === 0 ? parseStatusCounts(ran.stdout) : undefined
-  if (found !== undefined) await update($, counts, () => found)
+  const { value: totals, fresh } = await lookup(['wipnote', 'status'], parseStatusCounts)
+  if (current() && fresh !== undefined && totals !== undefined) await update($, counts, () => totals)
+  finish()
 }
 
 /** Question ids already seen. The first read only marks them: old questions are not new. */
 const toasted = new Set<string>()
 let hasReadQuestions = false
 
-const pollQuestions = questionPoll()
 const warnedSessions = new Set<string | undefined>()
 /**
  * The open questions for the band; a new blocking one toasts. The last list stays on a failure.
- * Nothing is read while the band is off, and a tick that finds a call still running skips.
+ * The hidden band leaves store discovery to the cold check.
  */
 async function refreshQuestions($: EngineInterface) {
+  const batch = active
+  const { view } = batch
   if ((await read($, mode)) === 'off') return
   const now = await $.clock.now()
-  await pollQuestions(
-    now,
-    {
-      context: () =>
-        Promise.all([$.session.id(), $.session.cwd(), $.env.get('WIPNOTE_PROJECT_DIR'), $.env.get('CLAUDE_PROJECT_DIR'), $.env.get('WIPNOTE_SESSION_ID')]),
-      stat: path => $.fs.stat(path),
-      list: path => $.fs.list(path),
-    },
-    argv => $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined),
-    async ran => {
-      if (ran?.updateHint) {
-        const session = await sessionId($)
-        if (!warnedSessions.has(session)) {
-          warnedSessions.add(session)
-          $.ui.toast(ran.updateHint)
-        }
-        return false
+  await batch.questions.check(now, sessionReaders($), runQuestionList($, batch), async ran => {
+    const session = ran?.updateHint ? await sessionId($) : undefined
+    if (!(await isHere($, batch)) || view !== active.view) return false
+    if (ran?.updateHint) {
+      if (!warnedSessions.has(session)) {
+        warnedSessions.add(session)
+        $.ui.toast(ran.updateHint)
       }
-      const rows: OpenQuestion[] | undefined = ran?.exitCode === 0 ? parseOpen(ran.stdout) : undefined
-      if (rows === undefined) return false
-      const added = fresh(rows, toasted)
-      if (hasReadQuestions) for (const q of added) $.ui.toast(`Blocking question on ${q.itemId}: ${q.text}`)
-      hasReadQuestions = true
-      await update($, questions, () => questionsText(rows))
-      return true
-    },
-  )
+      return false
+    }
+    const rows: OpenQuestion[] | undefined = ran?.exitCode === 0 ? parseOpen(ran.stdout) : undefined
+    if (rows === undefined) return false
+    const added = fresh(rows, toasted)
+    if (hasReadQuestions) for (const q of added) $.ui.toast(`Blocking question on ${q.itemId}: ${q.text}`)
+    hasReadQuestions = true
+    await update($, questions, () => questionsText(rows))
+    return true
+  })
 }
 
 /**
  * The session's claimed work item (`wipnote who`). When `who` cannot be read
  * the last claim stays: an unknown claim is not "no claim".
  */
-async function refreshClaim($: EngineInterface) {
+async function refreshClaim($: EngineInterface, batch = active) {
   const who = await wipnoteJSON($, ['wipnote', 'who', '--json'])
   const id = who.ok ? parseWho(who.stdout) : null
-  if (id !== null) await update($, claim, () => (id === '' ? null : id))
+  if (id !== null && (await isHere($, batch))) await update($, claim, () => (id === '' ? null : id))
 }
 
 /** The work items in view: the session's claim first, then the ones shell commands started. */
@@ -502,18 +570,30 @@ async function noteMode($: EngineInterface, mode: string | undefined, parentAgen
   if (mode !== undefined && parentAgentId === undefined) await update($, permissionMode, () => mode)
 }
 
-/** A swapped-in conversation: its project's runs, its claim, the cards its transcript references. */
+/** Forget the previous place before starting its replacement reads. */
 function rehydrate($: EngineInterface) {
+  active = timers()
+  const batch = active
+  hasReadQuestions = false
+  toasted.clear()
   resetRunsProject()
-  void refreshClaim($).catch(() => undefined)
+  void update($, cold, () => null)
+  void update($, cards, () => [])
+  void update($, counts, () => null)
+  void update($, questions, () => null)
+  void update($, claim, () => null)
+  void refreshCold($, batch).catch(() => undefined)
+  void refreshQuestions($).catch(() => undefined)
+  void refreshClaim($, batch)
+    .then(() => refreshVisibleCards($, batch.view))
+    .catch(() => undefined)
   void hydrate($).catch(() => undefined)
 }
 
 const sessionId = ($: EngineInterface): Promise<string | undefined> => $.session.id().catch(() => undefined)
 
-/** Rehydrates once when the session id moved since it was last seen (swap.ts). */
-async function checkSwap($: EngineInterface, swap: SwapState) {
-  if (swapSeen(swap, await sessionId($))) rehydrate($)
+async function checkSwap($: EngineInterface) {
+  if (swapSeen(swap, await contextKey(sessionReaders($)))) rehydrate($)
 }
 
 async function bandData($: EngineInterface, zone: string, view: WorkView): Promise<BandData> {
@@ -550,17 +630,16 @@ type On = Parameters<Register>[0]
 
 /** One second of the band's clock: the swap check, the agent sync and the staggered refreshes. */
 async function tick($: EngineInterface, n: number, pending: ReadonlyMap<string, Hint>) {
+  const batch = active
+  await checkSwap($)
+  if (batch !== active) return // rehydrate already started the new reads
+  if (n % 5 === 3) void refreshQuestions($).catch(() => undefined)
   const at = await $.clock.now()
   const rows = await read($, agents)
   if (isBusy(rows, at, KEEP_DONE_MS) || n % 30 === 0) await update($, now, () => at)
   if (n % 2 === 0) await reconcileAgents($, at, pending)
   if (n % 5 === 0) await refreshPrompt($)
-  if (n % CARDS_EVERY_TICKS === 1 && !cardsBusy.on) {
-    cardsBusy.on = true
-    await refreshCards($).finally(() => {
-      cardsBusy.on = false
-    })
-  }
+  if (n % CARDS_EVERY_TICKS === 1) await refreshVisibleCards($)
   if (n % COLD_EVERY_TICKS === 7) await refreshCold($)
 }
 
@@ -577,7 +656,7 @@ async function takeDraft($: EngineInterface) {
 }
 
 /** session.start: the /orchestra command, the first reads and the one-second clock. */
-function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hint>) {
+function onSessionStart(on: On, pending: ReadonlyMap<string, Hint>) {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'orchestra',
@@ -592,7 +671,7 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
     void refreshCold($).catch(() => undefined)
     if (e.isInteractive) void takeDraft($).catch(() => undefined)
     await refreshPrompt($).catch(() => undefined)
-    swapStarted(swap, await sessionId($))
+    swapStarted(swap, await contextKey(sessionReaders($)))
     void refreshClaim($).catch(() => undefined)
     void hydrate($).catch(() => undefined)
     const started = await $.clock.now()
@@ -603,14 +682,17 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
     $.clock.every(1000, () => {
       n += 1
       void payOwed($).catch(() => undefined)
-      void checkSwap($, swap).catch(() => undefined) // a swap session.end did not see
-      // A slow or failed agent reconciliation must not delay the question check.
-      if (n % 5 === 3) void refreshQuestions($).catch(() => undefined)
       void tick($, n, pending).catch(() => undefined)
       void refreshRuns($, n).catch(() => undefined)
     })
     return next(e)
   })
+}
+
+/** Discover the store before sampling it. Keep the question reader's older CLI retry deadline. */
+async function resumeBand($: EngineInterface, view: View) {
+  await refreshQuestions($).catch(() => undefined)
+  await refreshVisibleCards($, view)
 }
 
 /** /orchestra full|compact|off|above|below; no argument toggles off and full. /fresh-start is the button's keyboard twin. */
@@ -628,6 +710,10 @@ function onCommand(on: On) {
     const current = await read($, mode)
     const wanted = wantedMode(arg, current)
     await update($, mode, () => wanted)
+    if (current !== wanted) {
+      active.view = newView()
+      if (wanted !== 'off') void resumeBand($, active.view).catch(() => undefined)
+    }
     return { text: `Orchestra band: ${wanted}.` }
   })
 }
@@ -674,9 +760,10 @@ function onToolCall(on: On, pending: ReadonlyMap<string, Hint>) {
 }
 
 /** turn.complete refreshes; session.end catches a /resume, /branch or /clear swap. */
-function onTurnAndSwap(on: On, swap: SwapState) {
+function onTurnAndSwap(on: On) {
   on('turn.complete', async ($, e, next) => {
     await update($, mainTool, () => null)
+    active.cold.invalidate()
     await update($, cold, () => null) // a turn just ran: the cache is warm again
     await dropPrompt($).catch(() => undefined) // the old session went on: no fresh start to give a prompt back to
     await refreshPrompt($).catch(() => undefined)
@@ -686,10 +773,9 @@ function onTurnAndSwap(on: On, swap: SwapState) {
   })
 
   // /resume, /branch and /clear swap the conversation, but session.start does not fire again.
-  // The swap is caught by the changed session id: here, at session.end, and on the tick.
   on('session.end', async ($, e, next) => {
     const r = await next(e)
-    if (e.reason === 'clear' || e.reason === 'resume') await checkSwap($, swap)
+    if (e.reason === 'clear' || e.reason === 'resume') await checkSwap($)
     // The Enter path of a fresh start. A /clear that freshStart runs itself gives back when it is done.
     if (e.reason === 'clear' && !restart.busy) await giveBackPrompt($, e.sessionId)
     if (e.reason === 'resume') await dropPrompt($, e.sessionId) // another conversation: the held prompt is not its
@@ -919,12 +1005,11 @@ export const register: Register = (on, options) => {
   const zone = zoneOf(options.timeZone)
   const view = viewOf(options)
   const pending = new Map<string, Hint>()
-  const swap: SwapState = {}
-  onSessionStart(on, swap, pending)
+  onSessionStart(on, pending)
   onCommand(on)
   onAgentSpawn(on, pending)
   onToolCall(on, pending)
-  onTurnAndSwap(on, swap)
+  onTurnAndSwap(on)
   onRefs(on)
   onRenderAbove(on, zone, view)
   onRenderBelow(on, zone, view)

@@ -5,8 +5,8 @@
   "scripts": {
     "check": "biome check",
     "fix": "biome check --write",
-    "sync-questions": "cp wipnote-orchestra/hooks/questionPoll.ts wipnote-questions/hooks/questionPoll.ts",
-    "ci": "cmp wipnote-orchestra/hooks/questionPoll.ts wipnote-questions/hooks/questionPoll.ts && biome ci"
+    "sync-questions": "cp wipnote-orchestra/hooks/poll.ts wipnote-questions/hooks/poll.ts",
+    "ci": "cmp wipnote-orchestra/hooks/poll.ts wipnote-questions/hooks/poll.ts && biome ci"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8"

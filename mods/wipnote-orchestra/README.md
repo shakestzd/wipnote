@@ -27,8 +27,11 @@ Segments are powerline-style with rounded caps and **wrap between segments** to 
 
 ## wipnote integration
 
-- **Active work items**: the session's claim from `wipnote who --json` comes first. It is read at session start, after `/resume`, `/branch` or `/clear`, and after each turn (a swap is seen as a changed session id, after `session.end` and on the 1 s tick; each swap rehydrates once); when `who` fails, the last claim stays. Then come the items started by shell commands any loop runs: `wipnote <feature|bug|spike|track> start <id>` adds, `… complete <id>` removes. A subagent's work item is the first `feat-/bug-/spk-/trk-` id in its brief.
-- **Titles and progress**: every 30 s, and never while the previous refresh is still running, `wipnote <kind> show <id> --format json` per item (title, status, steps, `part_of` track) and `wipnote track show <trk>` per track (title and `(n/m done)`, which only the text form carries). Up to 12 items.
+- **Active work items**: the session's claim from `wipnote who --json` comes first. It is read at session start, after `/resume`, `/branch` or `/clear`, and after each turn (a swap is a changed session id, folder or project variable, seen after `session.end` and on the 1 s tick; each swap clears the band and rehydrates once); when `who` fails, the last claim stays. Then come the items started by shell commands any loop runs: `wipnote <feature|bug|spike|track> start <id>` adds, `… complete <id>` removes. A subagent's work item is the first `feat-/bug-/spk-/trk-` id in its brief.
+- **Titles and progress**. Every 30 seconds, the band checks store folders for changes. It runs item and track `show` commands and `wipnote status` on first use or when their folders change. It tracks up to 12 items and refreshes cached results after five minutes.
+- **Open questions**. Every five seconds, the band checks the item folders. It runs `wipnote question list` on discovery, context changes, folder changes or five-minute expiry. An older CLI that rejects the format gets another attempt after five minutes.
+- **Hidden band**. Turning the band off pauses item, track and status checks. Fresh start can still run a silent question list to locate the store. Showing the band refreshes its cards immediately.
+- **Retries**. Failed reads wait one minute, then two, four and finally five minutes. Changed inputs trigger an earlier retry.
 - **Delegate runs**: every second the mod lists `.wipnote/delegate/runs/` and reads each open run's folder (`label`, `start`, `end`, `exit`, `last.md`; see `internal/delegate/runstore`), so a run folder Go writes shows within 2 s. A run has ended once its folder has an `exit` file or its ledger row is closed (a stopped worker has no exit code). Mode, harness and name come from the run's row in `.wipnote/delegations-ledger.html`, read again only when that file changes; a folder with no row shows its label alone. The project is found as wipnote's CLI finds it: `WIPNOTE_PROJECT_DIR`, else the main checkout of a git worktree, else the nearest folder with a `.wipnote/` up from the session's directory. Files only, so it works outside herdr. The mod never writes a run file.
 - The band and the cards never write to wipnote: the run reader only lists, stats and reads.
 
@@ -37,7 +40,7 @@ Segments are powerline-style with rounded caps and **wrap between segments** to 
 While the mod is loaded, a one-line rule (`prompt.md`, which `wipnote claude` appends to the system prompt when it loads the mods) asks the model to end a report on a work item with a fenced block whose info string is `wipnote-ref` and whose only line is the id. The mod draws that block as a card: title, coloured status, step bar. The saved message keeps only the short block (about 10 tokens), and without the mod it still reads as an id.
 
 - **Fetches**: when a reply with a fence is stored, right after a Bash call that runs `wipnote <kind> add-step|complete-step|start|complete <id>` on a card already drawn (so the bar moves mid-turn), after each turn (open or failed cards, stalest first, up to 10), and on start or resume for fences already in the transcript. A card is fetched again after 60 s.
-- **One lookup per item**: an item that is also in the band takes its card from the band's 5-second refresh.
+- **One lookup per item**: an item that is also in the band takes its card from the band's next successful item read.
 - **Failures** read as `not in this checkout (pull to update)`, `wipnote unavailable` or `details unavailable`.
 
 The former wipnote-cards status line (`wipnote · <id> · <status> · n/m steps`) is gone: the band shows the same fields.
@@ -67,10 +70,12 @@ Waiting on you
 
 ## Fresh start (cold cache)
 
-Once the prompt cache has expired, the next prompt re-sends the whole context. Every 15 s the mod
-runs `wipnote usage cold --json`; while the cache is cold and the context is past
-`usage.cold_resume_min_context`, a row above the prompt shows what resuming costs and a
-**Fresh start with handoff** button. The button (or `/fresh-start`) runs
+When the prompt cache expires, the next prompt re-sends the whole context. Every 15 seconds the mod checks for changes to the session, settings and held prompt.
+The mod calls `wipnote usage cold --json` at startup, when inputs change and after the warm period expires.
+A completed turn clears the offer and schedules a new read on the next check.
+If the store is unknown or the signal fails, the cached result expires after five minutes.
+When the cache is cold and context exceeds `usage.cold_resume_min_context`, a row above the prompt shows the cost of resuming.
+It also shows a **Fresh start with handoff** button. The button (or `/fresh-start`) runs
 `wipnote usage cold --fresh-start --new-session`, which writes the handoff and opens a new session.
 Text you typed and did not send (the draft) goes along. It is never sent for you.
 
