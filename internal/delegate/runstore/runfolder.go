@@ -191,38 +191,44 @@ func (r *RunFolder) Finish(exit int, end time.Time) error {
 }
 
 // Read returns the run's label, host, usage, times and exit.
-func (r *RunFolder) Read() (RunInfo, error) {
+func (r *RunFolder) Read() (RunInfo, error) { return r.readInfo(false) }
+
+// ReadForView reports unreadable metadata while allowing absent optional files.
+func (r *RunFolder) ReadForView() (RunInfo, error) { return r.readInfo(true) }
+
+func (r *RunFolder) readInfo(strict bool) (RunInfo, error) {
 	if fi, err := os.Lstat(r.dir); err != nil || !fi.IsDir() {
 		return RunInfo{}, fmt.Errorf("runstore: no run %s", r.id)
 	}
+	var readErr error
+	text := func(name string) string {
+		if !strict {
+			return r.text(name)
+		}
+		data, _, err := r.ReadFrom(name, 0)
+		if err != nil && !errors.Is(err, os.ErrNotExist) && readErr == nil {
+			readErr = fmt.Errorf("read %s: %w", name, err)
+		}
+		return strings.TrimSpace(string(data))
+	}
 	info := RunInfo{
 		ID:    r.id,
-		Label: r.text(FileLabel),
-		Host:  r.text(FileHost),
-		Usage: r.text(FileUsage),
-		Start: unixOf(r.text(FileStart)),
-		End:   unixOf(r.text(FileEnd)),
+		Label: text(FileLabel),
+		Host:  text(FileHost),
+		Usage: text(FileUsage),
+		Start: unixOf(text(FileStart)),
+		End:   unixOf(text(FileEnd)),
 	}
-	exit, err := r.exitCode()
-	if err == nil {
-		info.Finished, info.Exit = true, exit
+	if _, err := os.Lstat(filepath.Join(r.dir, FileExit)); err == nil {
+		info.Finished = true
+		info.Exit, err = strconv.Atoi(text(FileExit))
+		if err != nil {
+			info.Exit = 1
+		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return info, err
 	}
-	return info, nil
-}
-
-// exitCode reads the exit file; os.ErrNotExist while the run is live.
-func (r *RunFolder) exitCode() (int, error) {
-	path := filepath.Join(r.dir, FileExit)
-	if _, err := os.Lstat(path); err != nil {
-		return 0, err
-	}
-	n, err := strconv.Atoi(r.text(FileExit))
-	if err != nil {
-		return 1, nil // the mod reads an unreadable code as a failure
-	}
-	return n, nil
+	return info, readErr
 }
 
 // text returns a trimmed contract file, empty when absent or a symlink.

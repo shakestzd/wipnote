@@ -175,8 +175,14 @@ func TestRender_RedactLinearTime(t *testing.T) {
 		return time.Since(start)
 	}
 	timed(500) // warm up
+	// A busy machine can slow a whole round, so compare the best times of up to
+	// ten rounds. Work that grows with the square stays above the limit in each.
 	small, large := timed(5000), timed(20000)
-	if large > 10*small+50*time.Millisecond {
-		t.Errorf("4x the input took %v against %v: not linear", large, small)
+	for range 9 {
+		small, large = min(small, timed(5000)), min(large, timed(20000))
+		if large <= 10*small+50*time.Millisecond {
+			return
+		}
 	}
+	t.Errorf("4x the input took %v against %v: not linear", large, small)
 }

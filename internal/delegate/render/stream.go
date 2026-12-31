@@ -37,6 +37,7 @@ func (f *StreamFilter) Line(line string) (log, md string) {
 	}
 	var lb, mb strings.Builder
 	for _, it := range claudeEvents(o) {
+		it.arg = clip(it.arg, 100)
 		lb.WriteString(claudeTxt(it) + "\n")
 		if out, ok := f.step(it); ok {
 			mb.WriteString(out + "\n")

@@ -7,11 +7,12 @@ import (
 )
 
 // wrapperRe finds a `sh -c`-style wrapper (bash, zsh, sh, dash or ksh, any
-// path, flags such as -lc) around one shell word. As in md.jq (whose "s"
-// flag is Oniguruma's single-line mode, not dot-all), the word cannot span a
-// newline.
+// path, flags such as -lc) around one shell word.
 var wrapperRe = regexp.MustCompile(`^` + ws + `*(?:[^\t\n\v\f\r \x{85}\p{Z}]*/)?(?:bash|zsh|sh|dash|ksh)` +
 	ws + `+-[a-z]*c[a-z]*` + ws + `+([^\t\n\v\f\r \x{85}\p{Z}].*?)` + ws + `*$`)
+
+// Saved Markdown uses single-line wrappers. The pane also receives scripts.
+var paneWrapper = regexp.MustCompile(`(?s)` + wrapperRe.String())
 
 // metaChars stop an unquoted word: the outer shell would expand them.
 const metaChars = "$`*?[]{}()<>|&;~!#"
@@ -21,7 +22,11 @@ const metaChars = "$`*?[]{}()<>|&;~!#"
 // the outer shell to expand something is not guessed at: the command is
 // kept as written.
 func unwrapShell(command string) string {
-	m := wrapperRe.FindStringSubmatch(command)
+	return unwrapCommand(command, wrapperRe)
+}
+
+func unwrapCommand(command string, wrapper *regexp.Regexp) string {
+	m := wrapper.FindStringSubmatch(command)
 	if m == nil {
 		return command
 	}

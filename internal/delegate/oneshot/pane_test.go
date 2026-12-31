@@ -127,3 +127,22 @@ func TestRun_SplitFailsRunsHeadless(t *testing.T) {
 		t.Fatalf("exit %d\n%s", res.Exit, p.stdout.String())
 	}
 }
+
+func TestRunPaneViewerError(t *testing.T) {
+	p := newProject(t)
+	t.Setenv("STUB_EXIT", "3")
+	o := p.options("claude", "-p", "test")
+	o.Settings.ClosePane = "never"
+	r, err := classify(o)
+	must(t, err)
+	const id = "dlg-0123456789ab"
+	rf, err := p.store.CreateRun(id)
+	must(t, err)
+	must(t, writeJob(rf, buildJob(o, r, rf)))
+	must(t, os.Mkdir(filepath.Join(rf.Dir(), "last.md"), 0700))
+	var out strings.Builder
+	exit := RunPane(t.Context(), PaneOptions{Store: p.store, RunID: id, Out: &out, Ledger: p.ledger})
+	if exit != 3 || !strings.Contains(out.String(), "read last.md") {
+		t.Errorf("exit=%d output=%q", exit, out.String())
+	}
+}

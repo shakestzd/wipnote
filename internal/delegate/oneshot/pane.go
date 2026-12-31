@@ -2,6 +2,7 @@ package oneshot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -195,7 +196,9 @@ func RunPane(ctx context.Context, po PaneOptions) int {
 		closeOwnRow(ctx, po.Ledger, rf, exit)
 		done <- exit
 	}()
-	_ = render.View(ctx, rf, po.Out, render.ViewOptions{Poll: po.Poll})
+	if err := render.View(ctx, rf, po.Out, render.ViewOptions{Poll: po.Poll}); err != nil && !errors.Is(err, context.Canceled) {
+		fmt.Fprintln(po.Out, err)
+	}
 	exit := <-done
 	closeOwnPane(ctx, po.Herdr, job, exit)
 	return exit

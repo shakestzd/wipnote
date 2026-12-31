@@ -167,13 +167,28 @@ Planned changes to `run`:
 
 ### 2.2 `wipnote delegate run-pane <run-id>` (available, hidden)
 
-Internal. `delegate run` types it into the run's pane. It runs the run folder's `job.json` while the
-Go viewer follows the log, closes the run's ledger row when it is still open, then closes its pane
-per `closePane`. Exit: the tool's exit; 2 when the run folder or its `job.json` cannot be read.
+Internal. `delegate run` types it into the run's pane. The pane runs `job.json` while the Go viewer follows the log.
+The worker closes any open ledger row, then closes its pane according to `closePane`. The pane prints viewer errors except cancellation and keeps the tool's exit code.
+It returns 2 if it cannot read the run folder or `job.json`.
 
 ### 2.3 `wipnote delegate view <run-id>` (available)
 
-Follows the run's `clean.md` until the `exit` file appears, then prints the status and the answer.
+The viewer follows steps in `raw.log` and shows startup notes from `clean.md`. Antigravity and Codex reviews show plain lines from `raw.log` once. For ccx, the viewer follows `clean.md` alongside errors from `raw.log`.
+
+If `raw.log` has no transcript events, the viewer reads `clean.md` or `clean.log` at exit. It keeps diagnostics and skips startup notes it already showed.
+
+When `exit` appears, the viewer prints the status and answer. If the answer is missing, the viewer shows the log path after structured steps or plain lines. This keeps tool inputs private and avoids repeating plain lines. Other runs show the end of `clean.log`.
+
+✓ means exit code 0. ✗ marks a reported failure. • means the tool gave no exit code. A pipeline or chain gets one mark for the whole invocation.
+
+Only structured reads and searches group together. Commands stay visible, including Bash titles from `clean.md`. Codex tool rows show available server and tool names without arguments. Commands keep repeated spaces and show ⏎ for each line break. A ccx run is the exception: it stores commands without extra spaces and cuts them at 100 characters. The viewer strips control characters. Commands wrap to three lines at most. The third line counts omitted characters when needed.
+
+When a later step finishes first, the viewer prints the open call once with ◐. It repeats the command with its result when the call ends. This keeps completed steps visible in scrollback and redirected output. The terminal redraws only the remaining tail within the screen height.
+
+If a log shrinks, the viewer keeps earlier output, marks interrupted calls uncertain and reads the replacement from the beginning. It ignores missing optional files. Other read errors name the file and cause exit 1.
+
+The viewer tracks one Codex execution wrapper at a time. When calls overlap, an extra tool event can appear.
+
 It replaces the mod's Textual viewer (q-viewer: the Go viewer only). It writes nothing.
 
 | Exit | When |
