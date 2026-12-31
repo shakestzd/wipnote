@@ -9,8 +9,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
+	"github.com/shakestzd/wipnote/internal/limits"
 )
 
 // statusMax bounds the status line input read.
@@ -28,8 +30,9 @@ type workerStatus struct {
 // status-line`, slice 22): Claude Code pipes it cost.total_cost_usd and the
 // context window's token totals on each refresh; it saves them in the run
 // folder (status.json, and the usage line the report prints) and returns
-// the line to show. It reads stdin once, bounded, and writes two small
-// files: it never waits on anything.
+// the line to show. It reads stdin once, bounded, writes two small files and
+// adds any changed rate limits to the account's history: it never waits on
+// anything.
 func RecordStatusLine(rf *runstore.RunFolder, in io.Reader) (string, error) {
 	var feed struct {
 		SessionID string `json:"session_id"`
@@ -41,9 +44,15 @@ func RecordStatusLine(rf *runstore.RunFolder, in io.Reader) (string, error) {
 			Out float64 `json:"total_output_tokens"`
 		} `json:"context_window"`
 	}
-	if err := json.NewDecoder(io.LimitReader(in, statusMax)).Decode(&feed); err != nil {
+	input, err := io.ReadAll(io.LimitReader(in, statusMax))
+	if err != nil {
 		return "", err
 	}
+	if err := json.Unmarshal(input, &feed); err != nil {
+		return "", err
+	}
+	// A history that cannot be written must not break the status line.
+	_ = limits.DefaultStore().AppendChanged(limits.FromStatusLine(input, time.Now())...)
 	st := workerStatus{CostUSD: feed.Cost.Total, InputTokens: feed.Window.In, OutputTokens: feed.Window.Out, SessionID: feed.SessionID}
 	data, err := json.Marshal(st)
 	if err != nil {
