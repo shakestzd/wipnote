@@ -5,6 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
+
+	"github.com/shakestzd/wipnote/internal/cli"
 )
 
 // harnessWords describes a harness's own command line, as far as the rewrite
@@ -94,16 +96,8 @@ func forwardHarnessFlags(root *cobra.Command, argv []string) []string {
 // launcherIndex is the position of a pass-through launcher name when it is
 // the command argv runs, or -1. Only --project-dir may come before it.
 func launcherIndex(argv []string) int {
-	for i := 0; i < len(argv); i++ {
-		switch a := argv[i]; {
-		case a == "--project-dir":
-			i++
-		case strings.HasPrefix(a, "--project-dir="):
-		case passthroughLaunchers[a].subcommands != nil:
-			return i
-		default:
-			return -1
-		}
+	if i := cli.CommandIndex(argv); i >= 0 && passthroughLaunchers[argv[i]].subcommands != nil {
+		return i
 	}
 	return -1
 }

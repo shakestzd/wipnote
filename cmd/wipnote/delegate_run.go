@@ -92,16 +92,24 @@ func delegateRunCmd() *cobra.Command {
 		Long:  delegateRunLong,
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			code, err := runDelegateRun(cmd, args, label, workItem, runFlags{noPane: noPane, write: write, container: inContainer, progress: progress})
+			f := runFlags{noPane: noPane, write: write, container: inContainer}
+			if progress {
+				f.progress = newRunProgress(cmd.OutOrStdout())
+			}
+			res, err := runDelegateRun(cmd, args, label, workItem, f)
+			if f.progress != nil {
+				f.progress.finish(res, err)
+			}
 			if err != nil {
 				return err
 			}
-			if code != 0 {
-				delegateRunExit(code)
+			if res.Exit != 0 {
+				delegateRunExit(res.Exit)
 			}
 			return nil
 		},
 	}
+	registerLoadFlag(cmd)
 	cmd.Flags().SetInterspersed(false) // the tool's own flags are never wipnote's
 	cmd.Flags().StringVar(&label, "label", "", "pane title; the only label the ledger keeps")
 	cmd.Flags().StringVar(&workItem, "work-item", "", "work item id (default: the caller's active claim)")
@@ -112,21 +120,27 @@ func delegateRunCmd() *cobra.Command {
 	return cmd
 }
 
-// runFlags are delegate run's boolean flags.
-type runFlags struct{ noPane, write, container, progress bool }
+type runFlags struct {
+	noPane, write, container bool
+	progress                 *runProgress
+}
 
-func runDelegateRun(cmd *cobra.Command, argv []string, label, workItem string, f runFlags) (int, error) {
+func runDelegateRun(cmd *cobra.Command, argv []string, label, workItem string, f runFlags) (oneshot.Result, error) {
 	wipnoteDir, err := findWipnoteDir()
 	if err != nil {
-		return 0, err
+		return oneshot.Result{}, err
 	}
 	projectDir := filepath.Dir(wipnoteDir)
 	if f.container && paths.IsExternalStore(projectDir) {
-		return 0, errContainerExternalStore
+		return oneshot.Result{}, errContainerExternalStore
+	}
+	settings := oneshot.LoadSettings(projectDir, cmd.ErrOrStderr())
+	if err := checkDelegateLoad(cmd, settings); err != nil {
+		return oneshot.Result{}, err
 	}
 	store, err := runstore.New(projectDir)
 	if err != nil {
-		return 0, err
+		return oneshot.Result{}, err
 	}
 	session := hooks.EnvSessionID("")
 	if workItem == "" {
@@ -143,7 +157,7 @@ func runDelegateRun(cmd *cobra.Command, argv []string, label, workItem string, f
 		Argv: argv, Label: label, WorkItem: workItem, WorkTitle: workTitle, CallerSession: session, NoPane: f.noPane, Cwd: cwd,
 		Container: f.container, Root: projectDir,
 		Sandbox:  sandbox.SandboxOptions,
-		Settings: oneshot.LoadSettings(projectDir, cmd.ErrOrStderr()), Store: store, Ledger: delegationledger.NewStore(wipnoteDir),
+		Settings: settings, Store: store, Ledger: delegationledger.NewStore(wipnoteDir),
 		HerdrEnv: env, PaneLine: delegatePaneLine(projectDir), Stdout: cmd.OutOrStdout(), Stderr: cmd.ErrOrStderr(),
 	}
 	if env.InHerdr {
@@ -153,16 +167,10 @@ func runDelegateRun(cmd *cobra.Command, argv []string, label, workItem string, f
 	}
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	var prog *runProgress
-	if f.progress {
-		prog = newRunProgress(cmd.OutOrStdout())
-		o.Stdout, o.OnRun = io.Discard, prog.start
+	if f.progress != nil {
+		o.Stdout, o.OnRun = io.Discard, f.progress.start
 	}
-	res, err := oneshot.Run(ctx, o)
-	if prog != nil {
-		prog.finish(res, err)
-	}
-	return res.Exit, err
+	return oneshot.Run(ctx, o)
 }
 
 // delegatePaneLine runs this binary's hidden run-pane verb in the pane.
