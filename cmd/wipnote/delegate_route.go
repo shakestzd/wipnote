@@ -17,9 +17,6 @@ import (
 // Connect the shared host login check here when one exists.
 var spawnLogin = func(string) session.LoginState { return session.LoginUnknown }
 
-// Connect limits.BuildReport's weekly_all meters here once snapshots land.
-var spawnWeeklyQuota = func(string) *session.WeeklyQuota { return nil }
-
 func warnHarnessOrder(w io.Writer, cfg session.DelegateConfig) {
 	if cfg.InvalidHarnessOrder {
 		fmt.Fprintf(w, "wipnote: warning: delegate.harnessOrder must be a list of strings. Using the default order: %s\n", strings.Join(session.DefaultHarnessOrder(), ", "))
@@ -64,17 +61,31 @@ func routeSpawn(o *session.SpawnOptions, resume string, order []string, profileG
 	if err != nil {
 		return "", err
 	}
-	name, reason := session.RouteHarness(o.Profile == session.ProfileReview, candidates, agent.DetectEnvHarness(), order, time.Now())
+	now := time.Now()
+	var weekly *session.WeeklyQuota
+	for i, c := range candidates {
+		if c.Name == session.HarnessClaude && c.Login != session.SignedOut {
+			weekly = spawnWeeklyQuota(o, now)
+			candidates[i].Weekly = weekly
+		}
+	}
+	name, reason := session.RouteHarness(o.Profile == session.ProfileReview, candidates, agent.DetectEnvHarness(), order, now)
 	if name == "" {
 		return "", fmt.Errorf("delegate spawn: %s", reason)
 	}
 	o.Harness = name
-	return cmp.Or(claudeReason, reason), nil
+	if claudeReason != "" && weekly == nil {
+		return claudeReason, nil
+	}
+	return cmp.Or(claudeReason, reason) + ". " + quotaReason(weekly, now), nil
 }
 
 func spawnCandidates(o *session.SpawnOptions, claudeOnly, profileGiven bool) ([]session.Candidate, error) {
 	programs, err := propen.Reviewers("", "", exec.LookPath)
 	if err != nil && !o.Container {
+		if o.Profile != session.ProfileReview {
+			return nil, fmt.Errorf("delegate spawn: no worker is installed: codex, claude or agy")
+		}
 		return nil, fmt.Errorf("delegate spawn: %w", err)
 	}
 	if o.Container && !slices.Contains(programs, session.HarnessClaude) {
@@ -94,7 +105,7 @@ func spawnCandidates(o *session.SpawnOptions, claudeOnly, profileGiven bool) ([]
 		if o.CheckContainerHarness(name) != nil {
 			continue
 		}
-		candidates = append(candidates, session.Candidate{Name: name, Login: spawnLogin(name), Weekly: spawnWeeklyQuota(name)})
+		candidates = append(candidates, session.Candidate{Name: name, Login: spawnLogin(name)})
 	}
 	return candidates, nil
 }

@@ -103,7 +103,7 @@ func startRoot(argv []string) *cobra.Command {
 // parsed them, so both stages can consult the same flag.
 func readOnlyStartup(cmd *cobra.Command, rest []string) bool {
 	if cmd.Name() != "doctor" || cmd.Parent() != cmd.Root() {
-		return readsConfig(cmd)
+		return readsConfig(cmd) || isUsageRecord(cmd)
 	}
 	if !cmd.Flags().Parsed() {
 		cmd.InitDefaultHelpFlag() // Cobra adds it later, and an unknown flag ends the parse.

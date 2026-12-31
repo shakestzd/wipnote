@@ -14,6 +14,8 @@ const (
 type WeeklyQuota struct {
 	Percent      float64
 	Start, Reset time.Time
+	TakenAt      time.Time
+	Scope        string
 }
 
 type Candidate struct {
@@ -22,7 +24,8 @@ type Candidate struct {
 	Weekly *WeeklyQuota
 }
 
-func (q *WeeklyQuota) ahead(now time.Time) bool {
+// Ahead reports whether usage exceeds the elapsed share of the window.
+func (q *WeeklyQuota) Ahead(now time.Time) bool {
 	if q == nil || now.Before(q.Start) || !now.Before(q.Reset) {
 		return false
 	}
@@ -54,7 +57,7 @@ func RouteHarness(review bool, candidates []Candidate, author string, order []st
 		if !ok {
 			continue
 		}
-		if !c.Weekly.ahead(now) {
+		if !c.Weekly.Ahead(now) {
 			if review && name == author {
 				onPaceCaller = name
 				continue

@@ -239,6 +239,18 @@ Reviews prefer another harness within its weekly pace, then the caller's harness
 If all run ahead, spawn chooses the harness with the most quota left. Unknown usage counts as within pace.
 Container reviews require Claude because Codex needs full access there.
 
+Automatic routing reads stored Claude limits without spending quota on a refresh.
+Delegated Claude workers report limits through the status line.
+Interactive Claude sessions with the Orchestra mod also record changed limits, even with the band off.
+The mod sends at most one update per session every ten minutes.
+A machine without recent Claude sessions or a current manual reading reports unknown usage.
+It compares the percentage used with the elapsed share of the seven-day window.
+It checks both the all-model limit and any weekly limit for the worker's known model family.
+Either can put Claude ahead of pace. The reason shows the reading and its age.
+Spawn treats readings as current for one hour because weekly pace moves less than one percentage point per hour.
+Older readings in the same window give a lower bound. Spawn ignores readings from before the last reset.
+Missing, unreadable or busy history leaves usage unknown. Codex and Antigravity usage also stays unknown.
+
 **spawn** needs herdr (`HERDR_ENV=1`). It places the worker in the project's workers tab (the first
 worker creates the tab in its caller's space, later ones split it, whichever delegator in the project starts them;
 cap 6 per project; a caller's own tab is never split). The tab is recorded in `<store>/workers/project.json`. In the

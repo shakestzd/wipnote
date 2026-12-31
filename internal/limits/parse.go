@@ -83,6 +83,38 @@ func reportSnapshots(limits []json.RawMessage, taken time.Time) []Snapshot {
 	return out
 }
 
+// The status line and interactive session usage name the same windows.
+var statusKinds = []struct{ name, kind string }{
+	{"five_hour", KindFiveHour},
+	{"seven_day", KindWeeklyAll},
+}
+
+// FromSessionUsage reads the mod's rateLimits array. Ignore unsupported or
+// incomplete entries without losing a valid sibling.
+func FromSessionUsage(input []byte, taken time.Time) []Snapshot {
+	var rows []json.RawMessage
+	if json.Unmarshal(input, &rows) != nil {
+		return nil
+	}
+	var out []Snapshot
+	for _, row := range rows {
+		var r struct {
+			Kind  string    `json:"kind"`
+			Used  *float64  `json:"percentUsed"`
+			Reset time.Time `json:"resetsAt"`
+		}
+		if json.Unmarshal(row, &r) != nil || r.Used == nil || *r.Used < 0 || *r.Used > 100 || r.Reset.Unix() <= 0 {
+			continue
+		}
+		for _, k := range statusKinds {
+			if r.Kind == k.name {
+				out = append(out, claudeSnapshot("session_usage", k.kind, *r.Used, r.Reset, taken))
+			}
+		}
+	}
+	return out
+}
+
 type statusWindow struct {
 	Used     *float64 `json:"used_percentage"`
 	ResetsAt float64  `json:"resets_at"` // epoch seconds
@@ -96,25 +128,20 @@ func FromStatusLine(input []byte, taken time.Time) []Snapshot {
 		Model     struct {
 			ID string `json:"id"`
 		} `json:"model"`
-		RateLimits struct {
-			FiveHour json.RawMessage `json:"five_hour"`
-			SevenDay json.RawMessage `json:"seven_day"`
-		} `json:"rate_limits"`
+		RateLimits map[string]json.RawMessage `json:"rate_limits"`
 	}
 	if json.Unmarshal(input, &feed) != nil {
 		return nil
 	}
 	var out []Snapshot
-	add := func(kind string, raw json.RawMessage) {
+	for _, k := range statusKinds {
 		var w statusWindow
-		if json.Unmarshal(raw, &w) != nil || w.Used == nil || w.ResetsAt <= 0 {
-			return
+		if json.Unmarshal(feed.RateLimits[k.name], &w) != nil || w.Used == nil || w.ResetsAt <= 0 {
+			continue
 		}
-		s := claudeSnapshot(SourceStatusLine, kind, *w.Used, time.Unix(int64(w.ResetsAt), 0), taken)
+		s := claudeSnapshot(SourceStatusLine, k.kind, *w.Used, time.Unix(int64(w.ResetsAt), 0), taken)
 		s.SessionID, s.Model = feed.SessionID, feed.Model.ID
 		out = append(out, s)
 	}
-	add(KindFiveHour, feed.RateLimits.FiveHour)
-	add(KindWeeklyAll, feed.RateLimits.SevenDay)
 	return out
 }

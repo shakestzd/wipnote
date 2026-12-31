@@ -8,14 +8,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
+	"github.com/shakestzd/wipnote/internal/limits"
 )
 
 func TestSpawnRouteHelp(t *testing.T) {
 	cmd := delegateSpawnCmd()
-	for _, want := range []string{"delegate.harnessOrder", "Codex, Antigravity, Claude", "harness_reason", "--profile review", "claude-*", "unknown names", "flags after --", "opted-in hosts", "host PATH", "--profile standard"} {
+	for _, want := range []string{"stored Claude", "delegate.harnessOrder", "Codex, Antigravity, Claude", "harness_reason", "--profile review", "claude-*", "unknown names", "flags after --", "opted-in hosts", "host PATH", "--profile standard"} {
 		if !strings.Contains(cmd.Long, want) {
 			t.Errorf("help lacks %q", want)
 		}
@@ -237,19 +240,136 @@ func TestDelegateSpawnEmptyFlags(t *testing.T) {
 	}
 }
 
-func TestSpawnRouteWeeklyQuota(t *testing.T) {
-	installSpawnHarnesses(t, "claude", "codex")
-	old := spawnWeeklyQuota
-	t.Cleanup(func() { spawnWeeklyQuota = old })
-	now := time.Now()
-	spawnWeeklyQuota = func(name string) *session.WeeklyQuota {
-		used := map[string]float64{"claude": 90, "codex": 10}
-		return &session.WeeklyQuota{Percent: used[name], Start: now.Add(-84 * time.Hour), Reset: now.Add(84 * time.Hour)}
+type weeklyQuotaCase struct {
+	name, model, want, reading string
+	percent                    float64
+	days                       int
+	age                        time.Duration
+	scope                      string
+}
+
+// snapshots gives the account's week, a full five hour window that routing
+// ignores, and the week of one model.
+func (tt weeklyQuotaCase) snapshots(now time.Time) []limits.Snapshot {
+	week := limits.Snapshot{Provider: "claude", Kind: "weekly_all", Percent: tt.percent, TakenAt: now.Add(-tt.age), ResetsAt: now.Add(time.Duration(tt.days) * 24 * time.Hour)}
+	hours, scoped := week, week
+	hours.Kind, hours.Percent = "five_hour", 100
+	scoped.Kind, scoped.Scope, scoped.Percent = "weekly_scoped", tt.scope, 95
+	if tt.name == "earlier pace limit" {
+		scoped.Percent, scoped.ResetsAt = 40, now.Add(120*time.Hour)
 	}
-	var o session.SpawnOptions
-	why, err := routeSpawn(&o, "", []string{"claude"}, false)
-	if err != nil || o.Harness != "codex" || !strings.Contains(why, "weekly") {
-		t.Errorf("want Codex for weekly pace, got %q (%s), %v", o.Harness, why, err)
+	return []limits.Snapshot{week, hours, scoped}
+}
+
+func TestSpawnRouteWeeklyQuota(t *testing.T) {
+	for _, tt := range []weeklyQuotaCase{
+		{"on pace", "", "claude", "14% of its week (10m ago)", 14, 2, 10 * time.Minute, ""},
+		{"ahead", "", "codex", "90% of its week (10m ago)", 90, 5, 10 * time.Minute, ""},
+		{"current boundary", "", "codex", "90% of its week (1.0h ago)", 90, 5, time.Hour, ""},
+		{"lower bound", "", "codex", "at least 90% of its week (2.0h ago)", 90, 5, 2 * time.Hour, ""},
+		{"reset", "", "claude", "Claude weekly usage unknown", 90, 0, time.Hour, ""},
+		{"before window", "", "claude", "Claude weekly usage unknown", 90, 5, 49 * time.Hour, ""},
+		{"earlier pace limit", "", "codex", "40% of its Sonnet week", 60, 2, time.Minute, "Sonnet"},
+		{"default model", "", "codex", "95% of its Sonnet week", 14, 5, time.Minute, "Sonnet"},
+		{"explicit model", "opus", "claude", "95% of its Opus week", 14, 5, time.Minute, "Opus"},
+		{"extended context", "opus[1m]", "codex", "95% of its Opus week", 14, 5, time.Minute, "Opus"},
+		{"versioned model", "claude-opus-4-6", "codex", "95% of its Opus week", 14, 5, time.Minute, "Opus"},
+		{"different model", "haiku", "claude", "14% of its week", 14, 5, time.Minute, "Sonnet"},
+		{"unknown model", "full", "claude", "14% of its week", 14, 5, time.Minute, "Sonnet"},
+		{"all binds", "opus", "codex", "99% of its week", 99, 5, time.Minute, "Opus"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				installSpawnHarnesses(t, "claude", "codex", "agy")
+				if err := limits.DefaultStore().Append(tt.snapshots(time.Now())...); err != nil {
+					t.Fatal(err)
+				}
+				var o session.SpawnOptions
+				if tt.name == "explicit model" {
+					o.Model = tt.model
+				} else if tt.model == "full" {
+					o.Config.DefaultProfile = "full"
+				} else if tt.model != "" {
+					o.Config.Profiles = map[string]session.Profile{"standard": {Model: tt.model}}
+				}
+				why, err := routeSpawn(&o, "", []string{"claude"}, false)
+				if err != nil || o.Harness != tt.want || !strings.Contains(why, tt.reading) || !strings.Contains(why, "Codex and Antigravity weekly usage unknown") {
+					t.Errorf("got %s (%s), %v", o.Harness, why, err)
+				}
+			})
+		})
+	}
+}
+
+// A reading that its own week rules out must not lend its percentage or its
+// reset to a valid one.
+func TestSpawnRouteIgnoresImpossibleReadings(t *testing.T) {
+	for name, tt := range map[string]struct{ taken, reset time.Duration }{
+		"taken before its week": {-49 * time.Hour, 120 * time.Hour},
+		"reset too far away":    {-time.Hour, 200 * time.Hour},
+		"taken in the future":   {time.Hour, 120 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				now := time.Now()
+				week := func(percent float64, taken, reset time.Duration) limits.Snapshot {
+					return limits.Snapshot{Provider: "claude", Kind: "weekly_all", Percent: percent, TakenAt: now.Add(taken), ResetsAt: now.Add(reset)}
+				}
+				if err := limits.DefaultStore().Append(week(99, tt.taken, tt.reset), week(10, 0, 120*time.Hour)); err != nil {
+					t.Fatal(err)
+				}
+				q := spawnWeeklyQuota(&session.SpawnOptions{}, now)
+				if q == nil || q.Percent != 10 || !q.TakenAt.Equal(now) {
+					t.Errorf("want the valid 10%% reading, got %+v", q)
+				}
+			})
+		})
+	}
+}
+
+func TestSpawnRouteUnavailableHistory(t *testing.T) {
+	for _, kind := range []string{"missing", "bad", "locked", "unreadable"} {
+		t.Run(kind, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				t.Setenv("HOME", t.TempDir())
+				installSpawnHarnesses(t, "claude", "codex")
+				store := limits.DefaultStore()
+				path := filepath.Join(store.Dir, "limits.jsonl")
+				switch kind {
+				case "bad", "locked":
+					if err := store.Append(limits.Snapshot{Provider: "claude", Kind: "weekly_all", Percent: 90, TakenAt: time.Now(), ResetsAt: time.Now().Add(120 * time.Hour)}); err != nil {
+						t.Fatal(err)
+					}
+					if kind == "bad" {
+						if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					} else {
+						release, err := filelock.GuardStrict(path)
+						if err != nil {
+							t.Fatal(err)
+						}
+						defer release()
+					}
+				case "unreadable":
+					if err := os.MkdirAll(path, 0700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				var o session.SpawnOptions
+				why, err := routeSpawn(&o, "", []string{"claude"}, false)
+				if err != nil || o.Harness != "claude" || !strings.Contains(why, "Claude weekly usage unknown") {
+					t.Errorf("got %s (%s), %v", o.Harness, why, err)
+				}
+				if kind == "missing" {
+					if _, err := os.Stat(store.Dir); !os.IsNotExist(err) {
+						t.Error("spawn created usage store")
+					}
+				}
+			})
+		})
 	}
 }
 
@@ -259,8 +379,8 @@ func TestDelegateSpawnStandardOutput(t *testing.T) {
 		args                   []string
 		harness, reason, model string
 	}{
-		{"omitted", nil, "codex", "first eligible harness in preference order", ""},
-		{"standard", []string{"--profile", "standard"}, "codex", "first eligible harness in preference order", ""},
+		{"omitted", nil, "codex", "first eligible harness in preference order. Claude weekly usage unknown. Codex and Antigravity weekly usage unknown", ""},
+		{"standard", []string{"--profile", "standard"}, "codex", "first eligible harness in preference order. Claude weekly usage unknown. Codex and Antigravity weekly usage unknown", ""},
 		{"custom", []string{"--profile", "standard", "--harness", "claude"}, "claude", "explicit --harness", "custom-standard"},
 		{"named", []string{"--harness", "codex", "--mcp", "local"}, "codex", "explicit --harness", ""},
 		{"override", []string{"--profile", "standard", "--harness", "codex"}, "codex", "explicit --harness", ""},
@@ -346,5 +466,15 @@ func TestDelegateRouteDocs(t *testing.T) {
 			t.Fatal(err)
 		}
 		check(path, string(data))
+	}
+}
+
+func TestRouteMissingHarness(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, tc := range []struct{ profile, want string }{{"", "no worker is installed: codex, claude or agy"}, {"review", "no reviewer is installed: codex, claude or agy"}} {
+		_, err := routeSpawn(&session.SpawnOptions{Profile: tc.profile}, "", nil, tc.profile != "")
+		if err == nil || err.Error() != "delegate spawn: "+tc.want {
+			t.Errorf("profile %q: %v", tc.profile, err)
+		}
 	}
 }

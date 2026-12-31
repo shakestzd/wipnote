@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `wipnote delegate spawn` checks stored Claude weekly limits when choosing a worker. The reason includes the reading and its age. Spawn never refreshes limits.
+
 ## [0.106.0] - 2026-12-31
 
 ### Added

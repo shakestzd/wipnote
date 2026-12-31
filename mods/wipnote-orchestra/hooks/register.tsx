@@ -31,6 +31,7 @@ import type { Session } from './poll'
 import { contextKey, questionPoll } from './poll'
 import type { OpenQuestion } from './questions'
 import { fresh, itemQuestionsArgv, parseOpen, questionsText } from './questions'
+import { recordUsage } from './record'
 import {
   CLI_TIMEOUT_MS,
   cardOf,
@@ -110,7 +111,9 @@ async function refreshPrompt($: EngineInterface) {
     $.process.run(['git', 'rev-parse', '--show-toplevel'], { timeoutMs: 5000 }).catch(() => undefined),
     $.session.model().catch(() => undefined),
   ])
-  await update($, prompt, () => promptInfo({ cwd, home, usage, git, top, model }))
+  const info = promptInfo({ cwd, home, usage, git, top, model })
+  void recordUsage(sessionId($), $.clock.now(), info.limits ?? [], stdin => $.process.run(['wipnote', 'usage', 'record'], { stdin, timeoutMs: CLI_TIMEOUT_MS }))
+  await update($, prompt, () => info)
 }
 
 /** Runs a wipnote command as this session; a spawn failure or timeout is 'unavailable'. */
