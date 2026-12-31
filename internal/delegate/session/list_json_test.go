@@ -37,11 +37,11 @@ func TestListJSON_FieldNamesAreStable(t *testing.T) {
 		Run: "dlg-0123456789ab", Mode: "interactive", Name: "w1", Harness: "claude", Model: "opus",
 		WorkItem: "feat-0a1b2c3d", Pane: "w1:p2", State: StateWorking, Detail: "d",
 		Sessions: []string{"sid-one"}, Open: true, Group: GroupWorking,
-		CallerSession: "sess-caller", Worktree: "/x/wt", Branch: "delegate/w1", Started: "2026-12-06T15:00:00Z",
+		CallerSession: "sess-caller", Worktree: "/x/wt", Branch: "delegate/w1", PR: PROpen, Started: "2026-12-06T15:00:00Z",
 	}
 	want := []string{
 		"branch", "caller_session", "detail", "group", "harness", "mode", "model", "name",
-		"open", "pane", "run", "sessions", "started", "state", "work_item", "worktree",
+		"open", "pane", "pr_state", "run", "sessions", "started", "state", "work_item", "worktree",
 	}
 	if got := rowKeys(t, full); !reflect.DeepEqual(got, want) {
 		t.Fatalf("JSON keys\n got %v\nwant %v", got, want)

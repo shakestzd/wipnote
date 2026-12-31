@@ -25,7 +25,24 @@ func closeWorkerRowAs(d Deps, run, reason string, exit *int) (bool, error) {
 	if rf, info, err := loadInfo(d.Store, run); err == nil {
 		foldContainer(d, rf, info)
 	}
-	return d.Ledger.CloseIfOpen(run, delegationledger.CloseInfo{Ended: d.now(), Exit: exit, Reason: reason})
+	closed, err := d.Ledger.CloseIfOpen(run, delegationledger.CloseInfo{Ended: d.now(), Exit: exit, Reason: reason})
+	if closed {
+		keepClosedPR(d.Store, run, RunStateOf(false, exit, reason))
+	}
+	return closed, err
+}
+
+// keepClosedPR rewrites the kept copy of a run with a pull request to its
+// ended state, so the band, which holds no rule for pull requests, finds the
+// group of the closed run there.
+func keepClosedPR(store *runstore.Store, run string, ended State) {
+	rf, err := store.Run(run)
+	if err != nil {
+		return
+	}
+	updateObserved(rf, func(old Observed) (Observed, bool) {
+		return Observed{State: ended, PR: old.PR}, old.PR != PRNone
+	})
 }
 
 // WorkerPreamble is TaskPreamble (the claim line, then the result preamble)

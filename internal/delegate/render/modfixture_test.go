@@ -182,13 +182,13 @@ func writeFixtureFolder(t *testing.T, store *runstore.Store, r fixtureRun, at fu
 	}
 }
 
-// serializeFixture renders every file under the project's .wipnote/ as a
+// serializeFixture renders the data files under the project's .wipnote/ as a
 // TypeScript module, the temp folder written as fixtureRoot.
 func serializeFixture(t *testing.T, project string, groups map[string]session.Group) string {
 	t.Helper()
 	files := map[string]string{}
 	err := filepath.WalkDir(filepath.Join(project, ".wipnote"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || strings.HasSuffix(d.Name(), ".lock") {
 			return err
 		}
 		b, err := os.ReadFile(path)
@@ -240,4 +240,14 @@ func jsonOf(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSuffix(buf.String(), "\n")
+}
+
+func TestOrchestraFixtureOmitsLocks(t *testing.T) {
+	project := t.TempDir()
+	groups := writeFixtureRuns(t, project)
+	for _, line := range strings.Split(serializeFixture(t, project, groups), "\n") {
+		if strings.Contains(line, `.lock":`) {
+			t.Errorf("unexpected fixture lock %s", line)
+		}
+	}
 }

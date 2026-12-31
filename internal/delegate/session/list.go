@@ -22,6 +22,9 @@ type Row struct {
 	Sessions []string `json:"sessions,omitempty"`
 	Open     bool     `json:"open"`
 	Group    Group    `json:"group"`
+	// PR is the state of the pull request of the run's own branch; left out
+	// when there is none or it was not read.
+	PR PRState `json:"pr_state,omitempty"`
 	// CallerSession is the session that ran spawn or run. Worktree is a
 	// --worktree worker's own checkout and Branch the branch it was created
 	// on, not its current HEAD. Both come from the run folder, since the
@@ -46,23 +49,30 @@ const (
 // open interactive run it also adopts a late agent (rename and pin) and moves
 // bound sessions into the ledger's worker_sessions (Enrich). A run whose pane
 // is gone goes through the worker-loss path: its row closes as gone and its
-// sessions' claim episodes close as expired.
+// sessions' claim episodes close as expired. It is the one verb that asks for
+// pull requests (Deps.PRStates).
 func List(ctx context.Context, d Deps, all bool) ([]Row, error) {
 	recs, err := d.Ledger.ReadAll()
 	if err != nil {
 		return nil, err
 	}
 	var rows []Row
+	var hasWorktree bool
 	for _, r := range recs {
 		if !r.IsOpen() && !all {
 			continue
 		}
-		rows = append(rows, listRow(ctx, d, r))
+		row, own := listRow(ctx, d, r)
+		rows = append(rows, row)
+		hasWorktree = hasWorktree || own
+	}
+	if hasWorktree {
+		addPRs(ctx, d, rows, recs)
 	}
 	return rows, nil
 }
 
-func listRow(ctx context.Context, d Deps, r delegationledger.Record) Row {
+func listRow(ctx context.Context, d Deps, r delegationledger.Record) (Row, bool) {
 	row := Row{Run: r.ID, Mode: r.Mode, Name: r.Name, Harness: r.Harness, Model: r.Model, WorkItem: r.WorkItem,
 		Open: r.IsOpen(), CallerSession: r.CallerSession}
 	if !r.Started.IsZero() {
@@ -78,27 +88,25 @@ func listRow(ctx context.Context, d Deps, r delegationledger.Record) Row {
 	}
 	row.Sessions = ownSessions(d, r)
 	row.Group, _ = GroupOf(row.State)
-	row.Worktree, row.Branch = checkout(d, r.ID)
-	return row
+	own := checkout(d, &row)
+	return row, own
 }
 
-// checkout is the worktree and branch the run folder names, or neither
-// once that worktree folder is gone. One rule for open and closed rows, so
-// a stopped worker's kept checkout still lists and a row does not change
-// between the call that finds its worker lost and the next.
-func checkout(d Deps, run string) (worktree, branch string) {
-	_, info, err := loadInfo(d.Store, run)
+// checkout reports whether the worker had its own worktree. A removed
+// checkout still has a recorded PR branch, but no path to show in list.
+func checkout(d Deps, row *Row) bool {
+	_, info, err := loadInfo(d.Store, row.Run)
 	if err != nil || info.Worktree == "" {
-		return "", ""
+		return false
 	}
-	if fi, err := os.Stat(info.Worktree); err != nil || !fi.IsDir() {
-		return "", ""
+	if fi, err := os.Stat(info.Worktree); err == nil && fi.IsDir() {
+		row.Worktree, row.Branch = info.Worktree, info.Branch
 	}
-	return info.Worktree, info.Branch
+	return true
 }
 
 // workerRow observes an open interactive worker and keeps what it saw in
-// the run folder (writeObserved).
+// the run folder (updateObserved).
 func workerRow(ctx context.Context, d Deps, r delegationledger.Record, row *Row) {
 	rf, info, err := loadInfo(d.Store, r.ID)
 	if err != nil {
@@ -112,7 +120,10 @@ func workerRow(ctx context.Context, d Deps, r delegationledger.Record, row *Row)
 	o, f := observe(ctx, d, rf, info)
 	rd := Ready(o)
 	row.State, row.Detail = rd.State, rd.Detail
-	writeObserved(rf, rd)
+	updateObserved(rf, func(old Observed) (Observed, bool) {
+		old.State, old.Detail = rd.State, rd.Detail
+		return old, runStillOpen(d, r.ID)
+	})
 	if len(f.sessions) > 0 {
 		if _, err := d.Ledger.Enrich(r.ID, delegationledger.Enrichment{WorkerSessions: f.sessions}); err == nil {
 			r.WorkerSessions = mergeSessions(r.WorkerSessions, f.sessions)

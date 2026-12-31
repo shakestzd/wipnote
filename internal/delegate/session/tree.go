@@ -25,6 +25,7 @@ type RunNode struct {
 	Open     bool         `json:"open"`
 	State    State        `json:"state"`
 	Group    Group        `json:"group"`
+	PR       PRState      `json:"pr_state,omitempty"`
 	Workers  []WorkerNode `json:"workers"`
 }
 
@@ -74,9 +75,10 @@ func runNode(store *runstore.Store, r delegationledger.Record) RunNode {
 	rf, err := store.Run(r.ID)
 	if err == nil {
 		view = readRun(rf, infoOf(rf, r))
+		n.PR = keptPR(rf)
 	}
 	n.State = treeState(rf, r)
-	n.Group, _ = GroupOf(n.State)
+	n.Group = GroupFor(n.State, n.PR)
 	for _, sid := range view.sessions(r.WorkerSessions) {
 		var own []runstore.Event
 		for _, ev := range view.events {

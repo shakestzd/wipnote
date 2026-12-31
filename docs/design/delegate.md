@@ -275,8 +275,25 @@ Projects Overview group (decision P). `internal/delegate/session/groups.go` hold
 Working and Waiting on you win over a PR. Waiting on you matches the run and agent kinds of
 `status --all`'s needs_you (`blocked_agent`, `failed_run`, `lost_run`). The band runs no
 readiness predicate: `list` keeps each open worker's observed state in its run folder
-(`state.json`), and the band and tree read it until the ledger row closes. No PR source feeds a
-run yet, so the PR rows are mapped but not shown.
+(`state.json`), and the band and tree read it until the ledger row closes.
+
+`list` is the one verb that asks GitHub. It reads the PRs of all its runs with one call
+(`gitwatch.FetchBranchPRs`), within 5 seconds, and keeps each run's PR state and group in
+`state.json`. For a `--worktree` worker, `list` checks the current branch or falls back to the original
+branch. Workers can reuse branch names. Each run matches PRs from its start up to, but excluding,
+the next independent start on that branch. A resume inherits the original start from the ledger.
+Without that start, no PR matches. An open PR wins, then the most recently updated match.
+If cleanup removes a later run's folder, `list` loses its branch name.
+That run no longer limits which PRs an older worker on the same branch can match.
+
+If GitHub reports more than 20 PRs for a branch, `list` and `tree` use the saved PR state.
+After the lookup, `list` checks the saved PR under the session lock.
+It skips the write if the saved PR changed or the worker stopped during the lookup.
+
+A run without its own worktree has no PR here, since its branch is the caller's. `tree`
+and the band read the kept copy, also for a closed run. Plain `list` skips closed runs, so
+`list --all` moves their PR state on. When the GitHub lookup fails, `list` shows the state's own
+group, says so once on stderr and leaves the kept copies as they were.
 
 **stop** records the pane's foreground pids and their start times, refuses to type when the
 input line may hold a draft (plain or mixed text, or a failed styled read; an all-grey
