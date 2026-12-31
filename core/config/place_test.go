@@ -19,6 +19,9 @@ func TestPlaceRefusesLinksAtEveryLevel(t *testing.T) {
 		if _, err := p.read(rel); err == nil {
 			t.Errorf("read %s", rel)
 		}
+		if err := p.create(rel+"/new", nil, privateMode); err == nil {
+			t.Errorf("wrote below %s", rel)
+		}
 	}
 	if got, err := p.read("real/deep/file"); err != nil || string(got) != "content" {
 		t.Error("plain file", err)

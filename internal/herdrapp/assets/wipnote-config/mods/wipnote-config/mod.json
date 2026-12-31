@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Config",
+  "focusable": true,
+  "palette": [
+    { "title": "Config", "command": "tab.new", "args": { "name": "Config", "mod": "wipnote-config" }, "words": "settings permissions plugins skills hooks claude" },
+    { "title": "Config: in a window", "command": "mod.open", "args": { "name": "wipnote-config" }, "words": "settings permissions plugins skills hooks claude" }
+  ]
+}

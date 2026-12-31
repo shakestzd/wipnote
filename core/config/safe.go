@@ -9,7 +9,7 @@ import (
 )
 
 // Marks stand for what is not shown. A mark that starts with hiddenStart has
-// lost its value: only the file has it. The two path marks stand for a folder.
+// lost its value: only the live file has it. The two path marks are reversible.
 const (
 	hiddenStart = "<hidden: "
 	markStart   = "<wipnote:"
@@ -19,7 +19,11 @@ const (
 	rulesMark   = hiddenStart + "rule arguments>"
 )
 
-// safe is the one decision on what may be shown.
+var valueMark = regexp.MustCompile(`^<hidden: (?:string|number|boolean|null|array, \d{1,6} items|object, \d{1,6} keys)>$`)
+
+// safe is the one decision on what may be shown and stored. Show, list, diff
+// and the history all call it. Applied to its own result it changes nothing,
+// which is how the history checks what it is given.
 func (l lens) safe(src source, data []byte) ([]byte, error) {
 	if src.kind == hookKind {
 		return nil, errHookScript
@@ -44,10 +48,10 @@ func (l lens) safe(src source, data []byte) ([]byte, error) {
 	return encodeJSON(l.value(known, value))
 }
 
-var errHookScript = errors.New("is a hook script; wipnote lists it and never shows its content")
+var errHookScript = errors.New("is a hook script; wipnote lists it and never shows or stores its content")
 
 // live is safe for the content of a settings file. A file that already holds
-// one of the marks is refused, because a mark must always mean a hidden part.
+// one of the marks is refused, because a rollback would replace the mark.
 func (l lens) live(src source, data []byte) ([]byte, error) {
 	if src.json() {
 		if value, err := decodeJSON(data); err == nil && holdsMark(value, hiddenStart, markStart) {
@@ -135,6 +139,9 @@ var patterns = map[how]*regexp.Regexp{word: safeWord, matcher: safeMatcher, mome
 func mark(value any) string {
 	switch v := value.(type) {
 	case string:
+		if valueMark.MatchString(v) {
+			return v
+		}
 		return hiddenStart + "string>"
 	case json.Number:
 		return hiddenStart + "number>"

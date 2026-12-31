@@ -6,11 +6,11 @@ import (
 )
 
 func TestCommandShowsNoPartOfItself(t *testing.T) {
-	c := newConfig(t)
+	c, _ := newHistory(t)
 	path := fixture(t, c.home.given, ".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"TOKEN=abc/CANARY run"},{"type":"command","command":"CANARY"}]}]},"statusLine":{"command":"/x/CANARY a"}}`)
 	mcp := fixture(t, c.project.given, ".mcp.json", `{"mcpServers":{"a":{"command":"TOKEN=abc/CANARY run"}}}`)
 	for _, p := range []string{path, mcp} {
-		if out := shown(c, p); strings.Contains(out, "CANARY") || !strings.Contains(out, `"command": "<hidden: string>"`) {
+		if out := showAndSave(t, c, p); strings.Contains(out, "CANARY") || !strings.Contains(out, `"command": "<hidden: string>"`) {
 			t.Error(out)
 		}
 	}
@@ -54,11 +54,34 @@ func TestPrivateNamesIgnoreCase(t *testing.T) {
 		"/srv/Client/acme.old":             "/srv/Client/acme.old",
 		"GET /users/:id and /api/users/me": "GET /users/:id and /api/users/me",
 	} {
-		if out, why := l.text(s); why != "" || out != want {
+		if out, why := l.text(s); why != "" || out != want || l.expand(out) != s {
 			t.Errorf("%q: %q %s", s, out, why)
 		}
 	}
 	if _, why := l.text("/srv/client/ACME/x"); why == "" {
-		t.Error("another spelling of the project has no mark, so it must not be shown")
+		t.Error("another spelling of the project cannot come back exactly, so it must not be stored")
+	}
+}
+
+func TestTextRollbackRefusesACutURL(t *testing.T) {
+	for _, c := range []struct{ old, live, line string }{
+		{"one https://example.org/a?q=old\n", "x\nsee https://example.org/a?q=new*\n", ":2:"},
+		{"one https://example.org/a?q=old*\n", "x\nsee https://example.org/a?q=new\n", ":2:"},
+		{"one https://example.org/a?q=old\n", "x https://example.org/a?q=new\nhttps://example.org/a?q=other\n", ":1:"},
+		{"one https://example.org/a?q=old*\n", "two https://example.org/a?q=new*\n", ":1:"},
+	} {
+		if got, err := rolledBack(t, ".claude/agents/a.md", c.old, c.live); err == nil || got != c.live || !strings.Contains(err.Error(), c.line) {
+			t.Errorf("%q: got %q, error %v", c.live, got, err)
+		}
+	}
+}
+
+// Neither command is in the history, so the live one stays, together with the
+// values that belong to it.
+func TestRollbackKeepsTheLiveCommand(t *testing.T) {
+	const live = `{"mcpServers":{"a":{"command":"new","env":{"A":"2"},"timeout":2}}}`
+	got, err := rolledBack(t, ".claude.json", `{"mcpServers":{"a":{"command":"old","env":{"A":"1"},"timeout":1}}}`, live)
+	if want := strings.Replace(live, `"timeout":2`, `"timeout":1`, 1); err != nil || got != want {
+		t.Errorf("%s %v", got, err)
 	}
 }

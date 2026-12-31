@@ -26,7 +26,10 @@ var (
 	// Parts between slashes: a name with wildcards, [a set] or {a,list}.
 	pathGlob   = regexp.MustCompile(`^(?:@?(?:[\w.*?~!]|\[[\w.]*\]|\{[\w.,*-]*\})(?:[\w.*?-]|\[[\w.]*\]|\{[\w.,*-]*\})*(?:/|$)|/)*$`)
 	domainGlob = regexp.MustCompile(`^domain:[\w*][\w.*-]*$`)
-	pathMarks  = strings.NewReplacer(homeMark, "", projectMark, "")
+	// The id that claude.ai gives a connector takes the place of a server's name. It
+	// names the connector and opens nothing.
+	connectorID = regexp.MustCompile(`^mcp__[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(__|$)`)
+	pathMarks   = strings.NewReplacer(homeMark, "", projectMark, "")
 )
 
 // passes applies one of the patterns above to a value that is shown as it is.
@@ -42,7 +45,7 @@ func (l lens) link(v string) (string, bool) {
 // permission shows a rule, or its tool alone when the arguments do not pass.
 func (l lens) permission(v string) string {
 	rule, err := claudesettings.ParseRule(v)
-	if err != nil || !l.passes(safeTool, rule.Tool) {
+	if err != nil || !l.passes(safeTool, connectorID.ReplaceAllString(rule.Tool, "mcp__connector$1")) {
 		return mark(v)
 	}
 	if !strings.Contains(v, "(") {

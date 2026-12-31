@@ -15,7 +15,7 @@ import (
 
 // lens decides on free text. It knows the folders that the text may name.
 type lens struct {
-	marks   []pathMark       // replaced by a mark
+	marks   []pathMark       // replaced, and put back by a rollback
 	private []*regexp.Regexp // folders that may not be named at all, in any case
 	user    *regexp.Regexp   // the user name as a whole word, or nil
 	free    int              // how many ../ stay inside the files wipnote knows
@@ -44,11 +44,11 @@ func (l lens) forFile(src source) lens {
 }
 
 // newLens makes the lens for user files, or for the files of project. User
-// files belong to every project, so a project path in them is private.
+// files are saved from every project, so a project path in them is private.
 func newLens(home, project folder, forProject bool) lens {
 	var l lens
-	// A folder with a mark is private too, for a spelling that the mark did not
-	// replace.
+	// A folder with a mark is private too: a spelling that the mark did not
+	// replace could not come back as it was.
 	private := []string{home.given, home.real, project.given, project.real}
 	if forProject {
 		l.marks = append(l.marks, pathMark{project.given, projectMark})
@@ -103,8 +103,8 @@ func (l lens) name(key string) bool {
 	return out == key && l.passes(safeName, key)
 }
 
-// document is a whole text file. A part of a text says little about where the
-// rest of a secret is, so a finding refuses the file.
+// document is a whole text file. Hiding a part of it would make a version
+// that nobody can restore, so a finding refuses the file.
 func (l lens) document(data []byte) ([]byte, error) {
 	s, why := l.text(string(data))
 	switch {
@@ -192,4 +192,12 @@ func lineOf(s string, found func(string) bool) int {
 		ends[i] = end
 	}
 	return 1 + sort.Search(len(lines)-1, func(i int) bool { return found(s[:ends[i]]) })
+}
+
+// expand puts the real folders back.
+func (l lens) expand(s string) string {
+	for _, m := range l.marks {
+		s = strings.ReplaceAll(s, m.mark, m.path)
+	}
+	return s
 }
