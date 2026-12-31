@@ -71,7 +71,7 @@ failure) and the run page. Then it closes and enriches the row and sweeps old ru
 | `--` | Everything after it is the tool's argv. wipnote parses no flag after the first argument |
 
 Accepted argv: `codex exec` (or `codex e`), `codex review`, `claude` with `-p` or `--print`, and
-`ccx task`. Refused before anything is written, with exit 1:
+`ccx task`. The following cases exit with status 1 before starting a run.
 
 - an empty argv, or any other tool or subcommand (for example a `claude` subcommand such as `mcp`);
 - `--help`, `-h`, `--version` or `-V` for the tool;
@@ -97,6 +97,39 @@ Settings: the `delegate` object, merged per key from the user-level wipnote conf
 `closePane` (always), `closeDelay` (3 s), `tailLines` (200), `maxReturnLines` (60), `leanProfile`
 (true), `leanProfileName` (lean), `ccxRunsDir` (no default; read only from the user and local files;
 `CCX_RUNS_DIR` wins), `ccxWaitSeconds` (30) and `keepDays` (7).
+
+Before checking load, `delegate spawn` rejects conflicting `--brief` and `--brief-file` values
+and reads the requested file or stdin. If a resume cannot take a brief, the command rejects it after the load check.
+Both `delegate spawn` and `delegate run` check the one-minute load average per logical CPU, free swap and local worker count.
+A refused start creates no run, worktree or pane. The CLI may create the project store first.
+Set these keys in the same `delegate` object.
+
+- Treat `maxLoadPerCore` (4) as a starting value. Tune it for the machine.
+- The default `minFreeSwapMiB` is the smaller of 512 MiB and half the total swap.
+  An explicit value applies as written. Zero disables the check. Hosts without swap skip it.
+  macOS grows swap files as needed, so the floor applies only at warning or critical memory pressure.
+- Set `maxLocalWorkers` (6) as a soft limit across projects. Two simultaneous starts can both pass or both refuse to start.
+  The separate project pane cap still applies.
+
+The worker count reads host processes. It excludes pull request reviewers and usage probes.
+It misses workers inside a devcontainer
+and workers launched with `--project-dir` when the path contains spaces.
+It counts `wipnote codex --in-place` even when a person starts it manually.
+The host load average still reflects all of this work.
+
+Wait for capacity or pass `--force-load` before the tool arguments.
+Each failed reading prints one warning. The remaining readings still apply.
+
+`wipnote check`, `wipnote check --gate`, completion rechecks and `scripts/go-test-streaming.sh`
+share the file lock at `~/.wipnote/locks/check.lock`. The supervisor holds the lock while a command runs.
+If permissions prevent locking or `HOME` is unset, the check warns and runs without the lock.
+If the supervisor dies, the operating system releases the lock. Its tests can briefly keep running without the lock.
+A waiting check prints the holder. Set `WIPNOTE_CHECK_WAIT_SECONDS` to a nonnegative whole number of seconds.
+Missing or invalid values give the default of 30 minutes.
+All commands of one check share this limit. When it expires, the runner warns, names the holder and runs without the lock.
+Later commands and their children get the time that is left. Zero still tries the lock once and takes it when free.
+Cancelling a waiting check still stops it. Nested checks share the turn only when the inherited PID matches the live holder.
+A detached child from an earlier command can share a later command's turn because the supervisor keeps the same PID.
 
 Codex sandbox (slice 12, decision S): `codex exec` always gets exactly one `--sandbox`:
 `read-only` by default, `workspace-write` with `--write`. The caller's own `--sandbox`/`-s`,
@@ -198,7 +231,7 @@ short line (`WIPNOTE_DELEGATE_RUN=<run> WIPNOTE_DELEGATE_CALLER=<sid> <wipnote> 
 --project-dir <dir> <run>`) and prints `{run, name, pane, harness, harness_reason, status}` with status
 `starting`. The brief is posted as the first inbox task and written to the run folder's
 `brief.md` after a result preamble that names the task's result file (decision R); it is never
-typed. Refused before anything is written: a bad NAME (`[a-z0-9-]`, 1 to 32, starting with a
+typed. The command refuses a bad NAME (`[a-z0-9-]`, 1 to 32, starting with a
 letter), a harness other than claude, codex or antigravity, no work item (`--work-item` or the active claim),
 a NAME an open row holds while its pane lives (a gone pane's row is closed first, `end_reason=gone`),
 and "at cap" (6 live workers in the tab). A shell that does not settle in 2 s is never typed
@@ -398,7 +431,7 @@ Codex doc names a session-title contract.
 `spawn NAME2 --resume NAME` (slice 20, `delegate-resume.md`) starts NAME2 on NAME's last harness
 session: `wipnote claude --in-place --resume <id>` or `wipnote codex --in-place --resume <id>`, in
 NAME's recorded cwd and place, with NAME's harness and work item unless given. The new row has
-`resumed_from` = NAME's run id; the old row stays closed. It refuses, before anything is written, a
+`resumed_from` = NAME's run id. The old row stays closed. The command refuses a
 live NAME, a swept run folder, no recorded session id, a gone working folder, `--harness` or
 `--container` that disagree with the old run, a run already resumed, and a Codex resume with a brief.
 
@@ -551,7 +584,7 @@ devcontainer (decision C): `.devcontainer/devcontainer.json`, `devcontainer up -
 <root>`, then `devcontainer exec --workspace-folder <root>`. wipnote never names an image, a config
 override or a docker command. There is no second-account gate.
 
-- **Refusals, before anything is written:** no `.devcontainer/devcontainer.json` or no
+- **Container startup refusals** include no `.devcontainer/devcontainer.json` or no
   `devcontainer` CLI (each names the fix), a working folder outside the project, `ccx task` under
   `--container`, and Codex unless this host is in `delegate.codex.dangerFullAccessHosts` (bwrap fails
   in containers, so slice 12's ladder refuses; opted in, `codex exec` and a Codex worker get

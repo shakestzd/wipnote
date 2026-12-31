@@ -91,7 +91,7 @@ What this means for wipnote:
 
 ## 3. The flow
 
-1. Refuse, before anything is written, when:
+1. Refuse before creating a run, worktree or pane when:
    - NAME has no interactive run on record;
    - NAME's newest run is still open ("live": stop it first, or run `delegate list`
      to close a run whose pane is gone);
