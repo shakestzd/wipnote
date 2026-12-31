@@ -68,31 +68,22 @@ func TestResolveSessionFamilyID_ResumeConcreteSession(t *testing.T) {
 	}
 }
 
-// TestResolveSessionFamilyID_ResumeLastIsMostRecent verifies that a "resume
-// last" launch (no concrete session ID) inherits the family of the
-// most-recently-registered session, not an arbitrary map entry.
-func TestResolveSessionFamilyID_ResumeLastIsMostRecent(t *testing.T) {
+func TestResolveSessionFamilyID_ResumeLastDefersToHook(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "features"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
 	t.Setenv("WIPNOTE_SESSION_FAMILY_ID", "")
-
-	if err := agent.RegisterSessionFamily(dir, "old-root", "family-old"); err != nil {
-		t.Fatalf("register old-root: %v", err)
+	must(t, agent.RegisterSessionFamily(dir, "other", "unrelated"))
+	if got := resolveSessionFamilyID(dir, "fresh", "", true); got != "" {
+		t.Errorf("resume-last supplied %q", got)
 	}
-	if err := agent.RegisterSessionFamily(dir, "mid-root", "family-mid"); err != nil {
-		t.Fatalf("register mid-root: %v", err)
+	t.Setenv("WIPNOTE_SESSION_FAMILY_ID", "parent")
+	if got := resolveSessionFamilyID(dir, "fresh", "", true); got != "" {
+		t.Errorf("resume-last inherited %q", got)
 	}
-	if err := agent.RegisterSessionFamily(dir, "new-root", "family-new"); err != nil {
-		t.Fatalf("register new-root: %v", err)
-	}
-
-	for i := 0; i < 20; i++ {
-		got := resolveSessionFamilyID(dir, "fresh-sess", "", true /* isResume */)
-		if got != "family-new" {
-			t.Fatalf("iter %d: resume-last family = %q, want %q (most recent)", i, got, "family-new")
-		}
+	persistLauncherSessionFamily(dir, "fresh", "codex", "")
+	families, err := agent.ReadSessionFamilyIndex(dir)
+	must(t, err)
+	if _, ok := families["fresh"]; ok {
+		t.Error("launcher registered an empty family")
 	}
 }
 

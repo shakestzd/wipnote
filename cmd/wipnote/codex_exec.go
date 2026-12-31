@@ -235,10 +235,7 @@ func buildCodexChildEnv(opts codexLaunchOpts, otelPort int, otelSessionID, effec
 func codexSessionFamilyEnv(env []string, opts codexLaunchOpts, otelSessionID, effectiveProjDir string) []string {
 	if otelSessionID != "" && effectiveProjDir != "" {
 		isResume := opts.ResumeID != "" || opts.ResumeLast
-		// opts.ResumeID is the Codex-native session ID. It only matches a
-		// wipnote family-index key in the rare case the two coincide; when it
-		// does not, resolveSessionFamilyID falls through to the ordered
-		// most-recent-session family (correct for "resume last").
+		// SessionStart resolves the family for resume-last.
 		familyID := resolveSessionFamilyID(effectiveProjDir, otelSessionID, opts.ResumeID, isResume)
 		env = launcher.SetEnv(env, "WIPNOTE_SESSION_FAMILY_ID", familyID)
 		persistLauncherSessionFamily(effectiveProjDir, otelSessionID, "codex", familyID)

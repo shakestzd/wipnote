@@ -256,18 +256,13 @@ func finishWiCreate(p *workitem.Project, dir, typeName string, node *models.Node
 	}
 
 	if o.start {
-		if _, startErr := collectionFor(p, typeName).Start(node.ID); startErr != nil {
-			return fmt.Errorf("start %s: %w", typeName, startErr)
+		session, _ := hooks.ResolveSessionID("")
+		t := statusTransition{dir: dir, typeName: typeName, id: node.ID, status: "in-progress", sessionID: session,
+			agentID: dbpkg.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")), p: p, col: collectionFor(p, typeName)}
+		if err := t.execute(); err != nil {
+			return fmt.Errorf("start %s: %w", typeName, err)
 		}
-		// Second auto-commit for the start transition. Two commits per
-		// "create --start" invocation is intentional — each captures a
-		// distinct state in HTML and gives git log a clean transition trail.
-		if shouldAutocommitWorkitemArtifact(typeName) {
-			if err := persistWorkitemArtifactTransition(dir, typeName, node.ID, "start"); err != nil {
-				fmt.Fprintf(os.Stderr, "autocommit warning: %v\n", err)
-			}
-		}
-		fmt.Printf("Created and started: %s  %s\n", node.ID, node.Title)
+		t.report("Created and started")
 	} else {
 		fmt.Printf("Created: %s  %s\n", node.ID, node.Title)
 	}

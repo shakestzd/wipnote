@@ -8,6 +8,10 @@ import (
 
 // Step represents an implementation step within a node (task checklist item).
 type Step struct {
+	Status      string    `json:"status,omitempty"`
+	Details     string    `json:"details,omitempty"`
+	Owner       string    `json:"owner,omitempty"`
+	ActiveForm  string    `json:"active_form,omitempty"`
 	StepID      string    `json:"step_id,omitempty"`
 	Description string    `json:"description"`
 	Completed   bool      `json:"completed"`
@@ -217,4 +221,15 @@ func (n *Node) RemoveEdge(targetID string, relType RelationshipType) bool {
 func (n *Node) MarshalJSON() ([]byte, error) {
 	type Alias Node
 	return json.Marshal((*Alias)(n))
+}
+
+// TaskStatus keeps old steps and manual completions authoritative.
+func (s Step) TaskStatus() string {
+	if s.Completed {
+		return "completed"
+	}
+	if s.Status == "in_progress" {
+		return s.Status
+	}
+	return "pending"
 }

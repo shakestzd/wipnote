@@ -14,12 +14,12 @@ import (
 // diagnosable instead of silent.
 const (
 	// SessionSourcePayload is the hook payload's session_id.
-	SessionSourcePayload = "hook-payload"
+	SessionSourcePayload = agent.SessionSourcePayload
 	// SessionSourceHarnessEnv is the harness-native live id (CODEX_THREAD_ID,
 	// GEMINI_SESSION_ID, ANTIGRAVITY_SESSION_ID, CLAUDE_CODE_SESSION_ID).
-	SessionSourceHarnessEnv = "harness-env"
+	SessionSourceHarnessEnv = agent.SessionSourceHarnessEnv
 	// SessionSourceWipnoteEnv is the WIPNOTE_SESSION_ID env var.
-	SessionSourceWipnoteEnv = "WIPNOTE_SESSION_ID"
+	SessionSourceWipnoteEnv = agent.SessionSourceWipnoteEnv
 	// SessionSourceActiveSession is the .wipnote/.active-session file.
 	SessionSourceActiveSession = ".wipnote/.active-session"
 	// SessionSourceNone means nothing resolved.
@@ -43,14 +43,8 @@ const (
 //     harness's SessionStart overwrites that file, so a Codex task must never
 //     adopt the entry a failed nested `wipnote claude` left behind (issue #148).
 func ResolveSessionID(eventSessionID string) (id, source string) {
-	if sid := agent.NormaliseSessionID(eventSessionID); sid != "" {
-		return sid, SessionSourcePayload
-	}
-	if v := agent.HarnessNativeEnvSessionID(); v != "" {
-		return v, SessionSourceHarnessEnv
-	}
-	if v := os.Getenv("WIPNOTE_SESSION_ID"); v != "" {
-		return v, SessionSourceWipnoteEnv
+	if id, source = agent.CallerSessionID(eventSessionID); id != "" {
+		return id, source
 	}
 	cwd, _ := os.Getwd()
 	projectDir := ResolveProjectDir(cwd, "")
@@ -69,11 +63,5 @@ func ResolveSessionID(eventSessionID string) (id, source string) {
 // by an older wipnote) or an unknown caller keeps the pre-tag behaviour and is
 // adopted; a tagged entry is adopted only by its own harness.
 func activeSessionMatchesCaller(as *ActiveSessionData, callerHarness string) bool {
-	if as == nil {
-		return false
-	}
-	if as.Harness == "" || callerHarness == "" {
-		return true
-	}
-	return as.Harness == callerHarness
+	return as != nil && agent.ActiveSessionMatches(as.Harness, callerHarness)
 }

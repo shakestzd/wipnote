@@ -91,7 +91,7 @@ func reindexClaimEpisodes(database *sql.DB, wipnoteDir string, verbose bool) (in
 // directly; this pass is it, expressed in code.
 //
 // Why it has to exist: at runtime the hooks write active_work_items directly,
-// and before feat-fc3cc9e0 those rows persisted in the project database. They
+// and before the switch to in-memory reads those rows persisted in the project database. They
 // no longer do — the read index is rebuilt per process from canonical artifacts
 // — so without this pass the table is empty in every CLI invocation. That is
 // not a cosmetic gap: sessions.active_feature_id reads flow through it, and

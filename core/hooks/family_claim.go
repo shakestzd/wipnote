@@ -5,33 +5,37 @@ import (
 
 	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/claimledger"
+	"github.com/shakestzd/wipnote/core/db"
+	"github.com/shakestzd/wipnote/core/harness"
+	"github.com/shakestzd/wipnote/core/sessionledger"
 )
 
-// canonicalFamilyActiveWorkItem is the work item the session family of
-// sessionID is working on, for the per-turn active-item line (bug-179ff925).
-//
-// canonicalActiveWorkItem answers only "does THIS session, or its family root,
-// hold a claim". That is right for the write guards, but in a multi-agent
-// session the claim is often opened by a descendant that owns its own session
-// ID (a Codex subagent, a delegate worker, a resumed continuation): `wipnote
-// feature start` shards it under the holder's session, and the episode names
-// the holder, so the orchestrator's lookup never matched it and every prompt
-// reported no active item. This falls back to the newest open claim held by
-// any session registered in the same family.
-func canonicalFamilyActiveWorkItem(projectDir, sessionID string) string {
-	if item := canonicalActiveWorkItem(projectDir, sessionID); item != "" {
-		return item
+func sessionRootAgent(projectDir, sessionID string) string {
+	rec, found, err := sessionledger.NewStore(filepath.Join(projectDir, ".wipnote")).Get(sessionID)
+	if err == nil && found {
+		if cfg := harness.GetByAgentID(rec.Harness); cfg != nil {
+			return cfg.AgentID
+		}
 	}
-	members := sessionFamilyMembers(projectDir, sessionID)
-	if len(members) < 2 {
-		return "" // no other session in the family: the lookup above was complete
+	return db.AgentRootSentinel
+}
+
+// Prefer the root agent's own claim before looking across the family.
+func canonicalFamilyActiveWorkItem(projectDir, sessionID string) string {
+	if projectDir == "" || sessionID == "" {
+		return ""
 	}
 	store := claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))
+	rows, _ := store.ReadShard(sessionID)
+	if e := db.CurrentClaim(rows, sessionID, sessionRootAgent(projectDir, sessionID)); e.ID != "" {
+		return e.WorkItemID
+	}
+	members := sessionFamilyMembers(projectDir, sessionID)
 	var newest claimledger.Episode
 	for shard := range members {
-		episodes, err := store.ReadShard(shard)
-		if err != nil {
-			continue
+		episodes := rows
+		if shard != sessionID {
+			episodes, _ = store.ReadShard(shard)
 		}
 		for _, e := range episodes {
 			if e.IsOpen() && e.WorkItemID != "" && members[e.SessionID] && e.StartedAt.After(newest.StartedAt) {

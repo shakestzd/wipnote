@@ -79,9 +79,9 @@ func rootSessionFor(database *sql.DB, sessionID string) string {
 // recordClaimEpisodeOpen records the start of a claim episode when a work item
 // is started. It is deliberately non-fatal: the claim ledger is observability,
 // and a work item must never fail to start because history could not be written.
-func recordClaimEpisodeOpen(database *sql.DB, wipnoteDir, sessionID, agentID, workItemID string, startedAt time.Time) {
+func recordClaimEpisodeOpen(database *sql.DB, wipnoteDir, sessionID, agentID, workItemID string, startedAt time.Time) bool {
 	if sessionID == "" || workItemID == "" {
-		return
+		return false
 	}
 	root := rootSessionFor(database, sessionID)
 	store := claimLedgerStore(wipnoteDir)
@@ -92,8 +92,18 @@ func recordClaimEpisodeOpen(database *sql.DB, wipnoteDir, sessionID, agentID, wo
 		AgentID:       dbpkg.NormaliseAgentID(agentID),
 		StartedAt:     startedAt.UTC(),
 	}); err != nil {
-		claimLedgerWarn("record claim start for %s: %v", workItemID, err)
+		rows, readErr := store.ReadShard(root)
+		current := "unknown"
+		if readErr == nil {
+			current = dbpkg.CurrentClaim(rows, sessionID, agentID).WorkItemID
+			if current == "" {
+				current = "none"
+			}
+		}
+		fmt.Fprintf(os.Stderr, "Warning: cannot record claim for %s. Current item: %s. %v\n", workItemID, current, err)
+		return false
 	}
+	return true
 }
 
 // claimEpisodeOnStart returns the hook col.Start runs inside the item lock to
@@ -109,16 +119,16 @@ func recordClaimEpisodeOpen(database *sql.DB, wipnoteDir, sessionID, agentID, wo
 // in-progress item with no live claim. A restart therefore ends that stale
 // episode and opens a fresh one stamped with this transition's UpdatedAt,
 // which Start makes strictly later than the completion's.
-func claimEpisodeOnStart(wipnoteDir, sessionID, agentID, workItemID string) workitem.LockedHook {
+func (t *statusTransition) claimEpisodeOnStart() workitem.LockedHook {
 	return func(prev models.NodeStatus, node *models.Node) {
 		if prev != models.StatusInProgress {
 			outcome := claimledger.OutcomeReleased
 			if prev == models.StatusDone {
 				outcome = claimledger.OutcomeCompleted
 			}
-			recordClaimEpisodeClose(nil, wipnoteDir, sessionID, agentID, workItemID, outcome)
+			recordClaimEpisodeClose(nil, t.dir, t.sessionID, t.agentID, t.id, outcome)
 		}
-		recordClaimEpisodeOpen(nil, wipnoteDir, sessionID, agentID, workItemID, node.UpdatedAt)
+		t.claimRecorded = recordClaimEpisodeOpen(nil, t.dir, t.sessionID, t.agentID, t.id, node.UpdatedAt)
 	}
 }
 

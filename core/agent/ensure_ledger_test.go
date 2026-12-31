@@ -14,6 +14,7 @@ func TestEnsureSessionWritesLedgerAndActiveSession(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(projectDir, ".wipnote"), 0o755); err != nil {
 		t.Fatalf("mkdir .wipnote: %v", err)
 	}
+	clearLateRowEnv(t)
 	t.Setenv("WIPNOTE_SESSION_ID", "019fe7af-9ba5-7e60-b288-656d6fe72e6f")
 	t.Setenv("WIPNOTE_HARNESS", "claude") // the late row needs a known harness
 

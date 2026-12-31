@@ -4,10 +4,12 @@ package main
 import (
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/agent"
 	dbpkg "github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/harness"
 	"github.com/shakestzd/wipnote/core/hooks"
@@ -40,9 +42,9 @@ Fields exported:
   files             — files this session has touched (path, operation, last_seen)
 
 Step/task event support per harness:
-  claude-code  — TaskCreated/TaskCompleted mapped to task_created/task_completed
-  codex-cli    — UNSUPPORTED: no native task lifecycle hooks; step tracking unavailable
-  gemini-cli   — UNSUPPORTED: no native task lifecycle hooks; step tracking unavailable`,
+  claude-code  — Task tools use wipnote task to edit stored steps
+  codex-cli    — UNSUPPORTED: no native task lifecycle hooks. Use wipnote task for steps
+  gemini-cli   — UNSUPPORTED: no native task lifecycle hooks. Use wipnote task for steps`,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			return runWho(jsonOut)
 		},
@@ -58,6 +60,7 @@ Step/task event support per harness:
 const whoSourceMostRecentActive = "most-recent-active-session (index)"
 
 type whoOutput struct {
+	Warning   string `json:"warning,omitempty"`
 	SessionID string `json:"session_id"`
 	// SessionSource names how SessionID was resolved (hook payload, harness
 	// env, WIPNOTE_SESSION_ID, .active-session, or the index fallback) so a
@@ -121,9 +124,7 @@ func runWho(jsonOut bool) error {
 	defer database.Close()
 
 	sessionID, sessionSource := resolveWhoSession(database)
-	familyID := resolveWhoSessionFamily(database, sessionID)
-
-	identity := loadWhoClaimIdentity(database, sessionID)
+	familyID, identity, scopeErr := resolveItemScope(dir, sessionID, os.Getenv("WIPNOTE_AGENT_ID"))
 	displayHarness := resolveWhoHarness(identity)
 
 	// Per-harness task tracking support.
@@ -148,6 +149,9 @@ func runWho(jsonOut bool) error {
 		Files:           fileEntries,
 	}
 
+	if scopeErr != nil {
+		out.Warning = scopeErr.Error()
+	}
 	applyWhoClaimIdentity(&out, database, identity)
 
 	if jsonOut {
@@ -172,30 +176,6 @@ func resolveWhoSession(database *sql.DB) (sessionID, sessionSource string) {
 	return sessionID, sessionSource
 }
 
-// resolveWhoSessionFamily resolves the session family from the DB, defaulting
-// to the session itself.
-func resolveWhoSessionFamily(database *sql.DB, sessionID string) string {
-	familyID := sessionID
-	if sessionID != "" {
-		var fid string
-		if err := database.QueryRow(
-			`SELECT COALESCE(session_family_id, session_id) FROM sessions WHERE session_id = ?`, sessionID,
-		).Scan(&fid); err == nil && fid != "" {
-			familyID = fid
-		}
-	}
-	return familyID
-}
-
-// loadWhoClaimIdentity loads the session's claim identity, or nil.
-func loadWhoClaimIdentity(database *sql.DB, sessionID string) *dbpkg.ClaimIdentity {
-	var identity *dbpkg.ClaimIdentity
-	if sessionID != "" {
-		identity, _ = dbpkg.GetClaimIdentity(database, sessionID)
-	}
-	return identity
-}
-
 // resolveWhoHarness resolves the display harness name.
 //
 // Detect the raw harness token from the environment. The launcher sets
@@ -211,9 +191,10 @@ func loadWhoClaimIdentity(database *sql.DB, sessionID string) *dbpkg.ClaimIdenti
 // launcher AgentIDs ("codex"/"gemini") and DB IDs ("gemini_cli") map to the
 // canonical display name ("codex-cli"/"gemini-cli") before capability lookup.
 func resolveWhoHarness(identity *dbpkg.ClaimIdentity) string {
-	prov := provenance.Detect()
-	rawHarness := prov.Agent
-	harnessToken := rawHarness
+	harnessToken := agent.DetectEnvHarness()
+	if harnessToken == "" {
+		harnessToken = provenance.Detect().Agent
+	}
 	if identity != nil && identity.Harness != "" {
 		harnessToken = identity.Harness
 	}
@@ -299,9 +280,6 @@ func applyWhoClaimIdentity(out *whoOutput, database *sql.DB, identity *dbpkg.Cla
 	out.ClaimedAt = identity.LeasedAt.UTC().Format(time.RFC3339)
 	out.ExecutionRoot = identity.ExecutionRoot
 	out.IsSubagent = identity.IsSubagent
-	if identity.SessionFamilyID != "" {
-		out.SessionFamilyID = identity.SessionFamilyID
-	}
 
 	// Check for collaboration/collision on the active work item.
 	coll, err := dbpkg.DetectCollaboration(database, identity.WorkItemID)
@@ -325,17 +303,17 @@ func resolveTaskTrackingInfo(displayHarness string) taskTrackingInfo {
 	case "claude-code":
 		return taskTrackingInfo{
 			Supported: true,
-			Detail:    "TaskCreated/TaskCompleted mapped to task_created/task_completed events",
+			Detail:    "Task tools use wipnote task to edit stored steps",
 		}
 	case "codex-cli":
 		return taskTrackingInfo{
 			Supported: false,
-			Detail:    "UNSUPPORTED: codex-cli has no native task lifecycle hooks; step tracking unavailable",
+			Detail:    "UNSUPPORTED: codex-cli has no native task lifecycle hooks. Use wipnote task for steps",
 		}
 	case "gemini-cli":
 		return taskTrackingInfo{
 			Supported: false,
-			Detail:    "UNSUPPORTED: gemini-cli has no native task lifecycle hooks; step tracking unavailable",
+			Detail:    "UNSUPPORTED: gemini-cli has no native task lifecycle hooks. Use wipnote task for steps",
 		}
 	default:
 		return taskTrackingInfo{
@@ -380,7 +358,9 @@ func renderWhoText(out whoOutput) error {
 
 // printWhoClaim prints the active claim and any collision/collaboration.
 func printWhoClaim(out whoOutput) {
-	if out.WorkItem != "" {
+	if out.Warning != "" {
+		fmt.Printf("\n  Warning: %s\n", out.Warning)
+	} else if out.WorkItem != "" {
 		fmt.Printf("\n  Active claim:\n")
 		fmt.Printf("    Work item:   %s\n", out.WorkItem)
 		fmt.Printf("    Claim ID:    %s\n", out.ClaimID)

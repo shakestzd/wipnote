@@ -231,12 +231,13 @@ func isSessionID(id string) bool {
 
 // stepData holds one implementation step for the template.
 type stepData struct {
-	CompletedStr string
-	StepID       string
-	Agent        string
-	DependsOnStr string
-	Icon         string
-	Description  string
+	Status, Details, Owner, ActiveForm string
+	CompletedStr                       string
+	StepID                             string
+	Agent                              string
+	DependsOnStr                       string
+	Icon                               string
+	Description                        string
 
 	// Provenance — rendered as data-created-by-* attributes on <li>. Agent
 	// (above) doubles as the data-created-by-agent value.
@@ -350,6 +351,12 @@ func buildEdgeGroups(n *models.Node) []edgeGroupData {
 	return groups
 }
 
+func sanitizeStepText(s *models.Step) {
+	for _, text := range []*string{&s.Description, &s.Details, &s.Owner, &s.ActiveForm} {
+		*text = paths.SanitizeHostPaths(*text)
+	}
+}
+
 // buildSteps converts a slice of model Steps into template-ready data.
 func buildSteps(steps []models.Step) []stepData {
 	if len(steps) == 0 {
@@ -363,15 +370,20 @@ func buildSteps(steps []models.Step) []stepData {
 			icon = "\u2705" // checkmark
 			completed = "true"
 		}
+		sanitizeStepText(&s)
 		sd := stepData{
+			Details: s.Details, Owner: s.Owner, ActiveForm: s.ActiveForm,
 			CompletedStr:        completed,
 			StepID:              s.StepID,
 			Agent:               s.Agent,
 			Icon:                icon,
-			Description:         paths.SanitizeHostPaths(s.Description),
+			Description:         s.Description,
 			CreatedByModel:      s.CreatedByModel,
 			CreatedByRole:       s.CreatedByRole,
 			CreatedByCLIVersion: s.CreatedByCLIVersion,
+		}
+		if s.Status != "" {
+			sd.Status = s.TaskStatus()
 		}
 		if len(s.DependsOn) > 0 {
 			sd.DependsOnStr = strings.Join(s.DependsOn, ",")

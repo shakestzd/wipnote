@@ -102,6 +102,10 @@ func startRoot(argv []string) *cobra.Command {
 // Find leaves flags unparsed before worktree repair. By pre-run Cobra has
 // parsed them, so both stages can consult the same flag.
 func readOnlyStartup(cmd *cobra.Command, rest []string) bool {
+	// Task commands must never promote .active-session into a caller identity.
+	if parent := cmd.Parent(); parent != nil && parent.Name() == "task" && parent.Parent() == cmd.Root() {
+		return true
+	}
 	if cmd.Name() != "doctor" || cmd.Parent() != cmd.Root() {
 		return readsConfig(cmd) || isUsageRecord(cmd)
 	}
@@ -294,6 +298,9 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+// An adopted session can own a CLI claim, but cannot authorize task transfers.
+var adoptedSessionID string
+
 // initSessionWithDB records the current session before nearly every command. It
 // is factored out of persistentPreRunE so it can be wrapped in a spinner for
 // harness launcher commands (bug-b48c354f).
@@ -310,7 +317,12 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 // The two leading parameters are retained for the persistentPreRunE call sites;
 // neither is needed now that no handle is opened.
 func initSessionWithDB(_, projectDir string, _ *cobra.Command) error {
-	_, _ = agent.EnsureSessionWithTimeout(nil, projectDir, ensureSessionPreRunTimeout)
+	caller, _ := agent.CallerSessionID("")
+	session, _ := agent.EnsureSessionWithTimeout(nil, projectDir, ensureSessionPreRunTimeout)
+	adoptedSessionID = ""
+	if caller == "" {
+		adoptedSessionID = session
+	}
 	return nil
 }
 

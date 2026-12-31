@@ -378,9 +378,4 @@ func TestParallelHarnessLineage(t *testing.T) {
 	if resolvedFamilyID != familyID {
 		t.Errorf("resumed session family: got %q, want %q (resolveSessionFamilyID rule 2a failed)", resolvedFamilyID, familyID)
 	}
-	// Also verify via MostRecentSessionFamily ("resume last" path, rule 2b).
-	resumedLastFamilyID := resolveSessionFamilyID(resumeProjectDir, "sess-claude-resumed-last", "", true /*isResume*/)
-	if resumedLastFamilyID != familyID {
-		t.Errorf("resumed-last session family: got %q, want %q (resolveSessionFamilyID rule 2b failed)", resumedLastFamilyID, familyID)
-	}
 }

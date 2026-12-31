@@ -193,12 +193,12 @@ func persistStartedSession(projectDir, sessionID string, s *models.Session) {
 	}
 }
 
-// wireSessionFamily records session-family continuity (slice-4,
-// feat-a225ce7c) in the canonical files: the family index and the
-// per-session state. Launchers inject WIPNOTE_SESSION_FAMILY_ID; without it a
-// session is its own family.
+// Keep the recorded family on a bare resume or resume-last.
 func wireSessionFamily(projectDir, sessionID, agentID string) {
 	familyID := os.Getenv("WIPNOTE_SESSION_FAMILY_ID")
+	if familyID == "" {
+		familyID = agent.SessionFamilyFor(projectDir, sessionID)
+	}
 	if familyID == "" {
 		familyID = sessionID
 	}

@@ -46,6 +46,7 @@ func consumeOnce(projectDir, sessionID string, rec handoffRecord, now time.Time)
 // first. The zero value moves nothing.
 type claimHandover struct {
 	projectDir, source, sessionID string
+	rootAgent                     string
 	ended                         time.Time // when source ended; zero while it runs
 	store                         *claimledger.Store
 	claims                        []claimledger.Episode
@@ -57,7 +58,7 @@ type claimHandover struct {
 // for a fresh start, and SessionEnd may have closed them already.
 func planClaimHandover(projectDir, sessionID string, rec handoffRecord, named bool) claimHandover {
 	h := claimHandover{projectDir: projectDir, source: rec.Session, sessionID: sessionID}
-	if os.Getenv(DelegateRunEnv) != "" || containerwrite.Active() {
+	if !canTakeClaims() {
 		return h // a delegate worker holds the claim its caller gave it
 	}
 	if !named {
@@ -66,10 +67,46 @@ func planClaimHandover(projectDir, sessionID string, rec handoffRecord, named bo
 			return h
 		}
 	}
-	h.store = claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))
+	h.rootAgent = sessionRootAgent(projectDir, h.source)
+	return h.collect()
+}
+
+func canTakeClaims() bool {
+	return os.Getenv(DelegateRunEnv) == "" && !containerwrite.Active()
+}
+
+// Only a new ledger run can restore claims. Check the local shard before
+// reading other sessions for collisions. A resume never announces a handoff.
+func resumeClaims(projectDir, sessionID string) {
+	if !canTakeClaims() {
+		return
+	}
+	note, ok := ReadSessionEndNote(projectDir, sessionID)
+	if !ok || note.Reason == "clear" || note.EndTime().IsZero() {
+		return
+	}
+	h := claimHandover{projectDir: projectDir, source: sessionID, sessionID: sessionID, ended: note.EndTime()}
+	h.rootAgent = sessionRootAgent(projectDir, sessionID)
+	store := claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))
+	for _, root := range cheapClaimRoots(projectDir, sessionID) {
+		rows, err := store.ReadShard(root)
+		if err != nil {
+			return
+		}
+		for _, e := range rows {
+			if h.heldBySource(e) {
+				h.collect().moveClaims()
+				return
+			}
+		}
+	}
+}
+
+func (h claimHandover) collect() claimHandover {
+	h.store = claimledger.NewStore(filepath.Join(h.projectDir, ".wipnote"))
 	all, err := h.store.ReadAll()
 	if err != nil {
-		LogError("handoff-claim", sessionID, fmt.Sprintf("read claims: %v", err))
+		LogError("handoff-claim", h.sessionID, fmt.Sprintf("read claims: %v", err))
 		return h
 	}
 	for _, e := range all {
@@ -83,10 +120,13 @@ func planClaimHandover(projectDir, sessionID string, rec handoffRecord, named bo
 // heldBySource reports whether e is a claim the source itself holds as root
 // agent, or held until its SessionEnd closed it.
 func (h claimHandover) heldBySource(e claimledger.Episode) bool {
-	if e.SessionID != h.source || e.AgentID != db.AgentRootSentinel {
+	if e.SessionID != h.source || (e.AgentID != db.AgentRootSentinel && e.AgentID != h.rootAgent) {
 		return false
 	}
-	return e.IsOpen() || !h.ended.IsZero() && e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.Equal(h.ended)
+	if e.IsOpen() {
+		return h.sessionID != h.source
+	}
+	return !h.ended.IsZero() && e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.Equal(h.ended)
 }
 
 func (h claimHandover) inProgress(item string) bool {
@@ -144,6 +184,15 @@ func (h claimHandover) move() string {
 		return "" // nothing was due to move
 	}
 	h.adoptWorkers()
+	moved := h.moveClaims()
+	if len(moved) == 0 {
+		return ""
+	}
+	claimAnnouncedItem(h.projectDir, h.sessionID, moved[0])
+	return handoverSentence(h.source, moved)
+}
+
+func (h claimHandover) moveClaims() []string {
 	var moved []string
 	base := time.Now().UTC()
 	for i := len(h.claims) - 1; i >= 0; i-- {
@@ -157,12 +206,7 @@ func (h claimHandover) move() string {
 			moved = append(moved, item)
 		}
 	}
-	if len(moved) == 0 {
-		return ""
-	}
-	// The sentence below names the item, so the first prompt need not.
-	claimAnnouncedItem(h.projectDir, h.sessionID, moved[0])
-	return handoverSentence(h.source, moved)
+	return moved
 }
 
 // adoptWorkers makes the new session a caller of the source's open runs, so
@@ -194,8 +238,13 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool
 		}
 		// Else the source's own SessionEnd closed it just now, as abandoned.
 	}
+	// Another session may run another harness, so its claim names no harness.
+	holder := db.AgentRootSentinel
+	if h.sessionID == h.source {
+		holder = e.AgentID
+	}
 	_, _, err := h.store.Open(h.sessionID, claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: h.sessionID,
-		RootSessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt})
+		RootSessionID: h.sessionID, AgentID: holder, StartedAt: startedAt})
 	if err != nil {
 		if closed {
 			_, _, back := h.store.Open(root, claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: e.SessionID, RootSessionID: root, AgentID: e.AgentID})
@@ -208,12 +257,9 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool
 	}
 	// Completed while the claim moved: the completion closes only claims that
 	// began before it, so this one would stay open on a finished item.
-	_, err = h.store.Close(h.sessionID, h.sessionID, db.AgentRootSentinel, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
+	_, err = h.store.Close(h.sessionID, h.sessionID, holder, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
 	return false, err
 }
-
-// startCommandKinds is the `wipnote <kind> start` word for an item id prefix.
-var startCommandKinds = map[string]string{"feat": "feature", "bug": "bug", "spk": "spike"}
 
 // handoverSentence tells the new session what it holds. items is newest first.
 func handoverSentence(source string, items []string) string {
@@ -223,7 +269,7 @@ func handoverSentence(source string, items []string) string {
 	}
 	prefix, _, _ := strings.Cut(items[0], "-")
 	return fmt.Sprintf("This session now holds the claim on %s, taken from session %s, which must run `wipnote %s start %s --force` to take it back.",
-		items[0], source, startCommandKinds[prefix], items[0])
+		items[0], source, workItemKinds[prefix].kind, items[0])
 }
 
 // claimAfterFreshStart moves the claims after a /clear when usage.handoff is

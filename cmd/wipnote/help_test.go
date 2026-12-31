@@ -140,11 +140,12 @@ func TestRenderCompactHelp_RealTree_Under71Lines(t *testing.T) {
 	// 75: the top-level `usage` command (usage guard) added one line.
 	// 76: the top-level `note` command added one line. Agents record progress with it.
 	// 77: the top-level `cloud` command (cloud environments) added one line.
+	// 79: the task command adds one line for the four step operations.
 	root := buildRoot()
 	out := renderCompactHelp(root)
 	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
-	if len(lines) > 78 {
-		t.Errorf("real CLI output exceeds 78 lines: got %d lines\noutput:\n%s", len(lines), out)
+	if len(lines) > 79 {
+		t.Errorf("real CLI output exceeds 79 lines: got %d lines\noutput:\n%s", len(lines), out)
 	}
 }
 
@@ -154,7 +155,7 @@ func TestRenderCompactHelp_RealTree_ContainsExpectedCommands(t *testing.T) {
 
 	mustContain := []string{
 		"feature", "bug", "spike", "track", "plan",
-		"status", "snapshot", "find", "yolo", "upgrade",
+		"status", "snapshot", "find", "yolo", "upgrade", "task",
 	}
 	for _, name := range mustContain {
 		if !strings.Contains(out, name) {

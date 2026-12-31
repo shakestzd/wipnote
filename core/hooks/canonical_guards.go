@@ -66,18 +66,25 @@ func canonicalActiveWorkItem(projectDir, sessionID string) string {
 	return workItem
 }
 
-// workItemDirs maps a work item id prefix to its canonical directory.
-var workItemDirs = map[string]string{"feat": "features", "bug": "bugs", "spk": "spikes"}
+// workItemKinds gives the command word and the canonical directory of a work
+// item id prefix. Hooks may not import the package that creates work items,
+// so its own prefix table is out of reach here.
+var workItemKinds = map[string]struct{ kind, dir string }{
+	"feat": {"feature", "features"},
+	"bug":  {"bug", "bugs"},
+	"spk":  {"spike", "spikes"},
+	"trk":  {"track", "tracks"},
+}
 
 // canonicalWorkItemNode parses a work item's canonical HTML, or returns nil
 // when the id has no known prefix or the file cannot be read.
 func canonicalWorkItemNode(projectDir, id string) *models.Node {
-	prefix, _, ok := strings.Cut(id, "-")
-	dir := workItemDirs[prefix]
-	if !ok || dir == "" || projectDir == "" || strings.ContainsAny(id, `/\`) {
+	prefix, _, _ := strings.Cut(id, "-")
+	known, ok := workItemKinds[prefix]
+	if !ok || projectDir == "" || strings.ContainsAny(id, `/\`) {
 		return nil
 	}
-	path := filepath.Join(projectDir, ".wipnote", dir, id+".html")
+	path := filepath.Join(projectDir, ".wipnote", known.dir, id+".html")
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}

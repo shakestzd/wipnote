@@ -79,6 +79,7 @@ func queryCommands() []cliinternal.GroupedCommand {
 		searchCmd(),
 		webCmd(),
 		whoCmd(),
+		taskCmd(),
 	)
 }
 

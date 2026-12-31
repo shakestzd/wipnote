@@ -111,17 +111,10 @@ func slugify(id string) string {
 // NewEpisodeID mints a fragment-safe episode identifier.
 func NewEpisodeID() string { return "ep-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:16] }
 
-// Open records the START of a claim episode: one appended row with no end.
-//
-// It is IDEMPOTENT by design, and that is the single most important property in
-// this package. `wipnote feature start` runs again on every re-claim and every
-// lease renewal, and the PreToolUse heartbeat fires constantly; if any of those
-// appended a row, renewal traffic would bury the actual claim signal. Open
-// therefore writes NOTHING when the shard already holds an open episode for the
-// same (session, agent, work item) — and the heartbeat path never calls into
-// this package at all, so there is no renewal entry point to get wrong.
-//
-// Returns the episode that is now open, and whether a new row was written.
+// Open returns the current episode and whether it wrote a row. Renewing
+// the newest open claim for this session and agent writes nothing. Switching
+// back releases the older episode and appends its replacement in one locked
+// rewrite. Switches advance by at least one on-disk nanosecond, even on a tie.
 func (s *Store) Open(rootSessionID string, e Episode) (Episode, bool, error) {
 	if e.ID == "" {
 		e.ID = NewEpisodeID()
@@ -146,12 +139,20 @@ func (s *Store) Open(rootSessionID string, e Episode) (Episode, bool, error) {
 	if err != nil {
 		return Episode{}, false, err
 	}
-	if open, ok := findOpen(existing, e.SessionID, e.AgentID, e.WorkItemID); ok {
-		// Already held — a renewal, not a new episode. No row, no update.
-		return open, false, nil
+	if i := latestOpen(existing, e.SessionID, e.AgentID, &e.WorkItemID); i >= 0 {
+		last := LatestOpen(existing, e.SessionID, e.AgentID)
+		if last.ID == existing[i].ID {
+			return last, false, nil
+		}
+		if !e.StartedAt.After(last.StartedAt) {
+			e.StartedAt = last.StartedAt.Add(time.Nanosecond)
+		}
+		existing[i].EndedAt, existing[i].Outcome = e.StartedAt, OutcomeReleased
+		err = writeAllLocked(path, append(existing, e))
+	} else {
+		err = openRowLocked(path, existing, e)
 	}
-
-	if err := openRowLocked(path, existing, e); err != nil {
+	if err != nil {
 		return Episode{}, false, err
 	}
 	s.notify(path, "claim")
@@ -182,21 +183,7 @@ func (s *Store) Close(rootSessionID, sessionID, agentID, workItemID string, outc
 	if err != nil {
 		return Episode{}, err
 	}
-	idx := -1
-	for i := range episodes {
-		if episodes[i].IsOpen() &&
-			episodes[i].SessionID == sessionID &&
-			episodes[i].AgentID == agentID &&
-			episodes[i].WorkItemID == workItemID {
-			// Keep the LATEST open match. More than one open episode for the same
-			// triple should not exist (Open refuses to create it), but if a cache
-			// wipe or a hand edit produced one, closing the newest matches what
-			// GetActiveClaim does for the SQLite claim row.
-			if idx < 0 || episodes[i].StartedAt.After(episodes[idx].StartedAt) {
-				idx = i
-			}
-		}
-	}
+	idx := latestOpen(episodes, sessionID, agentID, &workItemID)
 	if idx < 0 {
 		return Episode{}, ErrNoOpenEpisode
 	}
@@ -477,18 +464,22 @@ func readShard(path string) ([]Episode, error) {
 	return eps, nil
 }
 
-func findOpen(eps []Episode, sessionID, agentID, workItemID string) (Episode, bool) {
-	var best Episode
-	found := false
-	for _, e := range eps {
-		if e.IsOpen() && e.SessionID == sessionID && e.AgentID == agentID && e.WorkItemID == workItemID {
-			if !found || e.StartedAt.After(best.StartedAt) {
-				best = e
-				found = true
-			}
+// LatestOpen reads a shard in ledger order, newest first.
+func LatestOpen(rows []Episode, session, agent string) Episode {
+	if i := latestOpen(rows, session, agent, nil); i >= 0 {
+		return rows[i]
+	}
+	return Episode{}
+}
+
+func latestOpen(rows []Episode, session, agent string, item *string) int {
+	for i := len(rows) - 1; i >= 0; i-- {
+		e := rows[i]
+		if e.IsOpen() && e.SessionID == session && e.AgentID == agent && (item == nil || e.WorkItemID == *item) {
+			return i
 		}
 	}
-	return best, found
+	return -1
 }
 
 func (s *Store) notify(path, action string) {
