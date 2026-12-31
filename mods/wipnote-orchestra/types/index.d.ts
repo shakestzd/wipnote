@@ -132,7 +132,7 @@ export type RunRow = {
    * or gone once the run ended.
    */
   status: string
-  /** The status's Projects Overview group (working, waiting_on_you, ready_for_review, landing, idle, resolved). */
+  /** The run's Projects Overview group (working, waiting_on_you, ready_for_review, landing, idle, resolved): the one Go wrote, else its status's. */
   group: string
   startedAt?: number
   endedAt?: number

@@ -107,6 +107,12 @@ test("a row's state is Go's: an open worker's observed state, a one-shot's runni
   expect(of({ exit: 0 }, { mode: 'oneshot', closed: true, exit: 0, endReason: 'exit' })).toEqual(['ended', 'resolved'])
   expect(of({}, { closed: true, endReason: 'gone' })).toEqual(['gone', 'waiting_on_you'])
   expect(rowOf('dlg-000000000001', facts({}))).toMatchObject({ status: 'running', group: 'working' })
+  // The group Go wrote beside that state wins: it knows the run's pull request.
+  expect(of({ observed: 'ready', observedGroup: 'landing' }, {})).toEqual(['ready', 'landing'])
+  expect(of({ observed: 'ended', observedGroup: 'landing' }, { closed: true, endReason: 'stop' })).toEqual(['ended', 'landing'])
+  // Other side: a group Go does not define, or one written for another state, does not count.
+  expect(of({ observed: 'ready', observedGroup: 'bogus' }, {})).toEqual(['ready', 'idle'])
+  expect(of({ observed: 'done', observedGroup: 'landing' }, { closed: true, endReason: 'gone' })).toEqual(['gone', 'waiting_on_you'])
 })
 
 test('live runs always show; an ended run shows for RUN_KEEP_MS after it ended', () => {
