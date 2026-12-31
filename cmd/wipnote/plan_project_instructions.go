@@ -15,7 +15,7 @@ import (
 )
 
 // planProjectInstructionsCmd prints a plan as the brief a Claude project takes
-// in Project settings > Memory > Project instructions. The plan YAML stays
+// in Project settings > General > Project instructions. The plan YAML stays
 // canonical; the printed text is a copy that nothing reads back.
 func planProjectInstructionsCmd() *cobra.Command {
 	return &cobra.Command{

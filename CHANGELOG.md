@@ -25,7 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `scripts/cloud-env-setup.sh` installs the current release, 0.105.0 (was 0.85.0). The release script now moves that pin with every release.
 
 ### Fixed
+- `wipnote doctor --project-thread` leaves session files, the project registry and worktree links alone. It reports missing hooks and plugins and skips path-specific rules.
 - A user profile named `review` that changes only the model keeps the review's block on Bash, Edit, Write and NotebookEdit. Before, it replaced the whole profile, and the review worker could write.
+- The Claude projects guide and `wipnote doctor` match the current Claude projects pages: a cloud thread loads the repository's skills, agents and commands, project instructions sit under General, and you enable plugins on claude.ai.
 - Hidden secrets now include the credential of an `Authorization: Bearer` or `Basic` header. Before, wipnote hid the word `Bearer` and kept the credential.
 - `wipnote ci status`, `ci watch` and the pull request warning of `wipnote check --gate` count every failed check. Before, a newer check hid a failed one when name and workflow, joined with a slash, read the same: `ci status` did not show it, `ci watch` could exit 0 and the gate did not warn. When GitHub sends only part of a review, `ci status` and `ci watch` now add a note with the reason. The gate does not show that note.
 - A session that names its project through `WIPNOTE_PROJECT_DIR`, `CLAUDE_PROJECT_DIR` or a session hint never uses another project's store. A named project whose store moved gets the moved store. When no store serves the named folder, the command fails and names that folder. Before, wipnote went on to the store of the working folder (#390).

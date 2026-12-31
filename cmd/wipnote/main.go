@@ -93,10 +93,26 @@ func main() {
 // A command that promises to change nothing gets no repair.
 func startRoot(argv []string) *cobra.Command {
 	root := buildRootFor(argv)
-	if cmd, _, err := root.Find(argv); err != nil || !readsConfig(cmd) {
+	if cmd, rest, err := root.Find(argv); err != nil || !readOnlyStartup(cmd, rest) {
 		selfHealGitdirIfStale()
 	}
 	return root
+}
+
+// Find leaves flags unparsed before worktree repair. By pre-run Cobra has
+// parsed them, so both stages can consult the same flag.
+func readOnlyStartup(cmd *cobra.Command, rest []string) bool {
+	if cmd.Name() != "doctor" || cmd.Parent() != cmd.Root() {
+		return readsConfig(cmd)
+	}
+	if !cmd.Flags().Parsed() {
+		cmd.InitDefaultHelpFlag() // Cobra adds it later, and an unknown flag ends the parse.
+		if cmd.ParseFlags(rest) != nil {
+			return false
+		}
+	}
+	thread, err := cmd.Flags().GetBool("project-thread")
+	return err == nil && thread
 }
 
 func buildRootFor(argv []string) *cobra.Command {
@@ -200,7 +216,7 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 			return nil
 		}
 	}
-	if readsConfig(cmd) {
+	if readOnlyStartup(cmd, nil) {
 		return nil
 	}
 	// `wipnote status --all` reads every registered project and must write
@@ -226,6 +242,7 @@ func persistentPreRunE(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
+	paths.CleanupGlobalHint() // Remove stale global hint from older versions
 	// Degrade gracefully: commands must not fail because session
 	// registration is unavailable.
 	hgDir, err := findExistingWipnoteDir()
@@ -339,7 +356,6 @@ func findWipnoteDir() (string, error) { return locateWipnoteDir(true) }
 func findExistingWipnoteDir() (string, error) { return locateWipnoteDir(false) }
 
 func locateWipnoteDir(create bool) (string, error) {
-	paths.CleanupGlobalHint() // Remove stale global hint from older versions
 	root, err := paths.ResolveProjectDir(paths.ProjectDirOptions{
 		ExplicitDir: projectDirFlag,
 	})
