@@ -4,14 +4,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"sort"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/usage"
+	"github.com/shakestzd/wipnote/internal/limits"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 type usageOpts struct {
@@ -26,17 +27,39 @@ type usageOpts struct {
 
 func usageCmd() *cobra.Command {
 	var o usageOpts
+	var format string
 	cmd := &cobra.Command{
 		Use:   "usage",
-		Short: "Show what Claude Code sessions cost (API-price-weighted) and what wipnote did to cut it",
+		Short: "Show Claude Code session costs and subscription limits",
 		Long: `Read Claude Code transcripts and report usage in API-price-weighted units:
 share by token type, top sessions (peak context, span, idle cache rebuilds),
 top work items, calls per session and the biggest tool outputs.
 
+With no flags, also show the latest subscription limits. Use --format text
+or --format json for limits alone. Run 'wipnote usage refresh' to update them.
+Burn and exhaustion estimates need snapshots at least 30 minutes apart.
+
   --item ID   usage attributed to one work item (from the status line's
               per-session record in .wipnote/usage/sessions/)
   --actions   what wipnote did: outputs clipped, characters saved, handoffs`,
-		RunE: func(_ *cobra.Command, _ []string) error { return runUsage(os.Stdout, o) },
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			w := cmd.OutOrStdout()
+			filter := usageTranscriptFlag(cmd)
+			if cmd.Flags().Changed("format") {
+				if filter != "" {
+					return fmt.Errorf("--format cannot be combined with --%s", filter)
+				}
+				if format != "text" && format != "json" {
+					return fmt.Errorf("unknown --format %q: use text or json", format)
+				}
+				return printUsage(w, format)
+			}
+			if err := runUsage(w, o); err != nil || filter != "" {
+				return err
+			}
+			return printUsage(w, "text")
+		},
 	}
 	cmd.Flags().IntVar(&o.days, "days", 30, "Look back this many days")
 	cmd.Flags().StringVar(&o.item, "item", "", "Show usage attributed to this work item")
@@ -45,8 +68,20 @@ top work items, calls per session and the biggest tool outputs.
 	cmd.Flags().BoolVar(&o.thisProject, "this-project", false, "Only this project's transcripts")
 	cmd.Flags().IntVar(&o.top, "top", 10, "How many sessions and outputs to list")
 	cmd.Flags().StringVar(&o.root, "transcripts", "", "Transcript folder (default ~/.claude/projects)")
-	cmd.AddCommand(usageColdCmd(), usageDraftCmd())
+	cmd.Flags().StringVar(&format, "format", "text", "Show only subscription limits in text or json")
+	cmd.AddCommand(usageColdCmd(), usageDraftCmd(), usageRefreshCmd())
 	return cmd
+}
+
+// usageTranscriptFlag excludes inherited flags such as --project-dir.
+func usageTranscriptFlag(cmd *cobra.Command) string {
+	var filter string
+	cmd.LocalFlags().VisitAll(func(f *pflag.Flag) {
+		if f.Changed && f.Name != "format" {
+			filter = f.Name
+		}
+	})
+	return filter
 }
 
 func runUsage(w io.Writer, o usageOpts) error {
@@ -239,4 +274,47 @@ func printActions(w io.Writer, store string, since time.Time, jsonOut bool) erro
 		fmt.Fprintln(w, "  Nothing yet.")
 	}
 	return nil
+}
+
+// usageNow is the clock; tests replace it.
+var usageNow = time.Now
+
+func printUsage(w io.Writer, format string) error {
+	history, err := limits.DefaultStore().History()
+	if err != nil {
+		return fmt.Errorf("read limit history: %w", err)
+	}
+	report := limits.BuildReport(history, usageNow())
+	if format == "json" {
+		return json.NewEncoder(w).Encode(report)
+	}
+	if len(report.Meters) == 0 {
+		_, err = fmt.Fprintln(w, "No current limit snapshots. Run 'wipnote usage refresh'.")
+		return err
+	}
+	for _, m := range report.Meters {
+		if _, err := fmt.Fprintln(w, meterLine(m)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// meterLine is one meter's text line, each figure labelled official or estimate.
+func meterLine(m limits.Meter) string {
+	const layout = "2006-01-02 15:04Z"
+	name := m.Provider + " " + m.Kind
+	if m.Scope != "" {
+		name += " " + m.Scope
+	}
+	burn, end := "burn unknown", "exhaustion unknown"
+	if m.BurnPerHour != nil {
+		burn = fmt.Sprintf("burn %.2f%%/h (estimate)", *m.BurnPerHour)
+		end = "no exhaustion projected (estimate)"
+	}
+	if m.ProjectedExhaustion != nil {
+		end = "exhaustion " + m.ProjectedExhaustion.UTC().Format(layout) + " (estimate)"
+	}
+	return fmt.Sprintf("%s: %g%% (%s), resets %s (%s), %s, %s", name, m.Percent, m.Provenance,
+		m.ResetsAt.UTC().Format(layout), m.Provenance, burn, end)
 }
