@@ -47,7 +47,7 @@ Every command prints one compact JSON line, exit 0 on `"ok":true`, 1 on a refusa
 
 | orch command and flags (`cli.py` line) | `wipnote delegate` target | Reason |
 |---|---|---|
-| `spawn NAME --kind K` (106) | `spawn NAME --harness claude\|codex` (slice 10) | `--kind pi` not ported: v1 is Claude and Codex only. orch kinds: `claude`, `codex`, `pi` (agent transport), `claude --container` (mailbox transport) |
+| `spawn NAME --kind K` (106) | `spawn NAME` | Use `--harness` to override automatic selection. The target supports Claude, Codex and Antigravity. orch kinds: `claude`, `codex`, `pi` (agent transport), `claude --container` (mailbox transport) |
 | `spawn --cwd DIR` | not in slice 10's flag list | Gap: orch defaults to the caller's cwd and records it (`sessions.spawn` line 97). Decide whether delegate takes `--cwd` or always uses the caller's |
 | `spawn --container` | `spawn NAME --container` (slice 21) | Ported with a different mechanism. The worker runs inside the project's own devcontainer (`.devcontainer/devcontainer.json`) through `devcontainer up` and `devcontainer exec --workspace-folder <root>`, with wipnote's hooks inside writing to `.wipnote/delegate/` over the workspace mount. orch's container transport is not copied: its `dev exec` launch line (`orch/src/orch/adapters/container_claude.py` `launch_cmd`), the typed pointer line (`transports.MailboxTransport.send` line 215), `launcher.pid` ownership (`stores/mailbox.py` `launcher_pid` line 135) and the `mailbox_not_shared` check. stop records container pids through `devcontainer exec` and never signals them. No second-account gate |
 | `send NAME TEXT` (117) | `send NAME` (slice 11) | Store first, then hint |

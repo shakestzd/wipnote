@@ -10,7 +10,7 @@ import (
 // workers were briefed and reviewed without them. Every prompt must keep them.
 func TestPromptsCarryDesignRules(t *testing.T) {
 	cases := map[string][]string{
-		"prompts/system-prompt.md": {"Enforce the design rules", "in every coding brief", "send back"},
+		"prompts/system-prompt.md": {"Enforce the design rules", "in every coding brief", "send back", "Send coding work to Codex or Antigravity first", "In Herdr, let `wipnote delegate spawn` choose the harness", "Outside Herdr, use `wipnote delegate run`"},
 		"prompts/worker-rules.md":  {"### Design"},
 		"prompts/yolo-prompt.md":   {"Implementation standards"},
 		"prompts/gemini-system.md": {"Send back"},

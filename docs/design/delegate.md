@@ -172,11 +172,19 @@ before anything is written.
 ### 2.5 Interactive workers (available, slice 10)
 
 ```
-wipnote delegate spawn [NAME] --harness claude|codex [--work-item ID] [--brief TEXT | --brief-file PATH|-]
+wipnote delegate spawn [NAME] [--work-item ID] [--brief TEXT | --brief-file PATH|-]
 wipnote delegate stop NAME [--wait D]
 wipnote delegate list [--all] [--json]
 wipnote delegate tree [--all] [--json]
 ```
+
+Spawn chooses an eligible harness and explains the choice in `harness_reason`.
+Set `delegate.harnessOrder` in `~/.wipnote/config.json` to a list of harness names in preference order.
+Spawn still considers unlisted harnesses in the default order of Codex, Antigravity, then Claude.
+Use `--harness claude|codex|antigravity` to override the choice.
+Reviews prefer another harness within its weekly pace, then the caller's harness within pace.
+If all run ahead, spawn chooses the harness with the most quota left. Unknown usage counts as within pace.
+Container reviews require Claude because Codex needs full access there.
 
 **spawn** needs herdr (`HERDR_ENV=1`). It places the worker in the project's workers tab (the first
 worker creates the tab in its caller's space, later ones split it, whichever delegator in the project starts them;
@@ -187,11 +195,11 @@ bar. The wipnote-main layout (`wipnote delegate install-layout`) is Herdr's main
 its agents mod keeping only a worker's nested row, and a pane header naming the worker and work item.
 **Limit:** Herdr's own main layout also gives each worker an Agents row of its own. It waits until the new pane's shell is positively a bare shell, types one
 short line (`WIPNOTE_DELEGATE_RUN=<run> WIPNOTE_DELEGATE_CALLER=<sid> <wipnote> delegate boot
---project-dir <dir> <run>`) and prints `{run, name, pane, harness, status}` with status
+--project-dir <dir> <run>`) and prints `{run, name, pane, harness, harness_reason, status}` with status
 `starting`. The brief is posted as the first inbox task and written to the run folder's
 `brief.md` after a result preamble that names the task's result file (decision R); it is never
 typed. Refused before anything is written: a bad NAME (`[a-z0-9-]`, 1 to 32, starting with a
-letter), a harness other than claude or codex, no work item (`--work-item` or the active claim),
+letter), a harness other than claude, codex or antigravity, no work item (`--work-item` or the active claim),
 a NAME an open row holds while its pane lives (a gone pane's row is closed first, `end_reason=gone`),
 and "at cap" (6 live workers in the tab). A shell that does not settle in 2 s is never typed
 into: the row closes as gone.

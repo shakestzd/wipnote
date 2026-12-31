@@ -46,24 +46,67 @@ var builtinProfiles = map[string]Profile{
 	ProfileFull:   {},
 }
 
+// ClaudeModel recognizes the aliases used by spawn's built-in profiles.
+func ClaudeModel(name string) bool {
+	if strings.HasPrefix(name, "claude-") {
+		return true
+	}
+	for _, profile := range builtinProfiles {
+		if name != "" && name == profile.Model {
+			return true
+		}
+	}
+	return false
+}
+
 // ClaudeConfig is delegate.claude in ~/.wipnote/config.json.
 type ClaudeConfig struct {
 	DefaultProfile string             `json:"defaultProfile"`
 	Profiles       map[string]Profile `json:"profiles"`
 }
 
-// LoadClaudeConfig reads delegate.claude from a wipnote config file. A missing
-// or malformed file is an empty config: the built-in profiles apply.
+type DelegateConfig struct {
+	Claude              ClaudeConfig
+	HarnessOrder        []string
+	InvalidHarnessOrder bool
+}
+
 func LoadClaudeConfig(path string) ClaudeConfig {
+	return LoadDelegateConfig(path).Claude
+}
+
+// LoadDelegateConfig reads worker preferences from a wipnote config file. A missing
+// or malformed file is an empty config: the built-in profiles apply.
+func LoadDelegateConfig(path string) DelegateConfig {
 	var f struct {
 		Delegate struct {
-			Claude ClaudeConfig `json:"claude"`
+			Claude       ClaudeConfig    `json:"claude"`
+			HarnessOrder json.RawMessage `json:"harnessOrder"`
 		} `json:"delegate"`
 	}
 	if data, err := os.ReadFile(path); path != "" && err == nil {
 		_ = json.Unmarshal(data, &f)
 	}
-	return f.Delegate.Claude
+	cfg := DelegateConfig{Claude: f.Delegate.Claude}
+	if raw := f.Delegate.HarnessOrder; raw != nil {
+		cfg.HarnessOrder, cfg.InvalidHarnessOrder = parseHarnessOrder(raw)
+	}
+	return cfg
+}
+
+// Decode pointers so a JSON null cannot silently become an empty name.
+func parseHarnessOrder(raw json.RawMessage) (order []string, invalid bool) {
+	var names []*string
+	if json.Unmarshal(raw, &names) != nil || names == nil {
+		return nil, true
+	}
+	for _, name := range names {
+		if name == nil {
+			return nil, true
+		}
+		order = append(order, *name)
+	}
+	return order, false
 }
 
 // ProfileNames lists every profile name, sorted.
@@ -98,6 +141,9 @@ func (c ClaudeConfig) Resolve(name string) (string, Profile, error) {
 		name = DefaultProfile
 	}
 	if p, ok := c.Profiles[name]; ok {
+		if name == ProfileReview {
+			p.Disallowed = unionNames(builtinProfiles[ProfileReview].Disallowed, p.Disallowed)
+		}
 		return name, p, nil
 	}
 	if p, ok := builtinProfiles[name]; ok {
@@ -207,10 +253,15 @@ func checkSetup(o SpawnOptions) error {
 	if o.Harness != HarnessCodex {
 		return nil
 	}
-	if (o.Profile != "" && o.Profile != DefaultProfile && o.Profile != ProfileReview) || len(o.Tools)+len(o.MCP)+len(o.Plugins) > 0 || o.UserRules || o.ProjectRules || o.CacheTTL != "" {
+	if o.RequiresClaude() {
 		return fmt.Errorf("%w: --profile, --tool, --mcp, --plugin, --user-rules, --project-rules and --cache-ttl are for Claude workers; --model and --effort work on Codex", ErrBadSetup)
 	}
 	return nil
+}
+
+// RequiresClaude identifies setup choices unavailable to both other workers.
+func (o SpawnOptions) RequiresClaude() bool {
+	return (o.Profile != "" && o.Profile != DefaultProfile && o.Profile != ProfileReview) || o.choseSetup()
 }
 
 // choseSetup reports that the spawn asked for capabilities itself.

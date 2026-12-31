@@ -34,6 +34,9 @@ func TestRouteCoders(t *testing.T) {
 				t.Fatalf("outcome %+v, want deny=%v", out, c.deny)
 			}
 			if c.deny {
+				if strings.Contains(out.result.Reason, "--harness") || strings.Contains(out.result.Reason, "--profile") {
+					t.Errorf("guard overrides automatic routing: %s", out.result.Reason)
+				}
 				for _, want := range []string{"wipnote delegate spawn", "wipnote delegate wait NAME --timeout", c.agent, "brief", "wipnote delegate --help"} {
 					if !strings.Contains(out.result.Reason, want) {
 						t.Errorf("reason lacks %q:\n%s", want, out.result.Reason)

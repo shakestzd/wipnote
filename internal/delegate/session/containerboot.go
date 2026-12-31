@@ -38,10 +38,21 @@ func checkContainerSpawn(o SpawnOptions) error {
 	if _, err := (container.Mapper{Root: o.Root, Remote: "/"}).Path(o.Cwd); err != nil {
 		return fmt.Errorf("delegate: spawn --container: the working folder must be inside the project: %w", err)
 	}
-	if o.Harness == HarnessAntigravity {
+	return o.CheckContainerHarness(o.Harness)
+}
+
+// CheckContainerHarness checks only harness restrictions, before project setup.
+func (o SpawnOptions) CheckContainerHarness(name string) error {
+	if !o.Container {
+		return nil
+	}
+	if name == HarnessAntigravity {
 		return errors.New("delegate: spawn --container is for Claude and Codex workers; an Antigravity worker in the devcontainer is unverified")
 	}
-	if o.Harness == HarnessCodex && !o.CodexOptIn {
+	if name == HarnessCodex && o.Profile == ProfileReview {
+		return fmt.Errorf("delegate: %w: Codex cannot enforce read-only review in a container that requires danger-full-access", codex.ErrRefused)
+	}
+	if name == HarnessCodex && !o.CodexOptIn {
 		return fmt.Errorf("delegate: %w: Codex's bwrap sandbox does not work inside the devcontainer, so a Codex worker there runs with danger-full-access, and this host is not in delegate.codex.%s in ~/.wipnote/config.json. Add it when the container is the isolation boundary, or spawn on the host. Run \"wipnote delegate doctor\" to check",
 			codex.ErrRefused, codex.OptInKey)
 	}
