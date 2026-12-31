@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/shakestzd/wipnote/internal/delegate/render"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
+	"github.com/shakestzd/wipnote/internal/gate"
 )
 
 // Options are one `wipnote delegate run`.
@@ -174,6 +176,11 @@ func buildJob(o Options, r Recipe, rf *runstore.RunFolder) Job {
 	}
 	argv := r.Command(CommandOptions{LastFile: filepath.Join(rf.Dir(), runstore.FileLastMD),
 		LeanProfile: lean, CodexHome: home, Sandbox: o.sandbox})
+	if o.sandbox == codex.WorkspaceWrite && !o.Container {
+		for _, root := range gate.CheckLockRoots(o.Stderr) {
+			argv = slices.Insert(argv, 2, "--add-dir", root)
+		}
+	}
 	own, _ := r.OwnLastFile()
 	job := Job{Kind: r.Kind, Argv: argv, Cwd: o.Cwd, OwnLast: own, CcxRuns: ccxRunsDir(o.Settings.CcxRunsDir),
 		CcxWaitMS: o.Settings.ccxWait().Milliseconds(), ClosePane: o.Settings.ClosePane, CloseDelay: o.Settings.CloseDelay}

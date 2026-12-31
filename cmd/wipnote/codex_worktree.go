@@ -9,18 +9,32 @@ import (
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/worktree"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
+	"github.com/shakestzd/wipnote/internal/gate"
 )
 
-// addCodexWorktreeRoots adds the folders a delegate worker in a linked
-// worktree must write outside its checkout (feat-5f366a39): the project's
-// store and, narrowly, git's (see worktree.WorkerGitRoots). Codex's
-// workspace-write sandbox covers neither. It returns a note when it leaves
-// something out. resolveCodexWritableRoots still drops every root for a
-// read-only choice.
-func addCodexWorktreeRoots(opts *codexLaunchOpts) string {
-	if os.Getenv(hooks.DelegateRunEnv) == "" || opts.WorktreeRoot == "" || opts.WipnoteRoot == "" {
+// Linked workers need the project store and narrow Git write access.
+func addCodexWorktreeRoots(opts *codexLaunchOpts, choice codexSandboxChoice) string {
+	if os.Getenv(hooks.DelegateRunEnv) == "" || opts.WipnoteRoot == "" {
 		return ""
 	}
+	writable := opts.SandboxMode != "read-only" && !choice.ReadOnly
+	if opts.WorktreeRoot == "" {
+		return ""
+	}
+	return addLinkedCheckoutRoots(opts, writable)
+}
+
+// The lock grant must never make the launcher choose a wider sandbox.
+func addCodexLockRoot(opts *codexLaunchOpts, choice codexSandboxChoice) {
+	if os.Getenv(hooks.DelegateRunEnv) == "" || opts.WipnoteRoot == "" || opts.Yolo || codexBypassesSandbox(opts.ExtraArgs) {
+		return
+	}
+	if opts.SandboxMode == codexWorkspaceWrite || (opts.SandboxMode == "" && choice.WorkspaceWrite) {
+		opts.WritableRoots = append(opts.WritableRoots, gate.CheckLockRoots(os.Stderr)...)
+	}
+}
+
+func addLinkedCheckoutRoots(opts *codexLaunchOpts, writable bool) string {
 	c, err := worktree.LinkedCheckout(paths.CodeRoot(opts.WipnoteRoot), opts.WorktreeRoot)
 	switch {
 	case errors.Is(err, worktree.ErrNotLinked):
@@ -46,7 +60,7 @@ func addCodexWorktreeRoots(opts *codexLaunchOpts) string {
 	if c.Top != resolvedPath(opts.WorktreeRoot) {
 		opts.WritableRoots = append(opts.WritableRoots, c.Top)
 	}
-	gitRoots, err := c.WorkerGitRoots(!readCodexSandboxChoice(*opts).ReadOnly)
+	gitRoots, err := c.WorkerGitRoots(writable)
 	if err != nil {
 		return "wipnote: added no writable git folder (" + err.Error() + "), so this worker cannot commit."
 	}

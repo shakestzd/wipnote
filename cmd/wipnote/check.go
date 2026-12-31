@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/shakestzd/wipnote/core/paths"
 	"os"
@@ -142,6 +143,9 @@ Returns exit code 0 if all gates pass, 1 if any fail.`,
 			if !pythonOnly && hasGoProject(projectRoot) {
 				ranAny = true
 				results = append(results, runGoGates(ctx, projectRoot, skipTests)...)
+				if err := plainGateStop(ctx, results); err != nil {
+					return err
+				}
 			}
 
 			if !pythonOnly && hasNodeProject(projectRoot) {
@@ -151,6 +155,9 @@ Returns exit code 0 if all gates pass, 1 if any fail.`,
 			if !goOnly && hasPythonProject(projectRoot) {
 				ranAny = true
 				results = append(results, runPythonGates(ctx, projectRoot, skipTests)...)
+				if err := plainGateStop(ctx, results); err != nil {
+					return err
+				}
 			}
 
 			if !ranAny {
@@ -246,28 +253,48 @@ func runGate(ctx context.Context, name, dir string, args ...string) gateResult {
 	return gateResult{name: name, passed: err == nil, err: err}
 }
 
+func plainGateStop(ctx context.Context, results []gateResult) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if n := len(results); n > 0 && errors.Is(results[n-1].err, gate.ErrCheckLock) {
+		return results[n-1].err
+	}
+	return nil
+}
+
+func runPlainGates(ctx context.Context, dir string, commands []gate.Command) []gateResult {
+	var results []gateResult
+	for _, command := range commands {
+		if plainGateStop(ctx, results) != nil {
+			break
+		}
+		results = append(results, runGate(ctx, command.Name, dir, command.Args...))
+	}
+	return results
+}
+
 func runGoGates(ctx context.Context, root string, skipTests bool) []gateResult {
-	goDir := filepath.Join(root, "packages", "go")
-	gates := []gateResult{
-		runGate(ctx, "go build", goDir, "go", "build", "-buildvcs=false", "./..."),
-		runGate(ctx, "go vet", goDir, "go", "vet", "./..."),
+	commands := []gate.Command{
+		{Name: "go build", Args: []string{"go", "build", "-buildvcs=false", "./..."}},
+		{Name: "go vet", Args: []string{"go", "vet", "./..."}},
 	}
 	if !skipTests {
-		gates = append(gates, runGate(ctx, "go test", goDir, "go", "test", "-buildvcs=false", "-short", gate.GoTestTimeoutArg, "./..."))
+		commands = append(commands, gate.Command{Name: "go test", Args: []string{"go", "test", "-buildvcs=false", "-short", gate.GoTestTimeoutArg, "./..."}})
 	}
-	return gates
+	return runPlainGates(ctx, filepath.Join(root, "packages", "go"), commands)
 }
 
 func runPythonGates(ctx context.Context, root string, skipTests bool) []gateResult {
-	gates := []gateResult{
-		runGate(ctx, "ruff check", root, "uv", "run", "ruff", "check", "--fix"),
-		runGate(ctx, "ruff format", root, "uv", "run", "ruff", "format"),
-		runGate(ctx, "mypy", root, "uv", "run", "mypy", "src/"),
+	commands := []gate.Command{
+		{Name: "ruff check", Args: []string{"uv", "run", "ruff", "check", "--fix"}},
+		{Name: "ruff format", Args: []string{"uv", "run", "ruff", "format"}},
+		{Name: "mypy", Args: []string{"uv", "run", "mypy", "src/"}},
 	}
 	if !skipTests {
-		gates = append(gates, runGate(ctx, "pytest", root, "uv", "run", "pytest"))
+		commands = append(commands, gate.Command{Name: "pytest", Args: []string{"uv", "run", "pytest"}})
 	}
-	return gates
+	return runPlainGates(ctx, root, commands)
 }
 
 // printContentionGateReminder prints the slice-10 launch readiness

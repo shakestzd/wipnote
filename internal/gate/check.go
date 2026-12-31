@@ -434,6 +434,9 @@ func RunSession(opts RunOptions) (*RunResult, error) {
 	var summary []string
 	for _, gc := range plan.Commands {
 		hits, cmdErr := runGateCommand(ctx, gc, plan.ManifestDir, allowlist, opts.Stdout, opts.Stderr)
+		if errors.Is(cmdErr, ErrCheckLock) {
+			return nil, cmdErr
+		}
 		if len(hits) > 0 {
 			result.AllowlistHits = append(result.AllowlistHits, hits...)
 		}

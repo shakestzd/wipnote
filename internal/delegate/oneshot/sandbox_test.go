@@ -112,3 +112,51 @@ func TestRun_LedgerGetsThreadIDAndUsage(t *testing.T) {
 		t.Fatalf("no-thread row %+v", r)
 	}
 }
+
+func TestRun_CodexCheckLock(t *testing.T) {
+	p := newProject(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("STUB_STDOUT", fixture(t, "codex_exec.jsonl"))
+	locks := filepath.Join(home, ".wipnote", "locks")
+	o := p.options("codex", "exec", "x")
+	argv, _ := argvOf(t, p, o)
+	if _, err := os.Stat(locks); !os.IsNotExist(err) || slices.Contains(argv, "--add-dir") {
+		t.Errorf("read-only argv %q, stat %v", argv, err)
+	}
+	o.Sandbox.Write = true
+	argv, _ = argvOf(t, p, o)
+	var roots []string
+	for i, arg := range argv {
+		if arg == "--add-dir" && i+1 < len(argv) {
+			roots = append(roots, argv[i+1])
+		}
+	}
+	if info, err := os.Stat(locks); err != nil || !info.IsDir() || !slices.Equal(roots, []string{locks}) {
+		t.Errorf("--write roots %v, want only %s, stat %v", roots, locks, err)
+	}
+}
+
+func TestRun_CodexLinkedLockFolder(t *testing.T) {
+	p := newProject(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("STUB_STDOUT", fixture(t, "codex_exec.jsonl"))
+	dir := filepath.Join(home, ".wipnote")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(dir, "locks")
+	if err := os.Symlink(t.TempDir(), lock); err != nil {
+		t.Fatal(err)
+	}
+	o := p.options("codex", "exec", "x")
+	o.Sandbox.Write = true
+	argv, _ := argvOf(t, p, o)
+	if sandboxOf(argv) != "workspace-write" || slices.Contains(argv, "--add-dir") {
+		t.Errorf("unexpected launcher args %q", argv)
+	}
+	if warning := p.stderr.String(); !strings.Contains(warning, lock) || !strings.Contains(warning, "symbolic link") {
+		t.Errorf("missing symbolic link warning: %q", warning)
+	}
+}

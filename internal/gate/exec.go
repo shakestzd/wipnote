@@ -232,11 +232,19 @@ func RunManagedGate(ctx context.Context, name, dir string, env []string, stdout,
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	holder, release, err := acquireCheck(ctx, stderr)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	fmt.Fprintf(stderr, "running: %s (%s)\n", name, strings.Join(argv, " "))
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
-	if env != nil {
-		cmd.Env = env
+	cmd.Env = env
+	// Only descendants of this command share the supervisor's turn.
+	cmd.Env = UpsertEnv(cmd.Environ(), holderEnv, holder)
+	if limit, ok := os.LookupEnv(waitSecondsEnv); ok {
+		cmd.Env = UpsertEnv(cmd.Env, waitSecondsEnv, limit)
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	var combined strings.Builder
@@ -253,7 +261,7 @@ func RunManagedGate(ctx context.Context, name, dir string, env []string, stdout,
 		case <-done:
 		}
 	}()
-	err := cmd.Wait()
+	err = cmd.Wait()
 	close(done)
 	return combined.String(), err
 }

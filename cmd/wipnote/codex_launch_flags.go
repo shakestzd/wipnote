@@ -51,13 +51,18 @@ func codexAcceptsFlag(help func() (string, error), flag string) (bool, error) {
 func applyCodexHostFlags(codexPath string, opts *codexLaunchOpts) {
 	// One `codex --help` run answers every flag question of this launch.
 	help := sync.OnceValues(func() (string, error) { return codexHelpFn(codexPath) })
-	notes := []string{applyCodexNoDaemon(help, opts), applyCodexApproveForMe(help, opts), addCodexWorktreeRoots(opts)}
-	mode, roots, notice := resolveCodexWritableRoots(*opts, readCodexSandboxChoice(*opts))
+	notes := []string{applyCodexNoDaemon(help, opts), applyCodexApproveForMe(help, opts)}
+	choice := readCodexSandboxChoice(*opts)
+	worktreeNote := addCodexWorktreeRoots(opts, choice)
+	mode, roots, notice := resolveCodexWritableRoots(*opts, choice)
 	if mode != "" {
 		opts.SandboxMode = mode
 	}
 	opts.WritableRoots = roots
-	for _, note := range append(notes, notice) {
+	if worktreeNote == "" {
+		addCodexLockRoot(opts, choice)
+	}
+	for _, note := range append(notes, worktreeNote, notice) {
 		if note != "" {
 			fmt.Fprintln(os.Stderr, note)
 		}

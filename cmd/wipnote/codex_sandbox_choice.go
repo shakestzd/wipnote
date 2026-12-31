@@ -12,11 +12,12 @@ import (
 // for this launch. The launcher reads it only to stay out of the way: a set
 // choice is never replaced (bug-fc843d71).
 type codexSandboxChoice struct {
-	Set       bool   // a flag, an override, a profile, a config layer or a trust entry decides
-	ReadOnly  bool   // the decision is a read-only sandbox
-	Source    string // where the decision came from, for the note
-	Trust     bool   // only the project's trust entry decides, so the user named no sandbox
-	Untrusted bool   // that trust entry marks the project untrusted
+	WorkspaceWrite bool   // the choice explicitly selects a writable workspace
+	Set            bool   // a flag, an override, a profile, a config layer or a trust entry decides
+	ReadOnly       bool   // the decision is a read-only sandbox
+	Source         string // where the decision came from, for the note
+	Trust          bool   // only the project's trust entry decides, so the user named no sandbox
+	Untrusted      bool   // that trust entry marks the project untrusted
 }
 
 // codexSandboxLayer is the part of one Codex config file that selects the
@@ -109,11 +110,19 @@ func codexOverride(overrides map[string]string, names ...string) (key, value str
 	return "", "", false
 }
 
+func sandboxSetting(value, source string, mode bool) codexSandboxChoice {
+	return codexSandboxChoice{
+		Set: true, Source: source,
+		WorkspaceWrite: mode && value == codexWorkspaceWrite,
+		ReadOnly:       strings.Contains(value, "read-only"),
+	}
+}
+
 // choice is the sandbox this layer selects, if it selects one.
 func (l codexSandboxLayer) choice(source string) (codexSandboxChoice, bool) {
 	for _, v := range []*string{l.SandboxMode, l.DefaultPermissions} {
 		if v != nil {
-			return codexSandboxChoice{Set: true, ReadOnly: strings.Contains(*v, "read-only"), Source: source}, true
+			return sandboxSetting(*v, source, v == l.SandboxMode), true
 		}
 	}
 	return codexSandboxChoice{}, false
@@ -129,18 +138,20 @@ func (l codexSandboxLayer) choice(source string) (codexSandboxChoice, bool) {
 func readCodexSandboxChoice(opts codexLaunchOpts) codexSandboxChoice {
 	args := opts.ExtraArgs
 	if v := codexRequestedSandbox(args); v != "" {
-		return codexSandboxChoice{Set: true, ReadOnly: v == "read-only", Source: "--sandbox " + v}
+		return codexSandboxChoice{Set: true, WorkspaceWrite: v == codexWorkspaceWrite, ReadOnly: v == "read-only", Source: "--sandbox " + v}
 	}
 	if flag := codexPresetFlag(args); flag != "" {
-		return codexSandboxChoice{Set: true, Source: flag}
+		return codexSandboxChoice{Set: true, WorkspaceWrite: true, Source: flag}
 	}
 	overrides := codexConfigOverrides(args)
 	if key, v, ok := codexOverride(overrides, "sandbox_mode", "default_permissions"); ok {
-		return codexSandboxChoice{Set: true, ReadOnly: strings.Contains(v, "read-only"), Source: "-c " + key}
+		return sandboxSetting(v, "-c "+key, key == "sandbox_mode")
 	}
 	layers, user, launchDir := codexConfigLayers(opts, overrides)
 	for _, l := range layers {
 		if c, ok := l.layer.choice(l.source); ok {
+			// Even an ignored project setting suppresses our defaults.
+			c.WorkspaceWrite = c.WorkspaceWrite && l.canGrantRoots(user)
 			return c
 		}
 	}
@@ -160,6 +171,10 @@ type codexSourcedLayer struct {
 	layer      codexSandboxLayer
 	source     string
 	projectDir string // the folder that holds a project's .codex, or ""
+}
+
+func (l codexSourcedLayer) canGrantRoots(user codexSandboxLayer) bool {
+	return l.projectDir == "" || codexTrustLevel(user, codexTrustDirs(l.projectDir)) == "trusted"
 }
 
 // codexConfigLayers returns the config layers that apply to this launch,

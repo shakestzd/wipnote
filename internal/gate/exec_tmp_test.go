@@ -141,23 +141,35 @@ func TestRunManagedGateSuccessCapturesOutput(t *testing.T) {
 }
 
 func TestRunManagedGateCancelKillsProcessGroup(t *testing.T) {
+	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	var sout, serr strings.Builder
 
 	done := make(chan error, 1)
 	go func() {
 		// Long sleep that would hang the test if not killed on cancel.
-		_, err := RunManagedGate(ctx, "sleep", "", nil, &sout, &serr, "sh", "-c", "sleep 60")
+		_, err := RunManagedGate(ctx, "sleep", dir, nil, &sout, &serr, "sh", "-c", "sleep 60 & : > started; wait")
 		done <- err
 	}()
 
-	// Give the child a moment to start, then cancel.
-	time.Sleep(150 * time.Millisecond)
+	defer cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "started")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("child did not signal startup")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	cancel()
 
 	select {
-	case <-done:
-		// Process group was killed and Wait returned — success.
+	case err := <-done:
+		if err == nil {
+			t.Fatal("child exited successfully despite cancellation")
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("RunManagedGate did not return after context cancellation; process group not killed")
 	}
