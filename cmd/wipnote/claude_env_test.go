@@ -169,12 +169,24 @@ func TestBuildClaudeLaunchEnv_InjectsAgentTeamsByDefault(t *testing.T) {
 	assertEnvContains(t, env, "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "1")
 }
 
-// The launcher re-enables Claude Code's task tools, which current models no
-// longer get by default; wipnote's step tracking depends on them.
 func TestBuildClaudeLaunchEnv_EnablesTodoTools(t *testing.T) {
 	clearOtelEnv(t)
+	const key = "CLAUDE_CODE_ENABLE_TODO_TOOLS"
+	if err := os.Unsetenv(key); err != nil {
+		t.Fatal(err)
+	}
 	env := buildClaudeLaunchEnv("", nil)
-	assertEnvContains(t, env, "CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
+	assertEnvEmptyOrUnset(t, env, key)
+	mods := t.TempDir()
+	writeMod(t, mods, "other")
+	assertEnvEmptyOrUnset(t, withTaskTools(env, mods), key)
+	writeMod(t, mods, "wipnote-tasks")
+	assertEnvContains(t, withTaskTools(env, mods), key, "1")
+	assertEnvEmptyOrUnset(t, withTaskTools(env, ""), key)
+	assertEnvEmptyOrUnset(t, withTaskTools(env, t.TempDir()), key)
+	for _, value := range []string{"0", ""} {
+		assertEnvContains(t, withTaskTools([]string{key + "=" + value}, mods), key, value)
+	}
 }
 
 // TestBuildClaudeLaunchEnv_UserOverrideOfAgentTeamsWins verifies that a

@@ -107,25 +107,6 @@ func TestWorktreeCreate_MissingFields_NilDB_StillErrors(t *testing.T) {
 	}
 }
 
-// --- TaskCreated ---
-
-// stubTaskStepFns replaces addTaskStepFn/completeTaskStepFn with counters for
-// the duration of the test, restoring the real functions on cleanup — avoids
-// shelling out to a real wipnote binary while observing whether a
-// step-mirroring call happened.
-func stubTaskStepFns(t *testing.T) (addCalls, completeCalls *int) {
-	t.Helper()
-	addCalls, completeCalls = new(int), new(int)
-	prevAdd, prevComplete := addTaskStepFn, completeTaskStepFn
-	addTaskStepFn = func(_, _, _, _ string) { *addCalls++ }
-	completeTaskStepFn = func(_, _ string) { *completeCalls++ }
-	t.Cleanup(func() {
-		addTaskStepFn = prevAdd
-		completeTaskStepFn = prevComplete
-	})
-	return addCalls, completeCalls
-}
-
 // --- Stop ---
 
 // TestStop_FinalizesSessionHTML verifies that Stop calls FinalizeSessionHTML

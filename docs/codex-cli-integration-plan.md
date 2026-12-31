@@ -45,7 +45,7 @@ So the plan should be:
 - hook payload parsing is already generic enough to map onto Codex fields like `session_id`, `cwd`, `model`, `tool_name`, and `transcript_path`: [internal/hooks/runner.go](../internal/hooks/runner.go:17)
 - session start already stores `transcript_path` when provided by the runtime: [internal/hooks/session_start.go](../internal/hooks/session_start.go:179)
 - user-prompt and tool-use hooks already record wipnote events in SQLite: [internal/hooks/user_prompt.go](../internal/hooks/user_prompt.go:14), [internal/hooks/pretooluse.go](../internal/hooks/pretooluse.go:17)
-- `selfBinary()` is only mildly Claude-coupled and already falls back to `os.Executable()` and `PATH`: [internal/hooks/task_tracking.go](../internal/hooks/task_tracking.go:12)
+- `selfBinary()` is only mildly Claude-coupled and already falls back to `os.Executable()` and `PATH`: [core/hooks/hook_helpers.go](../core/hooks/hook_helpers.go:12)
 
 ### Existing Codex Surface
 
@@ -631,7 +631,7 @@ That milestone proves the hard part:
 - [internal/hooks/session_start.go](../internal/hooks/session_start.go:101)
 - [internal/hooks/user_prompt.go](../internal/hooks/user_prompt.go:14)
 - [internal/hooks/pretooluse.go](../internal/hooks/pretooluse.go:17)
-- [internal/hooks/task_tracking.go](../internal/hooks/task_tracking.go:12)
+- [core/hooks/hook_helpers.go](../core/hooks/hook_helpers.go:12)
 - [internal/ingest/discover.go](../internal/ingest/discover.go:15)
 
 ### Official Codex docs

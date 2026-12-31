@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Use `wipnote task create|update|get|list` to manage work item steps. Unfinished session tasks move to the item when you start it.
+
+### Changed
+- Claude Code edits stored steps directly through the task mod. The TaskCreated guard cancels native creation in wipnote projects if the mod misses a call.
+- Restarting an open item selects it for both `who` and task commands. Interrupted moves resume at the original destination.
+- Task commands require a session. List tasks before retrying a write after a timeout or unreadable response.
+
 ## [0.108.0] - 2026-12-31
 
 ### Added

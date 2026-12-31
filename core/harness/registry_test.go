@@ -102,7 +102,7 @@ func TestRegistry_ClaudeOtelEnv_HasAllKeys(t *testing.T) {
 
 // TestTokenEconomizerProtectedTools_CoversWorkflowTools pins the tools wipnote's
 // workflow needs: TokenEconomizer's auto tool pruning must never deny them, or the
-// question tool, task-step mirroring, delegation and skills stop working silently.
+// question tool, task tools, delegation and skills stop working silently.
 func TestTokenEconomizerProtectedTools_CoversWorkflowTools(t *testing.T) {
 	got := map[string]bool{}
 	for _, p := range strings.Split(harness.TokenEconomizerProtectedTools, ",") {

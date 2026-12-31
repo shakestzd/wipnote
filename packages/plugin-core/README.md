@@ -96,10 +96,10 @@ edit the manifest.
 | `Stop` | `stop` | x | x | x | timeout 90s |
 | `PostToolUseFailure` | `posttooluse-failure` | x |  |  | matcher: `^(?!(?:ArtifactData|Artifact|mcp__claude-artifacts__db_\w+)$)` skips the page data tools, timeout 15s, async |
 | `StopFailure` | `stop-failure` | x |  |  | timeout 15s, async |
-| `TaskCompleted` | `task-completed` | x |  |  |  |
+| `TaskCompleted` | `task-completed` | x |  |  | allow legacy completion |
 | `WorktreeCreate` | `worktree-create` | x |  |  | timeout 60s |
 | `WorktreeRemove` | `worktree-remove` | x |  |  | timeout 30s |
-| `TaskCreated` | `task-created` | x |  |  | timeout 15s, async |
+| `TaskCreated` | `task-created` | x |  |  | synchronous guard, timeout 15s |
 | `PermissionRequest` | `permission-request` | x |  |  | timeout 10s |
 | `PermissionDenied` | `permission-denied` | x |  |  | timeout 15s, async |
 | `ConfigChange` | `config-change` | x |  |  | timeout 15s, async |

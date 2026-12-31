@@ -60,7 +60,7 @@ func isModsTree(path string) bool {
 		if !entry.IsDir() {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(path, entry.Name(), ".claude-plugin", "plugin.json")); err == nil {
+		if hasMod(path, entry.Name()) {
 			return true
 		}
 	}
@@ -248,4 +248,12 @@ func syncFileMode(src, dst string) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+func hasMod(dir, name string) bool {
+	if dir == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(dir, name, ".claude-plugin", "plugin.json"))
+	return err == nil && info.Mode().IsRegular()
 }

@@ -15,7 +15,7 @@ import (
 // emitted in the harness-appropriate wire format. Claude is the default path and
 // its behaviour is unchanged.
 // headlessHookEnv marks a CLI process wipnote started headlessly. Every
-// wipnote hook in that process allows and returns at once.
+// recording hook in that process returns at once. The task guard still blocks native creation.
 const headlessHookEnv = "WIPNOTE_HEADLESS"
 
 func runHookNamed(subcommand string, handler func(*hooks.CloudEvent) (*hooks.HookResult, error)) error {
@@ -27,27 +27,32 @@ func runHookNamed(subcommand string, handler func(*hooks.CloudEvent) (*hooks.Hoo
 		hooks.LogError("runHook", "", fmt.Sprintf("read stdin: %v", err))
 		// Fall back to the --harness override, else Claude, when stdin is unreadable.
 		h, _ := hooks.ParseHarnessName(hookHarnessOverride)
-		return hooks.WriteResultForHarness(h, hooks.AllowForHarness(h))
+		return hookInputFailure(subcommand, h, "read")
 	}
 
 	// An explicit --harness from the generated hooks.json wins; otherwise
 	// detect the harness from the environment and raw payload shape.
 	harness := hooks.DetectHarnessWithOverride(rawPayload, hookHarnessOverride)
+	// Only Claude emits TaskCreated. Its block response must survive a missing launcher marker.
+	if subcommand == "task-created" && hookHarnessOverride == "" {
+		harness = hooks.HarnessClaude
+	}
 
 	// Parse the event using the harness-specific input adapter.
 	event, err := hooks.ParseEventForHarness(harness, rawPayload)
 	if err != nil {
 		hooks.LogError("runHook", "", fmt.Sprintf("parse event (%s): %v", harness, err))
-		return hooks.WriteResultForHarness(harness, hooks.AllowForHarness(harness))
+		return hookInputFailure(subcommand, harness, "parse")
 	}
 
 	// A headless run that wipnote itself started (compliance grading, plan
-	// chat, the headless-runs mod) must not record or gate anything. The
+	// chat, the headless-runs mod) skips recording. The task guard still
+	// cancels native creation if the mod failed to load. The
 	// allow carries the event name: Antigravity reads a bare {} on PreToolUse
 	// as a deny (emitAntigravityResponseForEvent).
 	// PermissionRequest keeps its auto-approval: the headless child has no one
 	// to answer a prompt, so dropping the decision would deny or stall it.
-	if os.Getenv(headlessHookEnv) == "1" {
+	if os.Getenv(headlessHookEnv) == "1" && subcommand != "task-created" {
 		result := hooks.AllowForHarness(harness)
 		if subcommand == "permission-request" {
 			result = hooks.PermissionDecisionOnly(event)
@@ -135,4 +140,11 @@ func hookEventNameForResponse(subcommand string, event *hooks.CloudEvent) string
 	default:
 		return ""
 	}
+}
+
+func hookInputFailure(command string, h hooks.Harness, action string) error {
+	if command == "task-created" && hooks.IswipnoteProject(hooks.ResolveProjectDir("", "")) {
+		return hooks.WriteResultForHarness(hooks.HarnessClaude, &hooks.HookResult{Decision: "block", Reason: "Wipnote could not " + action + " the TaskCreated input. Creation stopped."})
+	}
+	return hooks.WriteResultForHarness(h, hooks.AllowForHarness(h))
 }

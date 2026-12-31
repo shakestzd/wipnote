@@ -5,22 +5,20 @@ import "github.com/spf13/cobra"
 type Factory func() *cobra.Command
 
 type WorkItemOptions struct {
-	TypeName         string
-	DirName          string
-	Create           Factory
-	List             Factory
-	Show             Factory
-	Start            Factory
-	Complete         Factory
-	Delete           Factory
-	AddStep          Factory
-	AddTaskStep      Factory
-	CompleteTaskStep Factory
-	CompleteStep     Factory
-	Update           Factory
-	SetDescription   Factory
-	Move             Factory
-	Extra            []Factory
+	TypeName       string
+	DirName        string
+	Create         Factory
+	List           Factory
+	Show           Factory
+	Start          Factory
+	Complete       Factory
+	Delete         Factory
+	AddStep        Factory
+	CompleteStep   Factory
+	Update         Factory
+	SetDescription Factory
+	Move           Factory
+	Extra          []Factory
 }
 
 func BuildWorkItemCommand(opts WorkItemOptions) *cobra.Command {
@@ -36,8 +34,6 @@ func BuildWorkItemCommand(opts WorkItemOptions) *cobra.Command {
 		opts.Complete,
 		opts.Delete,
 		opts.AddStep,
-		opts.AddTaskStep,
-		opts.CompleteTaskStep,
 		opts.CompleteStep,
 		opts.Update,
 		opts.SetDescription,

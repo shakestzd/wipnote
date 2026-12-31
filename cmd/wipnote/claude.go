@@ -249,6 +249,7 @@ func launchClaude(opts LaunchOpts) error {
 	// claude_env.go:buildClaudeLaunchEnv for precedence rules (user-set
 	// OTEL_* always wins).
 	c.Env = buildClaudeLaunchEnv(claudeEnvProjectDir(opts), &envOverrides)
+	c.Env = withTaskTools(c.Env, opts.ModsDir)
 	c.Env = launcher.AppendOrReplaceEnv(c.Env, append([]string{launchNameEnv(opts.Name)}, opts.ExtraEnv...)...)
 	// It covers this launch only, not a wipnote launch made inside the session.
 	c.Env = removeEnv(c.Env, fullStartupEnv)
