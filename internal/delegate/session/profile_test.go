@@ -77,3 +77,26 @@ func TestReviewProfile_RefusesWideningFlags(t *testing.T) {
 		t.Errorf("standard profile refused --tools: %v", err)
 	}
 }
+
+func TestReviewProfile_UserOverrideKeepsExclusions(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		profile         Profile
+		tools, excluded string
+	}{
+		{"model only", Profile{Model: "opus"}, "Read,Grep,Glob", "Bash,Edit,Write,NotebookEdit"},
+		{"extra exclusions", Profile{Model: "opus", Tools: []string{"NotebookEdit"}, Disallowed: []string{"Edit", "Glob"}}, "Read,Grep", "Bash,Edit,Write,NotebookEdit,Glob"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			o := SpawnOptions{Harness: HarnessClaude, Profile: "review", Config: ClaudeConfig{Profiles: map[string]Profile{"review": tt.profile}}}
+			if err := harnessFlags(ctxBG, &o); err != nil {
+				t.Fatal(err)
+			}
+			for flag, want := range map[string]string{"--model": "opus", "--tools": tt.tools, "--disallowedTools": tt.excluded} {
+				if got := flagValue(o.Flags, flag); got != want {
+					t.Errorf("%s = %q, want %q", flag, got, want)
+				}
+			}
+		})
+	}
+}

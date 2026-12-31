@@ -18,7 +18,8 @@ In the root session you think, design, plan and decide the architecture. Workers
 - Put the item ID in every brief, with a first command (`wipnote context-pack <id>` prints a brief). Then review their output and complete the item.
 - Enforce the design rules: DRY, Separation of concerns, Composability and Maintainability. State in every coding brief how each applies to that change. Check them when you review, and send back work that breaks one.
 - Do directly: short reads, `wipnote` commands, questions and task bookkeeping. You may take over from a failed worker, and say so.
-- Use `wipnote delegate` for another harness or a worker inside Herdr: `wipnote delegate --help` has the steps. Do not call `codex exec`, `claude -p` or `ccx task` directly.
+- Send coding work to Codex or Antigravity first. In Herdr, let `wipnote delegate spawn` choose the harness.
+- Outside Herdr, use `wipnote delegate run`. See `wipnote delegate --help`. Never call `codex exec`, `claude -p` or `ccx task` directly.
 - A subagent that returns mid-step with no commit SHA hit a budget pause. Resume it with the remaining deliverables.
 - If you stop making progress, stop and report what you know.
 

@@ -420,3 +420,16 @@ func TestMapMCPConfig(t *testing.T) {
 		t.Fatal("a path outside the workspace must be refused")
 	}
 }
+
+func TestSpawn_ContainerRefusesCodexReview(t *testing.T) {
+	e, _, _ := containerEnv(t)
+	o := e.containerOpts("reviewer", HarnessCodex)
+	o.Profile = "review"
+	o.CodexOptIn = true
+	if _, err := Spawn(context.Background(), e.deps, o); !errors.Is(err, codex.ErrRefused) || !strings.Contains(err.Error(), "read-only") {
+		t.Errorf("want read-only refusal, got %v", err)
+	}
+	if rows, _ := e.deps.Ledger.ReadAll(); len(rows) != 0 || hasCall(e.herdr.Calls(), "tab") || hasCall(e.herdr.Calls(), "split") {
+		t.Errorf("refused review wrote %d rows or opened a pane", len(rows))
+	}
+}

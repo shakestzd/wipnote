@@ -21,7 +21,7 @@ import (
 	"github.com/shakestzd/wipnote/internal/gate"
 )
 
-// delegateSpawnCmd is `wipnote delegate spawn NAME --harness claude|codex|antigravity`
+// delegateSpawnCmd is `wipnote delegate spawn NAME [--harness claude|codex|antigravity]`
 // (plan-28b4a7f6 slice 10): an interactive worker in the caller's workers
 // tab. It returns within seconds with status starting.
 func delegateSpawnCmd() *cobra.Command {
@@ -31,13 +31,18 @@ func delegateSpawnCmd() *cobra.Command {
 	var profile, cacheTTL string
 	var tools, mcp, plugins []string
 	cmd := &cobra.Command{
-		Use:   "spawn [NAME] (--harness claude|codex|antigravity | --resume OLD) [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [-- HARNESS_FLAGS]",
-		Short: "Start an interactive Claude or Codex worker in the caller's herdr workers tab",
+		Use:   "spawn [NAME] [--harness claude|codex|antigravity] [--resume OLD] [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [-- HARNESS_FLAGS]",
+		Short: "Start an interactive worker in the caller's herdr workers tab",
 		Long:  delegateSpawnLong,
 		Args: func(cmd *cobra.Command, args []string) error {
 			return cobra.MaximumNArgs(1)(cmd, spawnNameArgs(cmd, args))
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			for _, name := range []string{"harness", "resume"} {
+				if flag := cmd.Flags().Lookup(name); flag.Changed && flag.Value.String() == "" {
+					return fmt.Errorf("delegate spawn: --%s cannot be empty", name)
+				}
+			}
 			text, err := readBrief(brief, briefFile, cmd.InOrStdin())
 			if err != nil {
 				return err
@@ -47,7 +52,7 @@ func delegateSpawnCmd() *cobra.Command {
 			if len(names) == 1 {
 				name = names[0]
 			}
-			return runDelegateSpawn(cmd, spawnArgs{name: name, harness: harness, workItem: workItem,
+			return runDelegateSpawn(cmd, spawnArgs{name: name, harness: harness, workItem: workItem, profileGiven: cmd.Flags().Changed("profile"),
 				brief: text, container: inContainer, resume: resumeFrom, model: model, effort: effort, profile: profile, tools: tools, mcp: mcp, plugins: plugins, userRules: userRules, projectRules: projectRules, cacheTTL: cacheTTL, extra: args[len(names):], worktree: inWorktree, base: base})
 		},
 	}
@@ -56,15 +61,31 @@ func delegateSpawnCmd() *cobra.Command {
 }
 
 // delegateSpawnLong is the long help text of delegate spawn.
-const delegateSpawnLong = `Starts an interactive worker under wipnote claude or wipnote codex in a split of
+const delegateSpawnLong = `Starts an interactive worker under Claude, Codex or Antigravity in a split of
 the project's workers tab (one tab per project, at most 6 workers). In the Herdr app
 the tab shows in the tab bar and each worker is a child of its caller. The wipnote-main
 layout (delegate install-layout) lists a worker once, nested under its caller; Herdr's
 own main layout also gives each worker a row of its own. Click the tab, or a worker
 (terminal.peek), to see them; hc read works too. spawn types one
-short boot line into the new pane and returns {run, name, pane, harness, status}
+short boot line into the new pane and returns {run, name, pane, harness, harness_reason, status}
 with status "starting"; the worker's hooks bind its session, and the next
 delegate list renames and pins its herdr agent.
+
+Without --harness, spawn tries installed workers in this order: Codex, Antigravity, Claude.
+Set delegate.harnessOrder in ~/.wipnote/config.json to move your choices first
+(for example, ["claude", "codex"]). Unknown sign-in and quota stay eligible.
+Spawn skips known sign-outs and workers ahead of their weekly pace. If all
+run ahead, it picks the worker with the most quota left. Host sign-in and
+quota readings are currently unknown. --profile review prefers a different
+harness from the caller and supports Codex and Claude. Claude-only options
+select Claude, including an explicit --profile standard. --resume keeps the original harness.
+Without those choices, specify --harness for flags after -- or an unfamiliar
+model. Built-in Claude aliases and claude-* names select Claude with --model.
+Automatic container routing allows Claude and, on opted-in hosts, Codex.
+Container reviews require Claude because Codex needs full access there.
+When only Claude can run, spawn uses the image's Claude installation.
+Other automatic choices check the host PATH for installed harnesses.
+Spawn warns about unknown names in delegate.harnessOrder and skips them.
 
 The brief goes by file (the run folder's brief.md), never on the typed line, with
 a preamble that tells the worker where to write its result. NAME is [a-z0-9-],
@@ -219,6 +240,7 @@ type spawnArgs struct {
 	name, harness, workItem, brief, resume string
 	model, effort                          string
 	profile                                string
+	profileGiven                           bool
 	tools, mcp, plugins                    []string
 	userRules                              bool
 	projectRules                           bool
@@ -230,6 +252,23 @@ type spawnArgs struct {
 }
 
 func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
+	// Resolve ambiguous options before findWipnoteDir can create a store.
+	cfg := session.LoadDelegateConfig(paths.UserConfigPath())
+	warnHarnessOrder(cmd.ErrOrStderr(), cfg)
+	o := session.SpawnOptions{
+		Name: a.name, Harness: a.harness, WorkItem: a.workItem, Brief: a.brief, Container: a.container, Model: a.model, Effort: a.effort, Profile: a.profile,
+		Tools: a.tools, MCP: a.mcp, Plugins: a.plugins, UserRules: a.userRules, ProjectRules: a.projectRules, CacheTTL: a.cacheTTL,
+		Config: cfg.Claude, Extra: a.extra, Worktree: a.worktree, Base: a.base, BriefWait: session.BriefWait,
+		CodexOptIn: (a.container || a.resume != "") && hostOptedIn(),
+	}
+	reason, err := routeSpawn(&o, a.resume, cfg.HarnessOrder, a.profileGiven)
+	if err != nil {
+		return err
+	}
+	return prepareDelegateSpawn(cmd, o, a.resume, reason)
+}
+
+func prepareDelegateSpawn(cmd *cobra.Command, o session.SpawnOptions, resume, reason string) error {
 	wipnoteDir, err := findWipnoteDir()
 	if err != nil {
 		return err
@@ -238,7 +277,7 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 	// workers' --project-dir. Worktrees go in the source repo, which the session
 	// package gets from paths.CodeRoot(Root).
 	projectDir := filepath.Dir(wipnoteDir)
-	if a.container && paths.IsExternalStore(projectDir) {
+	if o.Container && paths.IsExternalStore(projectDir) {
 		return errContainerExternalStore
 	}
 	d, env, err := delegateSessionDeps(wipnoteDir)
@@ -248,38 +287,37 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 	d.PreseedTrust = oneshot.PreseedTrust
 	d.PreseedAgyTrust = oneshot.PreseedAntigravityTrust
 	caller := hooks.EnvSessionID("")
-	if a.workItem == "" && a.resume == "" { // a resume defaults to the old run's item
-		a.workItem = gate.ActiveWorkItemForGate(projectDir, caller, db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
+	if o.WorkItem == "" && resume == "" { // a resume defaults to the old run's item
+		o.WorkItem = gate.ActiveWorkItemForGate(projectDir, caller, db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
 	}
-	if a.resume != "" && a.name == "" {
+	if resume != "" && o.Name == "" {
 		return fmt.Errorf("delegate spawn: --resume needs NAME for the new worker")
 	}
 	// The title also goes into the terminal name, so a named worker needs it too.
-	title := ""
-	if a.name == "" {
-		a.workItem, title = workItemTitle(wipnoteDir, a.workItem)
-	} else if a.workItem != "" {
-		_, title = workItemTitle(wipnoteDir, a.workItem)
+	if o.Name == "" {
+		o.WorkItem, o.WorkTitle = workItemTitle(wipnoteDir, o.WorkItem)
+	} else if o.WorkItem != "" {
+		_, o.WorkTitle = workItemTitle(wipnoteDir, o.WorkItem)
 	}
-	if a.base != "" && !a.worktree {
+	if o.Base != "" && !o.Worktree {
 		return fmt.Errorf("delegate spawn: --base needs --worktree")
 	}
-	cwd, _ := os.Getwd()
+	o.Root = projectDir
+	o.CallerSession, o.CallerLabel, o.CallerPane = caller, callerLabel(caller), env.CallerPane
+	o.Cwd, _ = os.Getwd()
 	exe, err := os.Executable()
 	if err != nil {
 		exe = "wipnote"
 	}
-	o := session.SpawnOptions{
-		Name: a.name, Harness: a.harness, WorkItem: a.workItem, WorkTitle: title, CallerSession: caller, CallerLabel: callerLabel(caller), CallerPane: env.CallerPane,
-		Brief: a.brief, Cwd: cwd, Container: a.container, Root: projectDir, Model: a.model, Effort: a.effort, Profile: a.profile, Tools: a.tools, MCP: a.mcp, Plugins: a.plugins, UserRules: a.userRules, ProjectRules: a.projectRules, CacheTTL: a.cacheTTL,
-		Config: session.LoadClaudeConfig(paths.UserConfigPath()), Extra: a.extra, Worktree: a.worktree, Base: a.base,
-		CodexOptIn: (a.container || a.resume != "") && hostOptedIn(projectDir),
-		BootLine:   func(run string) string { return session.BootLine(exe, projectDir, run, caller) },
-		BriefWait:  session.BriefWait,
-	}
+	o.BootLine = func(run string) string { return session.BootLine(exe, projectDir, run, caller) }
+	return launchDelegateSpawn(cmd, d, o, resume, reason)
+}
+
+func launchDelegateSpawn(cmd *cobra.Command, d session.Deps, o session.SpawnOptions, resume, reason string) error {
+	var err error
 	var s session.Spawned
-	if a.resume != "" {
-		s, err = session.Resume(cmd.Context(), d, o, a.resume)
+	if resume != "" {
+		s, err = session.Resume(cmd.Context(), d, o, resume)
 	} else {
 		s, err = session.Spawn(cmd.Context(), d, o)
 	}
@@ -292,11 +330,11 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 	if s.Harness != session.HarnessClaude {
 		// Only Claude asks about the store folder.
 	} else {
-		printStoreTrustLine(cmd.ErrOrStderr(), projectDir)
+		printStoreTrustLine(cmd.ErrOrStderr(), o.Root)
 	}
 	fmt.Fprintln(cmd.ErrOrStderr(), spawnNextHint(s.Name))
 	fmt.Fprintln(cmd.ErrOrStderr(), spawnWatchHint)
-	return writeJSON(cmd.OutOrStdout(), s)
+	return writeJSON(cmd.OutOrStdout(), spawnResult{Spawned: s, HarnessReason: reason})
 }
 
 // spawnNextHint names the commands that follow a spawn, so the caller needs no
@@ -319,8 +357,8 @@ func spawnedInContainer(d session.Deps, run string) bool {
 
 // hostOptedIn: this host is in delegate.codex.dangerFullAccessHosts (the
 // user config only), which a Codex worker inside the devcontainer needs.
-func hostOptedIn(projectDir string) bool {
-	s := codexSandboxOptions(projectDir, false)
+func hostOptedIn() bool {
+	s := codexSandboxOptions("", false)
 	return codex.OptedIn(s.Host, s.OptIn)
 }
 
