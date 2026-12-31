@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/gofrs/flock"
+
 	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/paths"
 )
@@ -109,6 +111,24 @@ func repeats(history []Snapshot, s Snapshot) bool {
 		}
 	}
 	return false
+}
+
+// TryHistory skips a busy or inaccessible store without waiting for a writer.
+func (s *Store) TryHistory() []Snapshot {
+	path := filepath.Join(s.Dir, historyFile)
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	lock := flock.New(path + filelock.LockSuffix)
+	if ok, err := lock.TryRLock(); err != nil || !ok {
+		return nil
+	}
+	defer lock.Close()
+	history, err := s.History()
+	if err != nil {
+		return nil
+	}
+	return history
 }
 
 // History returns every stored snapshot in the order written.

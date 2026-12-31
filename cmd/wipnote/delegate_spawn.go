@@ -76,8 +76,9 @@ Without --harness, spawn tries installed workers in this order: Codex, Antigravi
 Set delegate.harnessOrder in ~/.wipnote/config.json to move your choices first
 (for example, ["claude", "codex"]). Unknown sign-in and quota stay eligible.
 Spawn skips known sign-outs and workers ahead of their weekly pace. If all
-run ahead, it picks the worker with the most quota left. Host sign-in and
-quota readings are currently unknown. --profile review prefers a different
+run ahead, it picks the worker with the most quota left. Spawn reads stored Claude
+weekly limits without refreshing them. Host sign-in and other harness quotas
+remain unknown. --profile review prefers a different
 harness from the caller and supports Codex and Claude. A resume keeps the original harness.
 Claude profiles such as deep, --tool, --user-rules, --project-rules and --cache-ttl select Claude.
 Without those choices, specify --harness for flags after -- or an unfamiliar

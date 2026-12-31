@@ -33,7 +33,8 @@ Segments are powerline-style with rounded caps and **wrap between segments** to 
 - **Hidden band**. Turning the band off pauses item, track and status checks. Fresh start can still run a silent question list to locate the store. Showing the band refreshes its cards immediately.
 - **Retries**. Failed reads wait one minute, then two, four and finally five minutes. Changed inputs trigger an earlier retry.
 - **Delegate runs**: every second the mod lists `.wipnote/delegate/runs/` and reads each open run's folder (`label`, `start`, `end`, `exit`, `last.md`; see `internal/delegate/runstore`), so a run folder Go writes shows within 2 s. A run has ended once its folder has an `exit` file or its ledger row is closed (a stopped worker has no exit code). Mode, harness and name come from the run's row in `.wipnote/delegations-ledger.html`, read again only when that file changes; a folder with no row shows its label alone. The project is found as wipnote's CLI finds it: `WIPNOTE_PROJECT_DIR`, else the main checkout of a git worktree, else the nearest folder with a `.wipnote/` up from the session's directory. Files only, so it works outside herdr. The mod never writes a run file.
-- The band and the cards never write to wipnote: the run reader only lists, stats and reads.
+- The band and the cards never write to a project's store: the run reader only lists, stats and reads.
+- **Usage limits**: the mod passes the limits that Claude Code reports to `wipnote usage record`: the kind, the percentage used and the reset time. wipnote keeps them in your account-wide usage history, where `delegate spawn` and `wipnote usage` read them. A session sends a changed reading at most once in ten minutes, also while the band is off.
 
 ## Cards (`wipnote-ref`)
 
