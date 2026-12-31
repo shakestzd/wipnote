@@ -30,7 +30,8 @@ func locateQuestion(p *workitem.Project, in string) (*models.Node, string, error
 	if !strings.HasPrefix(qid, "q-") {
 		qid = "q-" + qid
 	}
-	exact, prefix := matchQuestions(questionItems(p), qid)
+	items, _ := questionItems(p) // Keep looking up questions in the readable collections.
+	exact, prefix := matchQuestions(items, qid)
 	hits := exact
 	if len(hits) == 0 {
 		if len(qid) < minQuestionPrefix {

@@ -13,7 +13,7 @@ test('reads open questions and builds the calls', async () => {
   expect(rows.map(r => r.id)).toEqual(['q-1', 'q-2'])
   expect(parseOpen('null')).toEqual([])
   expect(parseOpen('nope')).toBeUndefined()
-  expect(openArgv()).toEqual(['wipnote', 'question', 'list', '--open', '--format', 'json'])
+  expect(openArgv()).toEqual(['wipnote', 'question', 'list', '--open', '--format', 'json-store'])
   expect(itemQuestionsArgv('feat-1')).toEqual(['wipnote', 'question', 'list', '--item', 'feat-1', '--open', '--format', 'json'])
 })
 

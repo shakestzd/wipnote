@@ -9,9 +9,7 @@ export type OpenQuestion = {
   recommended: string
 }
 
-export function openArgv(): string[] {
-  return ['wipnote', 'question', 'list', '--open', '--format', 'json']
-}
+export { listArgv as openArgv } from './questionPoll'
 
 export function itemQuestionsArgv(itemId: string): string[] {
   return ['wipnote', 'question', 'list', '--item', itemId, '--open', '--format', 'json']

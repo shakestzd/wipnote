@@ -10,6 +10,7 @@ export type QuestionRow = {
   recommended: string
   blocking: boolean
   age: string
+  raisedAt: string
   /** No options: answer with --text. */
   freeText: boolean
 }

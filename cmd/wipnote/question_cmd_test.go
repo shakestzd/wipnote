@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -125,7 +127,7 @@ func TestQuestionList_JSONShape(t *testing.T) {
 	_, hgDir := prepProject(t)
 	trackID := testSetupTrack(t, hgDir)
 	feat := createItem(t, hgDir, "feature", "Feature with question", trackID)
-	addTestQuestion(t, feat, true)
+	fixture := addTestQuestion(t, feat, true)
 
 	rows, err := collectQuestionRows(hgDir, "", false, time.Now())
 	if err != nil {
@@ -139,8 +141,11 @@ func TestQuestionList_JSONShape(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil || len(decoded) != 1 {
 		t.Fatalf("json: %v %s", err, buf.String())
 	}
+	if got := decoded[0]["raised_at"]; got == "" || got != fixture.RaisedAt {
+		t.Errorf("raised_at = %q, want %q", got, fixture.RaisedAt)
+	}
 	for _, key := range []string{"item_id", "item_title", "question_id", "text", "options", "recommended",
-		"blocking", "status", "assumed", "raised_by", "age", "answer"} {
+		"blocking", "status", "assumed", "raised_by", "raised_at", "age", "answer"} {
 		if _, ok := decoded[0][key]; !ok {
 			t.Errorf("json row missing %q: %s", key, buf.String())
 		}
@@ -148,5 +153,55 @@ func TestQuestionList_JSONShape(t *testing.T) {
 	buf.Reset()
 	if err := renderQuestionRows(&buf, nil, "json"); err != nil || strings.TrimSpace(buf.String()) != "[]" {
 		t.Fatalf("empty json must be [], got %q", buf.String())
+	}
+}
+
+func TestQuestionList_ResolvedStoreWithEmptyQuestions(t *testing.T) {
+	_, store := prepProject(t)
+	// A checkout can omit an empty collection directory.
+	if err := os.Remove(filepath.Join(store, "spikes")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := questionListCmd()
+	cmd.SetArgs([]string{"--open", "--format", "json-store"})
+	var err error
+	out := captureStdout(t, func() { err = cmd.Execute() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Store     string          `json:"store"`
+		Questions json.RawMessage `json:"questions"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Store != store || string(got.Questions) != "[]" {
+		t.Fatalf("want store %q and empty questions, got %s (%v)", store, out, err)
+	}
+}
+
+func TestQuestionList_CollectionReadError(t *testing.T) {
+	_, store := prepProject(t)
+	id := createItem(t, store, "feature", "Readable", testSetupTrack(t, store))
+	q := addTestQuestion(t, id, false)
+	bugs := filepath.Join(store, "bugs")
+	if err := os.Remove(bugs); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bugs, []byte("not a directory"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, format := range []string{"text", "json", "json-store"} {
+		t.Run(format, func(t *testing.T) {
+			cmd := questionListCmd()
+			cmd.SetArgs([]string{"--open", "--format", format})
+			var err error
+			out := captureStdout(t, func() { err = cmd.Execute() })
+			if format == "json-store" {
+				if err == nil || !strings.Contains(err.Error(), "bugs") || out != "" {
+					t.Fatalf("want bugs error without partial output, got err=%v output=%q", err, out)
+				}
+			} else if err != nil || !strings.Contains(out, q.ID) {
+				t.Fatalf("want readable question, got err=%v output=%q", err, out)
+			}
+		})
 	}
 }
