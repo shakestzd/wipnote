@@ -88,7 +88,12 @@ func (p *cancelProject) runKilled(t *testing.T, sig syscall.Signal, offset time.
 		"HELPER_SESSION_END=1", "HELPER_FS_DELAY_MS=60",
 		"HOME=" + home, "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"),
-		"PATH=" + os.Getenv("PATH"), "TMPDIR=" + os.TempDir(),
+		"PATH=" + os.Getenv("PATH"), "TMPDIR=" + home, // a killed child cannot clean up, so t.TempDir does it
+	}
+	// With the Go locations set, the child's TestMain runs no go command, whose
+	// telemetry could still be writing to home while t.TempDir removes it.
+	for _, name := range goLocationVars {
+		cmd.Env = append(cmd.Env, name+"="+os.Getenv(name))
 	}
 	payload, _ := json.Marshal(map[string]string{
 		"session_id": cancelSession, "cwd": p.dir, "hook_event_name": "SessionEnd", "reason": "prompt_input_exit",

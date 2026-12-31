@@ -47,11 +47,15 @@ import (
 //
 // Cleanup runs explicitly before os.Exit; deferred cleanups would never fire
 // because os.Exit skips deferred functions.
+
+// goLocationVars name the Go folders that derive from HOME.
+var goLocationVars = []string{"GOPATH", "GOMODCACHE", "GOCACHE", "GOENV"}
+
 // pinGoCaches exports the Go locations computed from the real HOME (module and
 // build caches, GOPATH and the go env file), so the gate tests' nested go
 // commands keep them after TestMain redirects HOME.
 func pinGoCaches() {
-	for _, name := range []string{"GOPATH", "GOMODCACHE", "GOCACHE", "GOENV"} {
+	for _, name := range goLocationVars {
 		if os.Getenv(name) != "" {
 			continue
 		}
@@ -175,6 +179,7 @@ func TestMain(m *testing.M) {
 
 	code := m.Run()
 
+	_ = os.RemoveAll(testHome)
 	if xdgData != "" {
 		_ = os.RemoveAll(xdgData)
 	}
