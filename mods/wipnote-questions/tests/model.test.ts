@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { answerArgv, failReason, fullOutput, listArgv, parseAnswerArgs, parseQuestions, shortID, toastLine } from '../hooks/model'
+import { answerArgv, failReason, fullOutput, listArgv, parseAnswerArgs, parseQuestions, rowLine, shortID, toastLine } from '../hooks/model'
 
 const json = JSON.stringify([
   {
@@ -45,7 +45,7 @@ test('reads question list JSON and skips malformed rows', async () => {
 })
 
 test('builds the CLI calls', async () => {
-  expect(listArgv()).toEqual(['wipnote', 'question', 'list', '--open', '--format', 'json'])
+  expect(listArgv()).toEqual(['wipnote', 'question', 'list', '--open', '--format', 'json-store'])
   expect(answerArgv('q-1', { key: 'a' })).toEqual(['wipnote', 'question', 'answer', 'q-1', 'a'])
   expect(answerArgv('q-2', { text: 'ship it' })).toEqual(['wipnote', 'question', 'answer', 'q-2', '--text', 'ship it'])
 })
@@ -84,4 +84,16 @@ test('shortens a question id to the prefix the CLI resolves', async () => {
   expect(shortID('q-70cb39622fc549ec')).toBe('q-70cb39')
   expect(shortID('q-1234abcd')).toBe('q-1234ab')
   expect(shortID('q-1')).toBe('q-1')
+})
+
+test('row ages use whole days and preserve age from older lists', async () => {
+  const rows = parseQuestions(
+    JSON.stringify([
+      { item_id: 'item', question_id: 'first', raised_at: '2026-01-01T00:00:00Z', age: '0m' },
+      { item_id: 'item', question_id: 'second', age: '3h' },
+    ]),
+  )!
+  const now = Date.parse('2026-01-03T01:00:00Z')
+  expect(rowLine(rows[0]!, now)).toBe('item · 2d')
+  expect(rowLine(rows[1]!, now)).toBe('item · 3h')
 })

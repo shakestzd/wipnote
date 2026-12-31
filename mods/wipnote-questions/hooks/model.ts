@@ -1,8 +1,6 @@
 import type { Answer, Option, QuestionRow } from '../types'
 
-export function listArgv(): string[] {
-  return ['wipnote', 'question', 'list', '--open', '--format', 'json']
-}
+export { listArgv } from './questionPoll'
 
 /** `question answer <id> <key>`, or `--text <reply>` for a free-text question. */
 export function answerArgv(questionId: string, a: Answer): string[] {
@@ -49,6 +47,7 @@ function rowOf(v: unknown): QuestionRow | undefined {
     recommended: text(o.recommended),
     blocking: o.blocking === true,
     age: text(o.age),
+    raisedAt: text(o.raised_at),
     freeText: o.free_text === true,
   }
 }
@@ -66,9 +65,18 @@ export function parseQuestions(stdout: string): QuestionRow[] | undefined {
   return raw.map(rowOf).filter((r): r is QuestionRow => r !== undefined)
 }
 
+function age(row: QuestionRow, now: number): string {
+  const raised = Date.parse(row.raisedAt)
+  if (!Number.isFinite(raised)) return row.age
+  const minutes = Math.max(0, Math.floor((now - raised) / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 1440) return `${Math.floor(minutes / 60)}h`
+  return `${Math.floor(minutes / 1440)}d`
+}
+
 /** `item · age · blocking · recommends k`, or `· free text` for a question with no options. */
-export function rowLine(r: QuestionRow): string {
-  return [r.itemId, r.age, r.blocking ? 'blocking' : '', r.recommended !== '' ? `recommends ${r.recommended}` : '', r.freeText ? 'free text' : '']
+export function rowLine(r: QuestionRow, now: number): string {
+  return [r.itemId, age(r, now), r.blocking ? 'blocking' : '', r.recommended !== '' ? `recommends ${r.recommended}` : '', r.freeText ? 'free text' : '']
     .filter(p => p !== '')
     .join(' · ')
 }

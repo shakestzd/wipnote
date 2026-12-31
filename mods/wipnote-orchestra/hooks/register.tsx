@@ -2,7 +2,6 @@
 
 import type { EngineInterface, Register } from 'claude-code'
 import { atom, read, update } from 'claude-code'
-
 import type { CardEntry, RunRow, WorkCard } from '../types'
 import type { Hint } from './agents'
 import { callEnded, callStarted, reconcileRows, spawnedRows } from './agents'
@@ -26,8 +25,9 @@ import {
 } from './cold'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
 import { applyWipnote, describeCall, modelLabel, parseItemJson, parseTrackText, pillIndent, showArgv, zoneOf } from './model'
+import { questionPoll } from './questionPoll'
 import type { OpenQuestion } from './questions'
-import { fresh, itemQuestionsArgv, openArgv, parseOpen, questionsText } from './questions'
+import { fresh, itemQuestionsArgv, parseOpen, questionsText } from './questions'
 import {
   CLI_TIMEOUT_MS,
   cardOf,
@@ -437,25 +437,42 @@ async function refreshCounts($: EngineInterface) {
 const toasted = new Set<string>()
 let hasReadQuestions = false
 
-let isReadingQuestions = false
+const pollQuestions = questionPoll()
+const warnedSessions = new Set<string | undefined>()
 /**
  * The open questions for the band; a new blocking one toasts. The last list stays on a failure.
  * Nothing is read while the band is off, and a tick that finds a call still running skips.
  */
 async function refreshQuestions($: EngineInterface) {
-  if (isReadingQuestions || (await read($, mode)) === 'off') return
-  isReadingQuestions = true
-  try {
-    const ran = await $.process.run(openArgv(), { timeoutMs: 5000 }).catch(() => undefined)
-    const rows: OpenQuestion[] | undefined = ran?.exitCode === 0 ? parseOpen(ran.stdout) : undefined
-    if (rows === undefined) return
-    const added = fresh(rows, toasted)
-    if (hasReadQuestions) for (const q of added) $.ui.toast(`Blocking question on ${q.itemId}: ${q.text}`)
-    hasReadQuestions = true
-    await update($, questions, () => questionsText(rows))
-  } finally {
-    isReadingQuestions = false
-  }
+  if ((await read($, mode)) === 'off') return
+  const now = await $.clock.now()
+  await pollQuestions(
+    now,
+    {
+      context: () =>
+        Promise.all([$.session.id(), $.session.cwd(), $.env.get('WIPNOTE_PROJECT_DIR'), $.env.get('CLAUDE_PROJECT_DIR'), $.env.get('WIPNOTE_SESSION_ID')]),
+      stat: path => $.fs.stat(path),
+      list: path => $.fs.list(path),
+    },
+    argv => $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined),
+    async ran => {
+      if (ran?.updateHint) {
+        const session = await sessionId($)
+        if (!warnedSessions.has(session)) {
+          warnedSessions.add(session)
+          $.ui.toast(ran.updateHint)
+        }
+        return false
+      }
+      const rows: OpenQuestion[] | undefined = ran?.exitCode === 0 ? parseOpen(ran.stdout) : undefined
+      if (rows === undefined) return false
+      const added = fresh(rows, toasted)
+      if (hasReadQuestions) for (const q of added) $.ui.toast(`Blocking question on ${q.itemId}: ${q.text}`)
+      hasReadQuestions = true
+      await update($, questions, () => questionsText(rows))
+      return true
+    },
+  )
 }
 
 /**
@@ -542,7 +559,6 @@ async function tick($: EngineInterface, n: number, pending: ReadonlyMap<string, 
       cardsBusy.on = false
     })
   }
-  if (n % 5 === 3) await refreshQuestions($)
   if (n % COLD_EVERY_TICKS === 7) await refreshCold($)
 }
 
@@ -586,6 +602,8 @@ function onSessionStart(on: On, swap: SwapState, pending: ReadonlyMap<string, Hi
       n += 1
       void payOwed($).catch(() => undefined)
       void checkSwap($, swap).catch(() => undefined) // a swap session.end did not see
+      // A slow or failed agent reconciliation must not delay the question check.
+      if (n % 5 === 3) void refreshQuestions($).catch(() => undefined)
       void tick($, n, pending).catch(() => undefined)
       void refreshRuns($, n).catch(() => undefined)
     })

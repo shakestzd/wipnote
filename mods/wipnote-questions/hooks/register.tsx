@@ -1,25 +1,12 @@
 import type { EngineInterface, Register, Timer } from 'claude-code'
 import { atom, read, update } from 'claude-code'
-
 import type { Answer, Listing } from '../types'
-import {
-  answerArgv,
-  countLine,
-  failReason,
-  fullOutput,
-  listArgv,
-  optionKey,
-  optionLabel,
-  parseAnswerArgs,
-  parseQuestions,
-  rowLine,
-  shortID,
-  toastLine,
-} from './model'
+import { answerArgv, countLine, failReason, fullOutput, optionKey, optionLabel, parseAnswerArgs, parseQuestions, rowLine, shortID, toastLine } from './model'
+import { questionPoll } from './questionPoll'
 
 const PANE = 'wipnote-questions'
 // Change the tag when a stored shape changes: it declines what an earlier version stored.
-const listing = atom({ plugin: 'wipnote-questions', key: 'listing' } as const, null, { shape: 'listing-2' })
+const listing = atom({ plugin: 'wipnote-questions', key: 'listing' } as const, null, { shape: 'listing-3' })
 const answered = atom({ plugin: 'wipnote-questions', key: 'answered' } as const, null, { shape: 'answered-2' })
 
 const POLL_MS = 5000
@@ -34,17 +21,34 @@ function stopPoll() {
   timer = undefined
 }
 
+const pollQuestions = questionPoll()
+
 async function refresh($: EngineInterface) {
-  const ran = await $.process.run(listArgv(), { timeoutMs: 5000 }).catch(() => undefined)
-  const at = await $.clock.now()
-  let next: Listing
-  if (ran === undefined) next = { state: 'failed', reason: 'wipnote unavailable', at }
-  else if (ran.exitCode !== 0) next = { state: 'failed', reason: failReason(ran.stderr, ran.exitCode), at }
-  else {
-    const rows = parseQuestions(ran.stdout)
-    next = rows === undefined ? { state: 'failed', reason: 'unreadable output from wipnote question list', at } : { state: 'loaded', rows, at }
-  }
-  await update($, listing, () => next)
+  const now = await $.clock.now()
+  await pollQuestions(
+    now,
+    {
+      context: () =>
+        Promise.all([$.session.id(), $.session.cwd(), $.env.get('WIPNOTE_PROJECT_DIR'), $.env.get('CLAUDE_PROJECT_DIR'), $.env.get('WIPNOTE_SESSION_ID')]),
+      stat: path => $.fs.stat(path),
+      list: path => $.fs.list(path),
+    },
+    argv => $.process.run(argv, { timeoutMs: 5000 }).catch(() => undefined),
+    async ran => {
+      const at = now
+      let next: Listing
+      if (ran === undefined) next = { state: 'failed', reason: 'wipnote unavailable', at }
+      else if (ran.exitCode !== 0) next = { state: 'failed', reason: failReason(ran.stderr, ran.exitCode), at }
+      else {
+        const rows = parseQuestions(ran.stdout)
+        next = rows === undefined ? { state: 'failed', reason: 'unreadable output from wipnote question list', at } : { state: 'loaded', rows, at }
+      }
+      await update($, listing, () => next)
+      return next.state === 'loaded'
+    },
+  )
+  // Wake the mounted pane between list reads without starting another timer.
+  await update($, listing, l => (l?.state === 'loaded' && l.rows.length && now - l.at >= 60_000 ? { ...l, at: now } : l))
 }
 
 /**
@@ -131,7 +135,7 @@ function onRender(on: On) {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     startPoll($)
     const { Box, Button, Text } = $.ui.resolve(e)
-    const [l, last] = await Promise.all([read($, listing), read($, answered)])
+    const [l, last, now] = await Promise.all([read($, listing), read($, answered), $.clock.now()])
     if (l === null) return <Text color="subtle">Loading questions…</Text>
     if (l.state === 'failed')
       return (
@@ -159,7 +163,7 @@ function onRender(on: On) {
             <Text bold color={r.blocking ? 'warning' : 'text'} wrap="wrap">
               {r.text}
             </Text>
-            <Text color="subtle" wrap="truncate-end">{`${r.id} · ${r.itemTitle !== '' ? `${r.itemTitle} · ` : ''}${rowLine(r)}`}</Text>
+            <Text color="subtle" wrap="truncate-end">{`${r.id} · ${r.itemTitle !== '' ? `${r.itemTitle} · ` : ''}${rowLine(r, now)}`}</Text>
             {r.freeText && <Text color="suggestion" wrap="truncate-end">{`answer: /answer-question ${shortID(r.id)} --text <reply>`}</Text>}
             {r.options.map((o, i) => (
               <Button

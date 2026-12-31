@@ -1,14 +1,28 @@
 # wipnote-questions (mod)
 
-A Claude Code mod that lists the open wipnote questions across work items in a pane and answers them. State lives in the CLI; the mod keeps none beyond what it last read.
+A Claude Code mod that lists the open wipnote questions across work items in a pane and answers them. The CLI owns the data. The mod keeps the last list.
 
 ## What it does
 
-- `/questions-pane` opens the pane. It reads `wipnote question list --open --format json` and polls every 5 s while placed. Each row shows the question, item, age, `blocking` and the recommended key (★), then its options.
-- `/answer-question <question-id> <option-key>` runs `wipnote question answer <qid> <key>`; `/answer-question <question-id> --text <reply>` answers a free-text question (one with no options, marked "free text" in the pane). The toast is the overturn or reopen warning when the answer made one, else the command's first output line; the pane shows the whole output. The row leaves the list.
-- The orchestra band shows "N open questions · M blocking", toasts a new blocking question, and wipnote-ref cards list the item's open questions (see `mods/wipnote-orchestra`).
+- `/questions-pane` opens the pane. It runs `wipnote question list --open --format json-store` and checks for changes every five seconds while open. Each row shows the question, item, age, `blocking` and the recommended key (★), then its options.
+- `/answer-question <question-id> <option-key>` runs `wipnote question answer <qid> <key>`. Use `/answer-question <question-id> --text <reply>` for questions marked "free text".
+- The toast shows any overturn or reopen warning. Otherwise it shows the first output line. The pane shows the full output and removes the answered row.
+- The orchestra band shows open and blocking counts. It announces new blocking questions. Work item cards list each item's open questions.
 
-Each option is a button: click it, or give the pane focus (ctrl+x tab or a click) and press its digit (1-4) to answer the top question. A second press while the answer is being recorded is dropped. `/answer-question` stays for free-text questions and for answering from the prompt.
+Click an option to answer. To answer the top question by keyboard, focus the pane with Ctrl+X Tab or a click. Press the option digit (1–4). The pane ignores a second press while recording the answer.
+
+## Refresh timing
+
+Use the CLI and both mods from the same release. If the CLI rejects `json-store`, update wipnote.
+
+The first read locates the store. The next check reads again to catch saves during that first read.
+After that, the mods check folder timestamps and refresh the list when they change.
+
+The following changes may take up to five minutes to appear.
+
+- The store moves during a session and the old folder remains.
+- An item uses `<id>/index.html`.
+- Someone edits an item in place.
 
 ## Files
 
