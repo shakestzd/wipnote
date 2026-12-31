@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-31
+
 ### Added
 - Codex workers start with only the wipnote plugin. Codex and Claude share `--profile standard`, `--profile full` and `--profile review`. For a new worker, specify `--harness` for `--plugin` or `--mcp`. Standard and full try Codex first by default. Full keeps configured plugins and MCP servers. Workers reject the obsolete top-level `profile` key in Codex configuration. Review gives read-only access. Resume keeps the selection. Containers resolve names locally and require full access.
 - `wipnote pr needs [pr|branch]` lists what a pull request needs: failed or cancelled checks with the end of their log, open review threads and a conflict with the base. A branch that is only out of date is a note. Each entry has an id that survives a push. A thread by someone who is not the owner, has no write access and is not the Codex review bot waits for you. `--json` prints the same list. It changes nothing on GitHub.
