@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/shakestzd/wipnote/core/containerwrite"
 )
 
 // ScrubbedEnv is the inherited session env boot removes before it starts the
@@ -17,7 +19,7 @@ var ScrubbedEnv = []string{
 	"WIPNOTE_PARENT_SESSION", "WIPNOTE_PARENT_EVENT", "WIPNOTE_PARENT_PROMPT_EVENT", "WIPNOTE_PARENT_AGENT",
 	"WIPNOTE_NESTING_DEPTH", "WIPNOTE_SESSION_ID", "WIPNOTE_OTEL_SESSION_ID", "WIPNOTE_SESSION_FAMILY_ID",
 	"WIPNOTE_AGENT_ID", "WIPNOTE_AGENT_TYPE", "WIPNOTE_CONTINUED_FROM", "WIPNOTE_HARNESS",
-	"WIPNOTE_PROJECT_DIR", RunEnv, CallerEnv,
+	"WIPNOTE_PROJECT_DIR", RunEnv, CallerEnv, CodexSelectionEnv, containerwrite.PlaceEnv,
 	// Another session's continuation: the launcher sets its own when it resumes.
 	"WIPNOTE_CONTINUE_HANDOFF_B64", "WIPNOTE_HANDOFF_FROM", "WIPNOTE_HANDOFF_PROMPT", "WIPNOTE_HANDOFF_DRAFT",
 }
@@ -87,6 +89,7 @@ func BootArgv(exe string, info Info, brief string) []string {
 		argv = append(argv, brief)
 	}
 	argv = append(argv, own...)
+	argv = append(argv, info.CodexOverrides...)
 	// The prompt goes before the launch args: a variadic flag such as
 	// --mcp-config would read a later prompt as one of its values.
 	return append(append(argv, info.Args...), info.Flags...)

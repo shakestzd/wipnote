@@ -2,19 +2,40 @@ package main
 
 import (
 	"fmt"
-	"github.com/shakestzd/wipnote/core/paths"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/shakestzd/wipnote/cmd/wipnote/launchtui"
+	"github.com/shakestzd/wipnote/core/containerwrite"
+	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
 
 // prepareCodexMarketplace runs pre-launch marketplace setup and returns any
 // noteworthy setup actions as BannerDetail rows for the caller to fold into
 // the single launch banner (rather than printing separate setup/launch boxes).
-func prepareCodexMarketplace(configPath string, source codexMarketplaceSource, dryRun bool) ([]launchtui.BannerDetail, error) {
+func prepareCodexMarketplace(configPath, projectRoot string, source codexMarketplaceSource, dryRun bool, args *[]string) ([]launchtui.BannerDetail, error) {
+	if containerwrite.Active() {
+		// Only this launch consumes the selection. Nested commands start fresh.
+		selection := os.Getenv(session.CodexSelectionEnv)
+		if err := os.Unsetenv(session.CodexSelectionEnv); err != nil {
+			return nil, err
+		}
+		details, err := prepareCodexBundledMarketplace(configPath)
+		if err == nil {
+			err = prepareContainerProfile(configPath, projectRoot, selection, args)
+		}
+		return details, err
+	}
+	if os.Getenv(hooks.DelegateRunEnv) != "" {
+		// Workers use the existing installation. Marketplace setup can edit the owner config.
+		warnIfCodexHooksDisabled(configPath)
+		return nil, nil
+	}
 	switch source {
 	case codexMarketplaceSourceDev:
 		return prepareCodexDevMarketplace(configPath, dryRun)
@@ -56,13 +77,12 @@ func prepareCodexBundledMarketplace(configPath string) ([]launchtui.BannerDetail
 }
 
 func refreshCodexPluginCacheBestEffort(configPath string, setup *[]launchtui.BannerDetail) error {
-	if !isCodexPluginInstalledAt(codexPluginCachePath()) {
-		if installed, err := ensureCodexLocalPluginInstalled(configPath, false); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not install local wipnote Codex plugin cache: %v\n", err)
-		} else if installed {
-			*setup = append(*setup, launchtui.BannerDetail{Label: "Plugin cache", Value: "installed locally"})
-		}
+	// An ordinary launch works without a repair. Workers check the plugin themselves.
+	cache, err := repairCodexPluginCache(configPath, false, false)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not check or repair the wipnote Codex plugin: %v\n", err)
 	}
+	*setup = append(*setup, cache...)
 	if changed, err := pruneCodexGlobalHooksFromCache(); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: could not remove mirrored wipnote Codex hooks: %v\n", err)
 	} else if changed {
@@ -223,4 +243,28 @@ func resolveLocalCodexMarketplace() (string, error) {
 		return "", fmt.Errorf("resolving absolute path for %s: %w", marketplacePath, err)
 	}
 	return abs, nil
+}
+
+// Resolve short plugin names inside the container before naming its file.
+func prepareContainerProfile(configPath, projectRoot, selection string, args *[]string) error {
+	if err := checkWorkerPlugin(filepath.Dir(configPath)); err != nil {
+		return err
+	}
+	dirs := workerProjectDirs(filepath.Dir(configPath), projectRoot, *args)
+	layer, err := session.WriteContainerCodexLayer(configPath, selection, codexSystemConfigPath, dirs, *args...)
+	if err != nil {
+		return err
+	}
+	if layer.Name != "" {
+		at := slices.Index(*args, "--profile")
+		if at < 0 || at+1 >= len(*args) {
+			return fmt.Errorf("missing Codex worker profile argument")
+		}
+		(*args)[at+1] = layer.Name
+	}
+	if layer.Warning != "" {
+		fmt.Fprintln(os.Stderr, layer.Warning)
+	}
+	*args = append(layer.Overrides, (*args)...)
+	return nil
 }

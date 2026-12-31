@@ -14,6 +14,9 @@ import (
 // inheritSetup gives a resume the old run's setup, with the resume's own
 // choices on top. A new --profile is a new setup and inherits nothing.
 func inheritSetup(o *SpawnOptions, info Info) error {
+	if o.Harness == HarnessCodex && hasFlag(info.Flags, "--dangerously-bypass-hook-trust") {
+		return fmt.Errorf("%w: cannot resume with --dangerously-bypass-hook-trust", ErrBadFlag)
+	}
 	if o.Profile != "" {
 		return nil
 	}
@@ -48,7 +51,7 @@ func inheritLists(o *SpawnOptions, info Info) error {
 	newMCP := len(o.MCP) > 0
 	inSettings := newMCP || len(o.Plugins) > 0 || o.UserRules || o.ProjectRules || o.CacheTTL != ""
 	inheritModelEffort(o, info)
-	given := flagUnits(o.Harness, o.Extra)
+	given := flagUnits(o.Harness, append(modelEffortFlags(o), o.Extra...))
 	lifted := liftedDenials(old, given)
 	for _, u := range flagUnits(o.Harness, info.Flags) {
 		switch {
@@ -290,6 +293,16 @@ func unitName(harness string, words []string) string {
 	if !strings.HasPrefix(first, "-") {
 		return ""
 	}
+	name, value := flagParts(harness, words)
+	if harness != HarnessCodex || name != "config" {
+		return name
+	}
+	key, _, _ := strings.Cut(value, "=")
+	return "c:" + strings.TrimSpace(key)
+}
+
+func flagParts(harness string, words []string) (string, string) {
+	first := words[0]
 	name, value, _ := strings.Cut(strings.TrimLeft(first, "-"), "=")
 	if harness == HarnessCodex && !strings.HasPrefix(first, "--") && len(first) > 2 {
 		name, value = first[1:2], strings.TrimPrefix(first[2:], "=") // -sread-only, -c=k=v
@@ -297,14 +310,10 @@ func unitName(harness string, words []string) string {
 	if long, ok := flagAliases[harness][name]; ok {
 		name = long
 	}
-	if harness != HarnessCodex || name != "config" {
-		return name
-	}
 	if value == "" && len(words) > 1 {
 		value = words[1]
 	}
-	key, _, _ := strings.Cut(value, "=")
-	return "c:" + strings.TrimSpace(key)
+	return name, value
 }
 
 // replaced reports whether one of the given flags takes the place of the old

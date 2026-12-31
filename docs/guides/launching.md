@@ -67,4 +67,4 @@ wipnote dev --resume <session-id>
 wipnote codex   # launches Codex CLI with the wipnote plugin
 ```
 
-The plugin's bundled `hooks.json` delivers Codex hooks. `wipnote codex --init` also mirrors wipnote's agent definitions into `~/.codex/agents/`. On every launch, `pruneCodexGlobalHooksFromCache` (`cmd/wipnote/codex_hooks_agents.go`) removes legacy hook entries from `~/.codex/hooks.json`. That keeps the plugin's hooks the single source of truth.
+The plugin's bundled `hooks.json` delivers Codex hooks. `wipnote codex --init` also mirrors wipnote's agent definitions into `~/.codex/agents/`. Ordinary launches and `wipnote codex --init` remove legacy wipnote hooks from `~/.codex/hooks.json`. Delegated workers use the existing installation and skip this cleanup.

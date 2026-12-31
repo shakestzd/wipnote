@@ -15,6 +15,7 @@ import (
 	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
+	"github.com/shakestzd/wipnote/internal/launcher"
 )
 
 // defaultBootExec replaces this process with the launcher, so the pane's
@@ -85,7 +86,11 @@ func delegateBootPlan(ctx context.Context, runID string) ([]string, []string, er
 	}
 	info = session.AgyAutoMode(info, oneshot.AntigravitySettingsPath(), agyHelpFn)
 	argv := session.BootArgv(exe, info, string(brief))
-	return argv, session.BootEnv(os.Environ(), runID, os.Getenv(session.CallerEnv)), nil
+	env := session.BootEnv(os.Environ(), runID, os.Getenv(session.CallerEnv))
+	if info.Harness == session.HarnessCodex && info.CodexHome != "" {
+		env = launcher.SetEnv(env, "CODEX_HOME", info.CodexHome)
+	}
+	return argv, env, nil
 }
 
 // containerBootPlan is a container worker's boot (plan-28b4a7f6 slice 21):

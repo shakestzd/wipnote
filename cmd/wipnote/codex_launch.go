@@ -179,7 +179,7 @@ func codexHomeConfigPath() string {
 }
 
 // codexSystemConfigPath is Codex's system config layer (Unix).
-const codexSystemConfigPath = "/etc/codex/config.toml"
+var codexSystemConfigPath = "/etc/codex/config.toml"
 
 // codexProfileFromArgs returns the profile selected by -p/--profile in the
 // args forwarded to codex, or "".

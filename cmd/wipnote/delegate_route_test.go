@@ -49,6 +49,13 @@ func TestSpawnRouting(t *testing.T) {
 		order        []string
 		want, reason string
 	}{
+		{"standard", session.SpawnOptions{Profile: "standard"}, "", nil, "codex", "order"},
+		{"full", session.SpawnOptions{Profile: "full"}, "", nil, "codex", "order"},
+		{"Claude first", session.SpawnOptions{Profile: "standard"}, "", []string{"claude"}, "claude", "order"},
+		{"full skips agy", session.SpawnOptions{Profile: "full"}, "", []string{"antigravity"}, "codex", "order"},
+		{"standard skips agy", session.SpawnOptions{Profile: "standard"}, "", []string{"antigravity"}, "codex", "order"},
+		{"resume plugin", session.SpawnOptions{Plugins: []string{"private"}}, "old", nil, "", "--resume"},
+		{"container full", session.SpawnOptions{Profile: "full", Container: true, CodexOptIn: true}, "", nil, "codex", "order"},
 		{"alias", session.SpawnOptions{Model: "opus"}, "", nil, "claude", "--model"},
 		{"model id", session.SpawnOptions{Model: "claude-sonnet-4-6"}, "", nil, "claude", "--model"},
 		{"container", session.SpawnOptions{Container: true}, "", nil, "claude", "container"},
@@ -93,7 +100,7 @@ func TestSpawnOrderConfig(t *testing.T) {
 func TestSpawnRouteRefusesAmbiguousOptions(t *testing.T) {
 	dir := delegateSessionProject(t)
 	installSpawnHarnesses(t)
-	for _, args := range [][]string{{"--model", "custom"}, {"--", "--flag"}, {"--model", "haiku", "--", "--flag"}} {
+	for _, args := range [][]string{{"--plugin", "private"}, {"--mcp", "local"}, {"--container", "--plugin", "private"}, {"--model", "custom"}, {"--", "--flag"}, {"--model", "haiku", "--", "--flag"}} {
 		_, err := execDelegate(t, append([]string{"spawn", "worker"}, args...)...)
 		if err == nil || !strings.Contains(err.Error(), "--harness") {
 			t.Errorf("%v: want --harness request, got %v", args, err)
@@ -253,7 +260,9 @@ func TestDelegateSpawnStandardOutput(t *testing.T) {
 		harness, reason, model string
 	}{
 		{"omitted", nil, "codex", "first eligible harness in preference order", ""},
-		{"standard", []string{"--profile", "standard"}, "claude", "profile or flags require Claude", "custom-standard"},
+		{"standard", []string{"--profile", "standard"}, "codex", "first eligible harness in preference order", ""},
+		{"custom", []string{"--profile", "standard", "--harness", "claude"}, "claude", "explicit --harness", "custom-standard"},
+		{"named", []string{"--harness", "codex", "--mcp", "local"}, "codex", "explicit --harness", ""},
 		{"override", []string{"--profile", "standard", "--harness", "codex"}, "codex", "explicit --harness", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -268,8 +277,7 @@ func TestDelegateSpawnStandardOutput(t *testing.T) {
 func launchTestWorker(t *testing.T, args []string) map[string]any {
 	t.Helper()
 	_, id := labelTestFeature(t, "Choose a worker")
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := installedWorkerHome(t, "[mcp_servers.local]\ncommand=\"stub\"", workerHooks)
 	if err := os.Mkdir(filepath.Join(home, ".wipnote"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -320,4 +328,23 @@ func installSpawnTerminal(t *testing.T) string {
  ]}`)
 	inHerdrPane(t, "w1:p1")
 	return log
+}
+
+func TestDelegateRouteDocs(t *testing.T) {
+	check := func(name, body string) {
+		for _, want := range []string{"--profile standard", "--profile full", "specify --harness for --plugin or --mcp"} {
+			if !strings.Contains(strings.ReplaceAll(body, "`", ""), want) {
+				t.Errorf("%s lacks %q", name, want)
+			}
+		}
+	}
+	check("spawn", delegateSpawnCmd().Long)
+	check("profiles", delegateProfilesCmd().Long)
+	for _, path := range []string{"../../docs/design/delegate.md", "../../CHANGELOG.md"} {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(path, string(data))
+	}
 }

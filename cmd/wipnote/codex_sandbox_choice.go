@@ -23,6 +23,7 @@ type codexSandboxChoice struct {
 // codexSandboxLayer is the part of one Codex config file that selects the
 // sandbox or the approval mode. Pointers tell an absent key from an empty one.
 type codexSandboxLayer struct {
+	RootMarkers        []any
 	SandboxMode        *string
 	DefaultPermissions *string
 	ApprovalSet        bool // approval_policy or approvals_reviewer is present, in any form
@@ -58,6 +59,7 @@ func codexSandboxLayerFrom(raw map[string]any, dir string) codexSandboxLayer {
 		DefaultPermissions: codexConfigWord(raw, "default_permissions"),
 		WritableRoots:      codexLayerRoots(raw, dir),
 	}
+	l.RootMarkers, _ = raw["project_root_markers"].([]any)
 	_, policy := raw["approval_policy"]
 	_, reviewer := raw["approvals_reviewer"]
 	l.ApprovalSet = policy || reviewer
@@ -174,7 +176,7 @@ type codexSourcedLayer struct {
 }
 
 func (l codexSourcedLayer) canGrantRoots(user codexSandboxLayer) bool {
-	return l.projectDir == "" || codexTrustLevel(user, codexTrustDirs(l.projectDir)) == "trusted"
+	return l.projectDir == "" || codexProjectTrusted(user, l.projectDir)
 }
 
 // codexConfigLayers returns the config layers that apply to this launch,
@@ -185,6 +187,7 @@ func codexConfigLayers(opts codexLaunchOpts, overrides map[string]string) (layer
 	home := codexHomeDir()
 	user = readCodexSandboxLayer(codexHomeConfigPath())
 	system := readCodexSandboxLayer(codexSystemConfigPath)
+	user.inheritMarkers(system)
 	launchDir = codexLaunchDir(opts)
 	add := func(l codexSandboxLayer, source string) {
 		layers = append(layers, codexSourcedLayer{layer: l, source: source})
@@ -193,7 +196,7 @@ func codexConfigLayers(opts codexLaunchOpts, overrides map[string]string) (layer
 		add(readCodexSandboxLayer(filepath.Join(home, profile+".config.toml")), "profile "+profile)
 		add(user.Profiles[profile], "profile "+profile)
 	}
-	for _, dir := range codexProjectDirs(launchDir) {
+	for _, dir := range user.projectDirs(launchDir) {
 		add(readCodexSandboxLayer(filepath.Join(dir, ".codex", "config.toml")), "the project's .codex/config.toml")
 		layers[len(layers)-1].projectDir = dir
 	}
@@ -238,7 +241,7 @@ func codexApprovalChosen(opts codexLaunchOpts) bool {
 // codex-rs/config/src/loader/mod.rs), so this does too. An entry on any other
 // parent counts last, nearest first.
 func codexTrustChoice(user codexSandboxLayer, launchDir string) codexSandboxChoice {
-	order := append(codexTrustDirs(launchDir), withParents(resolvedPath(launchDir))...)
+	order := append(user.trustDirs(launchDir), withParents(resolvedPath(launchDir))...)
 	if level := codexTrustLevel(user, order); level != "" {
 		return codexSandboxChoice{Set: true, Trust: true, Untrusted: level != "trusted", Source: "project marked " + level}
 	}
@@ -262,10 +265,10 @@ func codexTrustLevel(user codexSandboxLayer, dirs []string) string {
 	return ""
 }
 
-// codexTrustDirs is the folders whose entry Codex reads for dir: dir, its
+// trustDirs lists the folders whose entry Codex reads for dir: dir, its
 // project root and the main repo.
-func codexTrustDirs(dir string) []string {
-	dirs := codexProjectDirs(dir)
+func (user codexSandboxLayer) trustDirs(dir string) []string {
+	dirs := user.projectDirs(dir)
 	root := dirs[len(dirs)-1]
 	order := []string{dirs[0], root}
 	if common, err := gitCommonDir(root); err == nil && filepath.Base(common) == ".git" {
@@ -274,13 +277,27 @@ func codexTrustDirs(dir string) []string {
 	return order
 }
 
-// codexProjectDirs is the launch folder and its parents up to the project root,
-// nearest first: the folders whose .codex/config.toml Codex reads. The root is
-// the nearest folder with a .git file, or a .git folder that holds HEAD.
-// Without one it is the launch folder.
-func codexProjectDirs(launchDir string) []string {
+func (user *codexSandboxLayer) inheritMarkers(system codexSandboxLayer) {
+	if user.RootMarkers == nil {
+		user.RootMarkers = system.RootMarkers
+	}
+}
+
+// projectDirs returns the launch folder through the nearest marker, nearest first.
+// An explicit empty list limits lookup to the launch folder.
+func (user codexSandboxLayer) projectDirs(launchDir string) []string {
 	dirs := withParents(resolvedPath(launchDir))
 	for i, dir := range dirs {
+		if user.RootMarkers != nil {
+			for _, value := range user.RootMarkers {
+				if marker, ok := value.(string); ok && marker != "" {
+					if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {
+						return dirs[:i+1]
+					}
+				}
+			}
+			continue
+		}
 		dotGit := filepath.Join(dir, ".git")
 		info, err := os.Stat(dotGit)
 		if err == nil && info.IsDir() {

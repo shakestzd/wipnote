@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
@@ -72,16 +73,23 @@ type SpawnOptions struct {
 	settings  string
 	// Profile names the worker's profile ("" is the default); Tools, MCP and
 	// Plugins add built-in tools, MCP servers and plugins to it; UserRules
-	// keeps ~/.claude/CLAUDE.md. Claude only (see applyProfile, LeanFlags).
+	// keeps ~/.claude/CLAUDE.md. Codex shares the profile, plugin and MCP choices.
 	Profile             string
 	Tools, MCP, Plugins []string
 	// Disallowed are built-in tools the profile removes (the review profile).
-	Disallowed   []string
-	UserRules    bool
-	ProjectRules bool         // keep the project CLAUDE.md and rules; off in simple and standard
-	CacheTTL     string       // "5m" (default) or "1h"; --cache-ttl beats the profile
-	Config       ClaudeConfig // delegate.claude from the user's config
-	mcpConfig    []byte       // the generated --mcp-config, written to the run folder
+	Disallowed        []string
+	UserRules         bool
+	ProjectRules      bool   // keep the project CLAUDE.md and rules; off in simple and standard
+	CacheTTL          string // "5m" (default) or "1h"; --cache-ttl beats the profile
+	codexHome         string
+	codexOverrides    []string
+	CodexProjectDirs  func(home, cwd string, flags []string) []string
+	CodexSystemConfig string
+	codexBase         codexInventory
+	CheckCodexPlugin  func(string) error
+	ReadCodexConfig   func() (codexInventory, error)
+	Config            ClaudeConfig // delegate.claude from the user's config
+	mcpConfig         []byte       // the generated --mcp-config, written to the run folder
 
 	// Worktree gives the worker its own checkout on a new branch, cut from
 	// Base (HEAD when empty); wt is that checkout, or a resumed worker's.
@@ -96,13 +104,15 @@ type SpawnOptions struct {
 
 // Spawned is spawn's payload: {run, name, pane, harness, status}.
 type Spawned struct {
-	Run     string `json:"run"`
-	Name    string `json:"name"`
-	Pane    string `json:"pane"`
-	Harness string `json:"harness"`
-	Status  string `json:"status"`
-	Model   string `json:"model,omitempty"`
-	// Setup is what the worker was given (Claude): profile, effort, tools,
+	selectionUnknown bool
+	HarnessReason    string `json:"harness_reason,omitempty"`
+	Run              string `json:"run"`
+	Name             string `json:"name"`
+	Pane             string `json:"pane"`
+	Harness          string `json:"harness"`
+	Status           string `json:"status"`
+	Model            string `json:"model,omitempty"`
+	// Setup is what the worker was given: profile, effort, tools,
 	// MCP servers and plugins, so the delegator sees it.
 	Profile string   `json:"profile,omitempty"`
 	Effort  string   `json:"effort,omitempty"`
@@ -128,10 +138,18 @@ func Spawn(ctx context.Context, d Deps, o SpawnOptions) (Spawned, error) {
 		}
 	}
 	linkedDirs(&o)
+	warning, err := o.projectOverrides()
+	if err != nil {
+		dropWorktree(o)
+		return Spawned{}, err
+	}
 	s, err := spawnPlaced(ctx, d, o)
 	if err != nil {
 		dropWorktree(o)
 		return Spawned{}, err
+	}
+	if warning != "" {
+		s.Warning = strings.TrimSpace(s.Warning + " " + warning)
 	}
 	s.Worktree, s.Branch = o.wt.Path, o.wt.Branch
 	return s, nil
@@ -164,7 +182,7 @@ func spawnPlaced(ctx context.Context, d Deps, o SpawnOptions) (Spawned, error) {
 		}
 		warn += why
 	}
-	return Spawned{Run: info.Run, Name: info.Name, Pane: info.Pane, Harness: info.Harness, Status: StatusStarting, Model: info.Model, Warning: warn,
+	return Spawned{selectionUnknown: o.Container && o.Profile == ProfileFull, Run: info.Run, Name: info.Name, Pane: info.Pane, Harness: info.Harness, Status: StatusStarting, Model: info.Model, Warning: warn,
 		Profile: info.Setup.Profile, Effort: info.Setup.Effort, Tools: info.Setup.Tools, MCP: info.Setup.MCP, Plugins: info.Setup.Plugins}, nil
 }
 
@@ -246,7 +264,13 @@ func prepareSpawn(ctx context.Context, d Deps, o *SpawnOptions) error {
 	if err := harnessFlags(ctx, o); err != nil {
 		return err
 	}
-	return checkSpawn(d, *o)
+	if err := checkSpawn(d, *o); err != nil {
+		return err
+	}
+	if o.Harness == HarnessCodex && o.ReadCodexConfig != nil {
+		return o.codexLayer()
+	}
+	return nil
 }
 
 func checkSpawn(d Deps, o SpawnOptions) error {
@@ -313,6 +337,7 @@ func openRun(d Deps, o SpawnOptions) (Info, *runstore.RunFolder, error) {
 		return Info{}, nil, err
 	}
 	info := Info{
+		CodexHome: o.codexHome, CodexOverrides: o.codexOverrides,
 		Run: row.ID, Name: o.Name, Harness: o.Harness, WorkItem: o.WorkItem, WorkTitle: o.WorkTitle, Caller: o.CallerSession, CallerLabel: o.CallerLabel,
 		CallerPane: string(o.CallerPane), Cwd: o.Cwd, Place: placeOf(o), Created: d.now().Format(time.RFC3339),
 		ResumedFrom: o.ResumedFrom, ResumeSession: o.ResumeSession, Model: o.Model, Flags: o.Flags, Lean: o.Lean, Setup: o.setup(),

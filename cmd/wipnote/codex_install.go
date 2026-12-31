@@ -8,11 +8,17 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
 
 // codexPluginCachePath returns Codex's cache location for the wipnote plugin.
 func codexPluginCachePath() string {
-	return filepath.Join(codexHomeDir(), "plugins", "cache", "wipnote", "wipnote")
+	return codexPluginCachePathAt(codexHomeDir())
+}
+
+func codexPluginCachePathAt(home string) string {
+	return filepath.Join(home, "plugins", "cache", "wipnote", "wipnote")
 }
 
 // isCodexMarketplaceInstalledAt is the testable core that reads the given path.
@@ -23,7 +29,7 @@ func isCodexMarketplaceInstalledAt(configPath string) bool {
 	}
 	content := string(data)
 	return strings.Contains(content, "[marketplaces.wipnote]") ||
-		strings.Contains(content, `[plugins."wipnote@wipnote"]`)
+		strings.Contains(content, `[plugins."`+session.CodexPluginID+`"]`)
 }
 
 // isCodexHooksExplicitlyDisabledAt reports whether the user's config.toml
@@ -87,7 +93,7 @@ func isCodexPluginEnabledAt(configPath string) bool {
 	}
 
 	if plugins, ok := tree["plugins"].(map[string]any); ok {
-		if plugin, ok := plugins[codexPluginID].(map[string]any); ok {
+		if plugin, ok := plugins[session.CodexPluginID].(map[string]any); ok {
 			if enabled, ok := plugin["enabled"].(bool); ok {
 				return enabled
 			}
@@ -101,6 +107,21 @@ func isCodexPluginEnabledAt(configPath string) bool {
 // ~/.codex/plugins/cache/<marketplace>/<plugin>.
 func isCodexPluginInstalledAt(cachePath string) bool {
 	return codexInstalledPluginDirAt(cachePath) != ""
+}
+
+func checkCodexManifest(dir string) error {
+	data, err := os.ReadFile(filepath.Join(dir, ".codex-plugin", "plugin.json"))
+	if err != nil {
+		return err
+	}
+	var manifest struct{ Name, Hooks string }
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return err
+	}
+	if manifest.Name != "wipnote" || (manifest.Hooks != "./hooks.json" && manifest.Hooks != "hooks.json") {
+		return fmt.Errorf("expected wipnote with hooks from ./hooks.json")
+	}
+	return nil
 }
 
 func codexInstalledPluginDirAt(cachePath string) string {
@@ -183,7 +204,7 @@ func getCodexMarketplacePathAt(configPath string) string {
 
 	// Check [plugins."wipnote@wipnote"]
 	if plugins, ok := tree["plugins"].(map[string]any); ok {
-		if hg, ok := plugins["wipnote@wipnote"].(map[string]any); ok {
+		if hg, ok := plugins[session.CodexPluginID].(map[string]any); ok {
 			if source, ok := hg["source"].(string); ok {
 				return source
 			}
@@ -222,7 +243,7 @@ func removeCodexWipnoteRegistrations(configPath string) (bool, error) {
 
 	// Remove from [plugins]. The htmlgraph key is a legacy registration that
 	// must be cleaned up so it cannot shadow the renamed wipnote plugin.
-	if removeTOMLSectionKeys(tree, "plugins", "wipnote@wipnote", "htmlgraph@htmlgraph") {
+	if removeTOMLSectionKeys(tree, "plugins", session.CodexPluginID, "htmlgraph@htmlgraph") {
 		removed = true
 	}
 
@@ -288,10 +309,10 @@ func ensureCodexPluginEnabled(configPath string) error {
 		plugins = make(map[string]any)
 		tree["plugins"] = plugins
 	}
-	plugin, ok := plugins[codexPluginID].(map[string]any)
+	plugin, ok := plugins[session.CodexPluginID].(map[string]any)
 	if !ok {
 		plugin = make(map[string]any)
-		plugins[codexPluginID] = plugin
+		plugins[session.CodexPluginID] = plugin
 	}
 	plugin["enabled"] = true
 
@@ -316,6 +337,10 @@ func ensureCodexLocalPluginInstalled(configPath string, force bool) (bool, error
 		return false, nil
 	}
 
+	return installCodexMarketplacePlugin(configPath, nil)
+}
+
+func installCodexMarketplacePlugin(configPath string, expected *codexHooksFile) (bool, error) {
 	marketplacePath := getCodexMarketplacePathAt(configPath)
 	if marketplacePath == "" {
 		return false, nil
@@ -336,7 +361,14 @@ func ensureCodexLocalPluginInstalled(configPath string, force bool) (bool, error
 	if err != nil {
 		return false, nil
 	}
-	if err := installCodexPluginCache(pluginDir, codexPluginCachePath()); err != nil {
+	// Development launches use the local marketplace as their reference.
+	if expected == nil {
+		expected, err = readWorkerPlugin(pluginDir, nil)
+		if err != nil {
+			return false, err
+		}
+	}
+	if err := installCodexPluginCache(pluginDir, codexPluginCachePath(), expected); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -396,13 +428,47 @@ func codexPluginDirFromMarketplace(marketplaceJSONPath, treeRoot string) (string
 	return "", os.ErrNotExist
 }
 
-func installCodexPluginCache(pluginDir, cachePath string) error {
-	if err := os.RemoveAll(cachePath); err != nil {
+func installCodexPluginCache(pluginDir, cachePath string, expected *codexHooksFile) error {
+	parent := filepath.Dir(cachePath)
+	if err := os.MkdirAll(parent, 0755); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(cachePath, 0755); err != nil {
+	stage, err := os.MkdirTemp(parent, ".wipnote-repair-")
+	if err != nil {
 		return err
 	}
-	installPath := filepath.Join(cachePath, codexLocalPluginCacheVersion)
-	return copyDir(pluginDir, installPath)
+	staged := filepath.Join(stage, "new")
+	old := filepath.Join(stage, "old")
+	defer func() {
+		if stage != "" {
+			os.RemoveAll(stage)
+		}
+	}()
+	dir := filepath.Join(staged, codexLocalPluginCacheVersion)
+	if err := copyDir(pluginDir, dir); err != nil {
+		return err
+	}
+	if _, err := readWorkerPlugin(dir, expected); err != nil {
+		return err
+	}
+	release, err := filelock.GuardStrict(cachePath)
+	if err != nil {
+		return err
+	}
+	defer release()
+	err = os.Rename(cachePath, old)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	hadCache := err == nil
+	if err := os.Rename(staged, cachePath); err != nil {
+		if hadCache {
+			if restore := os.Rename(old, cachePath); restore != nil {
+				stage = "" // Preserve the backup if the filesystem refuses rollback.
+				return fmt.Errorf("install plugin: %w, restore from %s: %w", err, old, restore)
+			}
+		}
+		return err
+	}
+	return nil
 }

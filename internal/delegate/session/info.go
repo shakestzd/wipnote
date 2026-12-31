@@ -33,10 +33,12 @@ type Info struct {
 	// TerminalID is the pane's terminal, pinned at spawn right after the
 	// pane is placed (an older run gets it when list adopts its agent). Every
 	// key typed and every close checks it (ownPane); empty means unknown.
-	TerminalID string `json:"terminal_id,omitempty"`
-	Renamed    bool   `json:"renamed,omitempty"`
-	Cwd        string `json:"cwd"`
-	Place      string `json:"place"`
+	TerminalID     string   `json:"terminal_id,omitempty"`
+	Renamed        bool     `json:"renamed,omitempty"`
+	CodexHome      string   `json:"codex_home,omitempty"`
+	CodexOverrides []string `json:"codex_overrides,omitempty"`
+	Cwd            string   `json:"cwd"`
+	Place          string   `json:"place"`
 	// Task is the brief's task message id: its result file is
 	// mail/<name>/outbox/<task>-result.json. Empty without a brief.
 	Task string `json:"task,omitempty"`

@@ -166,8 +166,8 @@ func TestHarnessFlags_FullKeepsToday(t *testing.T) {
 
 func TestHarnessFlags_CodexRefusesClaudeSetup(t *testing.T) {
 	for _, o := range []SpawnOptions{
-		{Harness: HarnessCodex, Profile: "simple"}, {Harness: HarnessCodex, MCP: []string{"x"}},
-		{Harness: HarnessCodex, Plugins: []string{"x"}}, {Harness: HarnessCodex, Tools: []string{"Grep"}},
+		{Harness: HarnessCodex, Profile: "simple"},
+		{Harness: HarnessCodex, Tools: []string{"Grep"}},
 		{Harness: HarnessCodex, UserRules: true},
 	} {
 		if err := harnessFlags(ctxBG, &o); !errors.Is(err, ErrBadSetup) {

@@ -45,7 +45,11 @@ func runCodexInit(yes, dryRun bool) error {
 	}
 	setup = append(setup, codexInitHooksFlag(configPath)...)
 	setup = append(setup, codexInitPlugin(configPath, dryRun)...)
-	setup = append(setup, codexInitPluginCache(configPath, dryRun)...)
+	cache, err := codexInitPluginCache(configPath, dryRun)
+	if err != nil {
+		return err
+	}
+	setup = append(setup, cache...)
 	setup = append(setup, codexInitMirroredHooks(dryRun)...)
 	setup = append(setup, codexInitAgents(dryRun)...)
 
@@ -138,25 +142,41 @@ func codexInitPlugin(configPath string, dryRun bool) []launchtui.BannerDetail {
 
 // codexInitPluginCache installs the plugin tree behind the enabled stanza
 // (phase 4).
-func codexInitPluginCache(configPath string, dryRun bool) []launchtui.BannerDetail {
-	var setup []launchtui.BannerDetail
-	// Phase 4: ensure Codex has an installed plugin tree behind the enabled
-	// stanza. Git marketplaces are installed via Codex's upgrade command; local
-	// dev marketplaces are materialized directly into Codex's cache.
-	if !isCodexPluginInstalledAt(codexPluginCachePath()) {
-		if dryRun {
-			setup = append(setup, launchtui.BannerDetail{Label: "Plugin cache", Value: "[dry-run] would install plugin wipnote@wipnote into Codex plugin cache"})
-		} else if installed, err := ensureCodexLocalPluginInstalled(configPath, false); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not install local wipnote plugin cache: %v\n", err)
-		} else if installed {
-			setup = append(setup, launchtui.BannerDetail{Label: "Plugin cache", Value: "installed in local cache"})
-		} else if out, err := exec.Command("codex", "plugin", "marketplace", "upgrade", "wipnote").CombinedOutput(); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: could not install wipnote plugin cache from marketplace: %v\n%s\n", err, strings.TrimSpace(string(out)))
-		} else {
-			setup = append(setup, launchtui.BannerDetail{Label: "Plugin cache", Value: "installed"})
+func codexInitPluginCache(configPath string, dryRun bool) ([]launchtui.BannerDetail, error) {
+	return repairCodexPluginCache(configPath, dryRun, true)
+}
+
+func repairCodexPluginCache(configPath string, dryRun, allowUpgrade bool) ([]launchtui.BannerDetail, error) {
+	expected, err := bundledWorkerHooks()
+	if err != nil {
+		return nil, fmt.Errorf("read bundled Codex hooks: %w", err)
+	}
+	home := filepath.Dir(configPath)
+	if checkCachedWorkerPlugin(home, expected) == nil {
+		return nil, nil
+	}
+	value := "[dry-run] would install plugin wipnote@wipnote into Codex plugin cache"
+	if !dryRun {
+		installed, err := installCodexMarketplacePlugin(configPath, expected)
+		if err != nil {
+			return nil, fmt.Errorf("install wipnote Codex plugin cache: %w", err)
+		}
+		value = "installed in local cache"
+		if !installed {
+			if !allowUpgrade {
+				return nil, fmt.Errorf("cannot repair the local Codex plugin cache. Run wipnote codex --init")
+			}
+			out, err := exec.Command("codex", "plugin", "marketplace", "upgrade", "wipnote").CombinedOutput()
+			if err != nil {
+				return nil, fmt.Errorf("upgrade wipnote plugin cache: %w: %s", err, strings.TrimSpace(string(out)))
+			}
+			value = "installed"
+		}
+		if err := checkCachedWorkerPlugin(home, expected); err != nil {
+			return nil, fmt.Errorf("verify repaired plugin: %w", err)
 		}
 	}
-	return setup
+	return []launchtui.BannerDetail{{Label: "Plugin cache", Value: value}}, nil
 }
 
 // codexInitMirroredHooks removes legacy mirrored hooks from ~/.codex/hooks.json.
