@@ -29,6 +29,7 @@ type resumeState struct {
 }
 
 type resumeItem struct {
+	Owner     string
 	Touched   time.Time
 	Done      bool
 	ID        string
@@ -87,6 +88,7 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 func (r resumeReader) activeItem(id string, node *models.Node) resumeItem {
 	st := resumeItem{ID: id}
 	if node == nil {
+		r.failed(id, errors.New("active item missing or unreadable"))
 		return st
 	}
 	st.Done = node.Status == models.StatusDone
@@ -206,6 +208,9 @@ func writeResumeHistory(b *strings.Builder, history []resumeItem, l briefLimits)
 		if it.Done {
 			b.WriteString(" (done)\n")
 			continue
+		}
+		if it.Owner != "" {
+			fmt.Fprintf(b, " (held by session %s)", oneLine(it.Owner))
 		}
 		b.WriteString("\n" + it.Notes.StateOfWork(2, func(s string) string { return clip(s, l.text) }))
 		writeBriefSteps(b, it.Steps, l, "Open steps")

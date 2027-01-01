@@ -53,10 +53,14 @@ func resumeWorkProject(t *testing.T) string {
 func TestResumeWorkTogether(t *testing.T) {
 	dir := resumeWorkProject(t)
 	brief := BuildResumeBrief(dir, ledgerTestSessionID)
+	handoff := savedResumeHandoff(t, dir)
 	if !strings.Contains(PreCompact(resumeEvent(dir), dir), brief) {
 		t.Error("PreCompact lost state")
 	}
 	for _, want := range []string{briefItemID, "Parser works", "Run examples", "Inspect logs", "builder", "running", "bug-11111111", "checker", "waiting", "bug-22222222"} {
+		if !strings.Contains(handoff, want) {
+			t.Errorf("missing %q in handoff %q", want, handoff)
+		}
 		if !strings.Contains(brief, want) {
 			t.Errorf("missing %q in %q", want, brief)
 		}

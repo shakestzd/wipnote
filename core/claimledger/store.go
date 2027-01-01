@@ -116,6 +116,10 @@ func NewEpisodeID() string { return "ep-" + strings.ReplaceAll(uuid.NewString(),
 // back releases the older episode and appends its replacement in one locked
 // rewrite. Switches advance by at least one on-disk nanosecond, even on a tie.
 func (s *Store) Open(rootSessionID string, e Episode) (Episode, bool, error) {
+	return s.openItem(rootSessionID, e, false)
+}
+
+func (s *Store) openShard(rootSessionID string, e Episode) (Episode, bool, error) {
 	if e.ID == "" {
 		e.ID = NewEpisodeID()
 	}

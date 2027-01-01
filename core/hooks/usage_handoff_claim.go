@@ -235,13 +235,17 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool
 		}
 		// Else the source's own SessionEnd closed it just now, as abandoned.
 	}
-	// Another session may run another harness, so its claim names no harness.
-	holder := db.AgentRootSentinel
+	next := claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
+	var err error
 	if h.sessionID == h.source {
-		holder = e.AgentID
+		next.AgentID = e.AgentID
+		opened, restoreErr := h.store.Restore(next)
+		if restoreErr != nil || !opened {
+			return false, restoreErr
+		}
+	} else {
+		_, _, err = h.store.Open(h.sessionID, next)
 	}
-	_, _, err := h.store.Open(h.sessionID, claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: h.sessionID,
-		RootSessionID: h.sessionID, AgentID: holder, StartedAt: startedAt})
 	if err != nil {
 		if closed {
 			_, _, back := h.store.Open(root, claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: e.SessionID, RootSessionID: root, AgentID: e.AgentID})
@@ -254,7 +258,7 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool
 	}
 	// Completed while the claim moved: the completion closes only claims that
 	// began before it, so this one would stay open on a finished item.
-	_, err = h.store.Close(h.sessionID, h.sessionID, holder, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
+	_, err = h.store.Close(h.sessionID, h.sessionID, next.AgentID, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
 	return false, err
 }
 

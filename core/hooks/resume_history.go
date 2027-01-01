@@ -94,6 +94,12 @@ func (r resumeReader) history() {
 		r.failed(id, os.ErrNotExist)
 	}
 	history := r.state.History
+	owners := claimledger.OpenOwners(rows)
+	for i, it := range history {
+		if owner := owners[it.ID]; owner != r.session {
+			history[i].Owner = owner
+		}
+	}
 	sort.Slice(history, func(i, j int) bool {
 		if history[i].Done != history[j].Done {
 			return !history[i].Done
