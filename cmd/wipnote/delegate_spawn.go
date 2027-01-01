@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -26,12 +27,12 @@ import (
 // tab. It returns within seconds with status starting.
 func delegateSpawnCmd() *cobra.Command {
 	var harness, workItem, brief, briefFile, resumeFrom, model, effort string
-	var inContainer, userRules, projectRules, inWorktree bool
+	var inContainer, userRules, projectRules, inWorktree, queue bool
 	var base string
 	var profile, cacheTTL string
 	var tools, mcp, plugins []string
 	cmd := &cobra.Command{
-		Use:   "spawn [NAME] [--harness claude|codex|antigravity] [--resume OLD] [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [-- HARNESS_FLAGS]",
+		Use:   "spawn [NAME] [--harness claude|codex|antigravity] [--resume OLD] [--work-item ID] [--brief TEXT | --brief-file PATH] [--model M] [--effort E] [--profile P] [--tool T] [--mcp S] [--plugin P] [--user-rules] [--cache-ttl 5m|1h] [--container | --worktree [--base REF]] [--queue] [-- HARNESS_FLAGS]",
 		Short: "Start an interactive worker in the caller's herdr workers tab",
 		Long:  delegateSpawnLong,
 		Args: func(cmd *cobra.Command, args []string) error {
@@ -53,10 +54,11 @@ func delegateSpawnCmd() *cobra.Command {
 				name = names[0]
 			}
 			return runDelegateSpawn(cmd, spawnArgs{name: name, harness: harness, workItem: workItem, profileGiven: cmd.Flags().Changed("profile"),
-				brief: text, container: inContainer, resume: resumeFrom, model: model, effort: effort, profile: profile, tools: tools, mcp: mcp, plugins: plugins, userRules: userRules, projectRules: projectRules, cacheTTL: cacheTTL, extra: args[len(names):], worktree: inWorktree, base: base})
+				brief: text, container: inContainer, resume: resumeFrom, model: model, effort: effort, profile: profile, tools: tools, mcp: mcp, plugins: plugins, userRules: userRules, projectRules: projectRules, cacheTTL: cacheTTL, extra: args[len(names):], worktree: inWorktree, base: base, queue: queue})
 		},
 	}
 	registerLoadFlag(cmd)
+	cmd.Flags().BoolVar(&queue, "queue", false, "save the start when there is no room, and start it once there is")
 	registerSpawnFlags(cmd, &spawnFlagVars{harness: &harness, workItem: &workItem, brief: &brief, briefFile: &briefFile, inContainer: &inContainer, model: &model, profile: &profile, tools: &tools, mcp: &mcp, plugins: &plugins, userRules: &userRules, projectRules: &projectRules, cacheTTL: &cacheTTL, effort: &effort, resumeFrom: &resumeFrom, inWorktree: &inWorktree, base: &base})
 	return cmd
 }
@@ -96,6 +98,25 @@ Without NAME the worker is named <item-id>-<slug of its title>, cut to 32. That
 name is its address (mailbox and herdr agent). Its Claude session is named for a
 person to read: "<parent> › <item title>", then " · NAME" if you gave one. The
 work item defaults to the caller's active claim; spawn refuses without one.
+
+--queue saves the start when the load guard or the worker limit refuses it, and
+wipnote starts the worker exactly once when there is room, also after your
+session ended. Nothing runs in the background, so a waiting start pauses while
+no wipnote process runs: in a herdr pane or hc terminal of this project,
+delegate wait and delegate watch retry it about every 20 seconds while they
+run, and spawn, run, send, stop, list, tree, result, questions and answer retry
+it once when they end. One worker starts at a time: the next waits for its
+boot. delegate wait NAME and delegate watch NAME follow a queued start into its
+worker. A start whose work item closed, or whose folder changed branch, stops
+with that reason. It prints
+{queue, name, status, run, reason}: status is
+started when there was room at once, else waiting. wipnote delegate queue and
+wipnote status list the waiting starts, and delegate queue cancel removes one.
+A start that fails 3 times stops with its reason and stays listed. A live worker
+on the name or the item ends it with that reason. The worker goes to the
+project's workers tab, in the workspace of the process that starts it. --queue
+refuses --force-load and --resume, a call outside herdr or inside a worker, and a brief or a flag
+after -- that looks like a secret, because both are saved until the worker starts.
 
 --worktree gives the worker its own git worktree at
 <root>/.claude/worktrees/<name> on a new branch delegate/<name>, cut from --base
@@ -252,13 +273,30 @@ type spawnArgs struct {
 	container                              bool
 	worktree                               bool
 	base                                   string
+	queue                                  bool
 }
 
 func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
+	if a.queue {
+		if inWorker() {
+			return errors.New("delegate spawn: --queue is refused inside a worker; queue the start from the session that delegates")
+		}
+		return queueDelegateSpawn(cmd, a)
+	}
 	// Resolve ambiguous options before findWipnoteDir can create a store.
 	cfg := session.LoadDelegateConfig(paths.UserConfigPath())
 	warnHarnessOrder(cmd.ErrOrStderr(), cfg)
-	o := session.SpawnOptions{
+	o := spawnOptionsOf(a, cfg)
+	reason, err := routeSpawn(&o, a.resume, cfg.HarnessOrder, a.profileGiven)
+	if err != nil {
+		return err
+	}
+	return prepareDelegateSpawn(cmd, o, a.resume, reason)
+}
+
+// spawnOptionsOf turns a spawn's flags into options, before routing.
+func spawnOptionsOf(a spawnArgs, cfg session.DelegateConfig) session.SpawnOptions {
+	return session.SpawnOptions{
 		Name: a.name, Harness: a.harness, WorkItem: a.workItem, Brief: a.brief, Container: a.container, Model: a.model, Effort: a.effort, Profile: a.profile,
 		Tools: a.tools, MCP: a.mcp, Plugins: a.plugins, UserRules: a.userRules, ProjectRules: a.projectRules, CacheTTL: a.cacheTTL,
 		Config: cfg.Claude, Extra: a.extra, Worktree: a.worktree, Base: a.base, BriefWait: session.BriefWait,
@@ -266,11 +304,6 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 		ReadCodexConfig: session.CodexConfigReader(codexConfigPath()),
 		CodexOptIn:      (a.container || a.resume != "") && hostOptedIn(),
 	}
-	reason, err := routeSpawn(&o, a.resume, cfg.HarnessOrder, a.profileGiven)
-	if err != nil {
-		return err
-	}
-	return prepareDelegateSpawn(cmd, o, a.resume, reason)
 }
 
 func prepareDelegateSpawn(cmd *cobra.Command, o session.SpawnOptions, resume, reason string) error {
@@ -279,14 +312,7 @@ func prepareDelegateSpawn(cmd *cobra.Command, o session.SpawnOptions, resume, re
 		return err
 	}
 	if err := checkDelegateLoad(cmd, oneshot.LoadSettings(filepath.Dir(wipnoteDir), cmd.ErrOrStderr())); err != nil {
-		return err
-	}
-	// projectDir is the store owner: the run store, the ledgers and the
-	// workers' --project-dir. Worktrees go in the source repo, which the session
-	// package gets from paths.CodeRoot(Root).
-	projectDir := filepath.Dir(wipnoteDir)
-	if o.Container && paths.IsExternalStore(projectDir) {
-		return errContainerExternalStore
+		return fmt.Errorf("%w, or add --queue to start the worker once there is room", err)
 	}
 	d, env, err := delegateSessionDeps(wipnoteDir)
 	if err != nil {
@@ -295,11 +321,42 @@ func prepareDelegateSpawn(cmd *cobra.Command, o session.SpawnOptions, resume, re
 	d.PreseedTrust = oneshot.PreseedTrust
 	d.PreseedAgyTrust = oneshot.PreseedAntigravityTrust
 	caller := hooks.EnvSessionID("")
-	if o.WorkItem == "" && resume == "" { // a resume defaults to the old run's item
-		o.WorkItem = gate.ActiveWorkItemForGate(projectDir, caller, db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
+	if resume == "" { // a resume defaults to the old run's item
+		o.WorkItem = callerWorkItem(o.WorkItem, filepath.Dir(wipnoteDir), caller)
 	}
 	if resume != "" && o.Name == "" {
 		return fmt.Errorf("delegate spawn: --resume needs NAME for the new worker")
+	}
+	cwd, _ := os.Getwd()
+	if err := fillSpawnOptions(&o, wipnoteDir, spawnCaller{session: caller, label: callerLabel(caller), pane: env.CallerPane, cwd: cwd}); err != nil {
+		return err
+	}
+	return launchDelegateSpawn(cmd, d, o, resume, reason)
+}
+
+// callerWorkItem is the given work item, or the caller's active claim.
+func callerWorkItem(item, projectDir, caller string) string {
+	if item != "" {
+		return item
+	}
+	return gate.ActiveWorkItemForGate(projectDir, caller, db.NormaliseAgentID(os.Getenv("WIPNOTE_AGENT_ID")))
+}
+
+// spawnCaller is who asked for a worker and from where.
+type spawnCaller struct {
+	session, label, cwd string
+	pane                herdr.PaneID
+}
+
+// fillSpawnOptions adds what a spawn takes from its project and its caller:
+// the item's title, the root, the caller and the start line.
+func fillSpawnOptions(o *session.SpawnOptions, wipnoteDir string, who spawnCaller) error {
+	// projectDir is the store owner: the run store, the ledgers and the
+	// workers' --project-dir. Worktrees go in the source repo, which the session
+	// package gets from paths.CodeRoot(Root).
+	projectDir := filepath.Dir(wipnoteDir)
+	if o.Container && paths.IsExternalStore(projectDir) {
+		return errContainerExternalStore
 	}
 	// The title also goes into the terminal name, so a named worker needs it too.
 	if o.Name == "" {
@@ -311,14 +368,14 @@ func prepareDelegateSpawn(cmd *cobra.Command, o session.SpawnOptions, resume, re
 		return fmt.Errorf("delegate spawn: --base needs --worktree")
 	}
 	o.Root = projectDir
-	o.CallerSession, o.CallerLabel, o.CallerPane = caller, callerLabel(caller), env.CallerPane
-	o.Cwd, _ = os.Getwd()
+	o.CallerSession, o.CallerLabel, o.CallerPane = who.session, who.label, who.pane
+	o.Cwd = who.cwd
 	exe, err := os.Executable()
 	if err != nil {
 		exe = "wipnote"
 	}
-	o.BootLine = func(run string) string { return session.BootLine(exe, projectDir, run, caller) }
-	return launchDelegateSpawn(cmd, d, o, resume, reason)
+	o.BootLine = func(run string) string { return session.BootLine(exe, projectDir, run, who.session) }
+	return nil
 }
 
 func launchDelegateSpawn(cmd *cobra.Command, d session.Deps, o session.SpawnOptions, resume, reason string) error {

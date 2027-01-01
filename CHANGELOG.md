@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `wipnote delegate spawn --queue` saves a worker start that the load guard or the worker limit refuses, and starts that worker exactly once when there is room, also after the session that asked for it ended. Nothing runs in the background, so a waiting start pauses while no wipnote process runs: in a herdr pane or hc terminal of the project, `delegate wait` and `delegate watch` retry it about every 20 seconds while they run, and `spawn`, `run`, `send`, `stop`, `list`, `tree`, `result`, `questions` and `answer` retry it once when they end. One worker starts at a time, and the next waits for its boot. A start whose work item closed, or whose folder changed branch while it waited, stops with that reason. `delegate wait NAME` and `delegate watch NAME` follow a queued start into its worker within the one `--timeout`; a start that stopped or was cancelled ends them as `not_started` with its reason and exit status 5. `wipnote delegate queue` and `wipnote status` list the waiting starts, and `wipnote delegate queue cancel ID|NAME` removes one. A start that fails 3 times stops with its reason and stays listed. A live worker on the name or the item ends it with that reason. `--queue` never passes the load guard: it refuses `--force-load`. It also refuses `--resume`, a call outside herdr, and a brief or a flag after `--` that looks like a secret.
+
+### Changed
+- `wipnote delegate stop`, and a spawn whose boot fails, release the worker's slot by its run id and close only a pane that still holds the worker's terminal, so a pane id that herdr reused keeps its worker.
+- `wipnote delegate boot` refuses a run that was closed before its worker booted, and a second boot of a run that already booted, so a start line that runs late or twice cannot start a second worker.
+
 ## [0.107.0] - 2026-12-31
 
 ### Added

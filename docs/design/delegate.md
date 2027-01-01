@@ -22,7 +22,7 @@ withdrawn. One path now covers both:
 - The `wipnote-orchestra` mod is merged into delegate (section 7 of [delegate-history.md](delegate-history.md)).
 - orch is the reference, not a dependency (q-adopt-vs-port: port orch natively in Go).
 - There is no daemon. Every verb is a short CLI process, a bounded wait, or a process in a herdr
-  pane. A hook writes one small file and returns.
+  pane. A hook writes one small file and returns. A queued start (2.5.1) waits for the next verb, or for the tick of a running wait or watch.
 - A wait settles on durable signals only: the worker's result file, an exit file, or the Stop
   hook's "turn ended" signal. herdr agent state is a hint. Nobody parses a pane's screen to decide
   that a worker finished.
@@ -38,6 +38,8 @@ withdrawn. One path now covers both:
 | `delegate import-orch` | available (slice 18) | Copy orch's run history into the ledger once |
 | `delegate spawn` | available (slice 10) | Start an interactive worker in the project's workers tab |
 | `delegate boot` | available (slice 10), hidden, internal | Runs in the worker's pane: reads the brief, starts the launcher |
+| `delegate spawn --queue` | available | Save a start that has no room and start it once, when there is room |
+| `delegate queue`, `delegate queue cancel` | available | List the waiting starts; remove one |
 | `delegate stop` | available (slice 10) | Verified stop of a worker |
 | `delegate list` | available (slice 10) | List runs and worker readiness |
 | `delegate tree` | available (slice 10) | Caller, runs, workers and sub-agents as a tree |
@@ -556,6 +558,142 @@ the valid names. The setup is in spawn's JSON, in `session.json`, and in the led
 
 Planned on top: `--write` (slice 12).
 
+### 2.5.1 Queued starts (`delegate spawn --queue`)
+
+A start that the load guard or the worker limit refuses can wait. `--queue` saves it in
+`<store>/delegate/spawn-queue.ndjson` and wipnote starts the worker exactly once when there is
+room, also after the session that asked for it ended. It is an outbox on the pattern of
+`internal/commitqueue`, not a job engine, and it adds no process.
+
+**What wakes it.** Nothing runs in the background. These drain the queue, and only in a delegator
+(never in a worker's own process, and never in a container worker):
+
+- `delegate wait` and `delegate watch` drain when they begin, then about every 20 seconds while
+  they run (`spawnqueue.DrainTick`), and once more when they end, inside their own deadline. After
+  the timeout they start nothing and wait for no lock.
+- `spawn`, `run`, `send`, `stop`, `list`, `tree`, `result`, `questions` and `answer` drain once
+  when they end without an error. A stop, a lost worker and an ended one-shot run are all seen by
+  such a verb, so the room they leave is used.
+
+The other delegate verbs do not drain: `queue`, `inbox`, `reply`, `boot`, `run-pane`, `status-line`, `view`,
+`doctor`, `profiles`, `install-layout` and `import-orch`. With nothing queued a drain reads one file
+size. **A waiting start pauses while no wipnote process runs**, and while the draining process has
+no herdr pane or hc terminal. `wipnote status` and `delegate queue` list the waiting starts and say
+so. A drain that fails prints a warning, once per command for the same message, and never fails its
+verb or ends a wait.
+
+**Waiting for a queued worker.** `delegate wait NAME` and `delegate watch NAME` take the name of a
+queued start. They wait for the start and then for the worker, in one call and within the one
+`--timeout`. Until the worker starts, wait's payload has `queue` (the request's id) and an empty
+`run`, also when it ends as `timeout`, and watch prints `queue=Q name=N state=queued`. A start that
+stopped or was cancelled ends both as `not_started`, with the reason, and exit status 5. `delegate
+watch` with no name also lists the queued starts and keeps watching while one waits. A started
+request counts as waiting only while its run has no boot claim.
+
+The name is resolved once: the active request of that name; else, when a worker of that name is
+open, that worker; else a stopped request. From then on the wait follows that request's id and the
+run id it records, and nothing else of that name. So a request that is cancelled and queued again,
+or an older worker of the same name, is never taken for it. When the request is gone before the
+wait saw a run id, another command started the worker and removed the request: the wait then
+follows the booted run of that name whose row opened after the request was queued, and reports a
+cancel only when there is none. Each ordinary poll looks at the
+recorded run, so a worker that booted is followed at once and not at the next drain. `delegate
+queue cancel` resolves an exact id first, then the active request of that name as it is displayed,
+then a stopped one.
+
+**Parts.** `internal/delegate/spawnqueue` stores and claims requests and knows nothing about
+workers. `session.Spawn` starts workers. `session.QueueStarter` joins them, and the commands give it
+the same routing, options and load guard that `delegate spawn` uses.
+
+**The request** is one JSON line: a version, an id, the spawn's flags, who asked (session and
+label), the folder it ran in and the branch that folder was on, the state, the run id of the attempt
+in flight, the failed starts and a reason. A `--worktree` start saves the commit that its base named
+when it was queued, and its checkout is cut from that commit. The request holds no environment, no
+generated configuration and no pane. The brief and the flags after `--` are saved until the worker
+starts, so `--queue` refuses either when it looks like a secret. A request larger than 1 MiB
+(`spawnqueue.MaxRequestBytes`) is refused when it is added; the reader has no size at which it
+gives up, so one line cannot block the others. The file is mode 0600 in the git-ignored `delegate/`
+folder. A line of another version is written back byte for byte and is never started, changed or
+cancelled.
+
+**The lock.** Every change runs under `filelock.GuardStrict` on the queue file, for the whole
+drain. When the lock cannot be taken nothing is done and the error is reported. The kernel drops
+the lock when its process dies. No process id is read as proof that an owner lives. `spawn
+--queue`, `queue cancel` and the save of a request wait for the lock. A drain that only follows a
+verb, or runs on a tick, does not (`filelock.TryGuardStrict`): when another process holds the
+lock it skips silently, because that process is draining already. So `delegate list` in a second
+session never waits for a start in the first.
+
+**Exactly once.** Three facts carry it:
+
+1. The run id is made and saved in the request before the start, and `Spawn` passes it to the
+   ledger, which refuses a second row with the same id.
+2. The request stays until the worker booted. `Spawn` returns when the start line is typed, and the
+   request then waits in state `started`.
+3. A run's boot is decided once. `delegate boot` and a drain that gives up on a run both try to
+   create `boot-claim` in the run folder by hard link, which fails when the name exists. Boot writes
+   `booted`, the drain writes `closed`, and the first one wins. Boot starts a worker only in the
+   call that made the claim: it refuses a run that is closed, claimed `closed`, or already claimed
+   `booted`, so a start line that is typed or run twice starts one worker. Recovery reads the word.
+   A claim that cannot be read is an error, never "nobody claimed it", and only the word `closed`
+   lets a drain start the request again. The check of the ledger row alone would not do: boot reads the row and starts the harness later,
+   after `devcontainer up` for a container worker, and a drain could close the row in between.
+
+| The process dies | The next drain finds | It does |
+|---|---|---|
+| after the request is saved | no run id, or a run id with no row | starts the worker with that run id |
+| after the ledger row | a row, no boot claim | claims `closed`, closes the row, saves a new run id, starts |
+| after the pane | the same, and a pane | the same, and closes the pane while it holds its terminal |
+| after the start line, before the outcome is saved | `booted` when the line ran | removes the request |
+| | no claim when the line did not run yet | claims `closed` and starts with a new run id; the late line is refused |
+
+A run that never booted is closed as a spawn that fails is: its slot in the workers record is taken
+by run id, and its pane, then the tab, are closed only while the pane still holds the terminal the
+run pinned (the check `unplace` uses, in one shared function). A pane id that herdr gave to another
+terminal is left alone. `delegate stop` and a spawn whose boot fails release the same way. The
+untouched checkout of a `--worktree` run that never booted is removed, so the retry finds its
+branch free; a checkout with changes is kept and the request stops with that reason.
+
+**One start at a time.** The load guard counts launcher processes, and a typed start has none until
+it boots. So a drain starts one worker and stops, and the next request waits until that worker
+booted or its 2 minutes passed. A start that failed and will be tried again stops the drain too,
+so the order holds. The rule holds within one project. Two projects that drain at the
+same moment can each start one worker, so the machine-wide worker limit can be passed by one worker
+for each further project, as two plain `delegate spawn` calls at the same moment can.
+
+**Failed starts.** A run that never booted counts as a failed start, as does a start that returns
+an error. After 3 (`spawnqueue.MaxAttempts`) the request stops with its reason and stays listed
+until it is cancelled. A typed line gets 2 minutes (`spawnqueue.BootGrace`) to boot before it counts
+as failed. A refusal by the load guard, a full workers tab or a missing terminal is waiting: no
+failed start, and the drain stops there so the order holds. A start that its caller cut short (a
+wait's timeout, an interrupt) is no failed start either.
+
+**Work that changed.** Before a queued start runs, wipnote checks that the work item is still open
+and that the saved folder is on the branch it was on when the start was queued. When one differs,
+or a live worker holds the name or the item, the request stops with that reason.
+
+**Where the worker goes.** To the project's workers tab. When the tab does not exist yet, it is
+made in the workspace of the process that drains. The pane that asked is not saved: it may be gone,
+and herdr can give its id to another terminal. `--queue` outside herdr is refused, and so is
+`--queue` inside a worker, before anything is saved: a worker starts nobody else's workers.
+
+**Limits.**
+
+- Exactly once covers the start, up to the boot. After a worker boots, its own failure is a worker
+  failure: `wait` reports it as `gone`, and the queue does not start it again.
+- A process that is killed between the creation of a `--worktree` checkout and its ledger row
+  leaves the checkout. The next start finds the branch taken, and the request stops with that
+  reason. Remove the checkout and queue the start again.
+- Between its boot claim and its launcher process, a worker is not counted by the load guard. A
+  slow container start can so let one more worker begin.
+- A wait can pass its timeout while it waits for the workers lock or the worktree lock of a start
+  that began before the deadline. After the deadline no start begins.
+- The harness is chosen when the worker starts, by the routing of that moment, not when the start
+  is queued.
+- `--queue` never passes the load guard and refuses `--force-load`. It does not take `--resume`.
+- A binary older than this one ignores the queue and its `delegate boot` does not claim; the start
+  line always names the binary that typed it.
+
 ### 2.6 Mailbox verbs (available, slice 11)
 
 ```
@@ -643,6 +781,7 @@ cancels the failure. `wait` has no such grace and reports what it sees.
 | 0 | send, result, questions and inbox succeeded; wait settled on `done`, `ready`, `asks`, `idle_no_result`, `idle_shell` or `stopped` |
 | 3 | wait: `gone`, the worker is lost (pane or harness gone, or its run ended `gone`) |
 | 4 | wait: `blocked`, the worker waits at a dialog in its pane (folder trust) |
+| 5 | wait, watch: `not_started`, the queued start of that name stopped or was cancelled (2.5.1) |
 | 124 | wait: the timeout passed |
 | 1 | a refusal or error, including wait without `--timeout` |
 
