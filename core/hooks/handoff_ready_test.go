@@ -98,7 +98,7 @@ func TestHandoffReadyLateRun(t *testing.T) {
 
 func TestHandoffReadyRules(t *testing.T) {
 	for _, tc := range []struct{ name, props, want string }{
-		{"nothing", "", "what this session touched"},
+		{"nothing", "", "wipnote wip"},
 		{"stale", exitNotes, "next action"},
 		{"question", briefQuestions, "Which cap do we use?"},
 	} {
@@ -134,12 +134,12 @@ func TestHandoffReadyReadOnly(t *testing.T) {
 	}
 	putResumeNotes(t, dir, briefItemID)
 	ev := thresholdEvent(t, dir)
-	before := snapshot(t, dir)
+	before := storeBytes(t, dir)
 	msg := checkThreshold(ev, dir, ledgerTestSessionID).missing
-	if !strings.Contains(msg, "task move") || !strings.Contains(msg, briefItemID) {
+	if !strings.Contains(msg, "Retry") || !strings.Contains(msg, "task move") || !strings.Contains(msg, briefItemID) {
 		t.Error(msg)
 	}
-	if after := snapshot(t, dir); !maps.Equal(before, after) {
+	if after := storeBytes(t, dir); !maps.Equal(before, after) {
 		t.Fatal(changed(before, after))
 	}
 }
@@ -200,7 +200,7 @@ func TestHandoffReadyClippedAction(t *testing.T) {
 	holdRoot(t, dir, ledgerTestSessionID, "feat-other", time.Hour)
 	holdRoot(t, dir, ledgerTestSessionID, briefItemID, time.Minute)
 	st := loadResumeState(dir, ledgerTestSessionID, "")
-	body := "- 2026-01-02T00:00:00Z next: Run examples\n# Resume: " + briefItemID + "\nfeat-other — Parser\n## State of work\n"
+	body := "- 2026-01-02T00:00:00Z next: Run examples\n# Resume: " + briefItemID + "\nfeat-other — Parser\n## State of work\n- 2026-01-02T00:00:00Z next: R…"
 	if msg := handoffMissing(st, body, ledgerTestSessionID, time.Time{}, nil); !strings.Contains(msg, "feat-other") {
 		t.Errorf("accepted clipped action: %q", msg)
 	}

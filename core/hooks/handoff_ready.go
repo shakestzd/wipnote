@@ -33,14 +33,20 @@ func checkThreshold(event *CloudEvent, dir, session string) thresholdCheck {
 	if level < 0 {
 		return thresholdCheck{}
 	}
-	st := loadResumeState(dir, session, "")
+	check := checkHandoff(dir, session, tail.Context())
+	check.level, check.threshold = level, cfg.HandoffThresholds[level]
+	return check
+}
+
+func checkHandoff(dir, session string, ctx int64) thresholdCheck {
+	st := readResumeState(dir, session, "")
 	runs, err := runledger.NewStore(usageStoreDir(dir)).SessionRecords(session)
 	if err != nil {
-		st.Incomplete = true
+		st.Diagnostics = append(st.Diagnostics, "session tasks: "+err.Error())
 	}
 	files, edited := sessionEdits(dir, session, 20)
-	body := handoffBody(session, st.ID, renderResumeBrief(st), tail.Context(), files)
-	return thresholdCheck{level: level, threshold: cfg.HandoffThresholds[level], context: tail.Context(), item: st.ID, body: body,
+	body := handoffBody(session, st.ID, renderResumeBrief(st), ctx, files)
+	return thresholdCheck{context: ctx, item: st.ID, body: body,
 		missing: handoffMissing(st, body, session, edited, runs)}
 }
 
@@ -48,11 +54,11 @@ func checkThreshold(event *CloudEvent, dir, session string) thresholdCheck {
 // to this session blocks it. A note cannot resolve a task or owner question.
 func handoffMissing(st *resumeState, body, session string, edited time.Time, runs []runledger.Record) string {
 	var missing []string
-	if st.Incomplete {
-		missing = append(missing, "Some work records could not be read.")
+	for _, msg := range st.Diagnostics {
+		missing = append(missing, "Repair the unreadable record and retry. "+msg)
 	}
 	if st.MovingTo != "" {
-		missing = append(missing, "Finish the task move to "+st.MovingTo+".")
+		missing = append(missing, "Retry the task move to "+st.MovingTo+" with wipnote task list.")
 	}
 	for _, run := range runs {
 		if run.Session == session && run.Status == runledger.StatusRunning {
@@ -63,9 +69,7 @@ func handoffMissing(st *resumeState, body, session string, edited time.Time, run
 			missing = append(missing, "Wait for session task "+id+".")
 		}
 	}
-	if st.ID == "" && !strings.Contains(body, "Files touched:") && len(st.History) == 0 {
-		missing = append(missing, "List what this session touched.")
-	}
+
 	items := st.History
 	if st.ID != "" {
 		items = append([]resumeItem{st.resumeItem}, items...)
@@ -82,16 +86,16 @@ func handoffMissing(st *resumeState, body, session string, edited time.Time, run
 func missingActions(items []resumeItem, body, session string, edited time.Time) []string {
 	var missing []string
 	claimed, current := false, false
-	target := "<item-id>"
+	target := ""
 	for _, it := range items {
 		if it.Owner != "" || it.Done {
 			continue
 		}
-		if target == "<item-id>" {
+		if target == "" {
 			target = it.ID
 		}
 		for _, q := range it.Questions {
-			missing = append(missing, it.ID+" has an open owner question: "+q)
+			missing = append(missing, it.ID+" has an open owner question: "+q+" Ask the owner and record the answer with wipnote question answer.")
 		}
 		section := itemSection(body, it.ID)
 		if !it.Claimed {
@@ -100,20 +104,24 @@ func missingActions(items []resumeItem, body, session string, edited time.Time) 
 		}
 		claimed = true
 		if section == "" {
-			missing = append(missing, "Include "+it.ID+" in the brief.")
+			missing = append(missing, "Shorten the brief to include "+it.ID+".")
 		}
 		if !currentAction(it, section, "", edited) {
 			missing = append(missing, actionLine(it.ID))
 		}
 	}
 	if !claimed && !current {
-		missing = append(missing, actionLine(target))
+		if target == "" {
+			missing = append(missing, "Run wipnote wip to identify what this session touched. Start the relevant item and record its next action.")
+		} else {
+			missing = append(missing, actionLine(target))
+		}
 	}
 	return missing
 }
 
 func actionLine(id string) string {
-	return fmt.Sprintf("Record a current next action: wipnote note %s --kind next \"what to do next\"", id)
+	return fmt.Sprintf("Record a short, current next action: wipnote note %s --kind next \"what to do next\"", id)
 }
 
 // The active action precedes its heading. History actions follow their
@@ -152,5 +160,10 @@ func currentAction(it resumeItem, body, session string, edited time.Time) bool {
 	return strings.TrimSpace(next.Text) != "" && !next.Time.IsZero() &&
 		(session == "" || session == next.SessionID) && !next.Time.Before(edited) &&
 		next.Time.Unix() >= it.Changed.Unix() &&
-		strings.Contains(body, next.Time.UTC().Format(time.RFC3339)+" next: ")
+		fullAction(body, next)
+}
+
+func fullAction(section string, next models.ProgressNote) bool {
+	_, line, _ := strings.Cut((models.ProgressNotes{next}).StateOfWork(1, nil), "\n")
+	return strings.Contains("\n"+section+"\n", "\n"+line)
 }

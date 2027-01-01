@@ -23,7 +23,7 @@ func claimTitled(t *testing.T, dir, title string) {
 	if err := os.MkdirAll(bugs, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	html := `<!DOCTYPE html><html><head><title>x</title></head><body><article id="` + id + `" data-type="bug" data-status="in-progress"><header><h1>` + title + `</h1></header></article></body></html>`
+	html := `<!DOCTYPE html><html><head><title>x</title></head><body><article id="` + id + `" data-type="bug" data-status="in-progress" data-node-props='{"progress_notes":[{"kind":"next","text":"Check the draft","time":"2026-01-01T01:00:00Z"}]}'><header><h1>` + title + `</h1></header></article></body></html>`
 	if err := os.WriteFile(filepath.Join(bugs, id+".html"), []byte(html), 0o644); err != nil {
 		t.Fatal(err)
 	}

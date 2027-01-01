@@ -26,8 +26,7 @@ type resumeReader struct {
 }
 
 func (r resumeReader) failed(source string, err error) {
-	r.state.Incomplete = true
-	debugLog(filepath.Dir(r.dir), "[resume] session %s reading %s: %v", r.session, source, err)
+	r.state.Diagnostics = append(r.state.Diagnostics, fmt.Sprintf("%s: %v", source, err))
 }
 
 func (r resumeReader) workers() {
@@ -65,6 +64,7 @@ func (r resumeReader) workers() {
 
 func (r resumeReader) history() {
 	touched := map[string]time.Time{}
+
 	rows, err := claimledger.NewStore(r.dir).ReadAll()
 	if err != nil {
 		r.failed("claim episodes", err)
@@ -94,14 +94,17 @@ func (r resumeReader) history() {
 		r.failed(id, os.ErrNotExist)
 	}
 	history := r.state.History
-	owners := claimledger.OpenOwners(rows)
+	owners := claimledger.OwnersFor(rows, r.session)
 	for i, it := range history {
-		if owner := owners[it.ID]; owner != r.session {
-			history[i].Owner = owner
-		} else {
-			history[i].Claimed = true
+		history[i].Claimed = owners[it.ID] == r.session
+		if !history[i].Claimed {
+			history[i].Owner = owners[it.ID]
 		}
 	}
+	sortHistory(history)
+}
+
+func sortHistory(history []resumeItem) {
 	sort.Slice(history, func(i, j int) bool {
 		if history[i].Done != history[j].Done {
 			return !history[i].Done

@@ -183,10 +183,16 @@ func transcriptAt(t *testing.T, dir string, ctx int64, ts time.Time) string {
 	return p
 }
 
-func TestUsageHandoff_OncePerThresholdPerSession(t *testing.T) {
+func readyProject(t *testing.T, sid string) string {
+	t.Helper()
 	dir := usageTestProject(t)
 	putResumeNotes(t, dir, briefItemID)
-	holdRoot(t, dir, "s1", briefItemID, time.Minute)
+	holdRoot(t, dir, sid, briefItemID, time.Minute)
+	return dir
+}
+
+func TestUsageHandoff_OncePerThresholdPerSession(t *testing.T) {
+	dir := readyProject(t, "s1")
 	ev := &CloudEvent{SessionID: "s1", TranscriptPath: transcriptAt(t, dir, 100_000, time.Now())}
 	if msg := usageHandoffOnStop(ev, dir, "s1").SystemMessage; msg != "" {
 		t.Errorf("below threshold: %q", msg)
@@ -307,7 +313,7 @@ func TestUsageSessionStart_DelegateHintOnceAndHandoffPickup(t *testing.T) {
 }
 
 func TestUsageColdBlock_HoldsFirstPromptOncePerGap(t *testing.T) {
-	dir := usageTestProject(t)
+	dir := readyProject(t, "s1")
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
 	t.Setenv(DelegateRunEnv, "")
 	last := time.Now().Add(-10 * time.Minute)
