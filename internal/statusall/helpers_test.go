@@ -109,7 +109,7 @@ func claim(t *testing.T, project, session, item string, at time.Time) {
 	t.Helper()
 	st := claimledger.NewStore(filepath.Join(project, ".wipnote"))
 	_, _, err := st.Open(session, claimledger.Episode{WorkItemID: item, SessionID: session,
-		AgentID: "__root__", StartedAt: at})
+		AgentID: "__root__", StartedAt: at}, claimledger.Sharing{Forced: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,7 +41,7 @@ func holdClaim(t *testing.T, dir, root, session, agentID, item string, age time.
 	t.Helper()
 	if _, _, err := claimledger.NewStore(filepath.Join(dir, ".wipnote")).Open(root, claimledger.Episode{
 		WorkItemID: item, SessionID: session, RootSessionID: root, AgentID: agentID, StartedAt: time.Now().UTC().Add(-age),
-	}); err != nil {
+	}, claimledger.Sharing{Forced: true}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -84,7 +84,7 @@ func recordClaimEpisodeOpen(database *sql.DB, wipnoteDir, sessionID, agentID, wo
 	return recordOpen(database, store, sessionID, agentID, workItemID, startedAt, store.Open)
 }
 
-func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, workItemID string, startedAt time.Time, open claimledger.OpenFunc) bool {
+func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, workItemID string, startedAt time.Time, open claimledger.OpenFunc, sharing ...claimledger.Sharing) bool {
 	if sessionID == "" || workItemID == "" {
 		return false
 	}
@@ -95,7 +95,7 @@ func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, 
 		RootSessionID: root,
 		AgentID:       dbpkg.NormaliseAgentID(agentID),
 		StartedAt:     startedAt.UTC(),
-	}); err != nil {
+	}, sharing...); err != nil {
 		rows, readErr := store.ReadShard(root)
 		current := "unknown"
 		if readErr == nil {
@@ -132,7 +132,8 @@ func (t *statusTransition) claimEpisodeOnStart(open claimledger.OpenFunc) workit
 			}
 			recordClaimEpisodeClose(nil, t.dir, t.sessionID, t.agentID, t.id, outcome)
 		}
-		t.claimRecorded = recordOpen(nil, claimLedgerStore(t.dir), t.sessionID, t.agentID, t.id, node.UpdatedAt, open)
+		family, _ := delegationFamily(t.dir, t.sessionID, os.Getenv(delegateRunEnv))
+		t.claimRecorded = recordOpen(nil, claimLedgerStore(t.dir), t.sessionID, t.agentID, t.id, node.UpdatedAt, open, claimledger.Sharing{Delegates: family, Forced: wiForceStart})
 	}
 }
 

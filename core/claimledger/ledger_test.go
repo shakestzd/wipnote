@@ -22,7 +22,7 @@ func mustOpen(t *testing.T, s *Store, root, session, agent, item string, start t
 		SessionID:  session,
 		AgentID:    agent,
 		StartedAt:  start,
-	})
+	}, Sharing{Forced: true})
 	if err != nil {
 		t.Fatalf("Open(%s/%s/%s): %v", session, agent, item, err)
 	}

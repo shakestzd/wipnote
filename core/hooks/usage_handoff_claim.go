@@ -13,7 +13,6 @@ import (
 	"github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/models"
-	"github.com/shakestzd/wipnote/core/sessionledger"
 	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
@@ -96,8 +95,9 @@ func (h claimHandover) collect() claimHandover {
 		h.err = err
 		return h
 	}
+	sharing := h.sharing()
 	for _, e := range all {
-		if h.heldBySource(e) && h.inProgress(e.WorkItemID) && !h.heldElsewhere(e.WorkItemID, all) {
+		if h.heldBySource(e) && h.inProgress(e.WorkItemID) && h.store.Available(all, e.WorkItemID, h.sessionID, sharing) {
 			h.claims = append(h.claims, e)
 		}
 	}
@@ -134,39 +134,16 @@ func (h claimHandover) inProgress(item string) bool {
 	return node != nil && node.Status == models.StatusInProgress
 }
 
-// heldElsewhere reports whether an unrelated live session holds item. It
-// applies the rule of the `feature start` collision gate: an open claim counts
-// until the sessions ledger records the end of its root session. A claim of
-// the source's own live delegate worker does not count, since the two already
-// share the item. A ledger that cannot be read leaves the claim counting: a
-// claim not taken costs one command, one taken twice splits the attribution.
-func (h claimHandover) heldElsewhere(item string, all []claimledger.Episode) bool {
-	wipnoteDir := filepath.Join(h.projectDir, ".wipnote")
-	var workers map[string]bool
-	for _, e := range claimledger.Foreign(all, item, h.source) {
-		if e.SessionID == h.sessionID {
-			continue
-		}
-		if workers == nil { // read only when another session holds the item
-			open, _ := delegationledger.NewStore(wipnoteDir).ReadOpen()
-			workers = open.WorkersOf(h.source)
-			for id := range open.WorkersOf(h.sessionID) {
-				workers[id] = true
-			}
-		}
-		root := e.RootSessionID
-		if root == "" {
-			root = e.SessionID
-		}
-		if workers[e.SessionID] || workers[root] {
-			continue
-		}
-		rec, found, err := sessionledger.NewStore(wipnoteDir).Get(root)
-		if err != nil || !found || rec.IsOpen() {
-			return true
-		}
+func (h claimHandover) sharing() claimledger.Sharing {
+	if h.source == h.sessionID {
+		return claimledger.Sharing{Restore: true}
 	}
-	return false
+	open, _ := delegationledger.NewStore(filepath.Join(h.projectDir, ".wipnote")).ReadOpen()
+	workers := open.WorkersOf(h.source)
+	for id := range open.WorkersOf(h.sessionID) {
+		workers[id] = true
+	}
+	return claimledger.Sharing{Family: h.source, Delegates: workers}
 }
 
 func (h claimHandover) announce(moved []string) string {
@@ -190,30 +167,21 @@ func (h claimHandover) moveClaims() ([]string, error) {
 	}
 	var moved []string
 	err := h.store.WithItems(ids, func(open claimledger.OpenFunc) error {
-		rows, err := h.store.ReadActiveShards()
-		if err != nil {
-			return err
-		}
-		held := claimledger.OpenOwners(rows)
+		sharing := h.sharing()
 		base := h.transfer.At
 		if base.IsZero() {
 			base = time.Now().UTC()
 		}
 		for i := len(h.claims) - 1; i >= 0; i-- {
 			e := h.claims[i]
-			if h.source == h.sessionID {
-				if held[e.WorkItemID] != "" {
-					continue
-				}
-			} else if h.heldElsewhere(e.WorkItemID, rows) {
+			took, err := h.moveOne(e, base.Add(time.Duration(i)), open, sharing)
+			if errors.Is(err, claimledger.ErrHeld) {
 				continue
 			}
-			took, err := h.moveOne(e, base.Add(time.Duration(i)), open)
 			if err != nil {
 				return fmt.Errorf("take %s from %s: %w", e.WorkItemID, h.source, err)
 			}
 			if took {
-				held[e.WorkItemID] = h.sessionID
 				moved = append(moved, e.WorkItemID)
 			}
 		}
@@ -224,7 +192,7 @@ func (h claimHandover) moveClaims() ([]string, error) {
 
 // moveOne runs under WithItems. The source release publishes the staged
 // successor. A restart after staging finds the same row by switch ID.
-func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open claimledger.OpenFunc) (bool, error) {
+func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open claimledger.OpenFunc, sharing claimledger.Sharing) (bool, error) {
 	next := claimledger.Episode{SwitchID: h.transfer.ID, WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
 	if h.sessionID == h.source {
 		next.AgentID = e.AgentID
@@ -242,7 +210,7 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open 
 			next.PreviousRoot, next.PreviousID = root, e.ID
 		}
 	}
-	if _, _, err := open(h.sessionID, next); err != nil {
+	if _, _, err := open(h.sessionID, next, sharing); err != nil {
 		return false, err
 	}
 	if h.after != nil {

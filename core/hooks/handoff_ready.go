@@ -104,7 +104,7 @@ func missingActions(items []resumeItem, body, session string, edited time.Time) 
 		}
 		claimed = true
 		if section == "" {
-			missing = append(missing, "Shorten the brief to include "+it.ID+".")
+			missing = append(missing, "Review the omitted item with wipnote context-pack "+it.ID+".")
 		}
 		if !currentAction(it, section, "", edited) {
 			missing = append(missing, actionLine(it.ID))

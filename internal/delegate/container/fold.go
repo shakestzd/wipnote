@@ -11,6 +11,7 @@ import (
 	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/containerwrite"
+	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/gateledger"
 	"github.com/shakestzd/wipnote/core/paths"
@@ -138,6 +139,9 @@ func foldSessionFiles(wipnoteDir, runDir string, st *foldedState, f *Folded) err
 // under the shard's lock in the claim store.
 func foldClaims(wipnoteDir, runDir string, st *foldedState, f *Folded) error {
 	store := claimledger.NewStore(wipnoteDir)
+	open, _ := delegationledger.NewStore(wipnoteDir).ReadOpen()
+	families, _ := agent.ReadSessionFamilyIndex(filepath.Dir(wipnoteDir))
+	sharing := claimledger.Sharing{Families: families, Delegates: open.Family("", filepath.Base(runDir))}
 	shards, err := claimledger.OwnShards(runDir)
 	if err != nil {
 		return err
@@ -147,7 +151,7 @@ func foldClaims(wipnoteDir, runDir string, st *foldedState, f *Folded) error {
 		if err != nil {
 			return err
 		}
-		n, err := store.MergeOwnShard(filepath.Base(path), eps)
+		n, err := store.MergeOwnShard(filepath.Base(path), eps, sharing)
 		if err != nil {
 			return err
 		}

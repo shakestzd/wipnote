@@ -100,11 +100,11 @@ func (tx ownershipSwitch) run() (string, string, error) {
 		}
 		reader = tx.to
 	}
-	st := loadResumeState(tx.dir, reader, "")
+	st := tx.assignment(reader, moved)
 	if reader != rec.Session {
 		st.includeHistory(usageStoreDir(tx.dir), rec.Session)
 	}
-	body := renderUsageHandoff(tx.dir, rec.Session, rec.Item, renderResumeBrief(st), rec.Context)
+	body := renderUsageHandoff(tx.dir, rec.Session, st.ID, renderResumeBrief(st), rec.Context)
 	if err = tx.wrote("brief", writeSessionFile(tx.dir, rec.Session, usageHandoffFile, []byte(body))); err != nil {
 		return "", "", err
 	}
@@ -112,6 +112,17 @@ func (tx ownershipSwitch) run() (string, string, error) {
 		return "", "", err
 	}
 	return h.announce(moved), body, nil
+}
+
+func (tx ownershipSwitch) assignment(reader string, moved []string) *resumeState {
+	if reader == tx.rec.Session {
+		return loadResumeState(tx.dir, reader, "")
+	}
+	item := ""
+	if len(moved) > 0 {
+		item = moved[0]
+	}
+	return readAssignment(tx.dir, reader, item)
 }
 
 // A reoffer shares the saved brief. The original successor keeps the work.

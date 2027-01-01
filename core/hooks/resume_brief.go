@@ -69,13 +69,18 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 }
 
 func readResumeState(projectDir, sessionID, item string) *resumeState {
+	if item == "" && projectDir != "" && sessionID != "" {
+		item = canonicalFamilyActiveWorkItem(projectDir, sessionID)
+	}
+	return readAssignment(projectDir, sessionID, item)
+}
+
+func readAssignment(projectDir, sessionID, item string) *resumeState {
 	st := &resumeState{}
 	if projectDir == "" || sessionID == "" {
 		return st
 	}
-	if item == "" {
-		item = canonicalFamilyActiveWorkItem(projectDir, sessionID)
-	}
+
 	dir := filepath.Join(projectDir, ".wipnote")
 	reader := resumeReader{dir, sessionID, st}
 	if item != "" {

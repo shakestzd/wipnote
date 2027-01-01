@@ -107,13 +107,43 @@ func OwnShards(runDir string) ([]string, error) { return shardsIn(filepath.Join(
 // an episode the shared shard lacks is added, and an end the worker recorded
 // on an episode still open there is set. Episodes the host wrote are kept.
 // It reports how many episodes changed. Only the host merges.
-func (s *Store) MergeOwnShard(name string, own []Episode) (int, error) {
+func (s *Store) MergeOwnShard(name string, own []Episode, sharing ...Sharing) (int, error) {
 	if containerwrite.Active() {
 		return 0, ErrContainerWorker
 	}
 	if name != filepath.Base(name) || !strings.HasPrefix(name, shardPrefix) || !strings.HasSuffix(name, ".html") {
 		return 0, fmt.Errorf("claimledger: %q is not a shard name", name)
 	}
+	var items []string
+	for _, e := range own {
+		if e.IsOpen() {
+			items = append(items, e.WorkItemID)
+		}
+	}
+	var n int
+	err := s.withLockedRows(items, func(rows []Episode) error {
+		var accepted []Episode
+		for _, e := range own {
+			if e.IsOpen() {
+				root := e.RootSessionID
+				if root == "" {
+					root = e.SessionID
+				}
+				if !s.Available(rows, e.WorkItemID, root, sharing...) {
+					continue
+				}
+				rows = append(rows, e)
+			}
+			accepted = append(accepted, e)
+		}
+		var err error
+		n, err = s.mergeShard(name, accepted)
+		return err
+	})
+	return n, err
+}
+
+func (s *Store) mergeShard(name string, own []Episode) (int, error) {
 	path := filepath.Join(s.dir, name)
 	release := filelock.Guard(path)
 	defer release()

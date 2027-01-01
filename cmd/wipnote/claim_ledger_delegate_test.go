@@ -43,7 +43,8 @@ func newDelegateClaimDir(t *testing.T) string {
 
 func dgOpenEpisode(t *testing.T, dir, sid string) {
 	t.Helper()
-	recordClaimEpisodeOpen(nil, dir, sid, "", dgItem, time.Now().UTC().Add(-time.Minute))
+	store := claimledger.NewStore(dir)
+	recordOpen(nil, store, sid, "", dgItem, time.Now().UTC().Add(-time.Minute), store.Open, claimledger.Sharing{Forced: true})
 	if !dgEpisodeOpen(t, dir, sid) {
 		t.Fatalf("no open episode for %s", sid)
 	}

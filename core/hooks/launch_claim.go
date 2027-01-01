@@ -14,6 +14,9 @@ import (
 // is about to run. Only the Antigravity launcher sets it.
 const LaunchWorkItemEnv = "WIPNOTE_LAUNCH_WORK_ITEM"
 
+// LaunchSessionEnv identifies the session that started the launch item.
+const LaunchSessionEnv = "WIPNOTE_LAUNCH_SESSION"
+
 // ClaimLaunchWorkItem opens a claim on the launch work item for an Antigravity
 // conversation that has never held a claim.
 //
@@ -53,5 +56,5 @@ func ClaimLaunchWorkItem(projectDir, sessionID string) {
 		SessionID:     sessionID,
 		RootSessionID: sessionID,
 		AgentID:       harness.GetByHooksHarness(harness.HooksAntigravity).AgentID,
-	})
+	}, claimledger.Sharing{Family: os.Getenv(LaunchSessionEnv)})
 }

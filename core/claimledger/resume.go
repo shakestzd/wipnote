@@ -42,11 +42,31 @@ func Foreign(rows []Episode, item, caller string) []Episode {
 }
 
 // OpenFunc opens a claim under the item lock held by WithItems.
-type OpenFunc func(string, Episode) (Episode, bool, error)
+type OpenFunc func(string, Episode, ...Sharing) (Episode, bool, error)
 
 // WithItems holds the same locks through ownership checks, writes and rollback.
 // Sort and deduplicate lock paths so overlapping batches cannot deadlock.
 func (s *Store) WithItems(items []string, fn func(OpenFunc) error) error {
+	return s.withLockedRows(items, func(rows []Episode) error {
+		active := true
+		defer func() { active = false }()
+		return fn(func(root string, e Episode, sharing ...Sharing) (Episode, bool, error) {
+			if !active || !slices.Contains(items, e.WorkItemID) {
+				return Episode{}, false, fmt.Errorf("claim outside locked items: %s", e.WorkItemID)
+			}
+			if !s.Available(rows, e.WorkItemID, root, sharing...) {
+				return Episode{}, false, ErrHeld
+			}
+			result, wrote, err := s.openShard(root, e)
+			if wrote {
+				rows = append(rows, result)
+			}
+			return result, wrote, err
+		})
+	})
+}
+
+func (s *Store) withLockedRows(items []string, fn func([]Episode) error) error {
 	keys := make([]string, len(items))
 	for i, id := range items {
 		keys[i] = slugify(id)
@@ -59,24 +79,19 @@ func (s *Store) WithItems(items []string, fn func(OpenFunc) error) error {
 		}
 		defer release()
 	}
-	return fn(func(root string, e Episode) (Episode, bool, error) {
-		if !slices.Contains(items, e.WorkItemID) {
-			return Episode{}, false, fmt.Errorf("claim outside locked items: %s", e.WorkItemID)
-		}
-		return s.openShard(root, e)
-	})
+	rows, err := s.ReadActiveShards()
+	if err != nil {
+		return err
+	}
+	return fn(rows)
 }
 
 // Restore is the single-item counterpart of a resume batch.
 func (s *Store) Restore(e Episode) (opened bool, err error) {
-	err = s.WithItems([]string{e.WorkItemID}, func(open OpenFunc) error {
-		rows, err := s.ReadAll()
-		if err != nil || OpenOwners(rows)[e.WorkItemID] != "" {
-			return err
-		}
-		_, opened, err = open(e.SessionID, e)
-		return err
-	})
+	_, opened, err = s.Open(e.SessionID, e, Sharing{Restore: true})
+	if err == ErrHeld {
+		return false, nil
+	}
 	return
 }
 

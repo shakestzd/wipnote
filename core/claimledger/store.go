@@ -115,12 +115,12 @@ func NewEpisodeID() string { return "ep-" + strings.ReplaceAll(uuid.NewString(),
 // the newest open claim for this session and agent writes nothing. Switching
 // back releases the older episode and appends its replacement in one locked
 // rewrite. Switches advance by at least one on-disk nanosecond, even on a tie.
-func (s *Store) Open(rootSessionID string, e Episode) (Episode, bool, error) {
+func (s *Store) Open(rootSessionID string, e Episode, sharing ...Sharing) (Episode, bool, error) {
 	var result Episode
 	var opened bool
 	err := s.WithItems([]string{e.WorkItemID}, func(open OpenFunc) error {
 		var err error
-		result, opened, err = open(rootSessionID, e)
+		result, opened, err = open(rootSessionID, e, sharing...)
 		return err
 	})
 	return result, opened, err

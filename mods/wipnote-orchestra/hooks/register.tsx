@@ -340,7 +340,7 @@ async function freshStart($: EngineInterface) {
     if (got.handoff === '') {
       // No handoff (usage.handoff off, or the write failed): never /clear into nothing.
       await owe($, { kept: [got.prompt] })
-      $.ui.toast('Fresh start: no handoff was written, so the conversation was kept.')
+      $.ui.toast(got.notReady || 'Fresh start: no handoff was written, so the conversation was kept.')
       return
     }
     // A second press finds the prompt already taken: keep the one the first press took.
