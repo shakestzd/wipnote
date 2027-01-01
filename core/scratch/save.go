@@ -48,13 +48,14 @@ func (p *pass) document(path, rel string, info fs.FileInfo) {
 func (p *pass) keep(rel string, info fs.FileInfo, data []byte) {
 	hash := hashOf(data)
 	old := p.rows[rel]
-	if p.expired[hash] {
-		p.listExpired(rel, info, hash)
+	if old != nil && old.HasCopy() && old.SHA256 == hash {
+		// Same content as the saved copy: only the file's time moved. This
+		// comes first, so a twin that expired cannot drop a copy still held.
+		old.MTime, old.State, old.SkipReason = stamp(info.ModTime()), StatePresent, ""
 		return
 	}
-	if old != nil && old.Saved && old.SHA256 == hash {
-		// Same content as the saved copy: only the file's time moved.
-		old.MTime, old.State, old.SkipReason = stamp(info.ModTime()), StatePresent, ""
+	if p.expired[hash] {
+		p.listExpired(rel, info, hash)
 		return
 	}
 	if err := writeCopy(filepath.Join(filesDir(p.sessionDir), filepath.FromSlash(rel)), data); err != nil {

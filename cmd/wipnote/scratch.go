@@ -18,11 +18,11 @@ import (
 func scratchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "scratch",
-		Short: "Find and read scratch drafts saved from earlier sessions",
+		Short: "Find, read and expire scratch drafts saved from earlier sessions",
 		Long: `wipnote saves the authored drafts in a session's scratchpad when a turn ends.
 These commands find and read the saved copies from any later session.`,
 	}
-	cmd.AddCommand(scratchListCmd(), scratchShowCmd(), scratchKeepCmd())
+	cmd.AddCommand(scratchListCmd(), scratchShowCmd(), scratchKeepCmd(), scratchPruneCmd())
 	return cmd
 }
 
