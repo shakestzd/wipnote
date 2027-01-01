@@ -17,6 +17,10 @@ const WatchNone = "watch: no live delegate workers; spawn one, then run delegate
 // line and is no longer watched. The watch ends when none is left to watch or
 // at the timeout, whose result carries exit status 124. Switched workers record delivery.
 func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)) (WaitResult, error) {
+	return WatchTo(ctx, d, "", o, func(line string) error { emit(line); return nil })
+}
+
+func watchAll(ctx context.Context, d Deps, o WaitOptions, out watchOutput) (WaitResult, error) {
 	if o.Timeout <= 0 {
 		return WaitResult{}, ErrNoTimeout
 	}
@@ -33,8 +37,14 @@ func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)
 			return WaitResult{Outcome: OutcomeStopped}, err
 		}
 		tick.run(look)
-		watched, err := watchRound(look, d, last, finished, emit)
-		watched += watchQueued(d, o.Starts, last, finished, emit)
+		watched, err := watchRound(look, d, last, finished, out)
+		if err == nil {
+			watched += watchQueued(d, o.Starts, last, finished, func(line string) {
+				if err == nil {
+					err = out.lines(line)
+				}
+			})
+		}
 		if err != nil {
 			return WaitResult{}, err
 		}
@@ -43,15 +53,13 @@ func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)
 		}
 		if watched == 0 {
 			if first {
-				emit(WatchNone)
+				err = out.lines(WatchNone)
 			}
-			return WaitResult{Outcome: OutcomeStopped}, nil
+			return WaitResult{Outcome: OutcomeStopped}, err
 		}
 		left := time.Until(deadline)
 		if left <= 0 || look.Err() != nil {
-			emit(fmt.Sprintf("state=timeout workers=%d", watched))
-			emit(WatchRerun)
-			return WaitResult{Outcome: OutcomeTimeout}, nil
+			return WaitResult{Outcome: OutcomeTimeout}, out.lines(fmt.Sprintf("state=timeout workers=%d", watched), WatchRerun)
 		}
 		if err := sleepCtx(ctx, min(poll, left)); err != nil {
 			return WaitResult{}, err
@@ -61,14 +69,14 @@ func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)
 
 // watchRound looks at every open worker not yet finished once, emitting the
 // lines that changed, and returns how many are still watched.
-func watchRound(ctx context.Context, d Deps, last map[string]string, finished map[string]bool, emit func(string)) (int, error) {
+func watchRound(ctx context.Context, d Deps, last map[string]string, finished map[string]bool, out watchOutput) (int, error) {
 	recs, err := d.Ledger.ReadAll()
 	if err != nil {
 		return 0, err
 	}
 	watched := 0
 	for _, r := range recs {
-		pendingClose := r.SwitchID != "" && r.NotifiedTask == ""
+		pendingClose := r.SwitchID != ""
 		if r.Mode != delegationledger.ModeInteractive || (!r.IsOpen() && !pendingClose) || finished[r.ID] {
 			continue
 		}
@@ -78,7 +86,7 @@ func watchRound(ctx context.Context, d Deps, last map[string]string, finished ma
 		}
 		if key := watchKey(res, settled); key != last[r.ID] {
 			last[r.ID] = key
-			if err := emitWorker(d, res, settled, emit); err != nil {
+			if err := out.worker(res, settled); err != nil {
 				return 0, err
 			}
 		}

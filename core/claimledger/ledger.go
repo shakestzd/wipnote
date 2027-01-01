@@ -71,6 +71,10 @@ func marshalRow(e Episode) []byte {
 	if e.SwitchID != "" {
 		htmlledger.WriteAttr(&buf, "data-switch-id", e.SwitchID)
 	}
+	if e.PreviousID != "" {
+		htmlledger.WriteAttr(&buf, "data-previous-root", e.PreviousRoot)
+		htmlledger.WriteAttr(&buf, "data-previous-id", e.PreviousID)
+	}
 	htmlledger.WriteAttr(&buf, "data-outcome", string(e.Outcome))
 	buf.WriteString(">")
 
@@ -93,6 +97,14 @@ func marshalRow(e Episode) []byte {
 // than failing the whole file, so one bad row can never hide a session's other
 // episodes. This matches the archive ledger's behaviour.
 func ReadFile(path string) ([]Episode, error) {
+	rows, err := readRows(path)
+	if err != nil {
+		return nil, err
+	}
+	return visibleShard(path, rows)
+}
+
+func readRows(path string) ([]Episode, error) {
 	fsprobe.Touch(fsprobe.OpRead, path)
 	var episodes []Episode
 	err := ledgerFormat.ReadRows(path, func(row *goquery.Selection) {
@@ -115,6 +127,8 @@ func parseRow(row *goquery.Selection) (Episode, bool) {
 		RootSessionID: strings.TrimSpace(htmlledger.Attr(row, "data-root-session")),
 		AgentID:       strings.TrimSpace(htmlledger.Attr(row, "data-agent")),
 		SwitchID:      htmlledger.Attr(row, "data-switch-id"),
+		PreviousRoot:  htmlledger.Attr(row, "data-previous-root"),
+		PreviousID:    htmlledger.Attr(row, "data-previous-id"),
 		Outcome:       Outcome(strings.TrimSpace(htmlledger.Attr(row, "data-outcome"))),
 	}
 	started, err := ParseTime(htmlledger.Attr(row, "data-start"))

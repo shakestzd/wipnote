@@ -29,6 +29,16 @@ const stateWorking = "working"
 // settled outcome, and the timeout, ends the watch; its result carries the
 // exit status. A switched run records its last delivered task.
 func Watch(ctx context.Context, d Deps, name string, o WaitOptions, emit func(line string)) (WaitResult, error) {
+	return WatchTo(ctx, d, name, o, func(line string) error { emit(line); return nil })
+}
+
+// WatchTo waits for a successful write before acknowledging a switched task.
+func WatchTo(ctx context.Context, d Deps, name string, o WaitOptions, write func(string) error) (WaitResult, error) {
+	sid, _ := agent.CallerSessionID("")
+	out := watchOutput{d, sid, write}
+	if name == "" {
+		return watchAll(ctx, d, o, out)
+	}
 	if stop, err := watchHandedOff(d); stop || err != nil {
 		return WaitResult{Outcome: OutcomeStopped}, err
 	}
@@ -37,7 +47,7 @@ func Watch(ctx context.Context, d Deps, name string, o WaitOptions, emit func(li
 	res, err := lookLoop(ctx, d, name, o, func(res WaitResult, settled bool) bool {
 		if key := watchKey(res, settled); key != last {
 			last = key
-			deliveryErr = emitWorker(d, res, settled, emit)
+			deliveryErr = out.worker(res, settled)
 			if deliveryErr != nil {
 				return true
 			}
@@ -48,8 +58,7 @@ func Watch(ctx context.Context, d Deps, name string, o WaitOptions, emit func(li
 		return res, deliveryErr
 	}
 	if err == nil && res.Outcome == OutcomeTimeout {
-		emit(watchSubject(res) + " state=timeout")
-		emit(WatchRerun)
+		err = out.lines(watchSubject(res)+" state=timeout", WatchRerun)
 	}
 	return res, err
 }
@@ -60,20 +69,37 @@ func watchHandedOff(d Deps) (bool, error) {
 	return routes[sid].To != "", err
 }
 
-func emitWorker(d Deps, res WaitResult, settled bool, emit func(string)) error {
-	sid, _ := agent.CallerSessionID("")
-	if res.Run == "" {
-		if stop, err := watchHandedOff(d); stop || err != nil {
-			return err
-		}
-	} else {
-		ok, err := d.Ledger.AcceptNotice(res.Run, sid, res.Task, settled && res.Outcome != OutcomeAsks)
-		if err != nil || !ok {
-			return err
+type watchOutput struct {
+	deps  Deps
+	sid   string
+	write func(string) error
+}
+
+// The wait outcome of a closed worker names its run. A watch also needs
+// the newest task so an earlier receipt cannot hide a follow-up.
+func (out watchOutput) worker(res WaitResult, settled bool) error {
+	if settled && res.Run != "" && res.Task == "" {
+		if t, ok := newestTask(out.deps.Store, res.Name, res.Run); ok {
+			res.Task = t.msg.ID
+			if _, answered, _ := t.mb.Result(res.Task); answered {
+				res.Outcome = OutcomeDone
+			}
 		}
 	}
-	emit(WatchLine(res, settled))
-	return nil
+	return out.deps.Ledger.DeliverNotice(res.Run, out.sid, res.Task, settled && res.Outcome != OutcomeAsks, func() error {
+		return out.write(WatchLine(res, settled))
+	})
+}
+
+func (out watchOutput) lines(lines ...string) error {
+	return out.deps.Ledger.DeliverNotice("", out.sid, "", false, func() error {
+		for _, line := range lines {
+			if err := out.write(line); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // watchKey identifies the observed state: the outcome, and for asks the

@@ -104,6 +104,8 @@ func ParseTime(v string) (time.Time, error) {
 // OutcomeExpired by Reconcile once it is not (see store.go).
 type Episode struct {
 	SwitchID string
+	// A staged successor becomes visible when this source episode closes.
+	PreviousRoot, PreviousID string
 	// ID is the stable episode identity and the HTML fragment anchor: the row
 	// carries id="<ID>", so any episode is addressable as
 	// .wipnote/claims/<root-session>.html#<ID>.

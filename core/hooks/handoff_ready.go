@@ -131,14 +131,14 @@ func itemSection(body, id string) string {
 		return before
 	}
 	if before, _, ok := strings.Cut(body, " — # Resume: "+id+"\n"); ok {
-		return before
+		return before[strings.LastIndex(before, "\n")+1:]
 	}
 	_, after, ok := strings.Cut(body, "\n"+id+" — ")
 	if !ok {
 		return ""
 	}
 	heading, after, _ := strings.Cut(after, "\n")
-	if strings.Contains(body, "For details run `wipnote context-pack <id>`.") {
+	if strings.Contains(body, compactDetails) {
 		return heading
 	}
 	var lines []string
@@ -171,5 +171,5 @@ func currentAction(it resumeItem, body, session string, edited time.Time) bool {
 
 func fullAction(section string, next models.ProgressNote) bool {
 	_, line, _ := strings.Cut((models.ProgressNotes{next}).StateOfWork(1, nil), "\n")
-	return strings.Contains("\n"+section+"\n", "\n"+line)
+	return section == oneLine(next.Text) || strings.Contains("\n"+section+"\n", "\n"+line)
 }

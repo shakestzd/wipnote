@@ -119,6 +119,9 @@ func handoffBody(sessionID, item, brief string, ctx int64, files []string) strin
 	} else if item == "" {
 		b.WriteString("No active work item. Check `wipnote wip` for what was in progress.\n")
 	}
+	if strings.HasPrefix(brief, compactDetails) && b.Len() >= usageHandoffMax {
+		return b.String()
+	}
 	if len(files) > 0 {
 		b.WriteString("\n**Files touched:**\n")
 		for _, f := range files {

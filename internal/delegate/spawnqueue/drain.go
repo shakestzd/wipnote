@@ -234,7 +234,7 @@ func (d *drainer) start() (Event, error) {
 	if err != nil {
 		return Event{}, err
 	}
-	if m := routes[r.Spec.CallerSession]; m.To != "" {
+	if m := sessionmove.Destination(routes, r.Spec.CallerSession); m.To != "" {
 		r.Reassign(m.To, m.ID)
 	}
 	if err := d.save(); err != nil || d.pastDeadline() {

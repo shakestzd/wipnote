@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"os"
 	"path/filepath"
 	"time"
 
@@ -31,15 +32,15 @@ func sessionSwitchFor(dir, sid string) (sessionmove.Move, string) {
 		LogError("session-switch", sid, err.Error())
 		return none, ""
 	}
-	if next := routes[sid].To; next != "" {
+	if next := sessionmove.Destination(routes, sid).To; next != "" {
 		return none, next
 	}
 	for _, m := range routes {
 		if m.To != sid {
 			continue
 		}
-		newest, used := readHandoffLog(dir)
-		if used[m.From].Before(m.Offer) && newest[m.From].Time.Equal(m.Offer) {
+		_, used := readHandoffLog(dir)
+		if used[m.From].Before(m.Offer) {
 			return m, ""
 		}
 	}
@@ -51,7 +52,9 @@ func startOrRecover(event *CloudEvent, dir, sid string, pending sessionmove.Move
 		return usageSessionStart(event, dir, sid)
 	}
 	newest, _ := readHandoffLog(dir)
-	claim, brief := consumeHandoff(dir, sid, newest[pending.From], pending.Named, time.Now())
+	rec := newest[pending.From]
+	rec.Time, rec.Fresh = pending.Offer, !pending.Named
+	claim, brief := consumeHandoff(dir, sid, rec, pending.Named, time.Now())
 	if !usage.LoadConfig(dir).Handoff {
 		brief = ""
 	}
@@ -74,16 +77,20 @@ func (tx ownershipSwitch) run() (string, string, error) {
 	}
 	defer unlock()
 	rec := tx.rec
-	if _, used := readHandoffLog(tx.dir); !used[rec.Session].Before(rec.Time) {
+	_, used := readHandoffLog(tx.dir)
+	if !used[rec.Session].Before(rec.Time) {
 		return "", "", errHandoffTaken
 	}
 	h := prepareHandover(tx.dir, tx.to, rec, tx.named)
 	var moved []string
 	reader := rec.Session
 	if h.store != nil {
-		h.transfer, err = tx.reserve()
+		h.transfer, err = tx.reserve(used[rec.Session])
 		if err != nil {
 			return "", "", err
+		}
+		if !used[rec.Session].Before(h.transfer.Offer) {
+			return tx.reoffer(h.transfer.ID)
 		}
 		h.after = tx.after
 		h = h.collect()
@@ -101,22 +108,38 @@ func (tx ownershipSwitch) run() (string, string, error) {
 	if err = tx.wrote("brief", writeSessionFile(tx.dir, rec.Session, usageHandoffFile, []byte(body))); err != nil {
 		return "", "", err
 	}
-	receipt := handoffRecord{Time: tx.now.UTC(), Session: rec.Session, Path: rec.Path, Consumed: tx.to, SwitchID: h.transfer.ID}
-	if err = appendHandoffRecord(tx.dir, receipt); err != nil {
+	if err := tx.consume(h.transfer.ID); err != nil {
 		return "", "", err
 	}
 	return h.announce(moved), body, nil
 }
 
-func (tx ownershipSwitch) reserve() (sessionmove.Move, error) {
+// A reoffer shares the saved brief. The original successor keeps the work.
+func (tx ownershipSwitch) reoffer(id string) (string, string, error) {
+	path, err := sessionFilePath(tx.dir, tx.rec.Session, usageHandoffFile)
+	if err != nil {
+		return "", "", err
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	return "", string(data), tx.consume(id)
+}
+
+func (tx ownershipSwitch) consume(id string) error {
+	return appendHandoffRecord(tx.dir, handoffRecord{Time: tx.now.UTC(), Session: tx.rec.Session, Path: tx.rec.Path, Consumed: tx.to, SwitchID: id})
+}
+
+func (tx ownershipSwitch) reserve(consumed time.Time) (sessionmove.Move, error) {
 	store := usageStoreDir(tx.dir)
 	routes, err := sessionmove.Read(store)
 	m := routes[tx.rec.Session]
 	if err != nil {
 		return m, err
 	}
-	if m.Offer.Equal(tx.rec.Time) {
-		if m.To != tx.to {
+	if m.ID != "" {
+		if consumed.Before(m.Offer) && m.To != tx.to {
 			return m, errHandoffTaken
 		}
 		return m, nil

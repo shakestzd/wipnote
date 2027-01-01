@@ -155,35 +155,39 @@ func renderResumeBrief(st *resumeState) string {
 	}
 }
 
+const compactDetails = "For details run `wipnote context-pack <id>`."
+
+// Reserve every open action first. If those lines alone exceed the normal
+// budget, omit optional context and keep the complete action list.
 func compactActions(st *resumeState) string {
-	var b strings.Builder
-	b.WriteString("For details run `wipnote context-pack <id>`.\n")
+	var b, open, done, extra strings.Builder
+	b.WriteString(compactDetails + "\n")
 	if st.ID != "" {
-		fmt.Fprintf(&b, "%s — # Resume: %s\n", clip(itemAction(st.resumeItem), 120), st.ID)
+		fmt.Fprintf(&b, "%s — # Resume: %s\n", itemAction(st.resumeItem), st.ID)
 	}
-	for _, w := range st.Workers {
-		fmt.Fprintf(&b, "%s %s (%s)\n", w.State, clip(oneLine(w.Name), 60), w.Item)
-	}
-	writeBriefSteps(&b, st.Tasks, briefLimits{text: 60, steps: 3}, "Unfinished family tasks")
-	budget := resumeBriefMaxChars - 1 - b.Len()
-	open := 0
 	for _, it := range st.History {
-		budget -= len(it.ID) + len(" — \n")
 		if it.Done {
-			budget -= len("(done)")
-		} else {
-			open++
+			fmt.Fprintf(&done, "%s — (done)\n", it.ID)
+			continue
 		}
+		fmt.Fprintf(&open, "%s — %s\n", it.ID, itemAction(it))
 	}
-	width := budget / max(1, open)
-	for _, it := range st.History {
-		action := "(done)"
-		if !it.Done {
-			action = clip(itemAction(it), width)
+	budget := resumeBriefMaxChars - 1 - b.Len() - open.Len()
+	for _, w := range st.Workers {
+		if extra.Len() >= budget {
+			break
 		}
-		fmt.Fprintf(&b, "%s — %s\n", it.ID, action)
+		fmt.Fprintf(&extra, "%s %s (%s)\n", w.State, clip(oneLine(w.Name), 60), w.Item)
 	}
-	return clip(b.String(), resumeBriefMaxChars-1)
+	writeBriefSteps(&extra, st.Tasks, briefLimits{text: 60, steps: 3}, "Unfinished family tasks")
+	if extra.Len() <= budget {
+		b.WriteString(extra.String())
+	}
+	b.WriteString(open.String())
+	if left := resumeBriefMaxChars - 1 - b.Len(); left > 0 {
+		b.WriteString(clip(done.String(), left))
+	}
+	return b.String()
 }
 
 func itemAction(it resumeItem) string {

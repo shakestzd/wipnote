@@ -91,7 +91,6 @@ func resumeClaims(projectDir, sessionID string) {
 }
 
 func (h claimHandover) collect() claimHandover {
-
 	all, err := h.store.ReadAll()
 	if err != nil {
 		h.err = err
@@ -117,7 +116,17 @@ func (h claimHandover) heldBySource(e claimledger.Episode) bool {
 	if e.IsOpen() {
 		return h.sessionID != h.source
 	}
-	return !h.ended.IsZero() && e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.Equal(h.ended)
+	return h.abandonedDuringMove(e)
+}
+
+func (h claimHandover) abandonedDuringMove(e claimledger.Episode) bool {
+	if e.Outcome != claimledger.OutcomeAbandoned {
+		return false
+	}
+	if h.transfer.Named {
+		return !e.EndedAt.Before(h.transfer.At)
+	}
+	return !h.ended.IsZero() && e.EndedAt.Equal(h.ended)
 }
 
 func (h claimHandover) inProgress(item string) bool {
@@ -213,35 +222,27 @@ func (h claimHandover) moveClaims() ([]string, error) {
 	return moved, err
 }
 
-// moveOne moves one claim and reports whether the new session now holds it.
+// moveOne runs under WithItems. The source release publishes the staged
+// successor. A restart after staging finds the same row by switch ID.
 func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open claimledger.OpenFunc) (bool, error) {
-	root := e.RootSessionID
-	if root == "" {
-		root = e.SessionID
-	}
-
-	if e.IsOpen() {
-		_, err := h.store.CloseForSwitch(root, e.SessionID, e.AgentID, e.WorkItemID, claimledger.OutcomeReleased, time.Time{}, h.transfer.ID)
-		switch {
-		case err == nil:
-			if h.after != nil {
-				if err := h.after("release"); err != nil {
-					return false, err
-				}
-			}
-		case !errors.Is(err, claimledger.ErrNoOpenEpisode):
-			return false, err
-		case h.ended.IsZero():
-			return false, nil // the source released or completed it just now
-		}
-		// Else the source's own SessionEnd closed it just now, as abandoned.
-	}
 	next := claimledger.Episode{SwitchID: h.transfer.ID, WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
 	if h.sessionID == h.source {
 		next.AgentID = e.AgentID
 	}
-	_, _, err := open(h.sessionID, next)
-	if err != nil {
+	if e.IsOpen() {
+		root := e.RootSessionID
+		if root == "" {
+			root = e.SessionID
+		}
+		row, err := h.currentEpisode(root, e)
+		if err != nil || row.ID == "" {
+			return false, err
+		}
+		if row.IsOpen() {
+			next.PreviousRoot, next.PreviousID = root, e.ID
+		}
+	}
+	if _, _, err := open(h.sessionID, next); err != nil {
 		return false, err
 	}
 	if h.after != nil {
@@ -249,13 +250,36 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open 
 			return false, err
 		}
 	}
+	if next.PreviousID != "" {
+		_, err := h.store.CloseForSwitch(next.PreviousRoot, e.SessionID, e.AgentID, e.WorkItemID, claimledger.OutcomeReleased, time.Time{}, h.transfer.ID)
+		if err != nil && !errors.Is(err, claimledger.ErrNoOpenEpisode) {
+			return false, err
+		}
+		if h.after != nil {
+			if err := h.after("release"); err != nil {
+				return false, err
+			}
+		}
+	}
 	if h.inProgress(e.WorkItemID) {
 		return true, nil
 	}
-	// Completed while the claim moved: the completion closes only claims that
-	// began before it, so this one would stay open on a finished item.
-	_, err = h.store.Close(h.sessionID, h.sessionID, next.AgentID, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
+	_, err := h.store.Close(h.sessionID, h.sessionID, next.AgentID, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
 	return false, err
+}
+
+// Recheck the exact episode, since SessionEnd may have won the race after selection.
+func (h claimHandover) currentEpisode(root string, e claimledger.Episode) (claimledger.Episode, error) {
+	rows, err := h.store.ReadShard(root)
+	for _, row := range rows {
+		if row.ID != e.ID {
+			continue
+		}
+		if row.IsOpen() || row.Outcome == claimledger.OutcomeAbandoned && (h.transfer.Named || !h.ended.IsZero()) {
+			return row, nil
+		}
+	}
+	return claimledger.Episode{}, err
 }
 
 // handoverSentence tells the new session what it holds. items is newest first.

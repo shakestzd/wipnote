@@ -66,20 +66,16 @@ func runDelegateWatch(cmd *cobra.Command, name string, timeout time.Duration) (i
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	out := bufio.NewWriter(cmd.OutOrStdout())
-	emit := func(line string) {
-		_, _ = io.WriteString(out, line+"\n")
-		_ = out.Flush()
+	emit := func(line string) error {
+		if _, err := io.WriteString(out, line+"\n"); err != nil {
+			return err
+		}
+		return out.Flush()
 	}
 	code, drainer, deadline := 0, newQueueDrainer(cmd), time.Now().Add(timeout)
 	err := delegateSessionVerb(func(d session.Deps) error {
 		opts := drainer.waitOptions(timeout)
-		var res session.WaitResult
-		var err error
-		if name == "" {
-			res, err = session.WatchAll(ctx, d, opts, emit)
-		} else {
-			res, err = session.Watch(ctx, d, name, opts, emit)
-		}
+		res, err := session.WatchTo(ctx, d, name, opts, emit)
 		code = res.ExitCode()
 		return err
 	})
