@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.109.0] - 2027-01-01
+
 ### Added
 - Use `wipnote task create|update|get|list` to manage work item steps. Unfinished session tasks move to the item when you start it.
 
