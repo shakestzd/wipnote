@@ -42,7 +42,7 @@ func switchWorker(t *testing.T, e *env, from, to string) {
 	t.Setenv("WIPNOTE_SESSION_ID", to)
 }
 
-func TestReviewRouteLockedDuringPrint(t *testing.T) {
+func TestRouteCanChangeDuringPrint(t *testing.T) {
 	e := newEnv(t)
 	s := e.worker("w1", "brief")
 	e.startTurn(s, "sid-1")
@@ -54,13 +54,16 @@ func TestReviewRouteLockedDuringPrint(t *testing.T) {
 			return
 		}
 		go func() {
-			done <- sessionmove.Save(e.deps.Ledger.Dir(), sessionmove.Move{From: "fresh", To: "third", ID: "third"})
+			done <- sessionmove.Save(e.deps.Ledger.Dir(), sessionmove.Move{From: "fresh", To: "third", ID: "third", At: time.Now()})
 		}()
 		select {
 		case err := <-done:
-			t.Errorf("route changed before printing finished %v", err)
+			if !strings.Contains(line, "task="+e.task("w1")) {
+				t.Errorf("missing stable task id: %s", line)
+			}
 			done <- err
-		case <-time.After(60 * time.Millisecond):
+		case <-time.After(time.Second):
+			t.Error("printer held route lock")
 		}
 	})
 	if err != nil {
@@ -112,5 +115,42 @@ func TestReviewClosedFollowup(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("got %d follow-up notices", n)
+	}
+}
+
+func TestReceiptBeforeSwitch(t *testing.T) {
+	e := newEnv(t)
+	s := e.worker("w1", "brief")
+	e.startTurn(s, "sid-1")
+	e.writeResult("w1", e.task("w1"), "done")
+	if n := countWatch(t, e, "sess-caller", false); n != 1 {
+		t.Fatal(n)
+	}
+	switchWorker(t, e, "sess-caller", "fresh")
+	if n := countWatch(t, e, "fresh", false); n != 0 {
+		t.Fatal("replayed acknowledged task", n)
+	}
+}
+
+func TestStableTaskOnRetryAfterOutput(t *testing.T) {
+	e := newEnv(t)
+	watchAs(t, "sess-caller")
+	s := e.worker("w1", "brief")
+	e.startTurn(s, "sid-1")
+	task := e.task("w1")
+	e.writeResult("w1", task, "done")
+	var lines []string
+	emit := func(line string) error {
+		lines = append(lines, line)
+		if len(lines) == 1 {
+			return context.Canceled
+		}
+		return nil
+	}
+	for i := 0; i < 2; i++ {
+		_, _ = WatchTo(context.Background(), e.deps, "w1", WaitOptions{Timeout: time.Second}, emit)
+	}
+	if len(lines) != 2 || lines[0] != lines[1] || !strings.Contains(lines[0], "task="+task) {
+		t.Fatal(lines)
 	}
 }

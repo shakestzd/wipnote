@@ -56,5 +56,5 @@ func ClaimLaunchWorkItem(projectDir, sessionID string) {
 		SessionID:     sessionID,
 		RootSessionID: sessionID,
 		AgentID:       harness.GetByHooksHarness(harness.HooksAntigravity).AgentID,
-	}, claimledger.Sharing{Family: os.Getenv(LaunchSessionEnv)})
+	}, claimledger.Sharing{Launcher: os.Getenv(LaunchSessionEnv)})
 }

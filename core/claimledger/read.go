@@ -12,16 +12,71 @@ func (s *Store) ReadAll() ([]Episode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return readFiles(files)
-}
-
-// ReadActiveShards omits the archive, which contains only ended claims.
-func (s *Store) ReadActiveShards() ([]Episode, error) {
-	files, err := s.Shards()
+	rows, err := readFiles(files)
 	if err != nil {
 		return nil, err
 	}
-	return readFiles(files)
+	return s.history(rows, "")
+}
+
+// ForSession returns current claims across all roots plus this session's
+// history. Other roots' audit files never participate in owner selection.
+func (s *Store) ForSession(session string) ([]Episode, error) {
+	rows, err := readShard(s.ShardPath(session))
+	if err != nil {
+		return nil, err
+	}
+	archive, err := readShard(s.ArchivePath())
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range archive {
+		if e.SessionID == session {
+			rows = append(rows, e)
+		}
+	}
+	return s.history(rows, "")
+}
+
+// ReadActiveShards returns current claims from item holders only.
+func (s *Store) ReadActiveShards() ([]Episode, error) {
+	hs, err := s.holders()
+	if err != nil {
+		return nil, err
+	}
+	var out []Episode
+	for _, h := range hs {
+		out = append(out, h.Active...)
+	}
+	sortEpisodes(out)
+	return out, nil
+}
+
+// history overlays the last atomic decision, including a missing audit write.
+func (s *Store) history(rows []Episode, root string) ([]Episode, error) {
+	hs, err := s.holders()
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]Episode{}
+	for _, e := range rows {
+		if !e.IsOpen() {
+			byID[e.ID] = e
+		}
+	}
+	for _, h := range hs {
+		for _, e := range append(h.Closed, h.Active...) {
+			if root == "" || e.RootSessionID == root {
+				byID[e.ID] = e
+			}
+		}
+	}
+	rows = nil
+	for _, e := range byID {
+		rows = append(rows, e)
+	}
+	sortEpisodes(rows)
+	return rows, nil
 }
 
 func readFiles(files []string) ([]Episode, error) {
@@ -47,7 +102,7 @@ func (s *Store) ReadShard(rootSessionID string) ([]Episode, error) {
 	if err != nil {
 		return nil, err
 	}
-	return visibleShard(path, rows)
+	return s.history(rows, rootSessionID)
 }
 
 func readShard(path string) ([]Episode, error) {

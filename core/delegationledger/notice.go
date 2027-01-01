@@ -2,50 +2,50 @@ package delegationledger
 
 import "github.com/shakestzd/wipnote/core/sessionmove"
 
-// DeliverNotice serializes output with route publication and competing
-// watches. A failed print leaves the task available for the next watch.
+// DeliverNotice offers at-least-once delivery. A crash between output and
+// acknowledgement can replay the same task ID. Output never locks routing.
 func (s *Store) DeliverNotice(run, sid, task string, terminal bool, print func() error) error {
+	routes, err := sessionmove.Read(s.Dir())
+	if err != nil || routes[sid].To != "" {
+		return err
+	}
+	if run == "" {
+		return print()
+	}
 	if task == "" {
 		task = run
 	}
-	return sessionmove.WithRoutes(s.Dir(), func(routes map[string]sessionmove.Move) error {
-		if routes[sid].To != "" {
-			return nil
+	r, ok, err := s.Get(run)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return print()
+	}
+	if r.NotifiedTask == task || !noticeReceiver(r, routes, sid) {
+		return nil
+	}
+	if err := print(); err != nil || !terminal {
+		return err
+	}
+	return s.update(run, "worker notice", func(row *Record) bool {
+		if row.NotifiedTask != r.NotifiedTask {
+			return false
 		}
-		if run == "" {
-			return print()
-		}
-		r, ok, err := s.Get(run)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return print()
-		}
-		owner := r.CallerSession
-		if callers := r.Callers(); len(callers) > 0 {
-			owner = callers[len(callers)-1]
-		}
-		m := sessionmove.Destination(routes, owner)
-		if m.To != "" {
+		row.NotifiedTask = task
+		return true
+	})
+}
+
+func noticeReceiver(r Record, routes map[string]sessionmove.Move, sid string) bool {
+	for _, caller := range r.Callers() {
+		owner := caller
+		if m := sessionmove.Destination(routes, caller); m.To != "" {
 			owner = m.To
 		}
-		if m.ID == "" && r.SwitchID == "" {
-			return print()
-		}
-		if sid != owner || r.NotifiedTask == task {
-			return nil
-		}
-		if err := print(); err != nil || !terminal {
-			return err
-		}
-		return s.update(run, "worker notice", func(row *Record) bool {
-			if m.ID != "" && row.SwitchID != m.ID {
-				row.LaterCallers = append(row.LaterCallers, m.To)
-				row.SwitchID = m.ID
-			}
-			row.NotifiedTask = task
+		if owner == sid {
 			return true
-		})
-	})
+		}
+	}
+	return len(r.Callers()) == 0
 }

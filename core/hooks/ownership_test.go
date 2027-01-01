@@ -131,7 +131,7 @@ func TestOwnershipFailedWriteRetriesOnResume(t *testing.T) {
 }
 
 func TestOwnershipEachGap(t *testing.T) {
-	for _, gap := range []string{"intent", "queue", "workers", "family", "state", "release", "open", "brief"} {
+	for _, gap := range []string{"intent", "queue", "workers", "family", "state", "holder", "open", "release", "brief"} {
 		t.Run(gap, func(t *testing.T) {
 			dir := resumeWorkProject(t)
 			path := writeUsageHandoff(dir, ledgerTestSessionID, 100)

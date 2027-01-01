@@ -75,7 +75,7 @@ func TestOwnershipClosedDuringSwitch(t *testing.T) {
 	}
 }
 
-func countWatch(t *testing.T, e *env, sid string, named bool) int {
+func watchAs(t *testing.T, sid string) {
 	t.Helper()
 	t.Setenv("WIPNOTE_SESSION_ID", sid)
 	t.Setenv("CODEX_THREAD_ID", sid)
@@ -83,11 +83,17 @@ func countWatch(t *testing.T, e *env, sid string, named bool) int {
 	t.Setenv("ANTIGRAVITY_CONVERSATION_ID", sid)
 	t.Setenv("GEMINI_SESSION_ID", sid)
 	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
-	count := 0
+
 	actual, _ := agent.CallerSessionID("")
 	if actual != sid {
 		t.Fatalf("watch session %q, want %q", actual, sid)
 	}
+}
+
+func countWatch(t *testing.T, e *env, sid string, named bool) int {
+	t.Helper()
+	watchAs(t, sid)
+	count := 0
 	emit := func(line string) {
 
 		if strings.Contains(line, "state=done") {
@@ -114,7 +120,7 @@ func TestOwnershipOldWatchStopsBeforeQueue(t *testing.T) {
 	sid, _ := agent.CallerSessionID("old")
 	t.Setenv("WIPNOTE_SESSION_ID", sid)
 	t.Setenv("CODEX_THREAD_ID", sid)
-	if err := sessionmove.Save(e.deps.Ledger.Dir(), sessionmove.Move{ID: "transfer", From: sid, To: "fresh"}); err != nil {
+	if err := sessionmove.Save(e.deps.Ledger.Dir(), sessionmove.Move{ID: "transfer", From: sid, To: "fresh", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	emit := func(line string) { t.Errorf("old watch printed %q", line) }

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/containerwrite"
-	"github.com/shakestzd/wipnote/core/filelock"
 )
 
 // Container workers (plan-28b4a7f6 slice 21). Across the bind mount flock
@@ -58,35 +57,6 @@ func (s *Store) shardDir() string {
 	return s.dir
 }
 
-// closeWorkItemInside is CloseWorkItem in a container worker: its own shards
-// are closed in place; an open episode on the item in a shared shard is left
-// as a PendingClose for the host.
-func (s *Store) closeWorkItemInside(paths []string, workItemID string, outcome Outcome, endedAt, startedBy time.Time) (int, error) {
-	own := s.shardDir()
-	total, foreign := 0, false
-	for _, path := range paths {
-		if filepath.Dir(path) == own {
-			n, err := closeWorkItemInShard(s, path, workItemID, outcome, endedAt, startedBy)
-			total += n
-			if err != nil {
-				return total, err
-			}
-			continue
-		}
-		eps, _ := readShard(path)
-		for _, e := range eps {
-			if e.IsOpen() && e.WorkItemID == workItemID && (startedBy.IsZero() || !e.StartedAt.After(startedBy)) {
-				foreign = true
-			}
-		}
-	}
-	if !foreign {
-		return total, nil
-	}
-	op := PendingClose{ID: NewEpisodeID(), WorkItemID: workItemID, Outcome: outcome, EndedAt: endedAt.UTC(), StartedBy: startedBy.UTC()}
-	return total, containerwrite.WriteJSON(s.wipnoteDir, pendingPrefix+op.ID+".json", op)
-}
-
 // ReadPendingCloses reads the pending closes in a worker's run folder.
 func ReadPendingCloses(runDir string) ([]PendingClose, error) {
 	var out []PendingClose
@@ -116,69 +86,69 @@ func (s *Store) MergeOwnShard(name string, own []Episode, sharing ...Sharing) (i
 	}
 	var items []string
 	for _, e := range own {
-		if e.IsOpen() {
-			items = append(items, e.WorkItemID)
-		}
+		items = append(items, e.WorkItemID)
 	}
-	var n int
-	err := s.withLockedRows(items, func(rows []Episode) error {
-		var accepted []Episode
+	n := 0
+	err := s.lockHolders(items, func(records map[string]*holder) error {
 		for _, e := range own {
-			if e.IsOpen() {
-				root := e.RootSessionID
-				if root == "" {
-					root = e.SessionID
-				}
-				if !s.Available(rows, e.WorkItemID, root, sharing...) {
-					continue
-				}
-				rows = append(rows, e)
+			if e.RootSessionID == "" {
+				e.RootSessionID = e.SessionID
 			}
-			accepted = append(accepted, e)
+			if filepath.Base(s.ShardPath(e.RootSessionID)) != name {
+				return fmt.Errorf("claim root differs from folded shard")
+			}
+			changed, err := s.foldEpisode(records[e.WorkItemID], e, sharing)
+			if err != nil {
+				return err
+			}
+			if changed {
+				n++
+			}
 		}
-		var err error
-		n, err = s.mergeShard(name, accepted)
-		return err
+		return nil
 	})
 	return n, err
 }
 
-func (s *Store) mergeShard(name string, own []Episode) (int, error) {
-	path := filepath.Join(s.dir, name)
-	release := filelock.Guard(path)
-	defer release()
-	have, err := readShard(path)
+func (s *Store) foldEpisode(h *holder, e Episode, sharing []Sharing) (bool, error) {
+	if err := s.prepare(h); err != nil {
+		return false, err
+	}
+	for i, a := range h.Active {
+		if a.ID != e.ID {
+			continue
+		}
+		if e.IsOpen() {
+			return false, nil
+		}
+		h.finish(i, e.Outcome, e.EndedAt, e.SwitchID)
+		return true, s.commitHolder(h, nil)
+	}
+	rows, err := readShard(s.ShardPath(e.RootSessionID))
 	if err != nil {
-		return 0, err
+		return false, err
 	}
-	merged, changed := mergeEpisodes(have, own)
-	if changed == 0 {
-		return 0, nil
-	}
-	if err := writeAllLocked(path, merged); err != nil {
-		return 0, err
-	}
-	s.notify(path, "claim")
-	return changed, nil
-}
-
-func mergeEpisodes(have, own []Episode) ([]Episode, int) {
-	at := map[string]int{}
-	for i, e := range have {
-		at[e.ID] = i
-	}
-	changed := 0
-	for _, e := range own {
-		i, ok := at[e.ID]
-		switch {
-		case !ok:
-			have = append(have, e)
-			at[e.ID] = len(have) - 1
-			changed++
-		case have[i].IsOpen() && !e.IsOpen():
-			have[i].EndedAt, have[i].Outcome = e.EndedAt, e.Outcome
-			changed++
+	for _, row := range rows {
+		if row.ID == e.ID {
+			return false, nil
 		}
 	}
-	return have, changed
+	if !e.IsOpen() {
+		return true, s.audit(e)
+	}
+	if !s.Available(h.Active, h.Item, e.RootSessionID, sharing...) {
+		return false, nil
+	}
+	if err := e.Validate(); err != nil {
+		return false, err
+	}
+	reason := ""
+	for _, a := range h.Active {
+		if a.RootSessionID == h.Root {
+			reason = s.permission(e.RootSessionID, a, sharing)
+			break
+		}
+	}
+	h.add(e, reason)
+	return true, s.commitHolder(h, nil)
 }

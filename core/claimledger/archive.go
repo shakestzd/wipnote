@@ -34,44 +34,41 @@ func (s *Store) Reconcile(live LivePredicate, endedAt time.Time) (ReconcileResul
 		return ReconcileResult{}, ErrContainerWorker
 	}
 	var res ReconcileResult
-	shards, err := s.Shards()
+	hs, err := s.holders()
 	if err != nil {
 		return res, err
 	}
-	for _, shard := range shards {
-		episodes, readErr := readShard(shard)
-		if readErr != nil {
-			return res, readErr
+	seen := map[string]bool{}
+	for _, h := range hs {
+		dead := map[string]bool{}
+		for _, e := range h.Active {
+			root := e.RootSessionID
+			if live == nil || !live(root) {
+				dead[root] = true
+			}
 		}
-		root := rawRootSession(shard, episodes)
-		if root == "" {
-			continue
-		}
-		if live != nil && live(root) {
+		if len(dead) == 0 {
 			continue
 		}
 		end := endedAt
 		if end.IsZero() {
-			// Fall back to the shard's own last write: a dead session's episode
-			// should not be stamped with a "now" that is hours after anything
-			// actually happened in it.
-			if fi, statErr := os.Stat(shard); statErr == nil {
+			end = time.Now().UTC()
+			if fi, err := os.Stat(holderPath(s.dir, h.Item)); err == nil {
 				end = fi.ModTime().UTC()
-			} else {
-				end = time.Now().UTC()
 			}
 		}
-		// Empty session filter: the whole tree under this root is dead, so every
-		// open episode in the shard gets an end.
-		closed, closeErr := s.CloseAllForSession(root, "", OutcomeExpired, end)
-		if closeErr != nil {
-			return res, closeErr
+		n, err := s.closeMatching(h.Item, h.Version, func(e Episode) bool { return dead[e.RootSessionID] }, OutcomeExpired, end)
+		if err != nil {
+			return res, err
 		}
-		if closed > 0 {
-			res.Sessions++
-			res.Episodes += closed
+		if n > 0 {
+			res.Episodes += n
+			for root := range dead {
+				seen[root] = true
+			}
 		}
 	}
+	res.Sessions = len(seen)
 	return res, nil
 }
 

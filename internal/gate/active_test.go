@@ -25,7 +25,7 @@ func TestActiveWorkItem(t *testing.T) {
 			t.Errorf("agent %s: %q %v, want %s", agent, got, err, id)
 		}
 	}
-	if err := os.MkdirAll(store.ArchivePath(), 0o755); err != nil { // a folder cannot be read as a file
+	if err := os.MkdirAll(filepath.Join(store.Dir(), "holder-item.json"), 0o755); err != nil { // a folder cannot be read as a file
 		t.Fatal(err)
 	}
 	if id, err := ActiveWorkItem(root, "s1", ""); err == nil {

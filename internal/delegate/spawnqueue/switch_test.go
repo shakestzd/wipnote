@@ -5,6 +5,7 @@ import (
 	"github.com/shakestzd/wipnote/core/sessionmove"
 	"path/filepath"
 	"testing"
+	"time"
 
 	queue "github.com/shakestzd/wipnote/core/spawnqueue"
 )
@@ -44,7 +45,7 @@ func TestOwnershipDrainAfterIntent(t *testing.T) {
 	if _, err := q.Add(Spec{Name: "w1", CallerSession: "old", WorkItem: "item"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := sessionmove.Save(dir, sessionmove.Move{ID: "switch", From: "old", To: "fresh"}); err != nil {
+	if err := sessionmove.Save(dir, sessionmove.Move{ID: "switch", From: "old", To: "fresh", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
 	s := &ownedStarter{fakeStarter: newFakeStarter()}

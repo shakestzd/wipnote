@@ -122,6 +122,16 @@ func WatchLine(res WaitResult, settled bool) string {
 		state = res.Outcome
 	}
 	line := watchSubject(res) + " state=" + state
+	id := res.Task
+	if id == "" {
+		id = res.Run
+	}
+	if id == "" {
+		id = res.Queue
+	}
+	if id != "" {
+		line = "task=" + id + " " + line
+	}
 	if settled && res.Outcome == OutcomeAsks && len(res.Asks) > 0 {
 		line += fmt.Sprintf(" asks=%d q=%q", len(res.Asks), boundText(res.Asks[0].Text))
 	}

@@ -90,7 +90,7 @@ func resumeClaims(projectDir, sessionID string) {
 }
 
 func (h claimHandover) collect() claimHandover {
-	all, err := h.store.ReadAll()
+	all, err := h.store.ForSession(h.source)
 	if err != nil {
 		h.err = err
 		return h
@@ -143,7 +143,7 @@ func (h claimHandover) sharing() claimledger.Sharing {
 	for id := range open.WorkersOf(h.sessionID) {
 		workers[id] = true
 	}
-	return claimledger.Sharing{Family: h.source, Delegates: workers}
+	return claimledger.Sharing{Family: h.source, Delegates: workers, TakeoverDead: true, After: h.after}
 }
 
 func (h claimHandover) announce(moved []string) string {
@@ -190,12 +190,14 @@ func (h claimHandover) moveClaims() ([]string, error) {
 	return moved, err
 }
 
-// moveOne runs under WithItems. The source release publishes the staged
-// successor. A restart after staging finds the same row by switch ID.
+// The holder changes once. The ledger repairs either audit row on retry.
 func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open claimledger.OpenFunc, sharing claimledger.Sharing) (bool, error) {
 	next := claimledger.Episode{SwitchID: h.transfer.ID, WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
 	if h.sessionID == h.source {
 		next.AgentID = e.AgentID
+	}
+	if !h.inProgress(e.WorkItemID) {
+		return false, nil
 	}
 	if e.IsOpen() {
 		root := e.RootSessionID
@@ -207,33 +209,11 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open 
 			return false, err
 		}
 		if row.IsOpen() {
-			next.PreviousRoot, next.PreviousID = root, e.ID
+			sharing.Transfer = e.ID
 		}
 	}
-	if _, _, err := open(h.sessionID, next, sharing); err != nil {
-		return false, err
-	}
-	if h.after != nil {
-		if err := h.after("open"); err != nil {
-			return false, err
-		}
-	}
-	if next.PreviousID != "" {
-		_, err := h.store.CloseForSwitch(next.PreviousRoot, e.SessionID, e.AgentID, e.WorkItemID, claimledger.OutcomeReleased, time.Time{}, h.transfer.ID)
-		if err != nil && !errors.Is(err, claimledger.ErrNoOpenEpisode) {
-			return false, err
-		}
-		if h.after != nil {
-			if err := h.after("release"); err != nil {
-				return false, err
-			}
-		}
-	}
-	if h.inProgress(e.WorkItemID) {
-		return true, nil
-	}
-	_, err := h.store.Close(h.sessionID, h.sessionID, next.AgentID, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
-	return false, err
+	result, _, err := open(h.sessionID, next, sharing)
+	return err == nil && result.IsOpen() && result.SessionID == h.sessionID, err
 }
 
 // Recheck the exact episode, since SessionEnd may have won the race after selection.

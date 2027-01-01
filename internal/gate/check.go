@@ -644,7 +644,7 @@ func ActiveWorkItem(projectRoot, sessionID, agentID string) (string, error) {
 		return "", nil
 	}
 	normalisedAgent := dbpkg.NormaliseAgentID(agentID)
-	episodes, err := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote")).ReadAll()
+	episodes, err := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote")).ReadActiveShards()
 	if err != nil {
 		return "", fmt.Errorf("read the claimed work items: %w", err)
 	}

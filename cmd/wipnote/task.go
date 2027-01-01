@@ -130,7 +130,7 @@ func resolveItemScope(dir, session, agentID string) (string, *dbpkg.ClaimIdentit
 	if family == "" {
 		family = session
 	}
-	rows, err := claimLedgerStore(dir).ReadShard(session)
+	rows, err := claimLedgerStore(dir).ReadActiveShards()
 	if err != nil {
 		return family, nil, fmt.Errorf("read session claims: %w", err)
 	}

@@ -47,26 +47,56 @@ type OpenFunc func(string, Episode, ...Sharing) (Episode, bool, error)
 // WithItems holds the same locks through ownership checks, writes and rollback.
 // Sort and deduplicate lock paths so overlapping batches cannot deadlock.
 func (s *Store) WithItems(items []string, fn func(OpenFunc) error) error {
-	return s.withLockedRows(items, func(rows []Episode) error {
+	return s.lockHolders(items, func(records map[string]*holder) error {
 		active := true
 		defer func() { active = false }()
 		return fn(func(root string, e Episode, sharing ...Sharing) (Episode, bool, error) {
-			if !active || !slices.Contains(items, e.WorkItemID) {
+			h := records[e.WorkItemID]
+			if !active || h == nil {
 				return Episode{}, false, fmt.Errorf("claim outside locked items: %s", e.WorkItemID)
 			}
-			if !s.Available(rows, e.WorkItemID, root, sharing...) {
-				return Episode{}, false, ErrHeld
+			if root == "" || e.RootSessionID != "" && root != e.RootSessionID {
+				return Episode{}, false, fmt.Errorf("claim root differs from shard")
 			}
-			result, wrote, err := s.openShard(root, e)
-			if wrote {
-				rows = append(rows, result)
+			e.RootSessionID = root
+			var p Sharing
+			if len(sharing) > 0 {
+				p = sharing[0]
 			}
-			return result, wrote, err
+			if own, ok := ownDir(s.wipnoteDir); ok && own != s.dir {
+				shared, err := holdersIn(s.dir)
+				if err != nil {
+					return Episode{}, false, err
+				}
+				for _, other := range shared {
+					if other.Item == h.Item && !s.Available(other.Active, h.Item, root, p) {
+						return Episode{}, false, ErrHeld
+					}
+				}
+			}
+			return s.openLocked(h, e, p)
 		})
 	})
 }
 
-func (s *Store) withLockedRows(items []string, fn func([]Episode) error) error {
+func (s *Store) lockHolders(items []string, fn func(map[string]*holder) error) error {
+	if err := s.migrate(true); err != nil {
+		return err
+	}
+	return s.lockItems(items, func() error {
+		records := map[string]*holder{}
+		for _, item := range items {
+			h, err := s.loadHolder(item)
+			if err != nil {
+				return err
+			}
+			records[item] = &h
+		}
+		return fn(records)
+	})
+}
+
+func (s *Store) lockItems(items []string, fn func() error) error {
 	keys := make([]string, len(items))
 	for i, id := range items {
 		keys[i] = slugify(id)
@@ -79,11 +109,7 @@ func (s *Store) withLockedRows(items []string, fn func([]Episode) error) error {
 		}
 		defer release()
 	}
-	rows, err := s.ReadActiveShards()
-	if err != nil {
-		return err
-	}
-	return fn(rows)
+	return fn()
 }
 
 // Restore is the single-item counterpart of a resume batch.

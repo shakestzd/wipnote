@@ -125,15 +125,15 @@ func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, 
 // which Start makes strictly later than the completion's.
 func (t *statusTransition) claimEpisodeOnStart(open claimledger.OpenFunc) workitem.LockedHook {
 	return func(prev models.NodeStatus, node *models.Node) {
+		var outcome claimledger.Outcome
 		if prev != models.StatusInProgress {
-			outcome := claimledger.OutcomeReleased
+			outcome = claimledger.OutcomeReleased
 			if prev == models.StatusDone {
 				outcome = claimledger.OutcomeCompleted
 			}
-			recordClaimEpisodeClose(nil, t.dir, t.sessionID, t.agentID, t.id, outcome)
 		}
 		family, _ := delegationFamily(t.dir, t.sessionID, os.Getenv(delegateRunEnv))
-		t.claimRecorded = recordOpen(nil, claimLedgerStore(t.dir), t.sessionID, t.agentID, t.id, node.UpdatedAt, open, claimledger.Sharing{Delegates: family, Forced: wiForceStart})
+		t.claimRecorded = recordOpen(nil, claimLedgerStore(t.dir), t.sessionID, t.agentID, t.id, node.UpdatedAt, open, claimledger.Sharing{Delegates: family, Forced: wiForceStart, Restart: outcome, TakeoverDead: true})
 	}
 }
 
@@ -280,7 +280,7 @@ func liveForeignClaims(wipnoteDir, workItemID, callerSessionID string) (live []c
 // caller's own session or root. ok is false when the claim ledger cannot be
 // read.
 func openForeignEpisodes(wipnoteDir, workItemID, callerSessionID string) ([]claimledger.Episode, bool) {
-	episodes, err := claimledger.NewStore(wipnoteDir).ReadAll()
+	episodes, err := claimledger.NewStore(wipnoteDir).ReadActiveShards()
 	if err != nil {
 		return nil, false
 	}

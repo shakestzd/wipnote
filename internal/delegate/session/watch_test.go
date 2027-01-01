@@ -48,6 +48,7 @@ func (e *env) startWatch(name string, timeout time.Duration) (*lineLog, chan Wai
 }
 
 func TestWatch_SequenceDedupeAsksKeepsWatchingThenDone(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	s := e.worker("w1", "brief")
 	e.startTurn(s, "sid-1")
@@ -74,6 +75,7 @@ func TestWatch_SequenceDedupeAsksKeepsWatchingThenDone(t *testing.T) {
 }
 
 func TestWatch_TimeoutPrintsRerunLineExit124(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	s := e.worker("w1", "brief")
 	e.startTurn(s, "sid-1")
@@ -86,6 +88,7 @@ func TestWatch_TimeoutPrintsRerunLineExit124(t *testing.T) {
 }
 
 func TestWatch_GoneExits3(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	s := e.unbound("w1", "brief")
 	e.herdr.pane(PaneOf(s)).gone = true
@@ -112,6 +115,7 @@ func (e *env) startWatchAll(timeout time.Duration) (*lineLog, chan WaitResult) {
 }
 
 func TestWatchAll_OneWatchCoversEveryWorker(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	s1 := e.worker("w1", "brief")
 	e.startTurn(s1, "sid-1")
@@ -146,6 +150,7 @@ func TestWatchAll_OneWatchCoversEveryWorker(t *testing.T) {
 }
 
 func TestWatchAll_NoWorkersAndTimeout(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	log, done := e.startWatchAll(time.Second)
 	if res := <-done; res.ExitCode() != 0 || len(log.snapshot()) != 1 || log.snapshot()[0] != WatchNone {

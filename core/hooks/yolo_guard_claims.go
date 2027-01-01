@@ -126,22 +126,20 @@ func scanOpenClaims(wipnoteDir, sessionID string, accepts func(e claimledger.Epi
 	}
 
 	store := claimledger.NewStore(wipnoteDir)
-	consulted := false
+	episodes, err := store.ReadActiveShards()
+	if err != nil {
+		return claimledger.Episode{}, false
+	}
 	for _, root := range roots {
-		episodes, err := store.ReadShard(root)
-		if err != nil {
-			continue // unreadable shard: cannot verify via this one
-		}
-		consulted = true
 		// Newest-first: a session that re-claimed should resolve to its most
 		// recent open episode.
 		for i := len(episodes) - 1; i >= 0; i-- {
-			if e := episodes[i]; e.IsOpen() && e.WorkItemID != "" && accepts(e, root) {
+			if e := episodes[i]; e.RootSessionID == root && e.WorkItemID != "" && accepts(e, root) {
 				return e, true
 			}
 		}
 	}
-	return claimledger.Episode{}, consulted
+	return claimledger.Episode{}, true
 }
 
 // yoloSubagentGracePeriod is the window after session start during which a

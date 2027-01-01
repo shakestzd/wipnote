@@ -139,7 +139,7 @@ func (tx ownershipSwitch) reoffer(id string) (string, string, error) {
 }
 
 func (tx ownershipSwitch) consume(id string) error {
-	return appendHandoffRecord(tx.dir, handoffRecord{Time: tx.now.UTC(), Session: tx.rec.Session, Path: tx.rec.Path, Consumed: tx.to, SwitchID: id})
+	return tx.wrote("consumed", appendHandoffRecord(tx.dir, handoffRecord{Time: tx.now.UTC(), Session: tx.rec.Session, Path: tx.rec.Path, Consumed: tx.to, SwitchID: id}))
 }
 
 func (tx ownershipSwitch) reserve(consumed time.Time) (sessionmove.Move, error) {

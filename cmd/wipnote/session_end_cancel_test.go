@@ -143,7 +143,7 @@ func (p *cancelProject) readNoteLines(t *testing.T) (notes []hooks.SessionEndNot
 }
 
 // assertCanonicalFilesParse checks every claim shard and the ledger parse
-// cleanly, and that the session's own episodes are all-or-nothing.
+// cleanly. Each item closes independently before catch-up finishes the batch.
 func (p *cancelProject) assertCanonicalFilesParse(t *testing.T) (open int) {
 	t.Helper()
 	store := claimledger.NewStore(p.wipnoteDir)
@@ -165,8 +165,10 @@ func (p *cancelProject) assertCanonicalFilesParse(t *testing.T) (open int) {
 			open++
 		}
 	}
-	if open == 1 {
-		t.Fatal("own shard is half closed: the close must be one atomic rewrite")
+	for _, e := range eps {
+		if !e.IsOpen() && e.Outcome != claimledger.OutcomeAbandoned {
+			t.Fatalf("incomplete item close %+v", e)
+		}
 	}
 	return open
 }
@@ -213,7 +215,11 @@ func (p *cancelProject) checkAfterCancel(t *testing.T) {
 		if row.IsOpen() || row.EndedAt.Sub(end).Abs() > time.Second {
 			t.Errorf("catch-up left ledger open=%v ended=%v, want closed at the note's %v", row.IsOpen(), row.EndedAt, end)
 		}
-		eps, _ := claimledger.NewStore(p.wipnoteDir).ReadShard(cancelSession)
+		store := claimledger.NewStore(p.wipnoteDir)
+		eps, err := claimledger.ReadFile(store.ShardPath(cancelSession))
+		if err != nil || len(eps) != 2 {
+			t.Fatalf("audit repair %v %v", eps, err)
+		}
 		for _, e := range eps {
 			if e.IsOpen() || e.Outcome != claimledger.OutcomeAbandoned || e.EndedAt.Sub(end).Abs() > time.Second {
 				t.Errorf("episode %s open=%v outcome=%q ended=%v; want abandoned at %v", e.WorkItemID, e.IsOpen(), e.Outcome, e.EndedAt, end)
