@@ -26,7 +26,7 @@ func contextPackCmd() *cobra.Command {
 		Short: "Emit a markdown briefing for a dispatched agent picking up a work item",
 		Long: `Produces a structured GFM briefing covering all context a subagent
 needs to pick up a work item: claim command, branch-sync state, description,
-code surface, recent commits, and open plan questions.
+saved scratch drafts, code surface, recent commits, and open plan questions.
 
 Accepts partial IDs (e.g. feat-55d3 resolves to feat-55d39535).
 
@@ -88,7 +88,7 @@ func runContextPack(ctx context.Context, rawID string) error {
 	branch, _ := (packRepo{ctx, repoRoot}).git("", "branch", "--show-current")
 	ahead, behind, _ := gitAheadBehind(repoRoot)
 
-	fmt.Print(renderContextPack(node, branch, ahead, behind, trackArea, commits, questions, workLocation(ctx, repoRoot, dir, node)))
+	fmt.Print(renderContextPack(node, branch, ahead, behind, trackArea, commits, questions, workLocation(ctx, repoRoot, dir, node), savedDrafts(dir, node.ID)))
 	return nil
 }
 

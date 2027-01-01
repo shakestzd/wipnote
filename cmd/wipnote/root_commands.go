@@ -138,6 +138,7 @@ func dataCommands() []cliinternal.GroupedCommand {
 		registryCmd(),
 		storeCmd(),
 		commitQueueCmd(),
+		scratchCmd(),
 	)
 }
 

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `wipnote scratch list`, `show` and `keep` find, read and pin the drafts that wipnote saved from a session's scratchpad. `wipnote context-pack` names an item's ten newest saved drafts, with the command that prints each one.
+
 ## [0.109.0] - 2027-01-01
 
 ### Added

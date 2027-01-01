@@ -46,8 +46,7 @@ func (p *pass) document(path, rel string, info fs.FileInfo) {
 // keep saves data as the copy of rel, unless the store already holds that
 // content or retention already dropped it.
 func (p *pass) keep(rel string, info fs.FileInfo, data []byte) {
-	sum := sha256.Sum256(data)
-	hash := hex.EncodeToString(sum[:])
+	hash := hashOf(data)
 	old := p.rows[rel]
 	if p.expired[hash] {
 		p.listExpired(rel, info, hash)
@@ -58,23 +57,38 @@ func (p *pass) keep(rel string, info fs.FileInfo, data []byte) {
 		old.MTime, old.State, old.SkipReason = stamp(info.ModTime()), StatePresent, ""
 		return
 	}
-	dst := filepath.Join(p.sessionDir, "files", filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return
-	}
-	if err := filelock.WriteFileAtomic(dst, data, 0o600); err != nil {
+	if err := writeCopy(filepath.Join(filesDir(p.sessionDir), filepath.FromSlash(rel)), data); err != nil {
 		return
 	}
 	p.used += int64(len(data)) - savedSize(old)
 	p.saved++
-	row := Row{
-		Path: rel, Kind: KindDocument, Size: int64(len(data)), MTime: stamp(info.ModTime()),
-		SHA256: hash, Saved: true, State: StatePresent, WorkItems: p.workItems(old),
-	}
+	row := savedRow(rel, info, data, p.workItems(old))
 	if old != nil {
 		row.Pinned = old.Pinned
 	}
 	p.rows[rel] = &row
+}
+
+// hashOf is the content hash a manifest row carries.
+func hashOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// writeCopy puts data at dst, readable by the owner alone.
+func writeCopy(dst string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	return filelock.WriteFileAtomic(dst, data, 0o600)
+}
+
+// savedRow is the row of a file whose copy was just written.
+func savedRow(rel string, info fs.FileInfo, data []byte, items []string) Row {
+	return Row{
+		Path: rel, Kind: kindOf(rel), Size: int64(len(data)), MTime: stamp(info.ModTime()),
+		SHA256: hashOf(data), Saved: true, State: StatePresent, WorkItems: items,
+	}
 }
 
 // workItems is old's list plus the active item, each item once.
@@ -162,7 +176,7 @@ func unchanged(old *Row, info fs.FileInfo) bool {
 
 // savedSize is the bytes row's saved copy holds in the store.
 func savedSize(r *Row) int64 {
-	if r == nil || !r.Saved || r.State == StateExpired {
+	if r == nil || !r.HasCopy() {
 		return 0
 	}
 	return r.Size
