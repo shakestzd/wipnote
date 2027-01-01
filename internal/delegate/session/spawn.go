@@ -29,11 +29,14 @@ const (
 // agent name list sets. BootArgv names the Claude session after WorkTitle.
 type SpawnOptions struct {
 	Name, Harness, WorkItem string
-	WorkTitle               string
-	CallerSession           string
-	CallerLabel             string // ParentLabel of the caller, for the Claude session name
-	CallerPane              herdr.PaneID
-	Brief                   string
+	// RunID, when set, is the run's id: a queued start saves it before it
+	// starts, and the ledger refuses a second row with the same id.
+	RunID         string
+	WorkTitle     string
+	CallerSession string
+	CallerLabel   string // ParentLabel of the caller, for the Claude session name
+	CallerPane    herdr.PaneID
+	Brief         string
 	// BriefWait bounds spawn's look for the agy input box before it returns
 	// with the brief held. Zero is one look.
 	BriefWait time.Duration
@@ -169,11 +172,11 @@ func spawnPlaced(ctx context.Context, d Deps, o SpawnOptions) (Spawned, error) {
 	}
 	warn, err := boot(ctx, d, o, info)
 	if err != nil {
-		abandon(d, info.Run, rf, info)
-		_ = withWorkers(d.Store, func(w *Workers) error {
-			_, err := release(ctx, d.Herdr, w, herdr.PaneID(info.Pane))
+		_ = withWorkers(d.Store, func(w *Workers) error { // by run id; only its own pane
+			_, err := unplaceOwn(context.WithoutCancel(ctx), d, w, info.Run, info)
 			return err
 		})
+		closeAbandoned(d, info.Run, rf)
 		return Spawned{}, err
 	}
 	if held, why := awaitBrief(ctx, d, info, o.BriefWait, o.Poll); held {
@@ -329,6 +332,7 @@ func claimName(ctx context.Context, d Deps, o SpawnOptions) (Info, *runstore.Run
 // brief's task message and brief.md.
 func openRun(d Deps, o SpawnOptions) (Info, *runstore.RunFolder, error) {
 	row, err := d.Ledger.Open(delegationledger.Record{
+		ID:   o.RunID,
 		Mode: delegationledger.ModeInteractive, Harness: o.Harness, Name: o.Name, WorkItem: o.WorkItem,
 		Link: "tag", CallerSession: o.CallerSession, Host: placeOf(o), Started: d.now(),
 		ResumedFrom: o.ResumedFrom, Model: o.Model, Setup: o.setup().String(),
@@ -397,10 +401,7 @@ func writeRunFiles(d Deps, rf *runstore.RunFolder, info *Info, brief string) err
 // is finished.
 func abandon(d Deps, run string, rf *runstore.RunFolder, placed Info) {
 	CloseOwnPane(context.Background(), d.Herdr, placed)
-	closed, err := closeWorkerRow(d, run, delegationledger.EndGone)
-	if err == nil && closed && rf != nil {
-		_ = rf.Finish(1, d.now())
-	}
+	closeAbandoned(d, run, rf)
 }
 
 // AwaitShell waits until pane is positively a bare shell, so a line can be

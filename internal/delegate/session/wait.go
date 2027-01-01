@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/internal/delegate/spawnqueue"
 )
 
 // Wait outcomes. The readiness states a wait settles on keep their names.
@@ -45,12 +46,21 @@ var ErrNoTimeout = errors.New("delegate: wait needs --timeout (a positive durati
 type WaitOptions struct {
 	Timeout time.Duration
 	Poll    time.Duration
+	// Starts is the queue of saved starts: a wait on a queued name waits
+	// for its start first. Tick runs at the start of the wait and then every
+	// TickEvery (spawnqueue.DrainTick when zero); the delegate verbs drain
+	// the queue in it.
+	Starts    *spawnqueue.Queue
+	Tick      func(ctx context.Context)
+	TickEvery time.Duration
 }
 
 // WaitResult is wait's payload: {run, turn, outcome}, the task the turn
-// answers, why (gone, blocked, stopped) and the pending asks.
+// answers, why (gone, blocked, stopped, not_started) and the pending asks.
+// Queue is the id of a start that is still queued: it has no run yet.
 type WaitResult struct {
 	Run     string     `json:"run"`
+	Queue   string     `json:"queue,omitempty"`
 	Name    string     `json:"name"`
 	Turn    int        `json:"turn"`
 	Outcome string     `json:"outcome"`
@@ -62,7 +72,8 @@ type WaitResult struct {
 }
 
 // ExitCode is TimeoutExit for a timeout, GoneExit for a lost worker,
-// BlockedExit for a worker held at a dialog, and 0 for any other outcome.
+// BlockedExit for a worker held at a dialog, NotStartedExit for a queued
+// start that stopped or was cancelled, and 0 for any other outcome.
 func (w WaitResult) ExitCode() int {
 	switch w.Outcome {
 	case OutcomeTimeout:
@@ -71,6 +82,8 @@ func (w WaitResult) ExitCode() int {
 		return GoneExit
 	case OutcomeBlocked:
 		return BlockedExit
+	case OutcomeNotStarted:
+		return NotStartedExit
 	}
 	return 0
 }
@@ -86,7 +99,8 @@ func Wait(ctx context.Context, d Deps, name string, o WaitOptions) (WaitResult, 
 	return lookLoop(ctx, d, name, o, func(_ WaitResult, settled bool) bool { return settled })
 }
 
-// lookLoop is the one blocking loop under wait and watch. It takes a look
+// lookLoop is the one blocking loop under wait and watch. A name whose start
+// is queued waits for that start first, within the same timeout. It takes a look
 // every poll and hands it to onLook; the loop returns when onLook says stop,
 // the timeout passes (Outcome timeout) or the caller cancels (the ctx error).
 // A look the deadline cut short never counts as settled.
@@ -98,16 +112,19 @@ func lookLoop(ctx context.Context, d Deps, name string, o WaitOptions, onLook fu
 	if poll <= 0 {
 		poll = DefaultWaitPoll
 	}
-	row, err := findRow(d, name)
-	if err != nil {
-		return WaitResult{}, err
-	}
 	deadline := time.Now().Add(o.Timeout)
 	// Every herdr call of a look is bounded by the wait's own deadline.
 	look, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	tick := newTicker(o)
+	row, early, err := looker{ctx, look, d, o, poll, deadline, tick, onLook}.awaitStart(name)
+	if early != nil || err != nil {
+		return deref(early), err
+	}
+	name = row.Name
 	var ending endingWait
 	for {
+		tick.run(look)
 		res, settled := waitOnce(look, d, row.ID, name)
 		settled = settled || ending.over(&res)
 		if err := ctx.Err(); err != nil {
@@ -128,6 +145,13 @@ func lookLoop(ctx context.Context, d Deps, name string, o WaitOptions, onLook fu
 			return res, err
 		}
 	}
+}
+
+func deref(res *WaitResult) WaitResult {
+	if res == nil {
+		return WaitResult{}
+	}
+	return *res
 }
 
 // waitOnce takes one look. A closed row settles at once: a stop always wins.

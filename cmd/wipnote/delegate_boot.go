@@ -56,15 +56,13 @@ func delegateBootPlan(ctx context.Context, runID string) ([]string, []string, er
 	if err != nil {
 		return nil, nil, err
 	}
-	row, ok, err := delegationledger.NewStore(wipnoteDir).Get(runID)
-	if err != nil || !ok || !row.IsOpen() || row.Mode != delegationledger.ModeInteractive {
-		return nil, nil, fmt.Errorf("delegate boot: run %s is not an open interactive run (err %v)", runID, err)
-	}
 	store, err := runstore.New(filepath.Dir(wipnoteDir))
 	if err != nil {
 		return nil, nil, err
 	}
-	rf, err := store.Run(runID)
+	// The run must be open and not closed before its boot: a start line that
+	// runs late must not start a second worker.
+	rf, err := session.AdmitBoot(session.Deps{Store: store, Ledger: delegationledger.NewStore(wipnoteDir)}, runID)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -330,11 +330,11 @@ func procNames(pi herdr.ProcessInfo) string {
 	return strings.Join(names, ", ")
 }
 
-// finishStop drops the pane from the workers tab (closing the tab after the
+// finishStop takes the run's slot in the workers tab, by run id (closing the tab after the
 // last worker) and closes the run (closeStopped).
 func finishStop(ctx context.Context, d Deps, r delegationledger.Record, rf *runstore.RunFolder, info Info, res *StopResult, as stopEnd) bool {
 	_ = withWorkers(d.Store, func(w *Workers) error {
-		closed, err := release(ctx, d.Herdr, w, herdr.PaneID(info.Pane))
+		closed, err := unplaceOwn(ctx, d, w, info.Run, info)
 		res.TabClosed = closed
 		if err != nil && res.Why == "" {
 			res.Why = "the workers tab could not be checked: " + err.Error()
