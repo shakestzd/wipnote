@@ -161,6 +161,8 @@ docs/api/*.js
 # Prevent root clutter from accumulating
 # Screenshots and temp images
 *.png
+# The Chrome extension ships its icons as files.
+!internal/cloudenv/extension/icons/*.png
 # One-off scratch/test files
 *.txt
 !requirements*.txt

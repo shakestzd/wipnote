@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "wipnote cloud setup",
+  "version": "0.0.1",
+  "description": "Click the icon to fill in the Claude Code cloud environment form with settings copied from wipnote. You review and save.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": { "service_worker": "worker.js" },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

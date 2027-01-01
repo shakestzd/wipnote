@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- A Chrome extension, "wipnote cloud setup", in `internal/cloudenv/extension/`: a click on its icon fills in the open "Add cloud environment" form at claude.ai from copied wipnote settings, and you save it. It is not in the Chrome Web Store yet. See `docs/guides/chrome-extension.md`.
+
 ## [0.107.0] - 2026-12-31
 
 ### Added
