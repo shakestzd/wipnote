@@ -56,11 +56,13 @@ func (p *pass) keep(rel string, info fs.FileInfo, data []byte) {
 		p.listExpired(rel, info, hash)
 		return
 	}
-	if err := writeCopy(p.sessionDir, rel, data); err != nil {
-		return
+	if !p.dryRun {
+		if err := writeCopy(p.sessionDir, rel, data); err != nil {
+			return
+		}
 	}
 	p.used += int64(len(data)) - savedSize(old)
-	p.saved++
+	p.saved = append(p.saved, rel)
 	row := savedRow(rel, info, data, old)
 	row.WorkItems = p.workItems(old)
 	p.rows[rel] = &row

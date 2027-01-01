@@ -20,9 +20,11 @@ type Request struct {
 
 // Result reports what one pass did.
 type Result struct {
-	Saved        int    // drafts copied by this pass
-	Wrote        bool   // the manifest changed on disk
-	StoppedEarly string // StopTimeBudget, StopFileCount or ""
+	Saved        int      // drafts copied by this pass
+	Drafts       []string // their paths in the scratchpad
+	Skipped      int      // listed files with no saved copy after this pass
+	Wrote        bool     // the manifest changed on disk
+	StoppedEarly string   // StopTimeBudget, StopFileCount or ""
 }
 
 // Capture runs one bounded pass over the scratchpad. It copies new and
@@ -32,27 +34,61 @@ func Capture(req Request) (Result, error) {
 	return capture(req, defaultLimits())
 }
 
-func capture(req Request, lim limits) (Result, error) {
-	sessionDir, err := SessionDir(req.StoreDir, req.SessionID)
+// Import is Capture with no time or file-count budget, for a command that a
+// person waits for. The size limits and every other guard stay.
+func Import(req Request) (Result, error) {
+	return capture(req, importLimits())
+}
+
+// Preview reports what Import would do, and writes nothing.
+func Preview(req Request) (Result, error) {
+	p, err := newPass(req, importLimits())
+	if p == nil || err != nil {
+		return Result{}, err
+	}
+	m, err := Load(req.StoreDir, req.SessionID)
 	if err != nil {
 		return Result{}, err
 	}
-	root := filepath.Clean(req.ScratchpadDir)
-	if req.ScratchpadDir == "" || !filepath.IsAbs(root) || !isRealDir(root) || !isDir(req.StoreDir) {
-		return Result{}, nil
+	p.dryRun = true
+	p.run(&m)
+	return p.result(false), nil
+}
+
+func capture(req Request, lim limits) (Result, error) {
+	p, err := newPass(req, lim)
+	if p == nil || err != nil {
+		return Result{}, err
 	}
-	if _, err := os.Lstat(ManifestPath(sessionDir)); errors.Is(err, os.ErrNotExist) && dirEmpty(root) {
-		return Result{}, nil // nothing to list: leave no folder behind
-	}
-	p := &pass{
-		root: root, sessionDir: sessionDir, item: req.WorkItem, lim: lim,
-		deadline: lim.now().Add(lim.budget),
-	}
-	wrote, err := update(sessionDir, func(m *Manifest) error {
+	wrote, err := update(p.sessionDir, func(m *Manifest) error {
 		p.run(m)
 		return nil
 	})
-	return Result{Saved: p.saved, Wrote: wrote, StoppedEarly: p.stopped}, err
+	return p.result(wrote), err
+}
+
+// newPass checks req and returns the pass to run, or nil when there is
+// nothing to capture.
+func newPass(req Request, lim limits) (*pass, error) {
+	sessionDir, err := SessionDir(req.StoreDir, req.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Clean(req.ScratchpadDir)
+	if req.ScratchpadDir == "" || !filepath.IsAbs(root) || !isRealDir(root) || !isDir(req.StoreDir) {
+		return nil, nil
+	}
+	if _, err := os.Lstat(ManifestPath(sessionDir)); errors.Is(err, os.ErrNotExist) && dirEmpty(root) {
+		return nil, nil // nothing to list: leave no folder behind
+	}
+	return &pass{
+		root: root, sessionDir: sessionDir, item: req.WorkItem, lim: lim,
+		deadline: lim.now().Add(lim.budget),
+	}, nil
+}
+
+func (p *pass) result(wrote bool) Result {
+	return Result{Saved: len(p.saved), Drafts: p.saved, Skipped: p.skipped, Wrote: wrote, StoppedEarly: p.stopped}
 }
 
 // pass is the state of one walk, held under the manifest lock.
@@ -69,8 +105,10 @@ type pass struct {
 	expired map[string]bool // content hashes that retention dropped
 	used    int64           // bytes of saved copies
 	visited int
-	saved   int
+	saved   []string // paths copied by this pass
+	skipped int      // rows with no saved copy, counted after the walk
 	stopped string
+	dryRun  bool // report only: make no copy
 }
 
 // run merges one walk into m. Rows the walk did not meet stay as they are.
@@ -97,6 +135,9 @@ func (p *pass) run(m *Manifest) {
 	m.Files = m.Files[:0]
 	for _, r := range p.rows {
 		m.Files = append(m.Files, *r)
+		if !r.Saved {
+			p.skipped++
+		}
 	}
 }
 

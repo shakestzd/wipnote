@@ -11,7 +11,10 @@
 // and the active work item in.
 package scratch
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // Fixed limits of one capture pass (owner decision, plan-13a9e0c8).
 const (
@@ -88,4 +91,12 @@ func defaultLimits() limits {
 		maxDepth:   MaxSaveDepth,
 		now:        time.Now,
 	}
+}
+
+// importLimits are defaultLimits without the two budgets that keep a hook
+// fast.
+func importLimits() limits {
+	lim := defaultLimits()
+	lim.maxFiles, lim.budget = math.MaxInt, math.MaxInt64
+	return lim
 }

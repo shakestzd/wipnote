@@ -23,7 +23,7 @@ func scratchCmd() *cobra.Command {
 scratchpad. These commands find and read those saved drafts from any later
 session.`,
 	}
-	cmd.AddCommand(scratchListCmd(), scratchShowCmd(), scratchKeepCmd(), scratchPruneCmd())
+	cmd.AddCommand(scratchListCmd(), scratchShowCmd(), scratchKeepCmd(), scratchPruneCmd(), scratchImportCmd())
 	return cmd
 }
 
