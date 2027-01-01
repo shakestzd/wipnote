@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `wipnote delegate stop`, and a spawn whose boot fails, release the worker's slot by its run id and close only a pane that still holds the worker's terminal, so a pane id that herdr reused keeps its worker.
+- `wipnote delegate boot` refuses a run that was closed before its worker booted, and a second boot of a run that already booted, so a start line that runs late or twice cannot start a second worker.
+
 ## [0.107.0] - 2026-12-31
 
 ### Added

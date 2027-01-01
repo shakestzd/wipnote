@@ -164,16 +164,9 @@ func place(ctx context.Context, c herdr.Client, w *Workers, run, cwd string) (he
 	return pane, nil
 }
 
-// release drops pane from the record and closes the workers tab once no
-// worker is left. It reports whether the tab was closed.
-func release(ctx context.Context, c herdr.Client, w *Workers, pane herdr.PaneID) (bool, error) {
-	var keep []WorkerPane
-	for _, p := range w.Panes {
-		if p.Pane != pane {
-			keep = append(keep, p)
-		}
-	}
-	w.Panes = keep
+// releaseTab closes the workers tab once no worker is left in the record. It
+// reports whether the tab was closed.
+func releaseTab(ctx context.Context, c herdr.Client, w *Workers) (bool, error) {
 	if err := prune(ctx, c, w); err != nil {
 		return false, err
 	}

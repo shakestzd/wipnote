@@ -13,7 +13,7 @@ const WatchNone = "watch: no live delegate workers; spawn one, then run delegate
 
 // WatchAll is Watch over every open interactive worker at once: one line per
 // worker state change, the same key=value lines, and workers spawned later
-// join on the next poll. A worker that settles (anything but asks) prints its
+// join on the next poll, as do queued starts (state=queued until they start). A worker that settles (anything but asks) prints its
 // line and is no longer watched. The watch ends when none is left to watch or
 // at the timeout, whose result carries exit status 124. It writes no run state.
 func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)) (WaitResult, error) {
@@ -27,9 +27,11 @@ func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)
 	deadline := time.Now().Add(o.Timeout)
 	look, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	last, finished := map[string]string{}, map[string]bool{}
+	last, finished, tick := map[string]string{}, map[string]bool{}, newTicker(o)
 	for first := true; ; first = false {
+		tick.run(look)
 		watched, err := watchRound(look, d, last, finished, emit)
+		watched += watchQueued(d, o.Starts, last, finished, emit)
 		if err != nil {
 			return WaitResult{}, err
 		}

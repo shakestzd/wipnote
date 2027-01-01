@@ -95,12 +95,35 @@ func loseWorker(ctx context.Context, d Deps, r delegationledger.Record, rf *runs
 // pane is closed and the workers tab released once no worker is left; a gone
 // or reused pane is only dropped from the record, and herdr is not touched.
 func unplace(ctx context.Context, d Deps, w *Workers, info Info, ob Observation) {
-	w.dropRun(info.Run)
-	if !ob.Exited || ob.Reused || !CloseOwnPane(ctx, d.Herdr, info) {
+	if !ob.Exited || ob.Reused {
+		w.dropRun(info.Run)
 		return
 	}
-	if closed, err := release(ctx, d.Herdr, w, herdr.PaneID(info.Pane)); err == nil && closed {
-		w.Tab = nil
+	_, _ = unplaceOwn(ctx, d, w, info.Run, info)
+}
+
+// unplaceOwn takes run's slot from w by run id, because a pane id can name
+// another worker's terminal by now. Its pane is closed only while it still
+// holds the terminal that info pinned. The workers tab is released, once no
+// worker is left, when the pane is closed or gone, and is left alone when the
+// pane holds another terminal. It reports whether the tab was closed.
+func unplaceOwn(ctx context.Context, d Deps, w *Workers, run string, info Info) (tabClosed bool, err error) {
+	w.dropRun(run)
+	if d.Herdr == nil || info.Pane == "" {
+		return false, nil
+	}
+	if !CloseOwnPane(ctx, d.Herdr, info) && !paneAbsent(ctx, d, info) {
+		return false, nil
+	}
+	return releaseTab(ctx, d.Herdr, w)
+}
+
+// closeAbandoned ends a run whose worker never started: the row ends gone
+// and, when this call closed it, the run folder is finished.
+func closeAbandoned(d Deps, run string, rf *runstore.RunFolder) {
+	closed, err := closeWorkerRow(d, run, delegationledger.EndGone)
+	if err == nil && closed && rf != nil {
+		_ = rf.Finish(1, d.now())
 	}
 }
 
