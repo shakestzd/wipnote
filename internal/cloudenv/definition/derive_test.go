@@ -37,12 +37,12 @@ func TestDeriveThisRepository(t *testing.T) {
 		},
 		Steps: []Command{
 			{Name: "gotmpdir", Run: "mkdir -p /var/tmp/wipnote-test"},
-			{Name: "apt", Run: "apt-get update -qq && apt-get install -y -qq ripgrep shellcheck"},
+			{Name: "apt", Run: "as_root apt-get update -qq && as_root apt-get install -y -qq ripgrep shellcheck"},
 			{Name: "clone", Run: `git clone -q --depth 1 https://github.com/shakestzd/wipnote "$CHECKOUT"`},
 			{Name: "go-mod-root", Dir: ".", Run: "go mod download"},
 			{Name: "go-mod-core", Dir: "core", Run: "go mod download"},
 			{Name: "npm-mods", Dir: "mods", Run: "npm ci --ignore-scripts"},
-			{Name: "wipnote", Dir: ".", Run: "WIPNOTE_BIN_DIR=/usr/local/bin WIPNOTE_SETUP_STRICT=1 bash scripts/cloud-env-setup.sh"},
+			{Name: "wipnote", Dir: ".", Run: "install_wipnote scripts/cloud-env-setup.sh"},
 		},
 		Checks: []Command{
 			{Name: "gotmpdir", Run: `test -d "$GOTMPDIR"`},
@@ -75,7 +75,7 @@ func TestDeriveFetchesTheInstallerForAnotherProject(t *testing.T) {
 		Installs: []needs.Command{{Dir: "a", Run: "go install example.com/lint@v1"}}, Hosts: []string{"npm.acme.dev"}})
 	steps := runs(d.Steps)
 	if got := steps["wipnote"]; !strings.Contains(got, `git clone -q --depth 1 https://github.com/shakestzd/wipnote "$src"`) ||
-		!strings.Contains(got, `bash "$src/scripts/cloud-env-setup.sh"`) {
+		!strings.Contains(got, `install_wipnote "$src/scripts/cloud-env-setup.sh"`) {
 		t.Errorf("wipnote step = %q", got)
 	}
 	if got := steps["go-install-example.com-lint-v1"]; got != "go install example.com/lint@v1" {

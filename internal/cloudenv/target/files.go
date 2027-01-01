@@ -30,7 +30,7 @@ const setupHead = `#!/usr/bin/env bash
 # Each step has a time limit. Its exit code and seconds go to $REPORT, and its
 # output goes to a log beside the report.
 #
-# shellcheck disable=SC2016  # step expands the commands, not this script
+# shellcheck disable=SC2016,SC2329  # step expands the commands and calls the functions
 set -uo pipefail
 
 REPORT=%s
@@ -39,6 +39,31 @@ STEP_LIMIT=120
 
 // setupStep defines step. A step reads no input, so it cannot wait for any.
 const setupStep = `
+as_root() {
+  if [[ $(id -u) == 0 ]]; then "$@"; else sudo -n "$@"; fi
+}
+
+# Keep the plugin files in the session user's home.
+install_wipnote() {
+  local bin="$HOME/.local/bin"
+  if [[ $(id -u) == 0 ]]; then bin=/usr/local/bin; fi
+  WIPNOTE_BIN_DIR="$bin" WIPNOTE_SETUP_STRICT=1 bash "$1" || return $?
+  if [[ $bin != /usr/local/bin && :$PATH: != *":$bin:"* ]]; then
+    as_root install -m 755 "$bin/wipnote" /usr/local/bin/wipnote || return $?
+  fi
+  local installed active
+  installed=$("$bin/wipnote" version) || return 1
+  active=$(wipnote version) || active=unavailable
+  # Only the first line identifies the release. Update notices can change.
+  installed=${installed%%$'\n'*}
+  active=${active%%$'\n'*}
+  if [[ -z $installed || $installed != "$active" ]]; then
+    echo "Installed: $installed. On PATH: $active" >&2
+    return 1
+  fi
+}
+export -f as_root install_wipnote
+
 # step NAME FOLDER COMMAND runs one step and records its outcome.
 step() {
   local name="$1" dir="$2" command="$3" start=$SECONDS rc=0

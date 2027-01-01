@@ -24,6 +24,7 @@ func newSandbox(t *testing.T) sandbox {
 			t.Fatal(err)
 		}
 	}
+	s.fake(t, "id", "echo 0")
 	return s
 }
 
@@ -40,6 +41,7 @@ func (s sandbox) fake(t *testing.T, name, body string) {
 // run executes the generated script and returns its output and exit code.
 func (s sandbox) run(t *testing.T, script string) (string, int) {
 	t.Helper()
+	script = strings.ReplaceAll(script, "/usr/local/bin", s.bin)
 	file := filepath.Join(s.home, SetupFile)
 	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -77,7 +79,12 @@ func own(s sandbox) definition.Definition {
 
 // fakeClone makes the checkout that the real clone would.
 const fakeClone = `dest="${@: -1}"; mkdir -p "$dest/core" "$dest/scripts"
-echo 'echo "installer bin=$WIPNOTE_BIN_DIR strict=$WIPNOTE_SETUP_STRICT version=${WIPNOTE_VERSION:-pinned}" >>"$HOME/calls"' >"$dest/scripts/cloud-env-setup.sh"`
+echo 'echo "installer bin=$WIPNOTE_BIN_DIR strict=$WIPNOTE_SETUP_STRICT version=${WIPNOTE_VERSION:-pinned}" >>"$HOME/calls"' >"$dest/scripts/cloud-env-setup.sh"
+cat >>"$dest/scripts/cloud-env-setup.sh" <<'INSTALL'
+mkdir -p "$WIPNOTE_BIN_DIR"
+printf '#!/bin/bash\necho "wipnote 2.0.0 (go)"\n' >"$WIPNOTE_BIN_DIR/wipnote"
+chmod +x "$WIPNOTE_BIN_DIR/wipnote"
+INSTALL`
 
 var seconds = regexp.MustCompile(`seconds=\d+`)
 
@@ -112,7 +119,7 @@ total seconds=N
 		"|" + tmp + "|update -qq\n",
 		"go|wipnote-cloud-checkout|" + tmp + "|mod download\n",
 		"go|core|" + tmp + "|mod download\n",
-		"installer bin=/usr/local/bin strict=1 version=pinned\n",
+		"installer bin=" + s.bin + " strict=1 version=pinned\n",
 	} {
 		if !strings.Contains(calls, line) {
 			t.Errorf("calls are missing %q:\n%s", line, calls)
@@ -199,5 +206,60 @@ func TestVariablesAreOneLineEach(t *testing.T) {
 	want := "A='a # b'\nB=plain /x=1\nC=\"it's # x\"\nD=\nE='say \"hi\"'\n"
 	if got := Variables(d); got != want {
 		t.Errorf("got:\n%swant:\n%s", got, want)
+	}
+}
+
+func TestCloudSetupRights(t *testing.T) {
+	for _, tc := range []struct{ name, uid, sudo, rc, bin string }{
+		{"root", "0", "exit 127", "0", "bin"},
+		{"user", "501", `[[ $1 == -n ]] || exit 2; shift; exec "$@"`, "0", ".local/bin"},
+		{"denied", "501", "exit 127", "127", ".local/bin"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newSandbox(t)
+			s.fake(t, "id", "echo "+tc.uid)
+			s.fake(t, "sudo", tc.sudo)
+			s.fake(t, "apt-get", "")
+			s.fake(t, "install", `cp "$3" "$4"`)
+			s.fake(t, "git", fakeClone)
+			s.fake(t, "go", "")
+			out, code := s.run(t, SetupScript(own(s), s.work))
+			calls := s.read(t, s.home, "calls")
+			if code != 0 || !strings.Contains(out, "apt rc="+tc.rc+" ") || !strings.Contains(out, "wipnote rc="+tc.rc+" ") ||
+				!strings.Contains(calls, tc.bin+" strict=1") || strings.Contains(calls, "sudo|") != (tc.uid != "0") {
+				t.Fatalf("exit %d\n%s\n%s", code, out, calls)
+			}
+			if tc.name == "user" {
+				inOrder(t, calls, "-n apt-get update", "-n apt-get install", "-n install", "/.local/bin/wipnote "+s.bin+"/wipnote")
+			}
+		})
+	}
+}
+
+func runCloudWithEarlierBinary(t *testing.T, version string) (string, string) {
+	t.Helper()
+	s := newSandbox(t)
+	s.fake(t, "id", "echo 501")
+	s.fake(t, "wipnote", `echo "wipnote `+version+` (go)"; echo "Update available"`)
+	s.fake(t, "git", fakeClone)
+	d := own(s)
+	d.Steps = []definition.Command{{Name: "clone", Run: `git clone test "$CHECKOUT"`}, {Name: "wipnote", Dir: ".", Run: "install_wipnote scripts/cloud-env-setup.sh"}}
+	out, _ := s.run(t, `export PATH="$PATH:$HOME/.local/bin"
+`+SetupScript(d, s.work))
+	log := s.read(t, s.work, "wipnote-setup-wipnote.log")
+	return out, log
+}
+
+func TestCloudSetupMatchingVersionWithNotice(t *testing.T) {
+	out, log := runCloudWithEarlierBinary(t, "2.0.0")
+	if !strings.Contains(out, "wipnote rc=0 ") {
+		t.Errorf("%s\n%s", out, log)
+	}
+}
+
+func TestCloudSetupShadowedVersion(t *testing.T) {
+	out, log := runCloudWithEarlierBinary(t, "1.0.0")
+	if !strings.Contains(out, "wipnote rc=1 ") || !strings.Contains(log, "1.0.0") || !strings.Contains(log, "2.0.0") {
+		t.Errorf("%s\n%s", out, log)
 	}
 }
