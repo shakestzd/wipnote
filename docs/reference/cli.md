@@ -166,7 +166,8 @@ Commands for autonomous development, building, agent configuration, and maintena
 | `yolo` | `wipnote yolo --feature <id> [--track <id>] [--resume <session-id>]` | Autonomous dev mode with engineering guardrails |
 | `build` | `wipnote build` | Build Go binary (dev workflow) |
 | `cloud env write` | `wipnote cloud env write` | Read what the project's checks need and store one cloud environment definition; a later run keeps your edits and says what changed |
-| `cloud env show` | `wipnote cloud env show` | Print the steps to create the environment in Claude and in Codex |
+| `cloud env show` | `wipnote cloud env show` | Print the steps to create the environment in Claude, Codex and Antigravity |
+| `cloud env open` | `wipnote cloud env open` | Print the setup page path on every platform and open a browser on macOS and Linux |
 | `cloud env export` | `wipnote cloud env export <folder>` | Write the setup script and the variables file to a folder outside the repository |
 | `config list` | `wipnote config list [--json]` | List the settings files of Claude Code for the user and the project, with their usual writer and whether git tracks them |
 | `config show` | `wipnote config show <path> [--json]` | Show one settings file with the unsafe values hidden. See `docs/guides/config.md` |

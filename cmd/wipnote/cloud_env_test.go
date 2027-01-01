@@ -93,7 +93,7 @@ func TestCloudEnvRefusesASecretInEveryCommand(t *testing.T) {
 	mustCLI(t, "cloud", "env", "write")
 	editFile(t, file, "MODE: test", "MODE: test\n  DB_PASSWORD: hunter2")
 	before := readText(t, file)
-	for _, args := range [][]string{{"write"}, {"show"}, {"export", t.TempDir()}} {
+	for _, args := range [][]string{{"write"}, {"open"}, {"show"}, {"export", t.TempDir()}} {
 		out, err := runCLI(t, append([]string{"cloud", "env"}, args...)...)
 		if err == nil || !strings.Contains(err.Error(), "DB_PASSWORD") || !strings.Contains(err.Error(), file) {
 			t.Errorf("%v: err = %v, want a refusal that names the variable and the file", args, err)
@@ -107,13 +107,13 @@ func TestCloudEnvRefusesASecretInEveryCommand(t *testing.T) {
 	}
 }
 
-func TestCloudEnvShowPrintsBothTargets(t *testing.T) {
+func TestCloudEnvShowPrintsAllTargets(t *testing.T) {
 	p, _ := newCloudProject(t)
 	if _, err := runCLI(t, "cloud", "env", "show"); err == nil || !strings.Contains(err.Error(), "wipnote cloud env write") {
 		t.Errorf("before a write: err = %v, want the command to run first", err)
 	}
 	mustCLI(t, "cloud", "env", "write")
-	wantText(t, "show", mustCLI(t, "cloud", "env", "show"), "Claude environment", "  1. ", "Add environment", "Codex environment", "Publish", "MODE=test")
+	wantText(t, "show", mustCLI(t, "cloud", "env", "show"), "Claude environment", "  1. ", "Add environment", "Codex environment", "Publish", "MODE=test", "Antigravity environment")
 	p.assertCodeRepoClean(t)
 }
 

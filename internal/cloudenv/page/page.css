@@ -1,0 +1,242 @@
+/* Adapted from slip 1474571b: base.css, theme.css, icon.css and button.css. */
+@layer reset, tokens, base, components, overrides;
+@layer tokens {
+ :root {
+  color-scheme: light dark;
+  --hover: color-mix(in srgb, var(--ink) 5%, transparent);
+  --fill: color-mix(in srgb, var(--ink) 7%, transparent);
+  --fill-hover: color-mix(in srgb, var(--ink) 13%, transparent);
+  --scrim: #0006;
+  --text-xs: .75rem;
+  --text-sm: .8125rem;
+  --text-md: .875rem;
+  --text-base: .9375rem;
+  --radius-s: 6px;
+  --radius-m: 8px;
+  --radius-xl: 12px;
+    --control: 1.75rem;
+    /* The same on a touch screen, as claude.ai draws it. src/css/responsive.css switches --control-size to it. */
+    --control-touch: 2rem;
+    --control-size: var(--control);
+    /* How high a press reaches, which may be more than what is drawn. A finger needs 44 pixels, so
+       responsive.css sets that on touch screens. A Button and a tab carry it as an unseen edge. */
+    --control-reach: var(--control-size);
+    /* What every control shares: Button, Field and Tabs take these, so one value here moves all of them. */
+    --control-text: var(--text-md);
+    --control-line: 1.25rem;
+    /* Follows the height, so a roomy control is wider too: 0.5rem at the framework's own height. */
+    --control-pad: calc(var(--control-size) * 2 / 7);
+    --control-radius: var(--radius-m);
+ }
+}
+@layer reset {
+  * {
+    box-sizing: border-box;
+  }
+  /* 'until-found' is hidden by the browser itself, which can still search it. */
+  [hidden]:not([hidden='until-found']) {
+    display: none !important;
+  }
+}
+@layer base {
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+  }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: var(--text-base) / 1.6 var(--body);
+  }
+  button, input {
+    font: inherit;
+    color: inherit;
+  }
+  button {
+    background: none;
+    border: 0;
+    border-radius: var(--radius-s);
+    cursor: pointer;
+    padding: 0;
+  }
+  button:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  :focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 1px;
+  }
+  a {
+    color: var(--acc);
+  }
+  dialog {
+    max-width: min(40rem, calc(100% - 2rem));
+    padding: 1.5rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-xl);
+    background: var(--paper);
+    color: var(--ink);
+  }
+  dialog::backdrop {
+    background: var(--scrim);
+  }
+ }
+@layer tokens {
+  :root {
+    --icon-size: 1rem;
+    --icon-stroke: 1.4;
+  }
+}
+@layer components {
+  [data-icon] {
+    flex: none;
+    vertical-align: -0.15em;
+    inline-size: var(--icon-size);
+    block-size: var(--icon-size);
+    fill: none;
+    stroke: currentColor;
+    stroke-width: var(--icon-stroke);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+@layer tokens {
+  :root {
+    /* No height comes from the padding: --button-target sets it, and the label sits in the middle. */
+    --button-pad: 0 var(--control-pad);
+    --button-radius: var(--control-radius);
+    --button-text: var(--control-text);
+    --button-line: var(--control-line);
+    --button-weight: inherit;
+    --button-bg: var(--fill);
+    --button-bg-hover: var(--fill-hover);
+    --button-bg-quiet: var(--hover);
+    --button-fg: var(--ink);
+    --button-border: transparent;
+    --button-accent: var(--acc);
+    --button-on-accent: var(--paper);
+    --button-fg-quiet: var(--mute);
+    --button-target: var(--control-size);
+    --button-icon: var(--control-size);
+    --button-reach: var(--control-reach);
+    --button-gap: 0.4em;
+  }
+}
+/* In the base layer, so any rule that places a button still wins. */
+@layer base {
+  @media (pointer: coarse) {
+    [data-btn] {
+      position: relative;
+    }
+  }
+}
+@layer components {
+  /* The unseen edge a finger may press: the button is drawn smaller than it. */
+  @media (pointer: coarse) {
+    [data-btn]::before {
+      content: '';
+      position: absolute;
+      /* Up and down only: sideways it would lie over the next button in a toolbar and take its taps. */
+      inset-inline: 0;
+      inset-block: min(0px, calc((100% - var(--button-reach)) / 2));
+    }
+  }
+  [data-btn] {
+    min-block-size: var(--button-target);
+    padding: var(--button-pad);
+    /* Clear unless a container asks for a frame. Forced colours draw it, so the shape is never lost. */
+    border: 1px solid var(--button-border);
+    border-radius: var(--button-radius);
+    background: var(--button-bg);
+    color: var(--button-fg);
+    font-size: var(--button-text);
+    line-height: var(--button-line);
+    font-weight: var(--button-weight);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  a[data-btn] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+  }
+  /* An icon beside the words: one line, with a small gap. */
+  :where([data-btn]:not([data-btn='icon']):has(> [data-icon])) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--button-gap);
+  }
+  [data-btn]:hover:not(:disabled) {
+    background: var(--button-bg-hover);
+  }
+  [data-btn='primary'] {
+    --button-bg: var(--button-accent);
+    --button-bg-hover: color-mix(in oklab, var(--button-accent), var(--button-fg-quiet) 25%);
+    --button-fg: var(--button-on-accent);
+  }
+  :where([data-btn='icon']) {
+    --button-bg: transparent;
+    --button-bg-hover: var(--button-bg-quiet);
+  }
+  [data-btn='icon'] {
+    --button-border: transparent;
+    --button-fg: var(--button-fg-quiet);
+    --button-pad: 0;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: max(var(--button-icon), var(--button-target));
+    min-block-size: max(var(--button-icon), var(--button-target));
+  }
+  /* Forced colours drop the fill, so the main action keeps an outline. */
+  @media (forced-colors: active) {
+    [data-btn='primary'] {
+      border-color: ButtonText;
+    }
+  }
+}
+@layer tokens{:root{--bg:light-dark(#f4f3ef,#0f0f13);--paper:light-dark(#ffffff,#18181c);--ink:light-dark(#1a1a1e,#f0f0ed);--mute:light-dark(#4a4a50,#9898a0);--line:light-dark(#d4d4cc,#3a3a42);--acc:light-dark(#4a6e00,#cdff00);--tint:light-dark(#eeeee8,#222228);--body:'DM Sans','Inter',system-ui,-apple-system,sans-serif;--mono:'JetBrains Mono',ui-monospace,'SF Mono',monospace}}
+@layer overrides{
+@media(pointer:coarse){:root{--control-size:max(var(--control-touch),var(--control));--control-reach:max(44px,2.75rem);--text-base:1rem}}
+body{display:block;block-size:auto;min-block-size:100%;font-size:var(--text-md)}
+main{max-inline-size:36rem;margin-inline:auto;padding:1.25rem clamp(.75rem,4vw,1.5rem) 1rem}
+main :is(h1,h2,ol,dl,dd,p){margin:0}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:.25rem 1rem;margin-block-end:.9rem}
+h1{font:700 1.2rem/1.3 var(--body);letter-spacing:-.02em}
+main h2{font:600 var(--text-xs)/1.4 var(--body);color:var(--mute);margin-block:1.25rem .4rem}
+.how{padding:0;list-style:none;counter-reset:n}
+.how>li{counter-increment:n;display:grid;grid-template-columns:1rem minmax(0,1fr) auto;gap:.6rem;align-items:center;min-block-size:2.4rem;padding-block:.2rem;line-height:1.4}
+.how>li::before{content:counter(n);color:var(--mute);font-variant-numeric:tabular-nums}
+.rows{border-block-start:1px solid var(--line)}
+.rows>div{display:grid;grid-template-columns:10rem minmax(0,1fr) auto;gap:.6rem;align-items:center;min-block-size:2.15rem;border-block-end:1px solid var(--line)}
+dt{color:var(--mute)}dd{min-inline-size:0;overflow-wrap:anywhere;line-height:1.35;padding-block:.25rem}samp{font:var(--text-sm)/1.4 var(--mono)}.rows>div>span{display:flex}
+[data-copy].ok{--button-fg:var(--acc)}[data-btn=primary].ok{--button-fg:var(--button-on-accent)}
+#said:empty{display:none}#said{margin-block-start:.6rem;color:var(--mute)}
+dialog{outline:0;--code-name:light-dark(#9a4a00,#f5b454);--code-text:light-dark(#15703a,#5fd38a);--code-word:light-dark(#6d28d9,#b9a3ff);--code-call:light-dark(#1d4ed8,#7cb8f0);inline-size:min(52rem,calc(100% - 2rem));max-inline-size:none;padding:1rem}
+dialog header{align-items:center;margin-block-end:.6rem}dialog h2{margin:0;font:600 var(--text-base)/1.4 var(--body);color:var(--ink);letter-spacing:0}
+dialog pre{margin:0;max-block-size:calc(100dvh - 9rem);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:var(--text-sm)/1.55 var(--mono)}
+dialog pre.code{white-space:pre;overflow-wrap:normal}
+.hljs-comment,.hljs-meta{color:var(--mute)}.hljs-string{color:var(--code-text)}.hljs-keyword{color:var(--code-word)}.hljs-built_in,.hljs-title{color:var(--code-call)}.hljs-variable,.hljs-number,.hljs-attr{color:var(--code-name)}
+@media(max-width:24rem){.rows>div{grid-template-columns:7.5rem minmax(0,1fr) auto}}
+}
+@layer overrides {
+  main { overflow-wrap:anywhere }
+  [role=radiogroup] { display:flex; flex-wrap:wrap; gap:.25rem; margin:0 0 .55rem calc(-1 * var(--control-pad)) }
+  label { position:relative; display:flex; align-items:center; gap:.4rem; min-height:var(--control-size); padding:0 var(--control-pad); border-radius:var(--control-radius); color:var(--mute); cursor:pointer }
+  label:hover { background:var(--hover) }
+  label:has(:checked) { background:var(--fill-hover); color:var(--ink) }
+  label:has(:focus-visible) { outline:2px solid var(--acc); outline-offset:1px }
+  /* The logo and the fill show the choice. The radio stays for the keyboard and screen readers. */
+  input { position:absolute; inset:0; margin:0; opacity:0; cursor:pointer }
+  [data-logo] { width:1rem; height:1rem; flex:none }
+  h1 [data-logo] { width:1.75rem; height:1.2rem; margin-right:.5rem; vertical-align:-.2rem; color:var(--acc) }
+  .hosts, .how[data-cloud] li>span:first-child { white-space:pre-line }
+  .actions { display:flex }
+  @media(max-width:28rem) {
+    .how:not([data-cloud])>li { grid-template-columns:1rem minmax(0,1fr) }
+    .how:not([data-cloud]) [data-btn] { grid-column:2; justify-self:start }
+  }
+}

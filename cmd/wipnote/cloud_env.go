@@ -23,23 +23,25 @@ import (
 const cloudEnvFile = "cloud-environment.yaml"
 
 func cloudCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "cloud", Short: "Define the project's cloud environment (cloud env write, show, export)"}
+	cmd := &cobra.Command{Use: "cloud", Short: "Define the project's cloud environment (cloud env write, show, open, export)"}
 	env := &cobra.Command{
 		Use:   "env",
-		Short: "Write, show or export the project's cloud environment",
-		Long: `One definition of the project's cloud environment, for Claude and Codex.
+		Short: "Write, show, open or export the project's cloud environment",
+		Long: `One definition of the project's cloud environment, for Claude, Codex and Antigravity.
 
 The definition is ` + cloudEnvFile + ` in the project's wipnote store. It holds
 the name, network level, extra hosts, variables, setup steps and checks.
 
   1. wipnote cloud env write             read the project, store the definition
   2. wipnote cloud env show              print the steps to create the environment
-  3. wipnote cloud env export <folder>   write the setup script and variables file
+  3. wipnote cloud env open              show the setup instructions in a local page
+  4. wipnote cloud env export <folder>   write the setup script and variables file
 
-No command creates the environment itself: you do that in the Claude or Codex
-app. Put no secrets in the definition. A value that looks like one is refused.`,
+` + cloudOpenHelp + `
+
+Create the environment yourself in the cloud app. Put no secrets in the definition. A value that looks like one is refused.`,
 	}
-	env.AddCommand(cloudEnvWriteCmd(), cloudEnvShowCmd(), cloudEnvExportCmd())
+	env.AddCommand(cloudEnvWriteCmd(), cloudEnvShowCmd(), cloudEnvOpenCmd(), cloudEnvExportCmd())
 	cmd.AddCommand(env)
 	return cmd
 }
@@ -68,10 +70,10 @@ deleted in the file, and prints what it changed.`,
 func cloudEnvShowCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "show",
-		Short: "Print the steps to create the environment in Claude and in Codex",
+		Short: "Print the steps to create the environment in Claude, Codex and Antigravity",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			d, _, err := findCloudEnv()
+			d, _, err := findCloudEnv(cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -90,7 +92,7 @@ folder when needed and replaces files from an earlier export. A folder inside
 the project's repository is refused.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, wipnoteDir, err := findCloudEnv()
+			d, wipnoteDir, err := findCloudEnv(cmd.ErrOrStderr())
 			if err != nil {
 				return err
 			}
@@ -118,7 +120,7 @@ func loadCloudEnv(path string) (definition.File, error) {
 
 // findCloudEnv loads the definition of the project the command runs in, and
 // returns the store it is in.
-func findCloudEnv() (definition.Definition, string, error) {
+func findCloudEnv(stderr io.Writer) (definition.Definition, string, error) {
 	wipnoteDir, err := findExistingWipnoteDir()
 	if err != nil {
 		return definition.Definition{}, "", err
@@ -127,7 +129,22 @@ func findCloudEnv() (definition.Definition, string, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		err = errors.New("this project has no cloud environment yet: run `wipnote cloud env write` first")
 	}
+	if err == nil {
+		// A project read failure must not prevent using a valid stored file.
+		if _, n, readErr := cloudNeeds(wipnoteDir); readErr == nil {
+			derived, _ := definition.Derive(n)
+			if f.NeedsSetupUpdate(derived) {
+				fmt.Fprintln(stderr, "these settings are from an older wipnote, run `wipnote cloud env write` to update them")
+			}
+		}
+	}
 	return f.Definition, wipnoteDir, err
+}
+
+func cloudNeeds(store string) (string, needs.Needs, error) {
+	root := paths.CodeRoot(filepath.Dir(store))
+	n, err := needs.Read(os.DirFS(root), filepath.Base(root), paths.GetGitRemoteURL(root))
+	return root, n, err
 }
 
 func runCloudEnvWrite(w io.Writer, wipnoteDir string) error {
@@ -136,8 +153,7 @@ func runCloudEnvWrite(w io.Writer, wipnoteDir string) error {
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	codeRoot := paths.CodeRoot(filepath.Dir(wipnoteDir))
-	n, err := needs.Read(os.DirFS(codeRoot), filepath.Base(codeRoot), paths.GetGitRemoteURL(codeRoot))
+	codeRoot, n, err := cloudNeeds(wipnoteDir)
 	if err != nil {
 		return fmt.Errorf("%s: %w", codeRoot, err)
 	}
