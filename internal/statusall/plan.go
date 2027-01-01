@@ -9,11 +9,18 @@ import (
 	"github.com/shakestzd/wipnote/plan/planyaml"
 )
 
-// Slice execution states that count as finished.
-const (
-	sliceDone       = "done"
-	sliceSuperseded = "superseded"
-)
+// sliceSuperseded is the execution state left out of a plan's slice count.
+const sliceSuperseded = "superseded"
+
+// sliceDone applies planyaml.SliceDone with the loaded work items.
+func sliceDone(s planyaml.PlanSlice, items map[string]*models.Node) bool {
+	return planyaml.SliceDone(s, func(id string) string {
+		if n := items[id]; n != nil {
+			return string(n.Status)
+		}
+		return ""
+	})
+}
 
 // planStatusRank orders plan states: a plan being built beats one in review,
 // which beats a draft. Completed plans are never active.
@@ -37,7 +44,7 @@ func activePlan(p *Project, dir string, items map[string]*models.Node) *Plan {
 			p.Errors = append(p.Errors, "plan "+strings.TrimSuffix(filepath.Base(f), ".yaml")+": "+err.Error())
 			continue
 		}
-		if pl.Meta.Status == "completed" || unfinished(pl.Slices) == 0 {
+		if pl.Meta.Status == "completed" || unfinished(pl.Slices, items) == 0 {
 			continue
 		}
 		cands = append(cands, planCandidate{plan: pl, active: currentSliceIndex(pl.Slices, items, true) >= 0})
@@ -66,10 +73,10 @@ func betterPlan(a, b planCandidate) bool {
 func planRow(pl *planyaml.PlanYAML, items map[string]*models.Node) *Plan {
 	row := &Plan{ID: pl.Meta.ID, Title: pl.Meta.Title}
 	for _, s := range pl.Slices {
-		switch s.ExecutionStatus {
-		case sliceSuperseded:
+		if s.ExecutionStatus == sliceSuperseded {
 			continue
-		case sliceDone:
+		}
+		if sliceDone(s, items) {
 			row.Done++
 		}
 		row.Total++
@@ -101,7 +108,7 @@ func currentSliceIndex(slices []planyaml.PlanSlice, items map[string]*models.Nod
 	first := -1
 	for _, i := range order {
 		s := slices[i]
-		if s.ExecutionStatus == sliceDone || s.ExecutionStatus == sliceSuperseded {
+		if sliceDone(s, items) {
 			continue
 		}
 		if n := items[s.FeatureID]; s.FeatureID != "" && n != nil && n.Status == models.StatusInProgress {
@@ -120,10 +127,10 @@ func currentSliceIndex(slices []planyaml.PlanSlice, items map[string]*models.Nod
 	return first
 }
 
-func unfinished(slices []planyaml.PlanSlice) int {
+func unfinished(slices []planyaml.PlanSlice, items map[string]*models.Node) int {
 	n := 0
 	for _, s := range slices {
-		if s.ExecutionStatus != sliceDone && s.ExecutionStatus != sliceSuperseded {
+		if !sliceDone(s, items) {
 			n++
 		}
 	}

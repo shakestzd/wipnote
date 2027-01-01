@@ -369,6 +369,20 @@ func TestCollect_ActivePlanAndCurrentSlice(t *testing.T) {
 	}
 }
 
+// A promoted slice whose feature completed counts as done and is not current.
+func TestCollect_CompletedFeatureFinishesItsSlice(t *testing.T) {
+	p := tempProject(t, "c1", testNow.Add(-time.Hour))
+	writePlan(t, p, "plan-0000aaaa", planBody)
+	writeItem(t, p, "feat-11110002", "feature", "done", "Second")
+
+	got := findProject(t, Collect(context.Background(), baseOptions(entry(p, "p", testNow))), "p")
+
+	pl := got.Plan
+	if pl == nil || pl.Done != 2 || pl.Total != 3 || pl.Slice == nil || pl.Slice.Num != 3 {
+		t.Fatalf("plan = %+v, want 2/3 done with slice 3 current", pl)
+	}
+}
+
 func TestCollect_NoActivePlanIsNull(t *testing.T) {
 	p := tempProject(t, "c1", testNow.Add(-time.Hour))
 	writePlan(t, p, "plan-0000bbbb", donePlan)

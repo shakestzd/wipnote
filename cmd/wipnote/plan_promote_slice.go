@@ -27,8 +27,8 @@ without finalizing the full plan. The plan remains active/draft.
 
 Rules:
   1. The slice must be approved (approve=true in plan_feedback).
-  2. All dependency slices must have execution_status=done or superseded,
-     unless --waive-deps is passed.
+  2. All dependency slices must be done: execution_status=done or superseded,
+     or a completed linked feature, unless --waive-deps is passed.
   3. If the slice already has a feature_id it is reused (idempotent).
   4. Edges emitted: feature->track (part_of), feature->plan (planned_in),
      feature->dep_feature (blocked_by) for each promoted dep.
@@ -146,7 +146,7 @@ func checkPromoteGates(db *sql.DB, plan *planyaml.PlanYAML, sliceIdx int, wipnot
 
 	// Validate dependency readiness.
 	if !waiveDeps && len(slice.Deps) > 0 {
-		if err := checkDepReadiness(db, plan, planID, slice.Deps); err != nil {
+		if err := checkDepReadiness(db, plan, planID, slice.Deps, sliceDoneIn(wipnoteDir)); err != nil {
 			return err
 		}
 	}
@@ -326,9 +326,17 @@ func findPlanSlice(plan *planyaml.PlanYAML, sliceNum int) (int, planyaml.PlanSli
 	return 0, planyaml.PlanSlice{}, fmt.Errorf("slice %d not found in plan %s", sliceNum, plan.Meta.ID)
 }
 
-// checkDepReadiness returns an error listing any dependency slices whose
-// execution_status is not 'done' or 'superseded'.
-func checkDepReadiness(db *sql.DB, _ *planyaml.PlanYAML, planID string, deps []int) error {
+// sliceDoneIn returns planyaml.SliceDone bound to the work items stored under
+// wipnoteDir.
+func sliceDoneIn(wipnoteDir string) func(planyaml.PlanSlice) bool {
+	featureStatus := workItemStatusReader(wipnoteDir)
+	return func(s planyaml.PlanSlice) bool { return planyaml.SliceDone(s, featureStatus) }
+}
+
+// checkDepReadiness returns an error listing any dependency slices that done
+// rejects. The execution_status recorded in plan_feedback wins over the one on
+// the slice; a dep missing from the plan counts as not done.
+func checkDepReadiness(db *sql.DB, plan *planyaml.PlanYAML, planID string, deps []int, done func(planyaml.PlanSlice) bool) error {
 	statuses, err := getSliceExecutionStatuses(db, planID)
 	if err != nil {
 		return fmt.Errorf("read execution statuses: %w", err)
@@ -337,11 +345,12 @@ func checkDepReadiness(db *sql.DB, _ *planyaml.PlanYAML, planID string, deps []i
 	var blocking []string
 	for _, depNum := range deps {
 		key := fmt.Sprintf("slice-%d", depNum)
-		st := statuses[key]
-		if st != "done" && st != "superseded" {
-			// Also accept 'promoted' as a non-blocking state per plan semantics,
-			// but not 'not_started', 'in_progress', 'blocked', or ''.
-			blocking = append(blocking, fmt.Sprintf("%s (status=%q)", key, st))
+		_, dep, _ := findPlanSlice(plan, depNum) // missing dep: zero slice, not done
+		if st, ok := statuses[key]; ok {
+			dep.ExecutionStatus = st
+		}
+		if !done(dep) {
+			blocking = append(blocking, fmt.Sprintf("%s (status=%q)", key, dep.ExecutionStatus))
 		}
 	}
 	if len(blocking) > 0 {

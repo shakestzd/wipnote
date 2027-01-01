@@ -12,8 +12,9 @@ import (
 )
 
 // planNextState is the plan's position in the lifecycle, derived from the plan
-// file alone. feat-bcc2297f: the step rules reached agents only if a command
-// printed them, so `plan next` names the step and prints that step's rules.
+// file and its linked work items. The step rules reached agents only if a
+// command printed them, so `plan next` names the step and prints that step's
+// rules.
 type planNextState struct {
 	Step string   // Draft | Validate | Critique | Review | Decisions | Promote | Spec | Close
 	Nums []string // slice numbers or feature ids the step applies to
@@ -90,20 +91,21 @@ func derivePlanNext(wipnoteDir string, plan *planyaml.PlanYAML) planNextState {
 	}
 	// promote-slice refuses a slice whose deps are not done, so only a slice
 	// with every dep finished is offered. The rest wait under Spec or Close.
-	ready := func(s planyaml.PlanSlice) bool { return live(s) && depsFinished(plan, s) }
+	done := sliceDoneIn(wipnoteDir)
+	ready := func(s planyaml.PlanSlice) bool { return live(s) && depsFinished(plan, s, done) }
 	if nums := slicesWhere(plan, ready); len(nums) > 0 {
 		return planNextState{Step: "Promote", Nums: nums}
 	}
 	var noSpec []string
 	for _, s := range plan.Slices {
-		if s.FeatureID != "" && !sliceFinished(s) && !featureHasSpec(wipnoteDir, s.FeatureID) {
+		if s.FeatureID != "" && !done(s) && !featureHasSpec(wipnoteDir, s.FeatureID) {
 			noSpec = append(noSpec, s.FeatureID)
 		}
 	}
 	if len(noSpec) > 0 {
 		return planNextState{Step: "Spec", Nums: noSpec}
 	}
-	open := slicesWhere(plan, func(s planyaml.PlanSlice) bool { return sliceApproved(s) && !sliceFinished(s) })
+	open := slicesWhere(plan, func(s planyaml.PlanSlice) bool { return sliceApproved(s) && !done(s) })
 	return planNextState{Step: "Close", Nums: open}
 }
 
@@ -129,15 +131,11 @@ func sliceDecided(s planyaml.PlanSlice) bool {
 	return sliceApproved(s) || s.ApprovalStatus == "rejected"
 }
 
-func sliceFinished(s planyaml.PlanSlice) bool {
-	return s.ExecutionStatus == "done" || s.ExecutionStatus == "superseded"
-}
-
-// depsFinished is true when every slice that s depends on is done or superseded.
-func depsFinished(plan *planyaml.PlanYAML, s planyaml.PlanSlice) bool {
+// depsFinished is true when done accepts every slice that s depends on.
+func depsFinished(plan *planyaml.PlanYAML, s planyaml.PlanSlice, done func(planyaml.PlanSlice) bool) bool {
 	for _, d := range s.Deps {
 		for _, o := range plan.Slices {
-			if o.Num == d && !sliceFinished(o) {
+			if o.Num == d && !done(o) {
 				return false
 			}
 		}

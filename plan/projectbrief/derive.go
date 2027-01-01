@@ -64,19 +64,14 @@ func purposeSection(p *planyaml.PlanYAML) *section {
 }
 
 // openSlices returns the slices still open, sorted by number, and the names
-// of the closed ones. A slice is closed when its execution_status is done or
-// superseded, or when featureStatus reports its linked work item as done.
+// of the closed ones, as planyaml.SliceDone decides.
 func openSlices(all []planyaml.PlanSlice, featureStatus func(string) string) ([]planyaml.PlanSlice, []string) {
 	sorted := append([]planyaml.PlanSlice(nil), all...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Num < sorted[j].Num })
 	var open []planyaml.PlanSlice
 	var closed []string
 	for _, sl := range sorted {
-		done := sl.ExecutionStatus == "done" || sl.ExecutionStatus == "superseded"
-		if !done && featureStatus != nil && sl.FeatureID != "" {
-			done = featureStatus(sl.FeatureID) == "done"
-		}
-		if done {
+		if planyaml.SliceDone(sl, featureStatus) {
 			closed = append(closed, fmt.Sprintf("slice %d", sl.Num))
 		} else {
 			open = append(open, sl)
