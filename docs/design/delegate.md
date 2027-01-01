@@ -6,6 +6,34 @@ interactive Claude and Codex workers in herdr panes. Every run is one canonical 
 plan-28b4a7f6 and the owner's answers in it. History: [orch-integration.md](orch-integration.md)
 (feat-ac66c687). Port checklist: [orch-inventory.md](orch-inventory.md).
 
+## Cloud workers
+
+Run `wipnote delegate spawn parser --cloud --work-item ID --base main` to send a self-contained brief to the vendor.
+Only opt in when the vendor may read the repository and task.
+Use a branch already on GitHub. The clean clone refuses unpublished commits.
+The brief includes the item title, description, acceptance criteria, files, unfinished steps and any extra instructions.
+The text check names the line of a suspected credential, home path or item ID.
+
+Codex 0.175.0 or later runs headless. A local CLI process streams JSON while the worker runs remotely.
+If Codex is absent, Claude needs a Herdr terminal for its start.
+Select either explicitly with `--harness codex` or `--harness claude`.
+Run `wipnote cloud env write` and `wipnote cloud env open` to prepare setup.
+Set `codex_environment` or `claude_environment` at the top level of the stored YAML to choose an environment.
+Missing setup or proof produces a warning. Cloud runs have six slots independent of the local load guard and pane count.
+
+1. Run `wipnote delegate list` to find the worker.
+2. Run `wipnote delegate wait parser --timeout 20m` or `wipnote delegate watch parser`.
+3. Send another task with `wipnote delegate send parser "Check the edge cases"`.
+4. Run `wipnote delegate result parser` to fetch work, link commits, report CI and release the slot.
+5. Use `wipnote delegate stop parser` for manual stop instructions.
+
+The ledger records cloud runs by name. The run folder stores the vendor session and reply.
+Codex returns its final message. Claude pushes `result.md` to `delegate/<run>-result`.
+**That report is public in a public repository.** Collection deletes only the requested report branch with a lease.
+Review `delegate/<run>` yourself. Collection never merges it.
+Check the reported stray commits before merging. Detection relies on session or run trailers and cannot attribute unmarked pushes.
+Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review.
+
 **Status words.** "Available" means the command is on main today, and its flags and exit codes here
 are taken from the code. "Planned (slice N)" means plan-28b4a7f6 slice N will add it. A planned
 command does not exist yet. Do not call it.
