@@ -48,16 +48,24 @@ holds no draft (a grey next-prompt suggestion reads as empty). Prints
 			if len(args) == 2 {
 				text = args[1]
 			}
-			text, err := readBrief(text, file, cmd.InOrStdin())
-			if err != nil {
-				return err
-			}
-			if text == "" {
-				return errors.New("delegate send: no task text (pass TEXT or --file)")
-			}
 			return delegateSessionVerb(func(d session.Deps) error {
-				if ok, err := cloudVerb(cmd, d, "send", args[0], text); ok || err != nil {
+				svc := cloudService{d}
+				row, remote, err := svc.find(args[0])
+				if err != nil {
 					return err
+				}
+				text, err := readWorkerBrief(cmd, text, file, remote)
+				if err != nil {
+					return err
+				}
+				if text == "" {
+					return errors.New("delegate send: no task text (pass TEXT or --file)")
+				}
+				if remote {
+					if err = svc.send(cmd.Context(), row, text); err != nil {
+						return err
+					}
+					return writeJSON(cmd.OutOrStdout(), map[string]string{"name": row.Name, "run": row.ID, "status": "sent"})
 				}
 				sent, err := session.Send(cmd.Context(), d, args[0], text)
 				if err != nil {
@@ -152,7 +160,7 @@ could not.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return delegateSessionVerb(func(d session.Deps) error {
-				if ok, err := cloudVerb(cmd, d, "result", args[0], ""); ok || err != nil {
+				if ok, err := cloudVerb(cmd, d, "result", args[0]); ok || err != nil {
 					return err
 				}
 				r, err := session.Result(d, args[0])

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -46,7 +45,7 @@ func delegateSpawnCmd() *cobra.Command {
 					return fmt.Errorf("delegate spawn: --%s cannot be empty", name)
 				}
 			}
-			text, err := readBrief(brief, briefFile, cmd.InOrStdin())
+			text, err := readWorkerBrief(cmd, brief, briefFile, remote)
 			if err != nil {
 				return err
 			}
@@ -451,9 +450,7 @@ func delegateSessionDeps(wipnoteDir string) (session.Deps, herdr.Env, error) {
 	if env.InHerdr {
 		d.Herdr = herdr.NewClient(env, 0)
 	}
-	d.CloudLook = func(ctx context.Context, row delegationledger.Record) (session.WaitResult, bool) {
-		return lookCloud(ctx, d, row)
-	}
+	d.CloudLook = cloudService{d}.look
 	return d, env, nil
 }
 

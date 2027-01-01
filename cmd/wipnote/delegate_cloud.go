@@ -1,9 +1,9 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,45 +17,6 @@ import (
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 	"github.com/spf13/cobra"
 )
-
-func cloudEnvironment(w io.Writer, dir, harness string) string {
-	f, err := loadCloudEnv(filepath.Join(dir, cloudEnvFile))
-	if err != nil {
-		fmt.Fprintln(w, "warning: no usable cloud environment. Run wipnote cloud env write")
-		return ""
-	}
-	fmt.Fprintln(w, "warning: cloud environment unproved. Run wipnote cloud env open and check setup")
-	if harness == "claude" {
-		return f.ClaudeEnvironment
-	}
-	return f.CodexEnvironment
-}
-
-func cloudRoom(rows []delegationledger.Record, name string) error {
-	n := 0
-	for _, r := range rows {
-		if !r.IsOpen() {
-			continue
-		}
-		if r.Name == name {
-			return fmt.Errorf("%w: %s", session.ErrLiveName, name)
-		}
-		if r.Mode == delegationledger.ModeCloud {
-			n++
-		}
-	}
-	if n >= 6 {
-		return errors.New("delegate: at cloud cap of six. Collect a finished worker with delegate result")
-	}
-	return nil
-}
-
-func cloudAdapter(d session.Deps, harness string) cloud.Adapter {
-	if harness == "claude" {
-		return &cloud.Claude{Store: d.Store, Herdr: d.Herdr}
-	}
-	return &cloud.Codex{Store: d.Store}
-}
 
 func cloudBrief(dir, item, text string) (string, error) {
 	if text != "" {
@@ -117,51 +78,33 @@ func startCloud(cmd *cobra.Command, name, harness, item, text, base string, revi
 	if !session.ValidName(name) {
 		return session.ErrBadName
 	}
-	req, err := cloudRequest(cmd, dir, harness, base, id, brief, review)
+	env, err := cloudEnvironment(dir, harness)
+	if err != nil {
+		return err
+	}
+	req, err := cloudRequest(cmd.Context(), base, id, brief, env, review)
 	if err != nil {
 		return err
 	}
 	row := delegationledger.Record{ID: id, Mode: delegationledger.ModeCloud, Name: name, Harness: harness, WorkItem: item, CallerSession: caller}
-	if err = session.ReserveCloud(d, row, cloudRoom); err != nil {
-		return err
-	}
-	s, err := cloudAdapter(d, harness).Start(cmd.Context(), req)
-	if err != nil || s.State == cloud.StateFailed {
-		if err == nil {
-			err = errors.New(s.Reason.String())
-		}
-		return errors.Join(err, endCloud(d, id, 1))
-	}
-	if review {
-		return reviewCloud(cmd, d, row)
-	}
-	return writeJSON(cmd.OutOrStdout(), map[string]any{"name": name, "run": id, "harness": harness, "status": s.State, "url": s.URL, "branch": cloud.WorkBranch(id)})
-}
-
-func endCloud(d session.Deps, id string, code int) error {
-	_, err := d.Ledger.CloseIfOpen(id, delegationledger.CloseInfo{Exit: &code, Reason: delegationledger.EndExit})
-	return err
-}
-
-func reviewCloud(cmd *cobra.Command, d session.Deps, row delegationledger.Record) error {
-	res, err := session.Wait(cmd.Context(), d, row.Name, session.WaitOptions{Timeout: session.DefaultWatchTimeout})
+	svc := cloudService{d}
+	started, err := svc.start(cmd.Context(), row, req)
 	if err != nil {
 		return err
 	}
-	if res.Outcome != session.OutcomeDone {
-		return fmt.Errorf("cloud review %s: %s %s", row.Name, res.Outcome, res.Detail)
+	if review {
+		return printReview(cmd, svc, row)
 	}
-	fmt.Fprintln(cmd.OutOrStdout(), res.Detail)
-	return endCloud(d, row.ID, 0)
+	return writeJSON(cmd.OutOrStdout(), map[string]any{"name": name, "run": id, "harness": harness, "status": started.State, "url": started.URL, "branch": cloud.WorkBranch(id)})
 }
 
-func cloudRequest(cmd *cobra.Command, dir, harness, base, id, brief string, review bool) (cloud.StartRequest, error) {
+func cloudRequest(ctx context.Context, base, id, brief, env string, review bool) (cloud.StartRequest, error) {
 	project, err := os.Getwd()
 	if err != nil {
 		return cloud.StartRequest{}, err
 	}
 	if base == "" {
-		base, err = cloud.CurrentBranch(cmd.Context(), project)
+		base, err = cloud.CurrentBranch(ctx, project)
 		if err != nil {
 			return cloud.StartRequest{}, err
 		}
@@ -169,14 +112,6 @@ func cloudRequest(cmd *cobra.Command, dir, harness, base, id, brief string, revi
 	if err = cloud.CheckText(base); err != nil {
 		return cloud.StartRequest{}, err
 	}
-	env := cloudEnvironment(cmd.ErrOrStderr(), dir, harness)
-	if env != "" {
-		if err = cloud.CheckText(env); err != nil {
-			fmt.Fprintln(cmd.ErrOrStderr(), "warning: ignored unsafe environment id")
-			env = ""
-		}
-	}
-
 	if review {
 		brief += "\nReview only. Do not change files or push commits."
 	}
@@ -197,4 +132,42 @@ func chooseCloud(d session.Deps, harness string) (string, error) {
 		return "", errors.New("Claude cloud needs a terminal in Herdr. Use --harness codex outside Herdr")
 	}
 	return harness, nil
+}
+
+// Resolve relative paths from the caller, then confine the open to the checkout.
+func readWorkerBrief(cmd *cobra.Command, text, file string, remote bool) (string, error) {
+	if !remote || file == "" || file == "-" || text != "" {
+		return readBrief(text, file, cmd.InOrStdin())
+	}
+	root, err := cloud.CheckoutRoot(cmd.Context())
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer dir.Close()
+	data, err := dir.ReadFile(rel)
+	if err != nil {
+		return "", fmt.Errorf("cloud: use a readable file inside the repository: %w", err)
+	}
+	return string(data), nil
+}
+
+func printReview(cmd *cobra.Command, svc cloudService, row delegationledger.Record) error {
+	body, err := svc.await(cmd.Context(), row)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(cmd.OutOrStdout(), body)
+	return svc.end(row.ID, 0)
 }

@@ -191,3 +191,9 @@ func ReserveCloud(d Deps, row delegationledger.Record, check func([]delegationle
 	_, err = d.Ledger.Open(row)
 	return err
 }
+
+// StopCloud releases the local reservation even when the vendor needs a manual stop.
+func StopCloud(d Deps, r delegationledger.Record) error {
+	_, err := closeRowAndClaims(d, r, nil, delegationledger.EndStop, nil, claimledger.OutcomeAbandoned)
+	return err
+}

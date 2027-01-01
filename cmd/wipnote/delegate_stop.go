@@ -34,7 +34,7 @@ complete the work item: completing closes every open claim on it.`,
 			if err != nil {
 				return err
 			}
-			if ok, err := cloudVerb(cmd, d, "stop", args[0], ""); ok || err != nil {
+			if ok, err := cloudVerb(cmd, d, "stop", args[0]); ok || err != nil {
 				return err
 			}
 			res, err := session.Stop(cmd.Context(), d, args[0], session.StopOptions{ExitWait: wait})

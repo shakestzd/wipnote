@@ -42,7 +42,7 @@ the name, network level, extra hosts, variables, setup steps and checks.
 Create the environment yourself in the cloud app. Put no secrets in the definition. A value that looks like one is refused.`,
 	}
 	env.AddCommand(cloudEnvWriteCmd(), cloudEnvShowCmd(), cloudEnvOpenCmd(), cloudEnvExportCmd())
-	cmd.AddCommand(env)
+	cmd.AddCommand(env, cloudProbeCmd())
 	return cmd
 }
 

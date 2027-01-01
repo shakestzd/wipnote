@@ -80,7 +80,7 @@ func listRow(ctx context.Context, d Deps, r delegationledger.Record) (Row, bool)
 	}
 	if r.IsOpen() && r.Mode == delegationledger.ModeCloud && d.CloudLook != nil {
 		row.State = StateRunning
-		if res, settled := d.CloudLook(ctx, r); settled {
+		if res, settled := d.CloudLook(ctx, r, false); settled {
 			row.State = State(res.Outcome)
 			if res.Outcome != OutcomeDone {
 				row.Detail = res.Detail

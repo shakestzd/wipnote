@@ -15,7 +15,8 @@ No room? Add --queue to spawn: the worker starts once there is room (wipnote del
 Use wipnote delegate spawn NAME --cloud --work-item ID to send the brief to the vendor.
 Codex runs headless. Claude needs Herdr. Use --base main to select a pushed branch.
 Run wipnote cloud env write and wipnote cloud env open to prepare the environment.
-Follow with list, send, wait or watch. Collect commits and CI with result.
+Set the environment ID and run wipnote cloud probe --harness codex or --harness claude.
+Keep brief and send files inside the checkout. Follow with list, send, wait or watch. Collect commits and CI with result.
 Claude publishes result.md on a temporary branch. Keep reports safe for the repository audience.
 Spawn chooses the harness. Use --harness claude|codex|antigravity to override it.
 Profiles: wipnote delegate profiles. Put rules the worker must follow in its brief.

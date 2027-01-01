@@ -1,6 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 	"os"
@@ -42,9 +45,10 @@ func TestCloudWorkerCommands(t *testing.T) {
 	if _, err := runCLI(t, "delegate", "spawn", "remote", "--cloud", "--harness", "claude", "--work-item", id); err == nil || !strings.Contains(err.Error(), "Herdr") || !strings.Contains(err.Error(), "codex") {
 		t.Fatal(err)
 	}
+	proveFixture(t, root)
 	fakeLoad(t, session.MachineLoad{PerCore: 80}, nil)
 	out := mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
-	if !strings.Contains(out, "cloud env write") || !strings.Contains(out, "codex") {
+	if strings.Contains(out, "warning:") || !strings.Contains(out, "codex") {
 		t.Fatal(out)
 	}
 	if out := mustCLI(t, "delegate", "list", "--json"); !strings.Contains(out, "remote") || !strings.Contains(out, "cloud") {
@@ -68,7 +72,7 @@ func TestCloudWorkerCommands(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), sha) {
 		t.Fatal("missing commit link", err)
 	}
-	if _, err := runCLI(t, "delegate", "stop", "remote"); err == nil || !strings.Contains(err.Error(), "thread-1") {
+	if _, err := runCLI(t, "delegate", "send", "remote", "again"); err == nil || !strings.Contains(err.Error(), "closed") {
 		t.Fatal(err)
 	}
 	out = mustCLI(t, "delegate", "run", "--work-item", id, "--", "codex", "exec", "--cloud", "Review")
@@ -95,23 +99,55 @@ func TestCloudCap(t *testing.T) {
 		t.Fatal("no cloud cap")
 	}
 }
-func TestCloudNamedEnvironment(t *testing.T) {
-	_, path := newCloudProject(t)
+func proveFixture(t *testing.T, root string) string {
+	t.Helper()
 	mustCLI(t, "cloud", "env", "write")
+	dir := filepath.Join(root, ".wipnote")
+	path := filepath.Join(dir, cloudEnvFile)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(path, append(data, []byte("\ncodex_environment: env-example\nclaude_environment: env-two\n")...), 0600); err != nil {
+	data = append(data, []byte("\ncodex_environment: env-example\nclaude_environment: env-two\n")...)
+	if err = os.WriteFile(path, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	mustCLI(t, "cloud", "env", "write")
-	for harness, want := range map[string]string{"codex": "env-example", "claude": "env-two"} {
-		var warning strings.Builder
-		if got := cloudEnvironment(&warning, filepath.Dir(path), harness); got != want || !strings.Contains(warning.String(), "cloud env open") {
-			t.Fatal(got, warning.String())
+	proof := fmt.Sprintf(`{"hash":"%x","passed":true}`, sha256.Sum256(data))
+	if err = os.WriteFile(filepath.Join(dir, "cloud-proof-codex.json"), []byte(proof), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestCloudNamedEnvironment(t *testing.T) {
+	_, root, id := cloudFixture(t)
+	spawn := func() {
+		t.Helper()
+		_, err := runCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
+		if err == nil || !strings.Contains(err.Error(), "cloud probe") {
+			t.Errorf("wanted probe guidance, got %v", err)
 		}
 	}
+	spawn()
+	path := proveFixture(t, root)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, value := range []string{"env-new", "bad id", ""} {
+		changed := strings.Replace(string(data), "env-example", value, 1)
+		if err = os.WriteFile(path, []byte(changed), 0600); err != nil {
+			t.Fatal(err)
+		}
+		spawn()
+	}
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(filepath.Dir(path), "cloud-proof-codex.json")); err != nil {
+		t.Fatal(err)
+	}
+	spawn()
 }
 
 func publishCloudWork(t *testing.T, p externalProject, out string) string {
@@ -126,4 +162,145 @@ func publishCloudWork(t *testing.T, p externalProject, out string) string {
 	extGit(t, p.code, "push", "origin", branch)
 	extGit(t, p.code, "checkout", "main")
 	return sha
+}
+
+func TestCloudPaths(t *testing.T) {
+	p, root, id := cloudFixture(t)
+	proveFixture(t, root)
+	outside := filepath.Join(p.base, "outside")
+	if err := os.WriteFile(outside, []byte("again"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, "escape"); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{outside, "escape"} {
+		_, err := runCLI(t, "delegate", "spawn", "outside", "--cloud", "--work-item", id, "--brief-file", file)
+		if err == nil || !strings.Contains(err.Error(), "repository") {
+			t.Errorf("spawn %v", err)
+		}
+	}
+	p.write(t, "allowed", "review")
+	mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id, "--brief-file", "allowed")
+	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
+	for _, file := range []string{outside, "escape"} {
+		_, err := runCLI(t, "delegate", "send", "remote", "--file", file)
+		if err == nil || !strings.Contains(err.Error(), "repository") {
+			t.Errorf("send %v", err)
+		}
+	}
+}
+
+func TestCloudStopReleases(t *testing.T) {
+	_, root, id := cloudFixture(t)
+	proveFixture(t, root)
+	mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
+	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
+	out := mustCLI(t, "delegate", "stop", "remote")
+	if !strings.Contains(out, "thread-1") || !strings.Contains(out, "by hand") {
+		t.Fatal(out)
+	}
+	if out = mustCLI(t, "delegate", "list", "--json"); strings.Contains(out, "remote") {
+		t.Fatal(out)
+	}
+	mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
+	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
+}
+
+func TestCloudCIWithoutPR(t *testing.T) {
+	p, root, id := cloudFixture(t)
+	proveFixture(t, root)
+	out := mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
+	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
+	sha := publishCloudWork(t, p, out)
+	t.Setenv("TEST_HEAD", sha)
+	if err := os.WriteFile(filepath.Join(p.base, "gh"), []byte(`#!/bin/sh
+case "$*" in
+ *"/commits/$TEST_HEAD/check-runs"*) echo '{"check_runs":[{"name":"unit","conclusion":"failure","status":"completed"}]}' ;;
+ *) echo '[]';;
+esac`), 0700); err != nil {
+		t.Fatal(err)
+	}
+	out = mustCLI(t, "delegate", "result", "remote")
+	var got struct {
+		CI struct{ Counts struct{ Fail int } }
+	}
+	if json.Unmarshal([]byte(out), &got) != nil || got.CI.Counts.Fail != 1 || !strings.Contains(out, "unit") {
+		t.Fatal(out)
+	}
+}
+
+func TestCloudListLeavesReport(t *testing.T) {
+	p, root, id := cloudFixture(t)
+	dir := filepath.Join(root, ".wipnote")
+	d, _, err := delegateSessionDeps(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row, err := d.Ledger.Open(delegationledger.Record{Mode: "cloud", Name: "reader", Harness: "claude", WorkItem: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := d.Store.CreateRun(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := extGit(t, p.code, "rev-parse", "HEAD")
+	data := fmt.Sprintf(`{"state":"started","session_id":"session_x","url":"https://claude.ai/code/session_x","branch":"main","commit":"%s"}`, sha)
+	if err = run.WriteFile("cloud.json", []byte(data)); err != nil {
+		t.Fatal(err)
+	}
+	branch := "delegate/" + row.ID + "-result"
+	p.write(t, "result.md", "done")
+	extGit(t, p.code, "add", "result.md")
+	extGit(t, p.code, "commit", "-qm", "report")
+	extGit(t, p.code, "push", "origin", "HEAD:refs/heads/"+branch)
+	extGit(t, p.code, "update-ref", "-d", "refs/remotes/origin/"+branch)
+	mustCLI(t, "delegate", "list", "--json")
+	mustCLI(t, "delegate", "wait", "reader", "--timeout", "5s")
+	if extGit(t, p.code, "ls-remote", "origin", "refs/heads/"+branch) == "" || extGit(t, p.code, "branch", "-r", "--list", "origin/"+branch) != "" {
+		t.Fatal("list or wait consumed report")
+	}
+	if out := mustCLI(t, "delegate", "result", "reader"); !strings.Contains(out, "done") {
+		t.Fatal(out)
+	}
+	if extGit(t, p.code, "ls-remote", "origin", "refs/heads/"+branch) != "" {
+		t.Fatal("result left report")
+	}
+}
+
+func TestCloudProbe(t *testing.T) {
+	p, root, id := cloudFixture(t)
+	path := proveFixture(t, root)
+	if err := os.Remove(filepath.Join(filepath.Dir(path), "cloud-proof-codex.json")); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PROBE_HASH", fmt.Sprintf("%x", sha256.Sum256(data)))
+	orig, err := os.ReadFile(filepath.Join(p.base, "codex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(string(orig), `case "$*" in`, `case "$*" in
+ *"Cloud probe"*) printf '%s\n' '{"type":"thread.started","thread_id":"probe"}' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"hash\":\"'$PROBE_HASH'\",\"passed\":true}"}}' '{"type":"turn.completed"}'; exit;;`, 1)
+	if err = os.WriteFile(filepath.Join(p.base, "codex"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	mustCLI(t, "cloud", "probe", "--harness", "codex")
+	mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
+	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
+}
+
+func TestCloudClosedSend(t *testing.T) {
+	_, root, id := cloudFixture(t)
+	proveFixture(t, root)
+	mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
+	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
+	mustCLI(t, "delegate", "result", "remote")
+	if _, err := runCLI(t, "delegate", "send", "remote", "again"); err == nil || !strings.Contains(err.Error(), "closed") {
+		t.Fatal(err)
+	}
 }

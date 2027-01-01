@@ -19,19 +19,26 @@ If Codex is absent, Claude needs a Herdr terminal for its start.
 Select either explicitly with `--harness codex` or `--harness claude`.
 Run `wipnote cloud env write` and `wipnote cloud env open` to prepare setup.
 Set `codex_environment` or `claude_environment` at the top level of the stored YAML to choose an environment.
-Missing setup or proof produces a warning. Cloud runs have six slots independent of the local load guard and pane count.
+Run `wipnote cloud probe --harness codex` or `wipnote cloud probe --harness claude` to check that environment.
+The probe sends setup checks to the selected vendor and records the result against the YAML hash.
+Run it again after editing the definition. Dispatch requires a valid environment ID and current passing proof for that harness.
+Keep brief and follow-up files inside the checkout.
+Cloud runs have six slots independent of the local load guard and pane count.
 
 1. Run `wipnote delegate list` to find the worker.
 2. Run `wipnote delegate wait parser --timeout 20m` or `wipnote delegate watch parser`.
 3. Send another task with `wipnote delegate send parser "Check the edge cases"`.
 4. Run `wipnote delegate result parser` to fetch work, link commits, report CI and release the slot.
-5. Use `wipnote delegate stop parser` for manual stop instructions.
+5. Run `wipnote delegate stop parser` to release the local slot and claim. Stop the vendor session by hand.
 
 The ledger records cloud runs by name. The run folder stores the vendor session and reply.
 Codex returns its final message. Claude pushes `result.md` to `delegate/<run>-result`.
+Each follow-up adds a turn number to the report branch. Send follow-ups before closing the run with `result` or `stop`.
+The list command leaves reports alone. Wait checks for the remote ref. Only result fetches and removes the worker report.
 **That report is public in a public repository.** Collection deletes only the requested report branch with a lease.
 Review `delegate/<run>` yourself. Collection never merges it.
-Check the reported stray commits before merging. Detection relies on session or run trailers and cannot attribute unmarked pushes.
+Check stray commits before merging. Collection reports every new default-branch commit, including concurrent work by others.
+On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head.
 Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review.
 
 **Status words.** "Available" means the command is on main today, and its flags and exit codes here
