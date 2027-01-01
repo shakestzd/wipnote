@@ -44,6 +44,7 @@ const TimeFormat = "2006-01-02T15:04:05.000000000Z"
 
 // Run modes.
 const (
+	ModeCloud       = "cloud"
 	ModeOneshot     = "oneshot"
 	ModeInteractive = "interactive"
 )
@@ -58,7 +59,7 @@ const (
 )
 
 var (
-	modes      = set(ModeOneshot, ModeInteractive)
+	modes      = set(ModeOneshot, ModeInteractive, ModeCloud)
 	harnesses  = set("claude", "claude-print", "codex", "codex-review", "ccx", "antigravity", "antigravity-print")
 	links      = set("tag", "sid")
 	hosts      = set("host", "container")
@@ -82,9 +83,9 @@ func set(vs ...string) map[string]bool {
 // block; empty strings and a nil Exit mean "not recorded".
 type Record struct {
 	ID            string // dlg-<12 hex>, also the row's fragment id
-	Mode          string // oneshot | interactive
+	Mode          string // oneshot | interactive | cloud
 	Harness       string // claude | claude-print | codex | codex-review | ccx | antigravity | antigravity-print
-	Name          string // interactive runs only
+	Name          string // interactive or cloud runs only
 	Label         string // an explicit --label only; never derived
 	WorkItem      string // feat-/bug-/spk- id or empty
 	Link          string // tag | sid
@@ -175,8 +176,8 @@ func (r Record) Validate() error {
 	if !r.Ended.IsZero() && r.Ended.Before(r.Started) {
 		return fmt.Errorf("delegationledger: run %s ends before it starts", r.ID)
 	}
-	if r.Name != "" && r.Mode != ModeInteractive {
-		return fmt.Errorf("delegationledger: run %s: name is for interactive runs only", r.ID)
+	if r.Name != "" && r.Mode == ModeOneshot {
+		return fmt.Errorf("delegationledger: run %s: name is for interactive or cloud runs only", r.ID)
 	}
 	if r.ResumedFrom != "" && !runIDPattern.MatchString(r.ResumedFrom) {
 		return fmt.Errorf("delegationledger: run %s: resumed_from %q is not a run id", r.ID, r.ResumedFrom)

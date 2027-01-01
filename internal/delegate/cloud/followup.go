@@ -38,7 +38,7 @@ func (c *Claude) FollowUp(ctx context.Context, runID, message string) error {
 	if s.State != StateStarted {
 		return fmt.Errorf("%w: run %s is %s", ErrNotStarted, runID, s.State)
 	}
-	if err := checkText(message); err != nil {
+	if err := CheckText(message); err != nil {
 		return err
 	}
 	bin, err := claudeBinary(ctx)
@@ -61,5 +61,6 @@ func (c *Claude) FollowUp(ctx context.Context, runID, message string) error {
 	if !confirms(out.String(), s.SessionID) {
 		return fmt.Errorf("cloud: claude ended with exit status 0 but did not confirm the follow-up to %s, and may have sent it", s.SessionID)
 	}
-	return nil
+	_, err = update(run, func(s Session) (Session, error) { s.Body = ""; return s, nil })
+	return err
 }

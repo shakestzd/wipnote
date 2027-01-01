@@ -34,13 +34,15 @@ type Adapter interface {
 // StartRequest is one start. RunID is the id of the run's ledger row, whose run
 // folder Start makes. ProjectDir is a checkout of the project.
 type StartRequest struct {
-	RunID, ProjectDir, Branch, Brief string
+	RunID, ProjectDir, Branch, Brief, Environment string
+	Managed                                       bool
 }
 
 // State is how far a start came.
 type State string
 
 const (
+	StateRunning  State = "running"
 	StateStarting State = "starting"  // the harness runs and has not answered
 	StateStarted  State = "started"   // the cloud session exists
 	StateWaiting  State = "waiting"   // a trust or sign-in prompt waits for the person
@@ -70,6 +72,7 @@ func (s State) rank() int {
 type Reason string
 
 const (
+	ReasonStream      Reason = "stream"
 	ReasonPrompt      Reason = "prompt"
 	ReasonNoAnswer    Reason = "no_answer"
 	ReasonNotRun      Reason = "not_run"
@@ -84,6 +87,7 @@ const (
 const seePane = ". The pane is still open and holds the details"
 
 var reasonTexts = map[Reason]string{
+	ReasonStream:      "Codex failed or returned an incomplete JSON stream",
 	ReasonPrompt:      "a folder-trust or sign-in prompt waits in the pane. Answer it there",
 	ReasonNoAnswer:    "claude had not answered when the time was up" + seePane,
 	ReasonNotRun:      "the start line did not run. If a pane was opened, it is still open",
@@ -100,6 +104,7 @@ func (r Reason) String() string { return reasonTexts[r] }
 
 // Session is a run's cloud record (runstore.FileCloud).
 type Session struct {
+	Body      string `json:"body,omitempty"`
 	State     State  `json:"state"`
 	Reason    Reason `json:"reason,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
@@ -118,6 +123,8 @@ func (s Session) valid() bool {
 		return false
 	}
 	switch s.State {
+	case StateRunning:
+		return true
 	case StateStarting:
 		return s.Pane != "" && s.TerminalID != ""
 	case StateWaiting, StateTimedOut:
@@ -203,4 +210,26 @@ func load(run *runstore.RunFolder) (Session, error) {
 		return Session{}, fmt.Errorf("run %s: %w", run.ID(), errRecord)
 	}
 	return s, nil
+}
+
+func (cl clone) begin(ctx context.Context, store *runstore.Store, r StartRequest) (*runstore.RunFolder, string, error) {
+	commit, err := cl.prepare(ctx, r.ProjectDir, r.Branch)
+	if err != nil {
+		return nil, "", err
+	}
+	if r.Managed {
+		heads, err := remoteHeads(ctx, cl.dir)
+		if err != nil {
+			return nil, "", err
+		}
+		branch := WorkBranch(r.RunID)
+		if heads[branch] != "" || heads[branch+"-result"] != "" {
+			return nil, "", fmt.Errorf("cloud: work or result branch for %s already exists", r.RunID)
+		}
+	}
+	run, err := store.CreateRun(r.RunID)
+	if err != nil {
+		return nil, "", err
+	}
+	return run, commit, nil
 }

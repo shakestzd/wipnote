@@ -39,7 +39,7 @@ func (c *Claude) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if c.Herdr == nil {
 		return Session{}, session.ErrNotInHerdr
 	}
-	if err := checkText(r.Brief); err != nil {
+	if err := CheckText(r.Brief); err != nil {
 		return Session{}, err
 	}
 	bin, err := claudeBinary(ctx)
@@ -58,16 +58,12 @@ func (c *Claude) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if err := c.refuseBusy(ctx, cl); err != nil {
 		return Session{}, err
 	}
-	commit, err := cl.prepare(ctx, r.ProjectDir, r.Branch)
-	if err != nil {
-		return Session{}, err
-	}
-	run, err := c.Store.CreateRun(r.RunID)
+	run, commit, err := cl.begin(ctx, c.Store, r)
 	if err != nil {
 		return Session{}, err
 	}
 	s := Session{State: StateStarting, Branch: r.Branch, Commit: commit}
-	if err := c.launch(ctx, run, cl, bin, r.Brief, &s); err != nil {
+	if err := c.launch(ctx, run, cl, bin, r.prompt(commit, true), r.Environment, &s); err != nil {
 		s.State, s.Reason = StateFailed, ReasonNotRun
 		s, endErr := c.finish(run, func(Session) (Session, error) { return s, nil })
 		return s, errors.Join(err, endErr)
@@ -77,8 +73,8 @@ func (c *Claude) Start(ctx context.Context, r StartRequest) (Session, error) {
 
 // launch opens the pane and types the start line. The record and the clone's
 // holder are on disk before the line is typed.
-func (c *Claude) launch(ctx context.Context, run *runstore.RunFolder, cl clone, bin, brief string, s *Session) error {
-	if err := writeRunFiles(run, s.Branch, brief); err != nil {
+func (c *Claude) launch(ctx context.Context, run *runstore.RunFolder, cl clone, bin, brief, environment string, s *Session) error {
+	if err := writeRunFiles(run, s.Branch, brief, runstore.HostHerdr); err != nil {
 		return err
 	}
 	pane, err := c.Herdr.Split(ctx, "", herdr.Right, cl.dir)
@@ -100,7 +96,7 @@ func (c *Claude) launch(ctx context.Context, run *runstore.RunFolder, cl clone, 
 	if err := cl.hold(run.ID()); err != nil {
 		return err
 	}
-	err = session.RunInOwnPane(ctx, c.Herdr, s.pane(), paneLine(cl.dir, bin, run))
+	err = session.RunInOwnPane(ctx, c.Herdr, s.pane(), paneLine(cl.dir, bin, run, environment))
 	// A call that was cut off may still have typed the line, so the pane decides.
 	if err != nil && !errors.Is(err, herdr.ErrTimeout) && ctx.Err() == nil {
 		return fmt.Errorf("cloud: herdr would not run the start line in %s: %w", pane, err)
@@ -111,10 +107,10 @@ func (c *Claude) launch(ctx context.Context, run *runstore.RunFolder, cl clone, 
 
 func paneTitle(branch string) string { return "cloud start: " + branch }
 
-func writeRunFiles(run *runstore.RunFolder, branch, brief string) error {
+func writeRunFiles(run *runstore.RunFolder, branch, brief, host string) error {
 	return errors.Join(
 		run.WriteLabel(paneTitle(branch)),
-		run.WriteHost(runstore.HostHerdr),
+		run.WriteHost(host),
 		run.WriteStart(time.Now()),
 		run.WriteFile(runstore.FileBrief, []byte(brief)),
 	)

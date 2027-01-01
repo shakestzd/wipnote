@@ -47,3 +47,7 @@ func gitSays(ctx context.Context, dir string, no int, args ...string) (bool, err
 	}
 	return err == nil, err
 }
+
+func CurrentBranch(ctx context.Context, dir string) (string, error) {
+	return git(ctx, dir, "symbolic-ref", "--short", "HEAD")
+}

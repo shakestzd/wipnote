@@ -41,8 +41,10 @@ const (
 // the one the project's files last called for. The second tells Merge which
 // parts of the first are a person's.
 type File struct {
-	Definition `yaml:",inline"`
-	Generated  Definition `yaml:"generated"`
+	CodexEnvironment  string `yaml:"codex_environment,omitempty"`
+	ClaudeEnvironment string `yaml:"claude_environment,omitempty"`
+	Definition        `yaml:",inline"`
+	Generated         Definition `yaml:"generated"`
 }
 
 const fileHeader = `# The project's cloud environment, written by "wipnote cloud env write".

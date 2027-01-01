@@ -14,13 +14,15 @@ import (
 // ErrText refuses a brief or message that may not go to the cloud.
 var ErrText = errors.New("cloud: this text is not sent")
 
+var itemID = regexp.MustCompile(`(?i)\b(?:feat|bug|spk|trk)-[a-z0-9]{6,}\b`)
+
 // attachPattern is a text that --cloud reads as an existing session.
 var attachPattern = regexp.MustCompile(`^(session_|cse_|https?://)\S*$`)
 
-// checkText refuses text that holds a credential or a path in a home folder. It
+// CheckText refuses text that holds a credential or a path in a home folder. It
 // names the line and never the value. It also refuses text that claude would
 // not read as text: an option, or a session to attach to.
-func checkText(text string) error {
+func CheckText(text string) error {
 	trimmed := strings.TrimSpace(text)
 	switch {
 	case trimmed == "":
@@ -34,6 +36,9 @@ func checkText(text string) error {
 		return fmt.Errorf("%w: line %d looks like it holds a credential", ErrText, n)
 	}
 	for i, line := range strings.Split(text, "\n") {
+		if itemID.MatchString(line) {
+			return fmt.Errorf("%w: line %d holds a work item id", ErrText, i+1)
+		}
 		if hostpath.Check("line", line) != nil { // its error shows the path
 			return fmt.Errorf("%w: line %d holds a path in a home folder, which the cloud does not have. Use a path in the project", ErrText, i+1)
 		}
