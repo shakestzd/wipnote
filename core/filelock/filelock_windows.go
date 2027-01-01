@@ -3,6 +3,7 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 
@@ -24,6 +25,20 @@ func lockSidecar(_ string, fallbackRelease func()) func() {
 // lockSidecarStrict takes a blocking exclusive LockFileEx lock on the first
 // byte of "<path>.lock" and returns the unlock, or the error that stopped it.
 func lockSidecarStrict(path string) (func(), error) {
+	return lockFileSidecar(path, windows.LOCKFILE_EXCLUSIVE_LOCK)
+}
+
+// lockSidecarTry is lockSidecarStrict that does not wait: held is false when
+// another holder has the lock.
+func lockSidecarTry(path string) (unlock func(), held bool, err error) {
+	unlock, err = lockFileSidecar(path, windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY)
+	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+		return nil, false, nil
+	}
+	return unlock, err == nil, err
+}
+
+func lockFileSidecar(path string, flags uint32) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -33,7 +48,7 @@ func lockSidecarStrict(path string) (func(), error) {
 	}
 	h := windows.Handle(f.Fd())
 	ol := new(windows.Overlapped)
-	if err := windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, ol); err != nil {
+	if err := windows.LockFileEx(h, flags, 0, 1, 0, ol); err != nil {
 		_ = f.Close()
 		return nil, err
 	}
