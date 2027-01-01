@@ -55,11 +55,11 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if err := cl.checkPlace(ctx, c.Store.Root(), r.ProjectDir); err != nil {
 		return Session{}, err
 	}
-	run, commit, err := cl.begin(ctx, c.Store, r)
+	run, s, err := cl.begin(ctx, c.Store, r)
 	if err != nil {
 		return Session{}, err
 	}
-	brief := r.prompt(commit, false)
+	brief := r.prompt(s.Commit, false)
 	if err := writeRunFiles(run, r.Branch, brief, runstore.HostNone); err != nil {
 		return Session{}, err
 	}
@@ -68,7 +68,7 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 		args = append(args, "--env", r.Environment)
 	}
 	return update(run, func(Session) (Session, error) {
-		return startTurn(run, Session{Branch: r.Branch, Commit: commit}, cl.dir, bin, append(args, brief))
+		return startTurn(run, s, cl.dir, bin, append(args, brief))
 	})
 }
 

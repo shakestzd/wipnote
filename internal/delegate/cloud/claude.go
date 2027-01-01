@@ -58,12 +58,15 @@ func (c *Claude) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if err := c.refuseBusy(ctx, cl); err != nil {
 		return Session{}, err
 	}
-	run, commit, err := cl.begin(ctx, c.Store, r)
+	run, s, err := cl.begin(ctx, c.Store, r)
 	if err != nil {
 		return Session{}, err
 	}
-	s := Session{State: StateStarting, Branch: r.Branch, Commit: commit}
-	if err := c.launch(ctx, run, cl, bin, r.prompt(commit, true), r.Environment, &s); err != nil {
+	s.State = StateStarting
+	if r.Managed {
+		s.ReportTurn = 1
+	}
+	if err := c.launch(ctx, run, cl, bin, r.prompt(s.Commit, true), r.Environment, &s); err != nil {
 		s.State, s.Reason = StateFailed, ReasonNotRun
 		s, endErr := c.finish(run, func(Session) (Session, error) { return s, nil })
 		return s, errors.Join(err, endErr)

@@ -51,3 +51,7 @@ func gitSays(ctx context.Context, dir string, no int, args ...string) (bool, err
 func CurrentBranch(ctx context.Context, dir string) (string, error) {
 	return git(ctx, dir, "symbolic-ref", "--short", "HEAD")
 }
+
+func CheckoutRoot(ctx context.Context) (string, error) {
+	return git(ctx, ".", "rev-parse", "--show-toplevel")
+}

@@ -104,13 +104,16 @@ func (r Reason) String() string { return reasonTexts[r] }
 
 // Session is a run's cloud record (runstore.FileCloud).
 type Session struct {
-	Body      string `json:"body,omitempty"`
-	State     State  `json:"state"`
-	Reason    Reason `json:"reason,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-	URL       string `json:"url,omitempty"`
-	Branch    string `json:"branch"`
-	Commit    string `json:"commit"` // the branch's commit on GitHub at the start
+	DefaultBranch string `json:"default_branch,omitempty"`
+	DefaultCommit string `json:"default_commit,omitempty"`
+	ReportTurn    int    `json:"report_turn,omitempty"`
+	Body          string `json:"body,omitempty"`
+	State         State  `json:"state"`
+	Reason        Reason `json:"reason,omitempty"`
+	SessionID     string `json:"session_id,omitempty"`
+	URL           string `json:"url,omitempty"`
+	Branch        string `json:"branch"`
+	Commit        string `json:"commit"` // the branch's commit on GitHub at the start
 	// Pane and TerminalID are the herdr pane of the start. A started session
 	// has none once its pane is closed.
 	Pane       string `json:"pane,omitempty"`
@@ -212,24 +215,29 @@ func load(run *runstore.RunFolder) (Session, error) {
 	return s, nil
 }
 
-func (cl clone) begin(ctx context.Context, store *runstore.Store, r StartRequest) (*runstore.RunFolder, string, error) {
+func (cl clone) begin(ctx context.Context, store *runstore.Store, r StartRequest) (*runstore.RunFolder, Session, error) {
 	commit, err := cl.prepare(ctx, r.ProjectDir, r.Branch)
 	if err != nil {
-		return nil, "", err
+		return nil, Session{}, err
 	}
+	s := Session{Branch: r.Branch, Commit: commit}
 	if r.Managed {
+		s.DefaultBranch, s.DefaultCommit, err = defaultHead(ctx, cl.dir)
+		if err != nil {
+			return nil, Session{}, err
+		}
 		heads, err := remoteHeads(ctx, cl.dir)
 		if err != nil {
-			return nil, "", err
+			return nil, Session{}, err
 		}
 		branch := WorkBranch(r.RunID)
 		if heads[branch] != "" || heads[branch+"-result"] != "" {
-			return nil, "", fmt.Errorf("cloud: work or result branch for %s already exists", r.RunID)
+			return nil, Session{}, fmt.Errorf("cloud: work or result branch for %s already exists", r.RunID)
 		}
 	}
 	run, err := store.CreateRun(r.RunID)
 	if err != nil {
-		return nil, "", err
+		return nil, Session{}, err
 	}
-	return run, commit, nil
+	return run, s, nil
 }

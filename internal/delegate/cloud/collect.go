@@ -18,7 +18,7 @@ func (r StartRequest) prompt(commit string, report bool) string {
 	branch := WorkBranch(r.RunID)
 	prompt := fmt.Sprintf("%s\nStart from %s at %s. Test your changes. Push work only to %s. Add a Cloud-Run: %s trailer to every commit. Never merge or open a pull request.", r.Brief, r.Branch, commit, branch, r.RunID)
 	if report {
-		prompt += "\nFinally commit your public summary as result.md on a separate branch " + branch + "-result and push that branch. Include no private data."
+		prompt += reportInstruction(r.RunID, 1)
 	}
 	return prompt
 }
@@ -26,6 +26,7 @@ func (r StartRequest) prompt(commit string, report bool) string {
 var ErrPending = errors.New("cloud: waiting for result branch")
 
 type Collection struct {
+	Head    string   `json:"head"`
 	Missing bool     `json:"missing"`
 	Body    string   `json:"body"`
 	Branch  string   `json:"branch"`
@@ -46,7 +47,7 @@ func collect(ctx context.Context, dir, id string, s Session, report bool, run *r
 	if _, _, err := originOf(ctx, dir); err != nil {
 		return out, err
 	}
-	result := out.Branch + "-result"
+	result := reportBranch(id, s.ReportTurn)
 	heads, err := remoteHeads(ctx, dir)
 	if err != nil {
 		return out, err
@@ -116,9 +117,12 @@ func remoteHeads(ctx context.Context, dir string) (map[string]string, error) {
 }
 
 func scanBranches(ctx context.Context, dir, id string, heads map[string]string, s Session, out Collection) (Collection, error) {
+	if err := out.checkDefault(ctx, dir, heads, s); err != nil {
+		return out, err
+	}
 	marked := map[string]bool{}
 	if tip := heads[out.Branch]; tip != "" {
-		out.Missing = false
+		out.Head, out.Missing = tip, false
 		commits, err := git(ctx, dir, "rev-list", "--reverse", s.Commit+".."+tip)
 		if err != nil {
 			return out, err
@@ -152,7 +156,7 @@ func scanBranches(ctx context.Context, dir, id string, heads map[string]string, 
 		}
 		for _, ref := range strings.Fields(refs) {
 			branch := strings.TrimPrefix(ref, prefix)
-			if heads[branch] != "" && branch != out.Branch && branch != out.Branch+"-result" {
+			if heads[branch] != "" && branch != out.Branch && !isReport(branch, id, s.ReportTurn) && branch != s.DefaultBranch {
 				out.Strays = append(out.Strays, branch+" "+sha)
 			}
 		}

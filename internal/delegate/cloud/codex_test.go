@@ -181,3 +181,58 @@ func TestCloudDoesNotClaimExistingReport(t *testing.T) {
 	}
 	e.noRun()
 }
+
+func TestCloudUnmarkedDefault(t *testing.T) {
+	e := newEnv(t, "created abc")
+	e.branch("develop")
+	e.push("develop")
+	r := e.request()
+	r.Managed = true
+	r.Branch = "develop"
+	ctx := context.Background()
+	s, err := e.claude.Start(ctx, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, e.project, "checkout", "main")
+	first := e.commit("first")
+	second := e.commit("second")
+	e.push("main")
+	got, err := Collect(ctx, e.project, testRun, s, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sha := range []string{first, second} {
+		if !strings.Contains(strings.Join(got.Strays, " "), "main "+sha) {
+			t.Fatal(got.Strays)
+		}
+	}
+}
+func TestCloudTurnReport(t *testing.T) {
+	e := newEnv(t, "created abc")
+	r := e.request()
+	r.Managed = true
+	ctx := context.Background()
+	if _, err := e.claude.Start(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	old := "delegate/" + testRun + "-result"
+	writeTestFile(t, filepath.Join(e.project, "result.md"), "old")
+	e.commitAll()
+	e.push("main:refs/heads/" + old)
+	if err := e.claude.FollowUp(ctx, testRun, "again"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Receive(ctx, e.claude.Store, testRun); err != ErrPending {
+		t.Fatalf("accepted old report: %v", err)
+	}
+	if !strings.Contains(e.read("message"), old+"-2") {
+		t.Fatal(e.read("message"))
+	}
+	writeTestFile(t, filepath.Join(e.project, "result.md"), "new")
+	e.commitAll()
+	e.push("main:refs/heads/" + old + "-2")
+	if s, err := Receive(ctx, e.claude.Store, testRun); err != nil || s.Body != "new" {
+		t.Fatal(s, err)
+	}
+}
