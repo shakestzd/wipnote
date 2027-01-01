@@ -115,8 +115,7 @@ func runStatus(_ *cobra.Command, _ []string) error {
 	// Commit-queue dead-letter depth (GH#155) — loud, actionable warning
 	// instead of the caller having to know 'commit-queue status' exists.
 	printCommitQueueDeadLetterWarning(filepath.Dir(dir))
-
-	// Collector health — scan .wipnote/sessions/ for recent PID files.
+	printSpawnQueue(filepath.Dir(dir))
 	printCollectorHealth(filepath.Dir(dir))
 
 	if latest, newer, _ := versionpkg.CheckForUpdate(version); newer {
@@ -177,6 +176,19 @@ func printCommitQueueDeadLetterWarning(repoRoot string) {
 		return
 	}
 	fmt.Printf("\n%s", deadLetterWarningLine(dlDepth))
+}
+
+// printSpawnQueue lists the worker starts that wait for room, and says that
+// they pause while no wipnote process runs. It prints nothing with none.
+func printSpawnQueue(projectDir string) {
+	for i, line := range spawnQueueLines(projectDir) {
+		if i == 0 {
+			fmt.Println()
+		} else {
+			line = "  " + line
+		}
+		fmt.Println(line)
+	}
 }
 
 // printCollectorHealth lists per-session collector status for any session

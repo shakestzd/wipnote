@@ -83,10 +83,22 @@ pending question (hook or outbox q-file), or the Stop hook's turn-ended signal
 for the current task (an older turn's never counts). herdr state and the input
 line are never read as done. Polls at most twice a second and writes no run
 state. Prints {run, name, turn, outcome, task, detail, asks}: outcome is ready,
-done, asks, idle_no_result, idle_shell, blocked, timeout, gone or stopped.
+done, asks, idle_no_result, idle_shell, blocked, timeout, gone, stopped or
+not_started.
+
+A NAME whose start is queued (spawn --queue) waits for the start and then for
+the worker, within the one --timeout. Until the worker starts the payload has
+queue (the request's id) and an empty run, also when it ends as timeout. The
+name is resolved once and the wait then follows that request, not another
+request or worker of the same name. A start that stopped or was cancelled
+ends the wait as not_started, with the reason in detail. While it runs, wait
+drains the spawn queue about every 20 seconds, so a queued start begins when
+the load falls.
+
 --timeout is required. Exit status: 124 for a timeout (which changes no
 claim), 3 for gone (the worker is lost), 4 for blocked (the worker waits at a
-dialog in its pane), 0 for every other outcome, 1 for an error.`,
+dialog in its pane), 5 for not_started, 0 for every other outcome, 1 for an
+error.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("timeout") {
@@ -111,15 +123,16 @@ func runDelegateWait(cmd *cobra.Command, name string, timeout time.Duration) (in
 	}
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	code := 0
+	code, drainer, deadline := 0, newQueueDrainer(cmd), time.Now().Add(timeout)
 	err := delegateSessionVerb(func(d session.Deps) error {
-		res, err := session.Wait(ctx, d, name, session.WaitOptions{Timeout: timeout})
+		res, err := session.Wait(ctx, d, name, drainer.waitOptions(timeout))
 		if err != nil {
 			return err
 		}
 		code = res.ExitCode()
 		return writeJSON(cmd.OutOrStdout(), res)
 	})
+	drainer.drainBefore(ctx, deadline)
 	return code, err
 }
 
