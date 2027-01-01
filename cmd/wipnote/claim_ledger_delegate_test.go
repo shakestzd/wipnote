@@ -408,7 +408,7 @@ func TestFreshStart_OldWorkerAndNewSessionAreFamily(t *testing.T) {
 	dir := newDelegateClaimDir(t)
 	project := filepath.Dir(dir)
 	t.Setenv("HOME", t.TempDir())
-	item := `<html><body><article id="` + dgItem + `" data-type="feature" data-status="in-progress"><header><h1>T</h1></header></article></body></html>`
+	item := `<html><body><article id="` + dgItem + `" data-type="feature" data-status="in-progress" data-node-props='{"progress_notes":[{"kind":"next","text":"Check work","time":"2026-01-01T01:00:00Z"}]}'><header><h1>T</h1></header></article></body></html>`
 	transcript := filepath.Join(project, "sess.jsonl")
 	line := `{"type":"assistant","timestamp":"` + time.Now().UTC().Format(time.RFC3339Nano) +
 		`","message":{"id":"m","usage":{"input_tokens":0,"cache_read_input_tokens":240000,"output_tokens":1}}}` + "\n"

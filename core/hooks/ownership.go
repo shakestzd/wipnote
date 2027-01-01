@@ -176,5 +176,5 @@ func (st *resumeState) includeHistory(dir, source string) {
 			st.History = append(st.History, it)
 		}
 	}
-	st.Incomplete = st.Incomplete || old.Incomplete
+	st.Diagnostics = append(st.Diagnostics, old.Diagnostics...)
 }

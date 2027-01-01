@@ -22,11 +22,11 @@ const resumeBriefMaxChars = 2500
 
 type resumeState struct {
 	resumeItem
-	MovingTo   string
-	Workers    []resumeWorker
-	Incomplete bool
-	History    []resumeItem
-	Tasks      []resumeStep
+	MovingTo    string
+	Workers     []resumeWorker
+	Diagnostics []string
+	History     []resumeItem
+	Tasks       []resumeStep
 }
 
 type resumeItem struct {
@@ -61,6 +61,14 @@ func (s *resumeState) nextOpenStep() string {
 
 // A handover may already know which claim will move to the new session.
 func loadResumeState(projectDir, sessionID, item string) *resumeState {
+	st := readResumeState(projectDir, sessionID, item)
+	for _, msg := range st.Diagnostics {
+		debugLog(projectDir, "[resume] session %s reading %s", sessionID, msg)
+	}
+	return st
+}
+
+func readResumeState(projectDir, sessionID, item string) *resumeState {
 	st := &resumeState{}
 	if projectDir == "" || sessionID == "" {
 		return st
@@ -194,7 +202,7 @@ func itemAction(it resumeItem) string {
 
 func renderBriefWith(st *resumeState, l briefLimits) string {
 	var b strings.Builder
-	if st.Incomplete {
+	if len(st.Diagnostics) > 0 {
 		b.WriteString("Some records could not be read. This list may be incomplete.\n")
 	}
 	if st.ID != "" {

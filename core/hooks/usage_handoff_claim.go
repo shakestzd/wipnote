@@ -75,7 +75,7 @@ func resumeClaims(projectDir, sessionID string) {
 	}
 	h := claimHandover{projectDir: projectDir, source: sessionID, sessionID: sessionID, ended: note.EndTime(),
 		rootAgent: sessionRootAgent(projectDir, sessionID), store: claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))}
-	rows, err := h.store.Restorable(sessionID, h.ended)
+	rows, err := h.store.Abandoned(sessionID, h.ended)
 	if err != nil {
 		LogError("resume-claim", sessionID, err.Error())
 		return
@@ -134,8 +134,8 @@ func (h claimHandover) inProgress(item string) bool {
 func (h claimHandover) heldElsewhere(item string, all []claimledger.Episode) bool {
 	wipnoteDir := filepath.Join(h.projectDir, ".wipnote")
 	var workers map[string]bool
-	for _, e := range all {
-		if !e.IsOpen() || e.WorkItemID != item || e.SessionID == h.source || e.RootSessionID == h.source || e.SessionID == h.sessionID {
+	for _, e := range claimledger.Foreign(all, item, h.source) {
+		if e.SessionID == h.sessionID {
 			continue
 		}
 		if workers == nil { // read only when another session holds the item
@@ -172,26 +172,49 @@ func (h claimHandover) moveClaims() ([]string, error) {
 	if h.err != nil {
 		return nil, h.err
 	}
+	if len(h.claims) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(h.claims))
+	for i, e := range h.claims {
+		ids[i] = e.WorkItemID
+	}
 	var moved []string
-	base := h.transfer.At
-	if base.IsZero() {
-		base = time.Now().UTC()
-	}
-	for i := len(h.claims) - 1; i >= 0; i-- {
-		e := h.claims[i]
-		took, err := h.moveOne(e, base.Add(time.Duration(i)))
+	err := h.store.WithItems(ids, func(open claimledger.OpenFunc) error {
+		rows, err := h.store.ReadActiveShards()
 		if err != nil {
-			return moved, fmt.Errorf("take %s from %s: %w", e.WorkItemID, h.source, err)
+			return err
 		}
-		if took {
-			moved = append(moved, e.WorkItemID)
+		held := claimledger.OpenOwners(rows)
+		base := h.transfer.At
+		if base.IsZero() {
+			base = time.Now().UTC()
 		}
-	}
-	return moved, nil
+		for i := len(h.claims) - 1; i >= 0; i-- {
+			e := h.claims[i]
+			if h.source == h.sessionID {
+				if held[e.WorkItemID] != "" {
+					continue
+				}
+			} else if h.heldElsewhere(e.WorkItemID, rows) {
+				continue
+			}
+			took, err := h.moveOne(e, base.Add(time.Duration(i)), open)
+			if err != nil {
+				return fmt.Errorf("take %s from %s: %w", e.WorkItemID, h.source, err)
+			}
+			if took {
+				held[e.WorkItemID] = h.sessionID
+				moved = append(moved, e.WorkItemID)
+			}
+		}
+		return nil
+	})
+	return moved, err
 }
 
 // moveOne moves one claim and reports whether the new session now holds it.
-func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool, error) {
+func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open claimledger.OpenFunc) (bool, error) {
 	root := e.RootSessionID
 	if root == "" {
 		root = e.SessionID
@@ -214,16 +237,10 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool
 		// Else the source's own SessionEnd closed it just now, as abandoned.
 	}
 	next := claimledger.Episode{SwitchID: h.transfer.ID, WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
-	var err error
 	if h.sessionID == h.source {
 		next.AgentID = e.AgentID
-		opened, restoreErr := h.store.Restore(next)
-		if restoreErr != nil || !opened {
-			return false, restoreErr
-		}
-	} else {
-		_, _, err = h.store.Open(h.sessionID, next)
 	}
+	_, _, err := open(h.sessionID, next)
 	if err != nil {
 		return false, err
 	}

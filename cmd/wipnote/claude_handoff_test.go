@@ -45,6 +45,10 @@ func handoffProject(t *testing.T, prompt string) (dir, transcript string) {
 			t.Fatal(err)
 		}
 	}
+	html := `<article id="feat-history" data-type="feature" data-status="in-progress" data-node-props='{"progress_notes":[{"kind":"next","session_id":"` + handoffSID + `","text":"Check the draft","time":"2026-01-01T01:00:00Z"}]}'></article>`
+	if err := os.WriteFile(filepath.Join(dir, ".wipnote", "features", "feat-history.html"), []byte(html), 0644); err != nil {
+		t.Fatal(err)
+	}
 	if st := hooks.FreshStartHandoff(dir, handoffSID, transcript, time.Now()); st.Handoff == "" {
 		t.Fatal("no handoff written")
 	}

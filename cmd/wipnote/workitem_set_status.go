@@ -310,7 +310,25 @@ func (t *statusTransition) startInLane() (*models.Node, error) {
 		}
 		opened, t.laneNote = res, note
 	}
-	node, err := t.col.Start(t.id, t.claimEpisodeOnStart())
+	var node *models.Node
+	locked := false
+	err := claimLedgerStore(t.dir).WithItems([]string{t.id}, func(open claimledger.OpenFunc) error {
+		locked = true
+		if !wiForceStart {
+			if err := checkLiveCollisionGate(t.dir, t.id, t.sessionID); err != nil {
+				return err
+			}
+		}
+		var err error
+		node, err = t.col.Start(t.id, t.claimEpisodeOnStart(open))
+		return err
+	})
+	// A read-only ledger still permits a status change. Never open an
+	// unlocked claim or move family tasks when the lock was unavailable.
+	if !locked && err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: cannot record claim for %s: %v\n", t.id, err)
+		node, err = t.col.Start(t.id)
+	}
 	if opened == nil {
 		return node, err
 	}
