@@ -54,6 +54,7 @@ func TestDetect_Priority(t *testing.T) {
 // --- ResolveSessionID tests ---
 
 func TestResolveSessionID_ExplicitEnv(t *testing.T) {
+	clearHarnessEnv(t)
 	t.Setenv("WIPNOTE_SESSION_ID", "abc")
 	t.Setenv("CLAUDE_SESSION_ID", "")
 	result := agent.ResolveSessionID(t.TempDir())
@@ -63,6 +64,7 @@ func TestResolveSessionID_ExplicitEnv(t *testing.T) {
 }
 
 func TestResolveSessionID_ClaudeSessionID(t *testing.T) {
+	clearHarnessEnv(t)
 	testUUID := "550e8400-e29b-41d4-a716-446655440000"
 	t.Setenv("WIPNOTE_SESSION_ID", "")
 	t.Setenv("CLAUDE_SESSION_ID", "/mock/claude-501/-Users-testuser-/"+testUUID)
@@ -73,6 +75,7 @@ func TestResolveSessionID_ClaudeSessionID(t *testing.T) {
 }
 
 func TestResolveSessionID_ActiveSessionFile(t *testing.T) {
+	clearHarnessEnv(t)
 	t.Setenv("WIPNOTE_SESSION_ID", "")
 	t.Setenv("CLAUDE_SESSION_ID", "")
 
@@ -102,6 +105,7 @@ func TestResolveSessionID_ActiveSessionFile(t *testing.T) {
 }
 
 func TestResolveSessionID_GeneratesCLI(t *testing.T) {
+	clearHarnessEnv(t)
 	t.Setenv("WIPNOTE_SESSION_ID", "")
 	t.Setenv("CLAUDE_SESSION_ID", "")
 	// Use a temp dir with no .active-session file

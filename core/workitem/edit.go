@@ -170,7 +170,7 @@ func (e *EditBuilder) AddStep(description string) *EditBuilder {
 	}
 	agent := e.collection.base.Agent
 	e.ops = append(e.ops, func(node *models.Node) {
-		stepID := fmt.Sprintf("step-%s-%d", node.ID, len(node.Steps))
+		stepID := newTaskID()
 		node.Steps = append(node.Steps, models.Step{
 			StepID:      stepID,
 			Description: description,

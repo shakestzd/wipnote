@@ -38,4 +38,4 @@ Sentences hold 25 words or fewer and steps 20 or fewer. Use active voice, no sem
 
 `wipnote help --compact` prints the CLI.
 
-For multi-step work use TaskCreate and TaskUpdate: the task hooks mirror the task list onto the active item.
+For multi-step work, use TaskCreate and TaskUpdate to edit steps directly on the active item.

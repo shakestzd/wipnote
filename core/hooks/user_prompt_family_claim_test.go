@@ -43,7 +43,10 @@ func TestUserPrompt_SeesClaimHeldByFamilyMember(t *testing.T) {
 					t.Fatalf("register family: %v", err)
 				}
 			}
-			openCanonicalClaim(t, wipnoteDir, tc.shard, tc.holder, "codex", item)
+			writeCanonicalItem(t, projectDir, "bugs", "bug-other", "bug", "in-progress", "Other")
+			for _, id := range []string{item, "bug-other", item} {
+				openCanonicalClaim(t, wipnoteDir, tc.shard, tc.holder, "codex", id)
+			}
 
 			res, err := UserPrompt(&CloudEvent{SessionID: tc.prompter, CWD: projectDir, Prompt: "implement the cache fix"})
 			if err != nil {

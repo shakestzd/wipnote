@@ -19,21 +19,19 @@ import (
 // Usage: workitemCmd("feature", "features"), workitemCmd("bug", "bugs"), etc.
 func workitemCmd(typeName, dirName string) *cobra.Command {
 	return commandspkg.BuildWorkItemCommand(commandspkg.WorkItemOptions{
-		TypeName:         typeName,
-		DirName:          dirName,
-		Create:           func() *cobra.Command { return wiCreateCmd(typeName, dirName) },
-		List:             func() *cobra.Command { return wiListCmd(typeName, dirName) },
-		Show:             func() *cobra.Command { return wiShowCmd(typeName) },
-		Start:            func() *cobra.Command { return wiStartCmd(typeName) },
-		Complete:         func() *cobra.Command { return wiCompleteCmd(typeName) },
-		Delete:           func() *cobra.Command { return wiDeleteCmd(typeName) },
-		AddStep:          func() *cobra.Command { return wiAddStepCmd(typeName) },
-		AddTaskStep:      func() *cobra.Command { return wiAddTaskStepCmd(typeName) },
-		CompleteTaskStep: func() *cobra.Command { return wiCompleteTaskStepCmd(typeName) },
-		CompleteStep:     func() *cobra.Command { return wiCompleteStepCmd(typeName) },
-		Update:           func() *cobra.Command { return wiUpdateCmd(typeName) },
-		SetDescription:   func() *cobra.Command { return setDescriptionCmd(typeName) },
-		Move:             func() *cobra.Command { return wiMoveCmd(typeName) },
+		TypeName:       typeName,
+		DirName:        dirName,
+		Create:         func() *cobra.Command { return wiCreateCmd(typeName, dirName) },
+		List:           func() *cobra.Command { return wiListCmd(typeName, dirName) },
+		Show:           func() *cobra.Command { return wiShowCmd(typeName) },
+		Start:          func() *cobra.Command { return wiStartCmd(typeName) },
+		Complete:       func() *cobra.Command { return wiCompleteCmd(typeName) },
+		Delete:         func() *cobra.Command { return wiDeleteCmd(typeName) },
+		AddStep:        func() *cobra.Command { return wiAddStepCmd(typeName) },
+		CompleteStep:   func() *cobra.Command { return wiCompleteStepCmd(typeName) },
+		Update:         func() *cobra.Command { return wiUpdateCmd(typeName) },
+		SetDescription: func() *cobra.Command { return setDescriptionCmd(typeName) },
+		Move:           func() *cobra.Command { return wiMoveCmd(typeName) },
 	})
 }
 

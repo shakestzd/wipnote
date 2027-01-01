@@ -179,3 +179,46 @@ func TestApplyClaimAgentPropagation_ResolvesRealAgentIDNotRoot(t *testing.T) {
 		t.Fatalf("chained && command did not run: output = %q", out)
 	}
 }
+
+func TestRewriteAgentTaskCommands(t *testing.T) {
+	for _, args := range []string{"bug create title -- --start", "track create title # --start", "feature create 'new work' --start", "bug create --start title", "spike create title --start=true", "track create title --start", "track start T", "track complete T", "task list", "who", "who --json"} {
+		cmd := "wipnote " + args
+		if got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "child"); !ok || got != "WIPNOTE_AGENT_ID=child "+cmd {
+			t.Errorf("missed %s", cmd)
+		}
+	}
+	for _, args := range []string{"track show T", "track reopen T", "feature create 'title --start here'", "feature create title --start=false", "tasks list", "plan start P"} {
+		cmd := "wipnote " + args
+		if got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "child"); ok || got != cmd {
+			t.Errorf("changed %s", cmd)
+		}
+	}
+}
+
+func TestRewriteClaimArguments(t *testing.T) {
+	for _, cmd := range []string{
+		"wipnote feature create '#123 Fix pagination' --standalone hotfix --start",
+		"wipnote --project-dir \"$PWD\" task list",
+		"wipnote --project-dir='/two words' who",
+		"wipnote feature --project-dir \"$PWD\" start feat-example",
+		"wipnote task --project-dir=. list",
+		"wipnote feature --project-dir=. create Title --start",
+	} {
+		if got, ok := rewriteWipnoteClaimCommandsForAgent(cmd, "child"); !ok || got != "WIPNOTE_AGENT_ID=child "+cmd {
+			t.Errorf("missed %s", cmd)
+		}
+	}
+}
+
+func TestRewriteEscapedShellText(t *testing.T) {
+	for _, literal := range []string{
+		"printf '%s\\n' \"Try \\\"one; wipnote who --json; two\\\"\"",
+		"echo one\\; wipnote who",
+		"echo '\\'",
+	} {
+		got, _ := rewriteWipnoteClaimCommandsForAgent(literal+"; wipnote who", "child")
+		if got != literal+"; WIPNOTE_AGENT_ID=child wipnote who" {
+			t.Errorf("got %s", got)
+		}
+	}
+}

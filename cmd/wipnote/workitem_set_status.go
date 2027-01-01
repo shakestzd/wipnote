@@ -65,6 +65,15 @@ func wiSetStatusWithAgent(typeName, id, status, sessionID, agentID string) error
 		sessionID: sessionID, agentID: agentID,
 		p: p, col: collectionFor(p, typeName),
 	}
+	if err := t.execute(); err != nil {
+		return err
+	}
+	t.report("Started")
+	return nil
+}
+
+// execute shares claim, task transfer, artifact and cache ordering with create --start.
+func (t *statusTransition) execute() error {
 	if err := t.runCompletionGates(); err != nil {
 		return err
 	}
@@ -73,22 +82,23 @@ func wiSetStatusWithAgent(typeName, id, status, sessionID, agentID string) error
 		return err
 	}
 	t.afterTransition()
+	var pending error
+	cacheID := ""
+	if t.status == "in-progress" {
+		cacheID = t.id
+		if t.claimRecorded {
+			pending = moveSessionTasks(t.p, t.sessionID, t.agentID, t.id)
+		}
+	}
 	if stop, err := t.commitArtifact(); stop || err != nil {
 		return err
 	}
-
-	// Every abort path above has returned by now, so the completion has stuck.
-	sweepClaimsOnCompletion(dir, id, status, t.transitionStartedAt)
-
-	// Update status line cache for subagent visibility.
-	if status == "in-progress" {
-		WriteStatuslineCache(dir, id)
-	} else {
-		WriteStatuslineCache(dir, "")
-	}
-
+	sweepClaimsOnCompletion(t.dir, t.id, t.status, t.transitionStartedAt)
+	WriteStatuslineCache(t.dir, cacheID)
 	t.attachLearning()
-	t.report()
+	if pending != nil {
+		fmt.Fprintf(os.Stderr, "Warning: started %s. Unfinished tasks stay in the session list and are still waiting: %v\n", t.id, pending)
+	}
 	return nil
 }
 
@@ -96,6 +106,7 @@ func wiSetStatusWithAgent(typeName, id, status, sessionID, agentID string) error
 // wiSetStatusWithAgent: the resolved item, the gate evidence, the artifact
 // commit policy and the node the transition produced.
 type statusTransition struct {
+	claimRecorded                                 bool
 	dir, typeName, id, status, sessionID, agentID string
 
 	p   *workitem.Project
@@ -299,7 +310,7 @@ func (t *statusTransition) startInLane() (*models.Node, error) {
 		}
 		opened, t.laneNote = res, note
 	}
-	node, err := t.col.Start(t.id, claimEpisodeOnStart(t.dir, t.sessionID, t.agentID, t.id))
+	node, err := t.col.Start(t.id, t.claimEpisodeOnStart())
 	if opened == nil {
 		return node, err
 	}
@@ -415,9 +426,8 @@ func (t *statusTransition) attachLearning() {
 
 // report prints the transition summary and the best-effort post-completion
 // nudges.
-func (t *statusTransition) report() {
+func (t *statusTransition) report(verb string) {
 	dir, typeName, id, status, node := t.dir, t.typeName, t.id, t.status, t.node
-	verb := "Started"
 	switch status {
 	case "done":
 		verb = "Completed"

@@ -57,6 +57,9 @@ func recordSessionLedgerOpen(projectDir string, s *models.Session, event *CloudE
 		return fmt.Sprintf("[wipnote] The session ledger was not updated for this session: %v", err)
 	}
 	if written {
+		if event.Source != "clear" {
+			resumeClaims(projectDir, s.SessionID)
+		}
 		debugLog(projectDir, "[session-ledger] recorded session %s", s.SessionID[:minLen(s.SessionID, 8)])
 	}
 	return ""

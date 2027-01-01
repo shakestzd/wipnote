@@ -25,6 +25,8 @@ import (
 // spec writer all acquire the same per-item lock via LockFeatureForWrite.
 var nodeWriteMu sync.Map
 
+func itemLockPath(path string) string { return path + ".lock" }
+
 // LockFeatureForWrite acquires both an in-process mutex AND a cross-process
 // advisory file lock so multiple writers cannot race on the same work item
 // HTML. The file lock guards a sidecar at `<featurePath>.lock` (created on first
@@ -44,7 +46,7 @@ func LockFeatureForWrite(featurePath string) (func(), error) {
 	mu := muVal.(*sync.Mutex)
 	mu.Lock()
 
-	lockPath := featurePath + ".lock"
+	lockPath := itemLockPath(featurePath)
 	f, ferr := os.OpenFile(lockPath, os.O_RDWR|os.O_CREATE, 0o644)
 	if ferr != nil {
 		mu.Unlock()

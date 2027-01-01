@@ -352,57 +352,6 @@ func (c *Collection) AtomicClaim(id, sessionID string) error {
 	return nil
 }
 
-// AddTaskStep appends a step to the node identified by id, using taskID as the
-// step ID so CompleteTaskStep can find and mark it done later.
-func (c *Collection) AddTaskStep(id, taskID, subject string) error {
-	_, err := c.mutateNode(id, func(node *models.Node) error {
-		stepDesc := subject
-		if stepDesc == "" {
-			stepDesc = "Task " + taskID
-		}
-
-		node.Steps = append(node.Steps, models.Step{
-			StepID:      "task-" + taskID,
-			Description: stepDesc,
-			Completed:   false,
-			Agent:       c.base.Agent,
-			Timestamp:   time.Now().UTC(),
-		})
-		node.UpdatedAt = time.Now().UTC()
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("add task step %s: %w", id, err)
-	}
-	return nil
-}
-
-// CompleteTaskStep marks the step matching taskID as completed on the node.
-// No-op if the step is already complete or not found.
-func (c *Collection) CompleteTaskStep(id, taskID string) error {
-	modified := false
-	_, err := c.mutateNode(id, func(node *models.Node) error {
-		stepID := "task-" + taskID
-		for i := range node.Steps {
-			if node.Steps[i].StepID == stepID && !node.Steps[i].Completed {
-				node.Steps[i].Completed = true
-				node.Steps[i].Agent = c.base.Agent
-				node.Steps[i].Timestamp = time.Now().UTC()
-				modified = true
-				break
-			}
-		}
-		if modified {
-			node.UpdatedAt = time.Now().UTC()
-		}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("complete task step %s: %w", id, err)
-	}
-	return nil
-}
-
 // CompleteStep marks a manual step as completed by 1-based index, or completes the
 // next incomplete step if stepNum is 0. No-op if the step is already complete.
 // Returns a clean error if stepNum is out of range.

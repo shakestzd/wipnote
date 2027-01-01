@@ -32,16 +32,53 @@ import "strings"
 // it only ever touches a command it can anchor with high confidence, and
 // leaves everything else byte-for-byte untouched.
 
-// wipnoteClaimSubjects and wipnoteClaimVerbs anchor the exact wipnote
-// subcommand shape that mutates a claim. Anything else (list, show, etc.)
-// is left alone — this rewrite exists only to fix claim attribution.
-var wipnoteClaimSubjects = map[string]bool{"feature": true, "bug": true, "spike": true}
-var wipnoteClaimVerbs = map[string]bool{"start": true, "complete": true, "reopen": true}
+// Match only commands that use the acting agent's claims.
+func usesAgentClaims(args string) bool {
+	fields := dropProjectDirFlag(tokenizeShellWords(args))
+	if len(fields) == 0 {
+		return false
+	}
+	switch fields[0] {
+	case "task", "who":
+		return true
+	case "feature", "bug", "spike", "track":
+	default:
+		return false
+	}
+	if len(fields) < 2 {
+		return false
+	}
+	switch fields[1] {
+	case "start", "complete":
+		return true
+	case "reopen":
+		return fields[0] != "track"
+	case "create":
+		for _, word := range fields[2:] {
+			if word == "--start" || word == "--start=true" {
+				return true
+			}
+		}
+	}
+	return false
+}
 
-// rewriteWipnoteClaimCommandsForAgent scans cmd for top-level shell segments
-// (split on the same separators PreToolUse's existing wipnote-write guard
-// uses: \n, ;, |, &&) that invoke `wipnote (feature|bug|spike)
-// (start|complete|reopen)`, and prefixes each match with
+// dropProjectDirFlag removes the persistent flag, which the command line
+// accepts before, between and after the command words.
+func dropProjectDirFlag(words []string) []string {
+	var kept []string
+	for i := 0; i < len(words); i++ {
+		switch {
+		case words[i] == "--project-dir":
+			i++ // its value
+		case !strings.HasPrefix(words[i], "--project-dir="):
+			kept = append(kept, words[i])
+		}
+	}
+	return kept
+}
+
+// rewriteWipnoteClaimCommandsForAgent prefixes each matching shell segment with
 // "WIPNOTE_AGENT_ID=<agentID> " so the CLI process resolves the correct
 // per-subagent claim owner instead of falling back to __root__.
 //
@@ -59,12 +96,7 @@ var wipnoteClaimVerbs = map[string]bool{"start": true, "complete": true, "reopen
 //     entire class of corruption.
 //   - Matching is anchored on the first token of each top-level segment
 //     (after skipping leading VAR=value assignments, mirroring
-//     segmentStartsWithWipnoteCLI's tokenisation) plus the next two tokens
-//     matching a claim subject and verb exactly. Trigger words appearing in
-//     a comment (first token "#"), inside a quoted argument to an unrelated
-//     command (first token is that command, not "wipnote"), or as an
-//     argument VALUE to a genuine wipnote command (harmless — it's a true
-//     positive) are all handled correctly by this anchor alone.
+//     segmentStartsWithWipnoteCLI's tokenisation) and the command name.
 //   - Only the matched segment is rewritten, via a targeted insertion at the
 //     exact byte offset immediately before its "wipnote" token — every other
 //     segment, separator, and byte of whitespace in the original string is
@@ -117,10 +149,7 @@ func rewriteWipnoteClaimCommandsForAgent(cmd, agentID string) (string, bool) {
 // wipnoteClaimCommandInsertOffset returns the byte offset (relative to seg,
 // the raw untrimmed segment text as returned by splitShellCommandSegments)
 // immediately before the "wipnote" token, when seg's leading tokens — after
-// skipping any VAR=value assignment tokens — are exactly
-// "wipnote (feature|bug|spike) (start|complete|reopen)". The wipnote token
-// itself may be a path ending in "/wipnote", matching
-// segmentStartsWithWipnoteCLI's own definition of "is this wipnote".
+// skipping leading assignments — identify a command that uses claims.
 func wipnoteClaimCommandInsertOffset(seg string) (int, bool) {
 	pos := 0
 	for {
@@ -141,14 +170,7 @@ func wipnoteClaimCommandInsertOffset(seg string) (int, bool) {
 		if token != "wipnote" && !strings.HasSuffix(token, "/wipnote") {
 			return 0, false
 		}
-		fields := strings.Fields(seg[pos:])
-		if len(fields) < 2 {
-			return 0, false
-		}
-		if !wipnoteClaimSubjects[fields[0]] || !wipnoteClaimVerbs[fields[1]] {
-			return 0, false
-		}
-		return tokenStart, true
+		return tokenStart, usesAgentClaims(seg[pos:])
 	}
 }
 

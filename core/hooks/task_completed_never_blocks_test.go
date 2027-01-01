@@ -17,7 +17,6 @@ func TestTaskCompleted_NeverBlocksOnFailingTests(t *testing.T) {
 	writeFile(t, filepath.Join(projectDir, "x_test.go"), "package broken\nfunc TestX(t *T) {}\n")
 	writeFile(t, filepath.Join(projectDir, ".wipnote", "config.json"),
 		`{"block_task_completion_on_quality_failure":true}`)
-	stubTaskStepFns(t)
 	ev := &CloudEvent{SessionID: sid, CWD: projectDir, TaskID: "t-gate", TaskSubject: "Finish feat-abcd1234"}
 	res, err := TaskCompleted(ev)
 	if err != nil || res == nil || !res.Continue {

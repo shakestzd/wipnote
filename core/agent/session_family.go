@@ -2,13 +2,14 @@ package agent
 
 import (
 	"encoding/json"
-	"github.com/shakestzd/wipnote/core/containerwrite"
-	"github.com/shakestzd/wipnote/core/paths"
 	"os"
 	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/containerwrite"
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // sessionFamilyIndex is the JSON structure stored in
@@ -19,11 +20,7 @@ import (
 // parallel root sessions: each entry coexists without clobbering the others.
 type sessionFamilyIndex struct {
 	Families map[string]string `json:"families"` // session_id -> family_id
-	// Order records (session_id, registration unix-nanos) in append order so a
-	// "resume last" launch can recover the most-recently-registered session's
-	// family deterministically instead of relying on Go map iteration order
-	// (which is randomized and would attach a resumed session to an arbitrary
-	// family when parallel roots populate the index).
+	// Order preserves registration history for older readers.
 	Order []familyOrderEntry `json:"order,omitempty"`
 }
 
@@ -100,7 +97,10 @@ func RegisterSessionFamily(projectDir, sessionID, familyID string) error {
 		return containerwrite.SetFamily(filepath.Join(projectDir, ".wipnote"), sessionID, familyID)
 	}
 	return withFamilyFileLock(projectDir, func() error {
-		idx := readFamilyIndexLocked(projectDir)
+		idx, err := readFamilyIndexLocked(projectDir)
+		if err != nil {
+			return err
+		}
 		if idx.Families == nil {
 			idx.Families = make(map[string]string)
 		}
@@ -128,63 +128,47 @@ func RegisterSessionFamily(projectDir, sessionID, familyID string) error {
 // used when the launcher knows the concrete resumed session ID — it avoids
 // inheriting an arbitrary family from an unrelated parallel root.
 func SessionFamilyFor(projectDir, sessionID string) string {
-	if projectDir == "" || sessionID == "" {
-		return ""
-	}
-	// Per-session state is the most authoritative single-session record.
-	if st, err := ReadSessionState(projectDir, sessionID); err == nil && st != nil && st.SessionFamilyID != "" {
-		return st.SessionFamilyID
-	}
-	idx := readFamilyIndexLocked(projectDir)
-	return idx.Families[sessionID]
+	family, _ := LookupSessionFamily(projectDir, sessionID)
+	return family
 }
 
-// MostRecentSessionFamily returns the family ID of the most-recently-registered
-// session in the project (by registration timestamp), or "" when the index is
-// empty or has no ordered entries. Used for "resume last" launches where no
-// concrete session ID is known: the newest session's family is the correct
-// continuation target, unlike arbitrary map iteration.
-func MostRecentSessionFamily(projectDir string) string {
-	if projectDir == "" {
-		return ""
+// LookupSessionFamily distinguishes an unregistered session from a broken record.
+func LookupSessionFamily(projectDir, sessionID string) (string, error) {
+	if projectDir == "" || sessionID == "" {
+		return "", nil
 	}
-	idx := readFamilyIndexLocked(projectDir)
-	var best familyOrderEntry
-	found := false
-	for _, e := range idx.Order {
-		if !found || e.TS > best.TS {
-			best = e
-			found = true
-		}
+	st, stateErr := ReadSessionState(projectDir, sessionID)
+	if st != nil && st.SessionFamilyID != "" {
+		return st.SessionFamilyID, nil
 	}
-	if found {
-		return best.FamilyID
+	families, err := ReadSessionFamilyIndex(projectDir)
+	if families[sessionID] == "" && stateErr != nil {
+		return "", stateErr
 	}
-	return ""
+	return families[sessionID], err
 }
 
 // ReadSessionFamilyIndex reads the project's family index. Returns an empty
 // index (not an error) when the file does not exist.
 func ReadSessionFamilyIndex(projectDir string) (map[string]string, error) {
-	idx := readFamilyIndexLocked(projectDir)
+	idx, err := readFamilyIndexLocked(projectDir)
 	if idx.Families == nil {
-		return map[string]string{}, nil
+		idx.Families = map[string]string{}
 	}
-	return idx.Families, nil
+	return idx.Families, err
 }
 
-// readFamilyIndexLocked reads the family index (no lock acquired — caller holds lock or reads once).
-func readFamilyIndexLocked(projectDir string) sessionFamilyIndex {
-	path := familyIndexPath(projectDir)
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return sessionFamilyIndex{}
-	}
+func readFamilyIndexLocked(projectDir string) (sessionFamilyIndex, error) {
 	var idx sessionFamilyIndex
-	if err := json.Unmarshal(b, &idx); err != nil {
-		return sessionFamilyIndex{}
+	b, err := os.ReadFile(familyIndexPath(projectDir))
+	if os.IsNotExist(err) {
+		return idx, nil
 	}
-	return idx
+	if err != nil {
+		return idx, err
+	}
+	err = json.Unmarshal(b, &idx)
+	return idx, err
 }
 
 // writeFamilyIndexLocked atomically writes the family index.

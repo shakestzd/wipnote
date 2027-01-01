@@ -55,6 +55,10 @@
 {{- range .Steps}}
                 <li data-completed="{{.CompletedStr}}"
 {{- if .StepID}} data-step-id="{{.StepID}}"{{end}}
+{{- if .Status}} data-task-status="{{.Status}}"{{end}}
+{{- if .Details}} data-details="{{.Details}}"{{end}}
+{{- if .Owner}} data-owner="{{.Owner}}"{{end}}
+{{- if .ActiveForm}} data-active-form="{{.ActiveForm}}"{{end}}
 {{- if .Agent}} data-agent="{{.Agent}}"{{end}}
 {{- if .DependsOnStr}} data-depends-on="{{.DependsOnStr}}"{{end}}
 {{- if .Agent}} data-created-by-agent="{{.Agent}}"{{end}}

@@ -277,8 +277,7 @@
               "hook",
               "task-created"
             ],
-            "timeout": 15,
-            "async": true
+            "timeout": 15
           }
         ]
       }

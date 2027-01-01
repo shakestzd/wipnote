@@ -172,7 +172,7 @@ func openRowLocked(path string, existing []Episode, e Episode) error {
 // writeAllLocked rewrites path with exactly the given episodes, atomically via
 // temp-then-rename. This is the CLOSE path: recording an end on an existing row
 // is inherently a read-modify-write, so it pays the full serialize cost. Opens
-// — the frequent operation — never come through here.
+// that switch back also release an older row and use this path.
 //
 // The caller must already hold the write guard for path.
 func writeAllLocked(path string, episodes []Episode) error {

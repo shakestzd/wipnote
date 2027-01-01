@@ -38,8 +38,8 @@ Ship one feature, bug fix, or spike that is attributed to a work item, researche
 
 The wipnote step list is the status board: there is no human ticking boxes, and after a crash the next session resumes from the first incomplete step.
 - After creating the work item, call `TaskCreate` once per planned step. Subjects normally match the phases: Research, Spec, Tests First, Implement, Quality Gate, UI Validation, Diff Review, Commit and Complete (finer-grained is fine).
-- Call `TaskUpdate(taskId, status="completed")` as each step finishes; each completion fires the `TaskCompleted` hook, which increments the feature's step counter.
-- Only you have these tools. Subagents do not, so call `TaskUpdate` yourself after a dispatched agent returns.
+- Call `TaskUpdate(taskId, status="completed")` as each step finishes. This completes the stored step.
+- Check `TaskList` after a worker returns before updating its steps.
 
 ## Budget limits
 

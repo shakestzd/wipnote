@@ -59,17 +59,33 @@ func detectID() string {
 	return "human"
 }
 
-// ResolveSessionID returns the current session ID using a four-step fallback:
-//  1. WIPNOTE_SESSION_ID env var (set by writeEnvVars via CLAUDE_ENV_FILE)
-//  2. CLAUDE_SESSION_ID env var (normalised — Claude Code path-style IDs)
-//  3. .wipnote/.active-session file in projectDir
-//  4. Generated "cli-<pid>-<unix>" for plain CLI invocations
-func ResolveSessionID(projectDir string) string {
-	if v := os.Getenv("WIPNOTE_SESSION_ID"); v != "" {
-		return v
+const (
+	SessionSourcePayload    = "hook-payload"
+	SessionSourceHarnessEnv = "harness-env"
+	SessionSourceWipnoteEnv = "WIPNOTE_SESSION_ID"
+)
+
+// CallerSessionID resolves only identities supplied by the caller.
+func CallerSessionID(explicit string) (string, string) {
+	if sid := NormaliseSessionID(strings.TrimSpace(explicit)); sid != "" {
+		return sid, SessionSourcePayload
 	}
-	if v := os.Getenv("CLAUDE_SESSION_ID"); v != "" {
-		return NormaliseSessionID(v)
+	if sid := HarnessNativeEnvSessionID(); sid != "" {
+		return sid, SessionSourceHarnessEnv
+	}
+	if sid := strings.TrimSpace(os.Getenv("WIPNOTE_SESSION_ID")); sid != "" {
+		return sid, SessionSourceWipnoteEnv
+	}
+	if sid := claudeEnvSessionID(); sid != "" && DetectEnvHarness() == "" {
+		return sid, SessionSourceHarnessEnv
+	}
+	return "", ""
+}
+
+// ResolveSessionID also allows project and transient identities for CLI startup.
+func ResolveSessionID(projectDir string) string {
+	if sid, _ := CallerSessionID(""); sid != "" {
+		return sid
 	}
 	if projectDir != "" {
 		if sid := readActiveSessionID(projectDir); sid != "" {
@@ -216,6 +232,7 @@ func containsSlash(s string) bool {
 // We duplicate just the fields we need here to avoid importing internal/hooks
 // (which would create an import cycle).
 type activeSessionFile struct {
+	Harness   string `json:"harness"`
 	SessionID string `json:"session_id"`
 }
 
@@ -231,7 +248,15 @@ func readActiveSessionID(projectDir string) string {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return ""
 	}
+	if !ActiveSessionMatches(f.Harness, DetectEnvHarness()) {
+		return ""
+	}
 	return f.SessionID
+}
+
+// ActiveSessionMatches accepts legacy untagged entries and unknown callers.
+func ActiveSessionMatches(entry, caller string) bool {
+	return entry == "" || caller == "" || entry == caller
 }
 
 // codexEnvSessionID returns the Codex thread ID that shell commands see.

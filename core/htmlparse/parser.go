@@ -176,7 +176,11 @@ func parseSteps(doc *goquery.Document) []models.Step {
 		createdByRole := attrOr(li, "data-created-by-role", "")
 		createdByCLIVersion := attrOr(li, "data-created-by-cli-version", "")
 
-		steps = append(steps, models.Step{
+		step := models.Step{
+			Status:              attrOr(li, "data-task-status", ""),
+			Details:             attrOr(li, "data-details", ""),
+			Owner:               attrOr(li, "data-owner", ""),
+			ActiveForm:          attrOr(li, "data-active-form", ""),
 			StepID:              stepID,
 			Description:         text,
 			Completed:           completed,
@@ -185,7 +189,11 @@ func parseSteps(doc *goquery.Document) []models.Step {
 			CreatedByModel:      createdByModel,
 			CreatedByRole:       createdByRole,
 			CreatedByCLIVersion: createdByCLIVersion,
-		})
+		}
+		if step.Status != "" {
+			step.Status = step.TaskStatus()
+		}
+		steps = append(steps, step)
 	})
 
 	return steps

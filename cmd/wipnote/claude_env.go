@@ -231,3 +231,17 @@ func probeReceiverReachability(endpoint string) {
 	// Print warning to stderr. One line only, no logging noise.
 	fmt.Fprintf(os.Stderr, "wipnote: warning: OTel receiver at %s is not reachable — Claude Code spans will be dropped. Check that WIPNOTE_OTEL_HTTP_PORT names a running collector.\n", hostport)
 }
+
+// Newer models need this opt-in. Preserve every explicit choice, even an empty value.
+func withTaskTools(env []string, modsDir string) []string {
+	const prefix = "CLAUDE_CODE_ENABLE_TODO_TOOLS="
+	if !hasMod(modsDir, "wipnote-tasks") {
+		return env
+	}
+	for _, kv := range env {
+		if strings.HasPrefix(kv, prefix) {
+			return env
+		}
+	}
+	return append(env, prefix+"1")
+}

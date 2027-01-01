@@ -1,0 +1,7 @@
+{
+  "name": "wipnote-tasks",
+  "version": "0.1.0",
+  "author": { "name": "wipnote" },
+  "network": { "hosts": [] },
+  "description": "Reads and changes work item steps through Claude Code's task tools."
+}
