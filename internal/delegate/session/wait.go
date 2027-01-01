@@ -164,6 +164,8 @@ func waitOnce(ctx context.Context, d Deps, runID, name string) (WaitResult, bool
 	case !ok:
 		res.Outcome, res.Detail = OutcomeGone, "the run has no ledger row"
 		return res, true
+	case r.Mode == delegationledger.ModeCloud && d.CloudLook != nil:
+		return d.CloudLook(ctx, r)
 	case !r.IsOpen():
 		return closedOutcome(res, r), true
 	}

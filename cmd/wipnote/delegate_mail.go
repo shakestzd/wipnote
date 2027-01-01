@@ -56,6 +56,9 @@ holds no draft (a grey next-prompt suggestion reads as empty). Prints
 				return errors.New("delegate send: no task text (pass TEXT or --file)")
 			}
 			return delegateSessionVerb(func(d session.Deps) error {
+				if ok, err := cloudVerb(cmd, d, "send", args[0], text); ok || err != nil {
+					return err
+				}
 				sent, err := session.Send(cmd.Context(), d, args[0], text)
 				if err != nil {
 					return err
@@ -149,6 +152,9 @@ could not.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return delegateSessionVerb(func(d session.Deps) error {
+				if ok, err := cloudVerb(cmd, d, "result", args[0], ""); ok || err != nil {
+					return err
+				}
 				r, err := session.Result(d, args[0])
 				if err != nil {
 					return err

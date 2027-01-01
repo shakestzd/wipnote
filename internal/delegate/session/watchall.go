@@ -65,7 +65,7 @@ func watchRound(ctx context.Context, d Deps, last map[string]string, finished ma
 	}
 	watched := 0
 	for _, r := range recs {
-		if r.Mode != delegationledger.ModeInteractive || !r.IsOpen() || finished[r.ID] {
+		if (r.Mode != delegationledger.ModeInteractive && r.Mode != delegationledger.ModeCloud) || !r.IsOpen() || finished[r.ID] {
 			continue
 		}
 		res, settled := waitOnce(ctx, d, r.ID, r.Name)

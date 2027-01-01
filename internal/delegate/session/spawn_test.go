@@ -135,7 +135,7 @@ func TestSpawn_RefusesSeventhWorker(t *testing.T) {
 	before := len(e.herdr.Calls())
 	runsBefore, _ := os.ReadDir(filepath.Join(e.deps.Store.Root(), "runs"))
 	_, err := Spawn(context.Background(), e.deps, e.opts("w7"))
-	if !errors.Is(err, ErrAtCap) || !strings.Contains(err.Error(), "at cap") {
+	if !errors.Is(err, ErrAtCap) || !strings.Contains(err.Error(), "at cap") || !strings.Contains(err.Error(), "--cloud") {
 		t.Fatalf("err %v", err)
 	}
 	rows, _ := e.deps.Ledger.ReadAll()

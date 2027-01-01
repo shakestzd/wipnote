@@ -89,6 +89,9 @@ func checkLive(ctx context.Context, d Deps, o SpawnOptions) ([]lostWorker, error
 	if !ok {
 		return nil, errors.New("delegate: the delegations ledger cannot be read; nothing was spawned")
 	}
+	if open.CloudName(o.Name) {
+		return nil, fmt.Errorf("%w: %s is a cloud worker", ErrLiveName, o.Name)
+	}
 	var lost []lostWorker
 	for _, r := range open.Interactive() {
 		sameName, sameItem := r.Name == o.Name, r.WorkItem == o.WorkItem && !o.parallel() // own checkouts may share an item
@@ -173,4 +176,18 @@ func closeWorkerClaims(d Deps, r delegationledger.Record, rf *runstore.RunFolder
 		}
 		_, _ = d.Claims.CloseAllForSession(sid, sid, outcome, d.now())
 	}
+}
+
+// ReserveCloud shares the name lock with local spawns, without allocating a pane.
+func ReserveCloud(d Deps, row delegationledger.Record, check func([]delegationledger.Record, string) error) error {
+	defer lockNames(d.Store)()
+	rows, err := d.Ledger.ReadAll()
+	if err != nil {
+		return err
+	}
+	if err := check(rows, row.Name); err != nil {
+		return err
+	}
+	_, err = d.Ledger.Open(row)
+	return err
 }
