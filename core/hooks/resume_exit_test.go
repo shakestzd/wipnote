@@ -71,7 +71,7 @@ func TestResumeExitHistory(t *testing.T) {
 				t.Errorf("missing %s in %q", want, out)
 			}
 		}
-		if strings.Index(out, "feat-aaaa0002") > strings.Index(out, briefItemID) || strings.Contains(out, "obsolete") || strings.Contains(out, "Do it") || strings.Contains(out, "feat-aaaa0003") || len(out) >= 2500 {
+		if strings.Index(out, "feat-aaaa0002") < strings.Index(out, briefItemID) || strings.Contains(out, "obsolete") || strings.Contains(out, "Do it") || strings.Contains(out, "feat-aaaa0003") || len(out) >= 2500 {
 			t.Error(out)
 		}
 	}

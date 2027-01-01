@@ -1,15 +1,14 @@
 package hooks
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/agent"
-	"github.com/shakestzd/wipnote/core/claimledger"
-	"github.com/shakestzd/wipnote/core/graph"
 	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/paths"
@@ -23,8 +22,10 @@ const resumeBriefMaxChars = 2500
 
 type resumeState struct {
 	resumeItem
-	History []resumeItem
-	Tasks   []resumeStep
+	Workers    []resumeWorker
+	Incomplete bool
+	History    []resumeItem
+	Tasks      []resumeStep
 }
 
 type resumeItem struct {
@@ -64,72 +65,37 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 		item = canonicalFamilyActiveWorkItem(projectDir, sessionID)
 	}
 	dir := filepath.Join(projectDir, ".wipnote")
+	reader := resumeReader{dir, sessionID, st}
 	if item != "" {
-		st.resumeItem = resumeItemOf(item, canonicalWorkItemNode(projectDir, item))
-	} else {
-		st.History = resumeHistory(dir, sessionID)
+		st.resumeItem = reader.activeItem(item, canonicalWorkItemNode(projectDir, item))
 	}
+	reader.history()
+	reader.workers()
 	family := agent.SessionFamilyFor(projectDir, sessionID)
 	if family == "" {
 		family = sessionID
 	}
 	// Reading through the task command can finish a pending transfer.
 	if tasks, err := htmlparse.ParseFile(filepath.Join(dir, "tasks", paths.FamilyTaskID(family)+".html")); err == nil {
-		for _, step := range tasks.Steps {
-			if !step.Completed {
-				st.Tasks = append(st.Tasks, resumeStep{Text: oneLine(step.Description)})
-			}
-		}
+		st.Tasks = openResumeSteps(tasks)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		reader.failed("family tasks", err)
 	}
 	return st
 }
 
-// A note can be the only evidence of work. Read the canonical items only
-// when there is no active claim, and never assign a historical item.
-func resumeHistory(dir, sessionID string) []resumeItem {
-	touched := map[string]time.Time{}
-	rows, _ := claimledger.NewStore(dir).ReadAll()
-	for _, e := range rows {
-		if e.SessionID == sessionID && e.StartedAt.After(touched[e.WorkItemID]) {
-			touched[e.WorkItemID] = e.StartedAt
-		}
-	}
-	var history []resumeItem
-	for _, kind := range workItemKinds {
-		nodes, _ := graph.LoadDir(filepath.Join(dir, kind.dir))
-		for _, node := range nodes {
-			at, found := touched[node.ID]
-			notes, _ := node.ProgressNotes()
-			for _, note := range notes {
-				if note.SessionID == sessionID && (!found || note.Time.After(at)) {
-					at, found = note.Time, true
-				}
-			}
-			if !found {
-				continue
-			}
-			it := resumeItemOf(node.ID, node)
-			it.Touched = at
-			history = append(history, it)
-		}
-	}
-	sort.Slice(history, func(i, j int) bool {
-		if history[i].Touched.Equal(history[j].Touched) {
-			return history[i].ID < history[j].ID
-		}
-		return history[i].Touched.After(history[j].Touched)
-	})
-	return history
-}
-
-func resumeItemOf(id string, node *models.Node) resumeItem {
+func (r resumeReader) activeItem(id string, node *models.Node) resumeItem {
 	st := resumeItem{ID: id}
 	if node == nil {
 		return st
 	}
 	st.Done = node.Status == models.StatusDone
 	st.Title = node.Title
-	st.Notes, _ = node.ProgressNotes()
+	var err error
+	st.Notes, err = node.ProgressNotes()
+	if err != nil {
+		r.failed(id, err)
+	}
 	st.Why = contentSection(node.Content, "why")
 	st.DoneWhen = contentSection(node.Content, "acceptance criteria", "done when", "done-when")
 	for _, s := range node.Steps {
@@ -162,10 +128,10 @@ func renderResumeBrief(st *resumeState) string {
 	for {
 		out := renderBriefWith(st, limits)
 		if len(out) < resumeBriefMaxChars || limits.text <= 40 {
-			if len(out) >= resumeBriefMaxChars {
-				out = clip(out, resumeBriefMaxChars-1)
-			}
-			return out
+			var b strings.Builder
+			b.WriteString(out)
+			writeResumeHistory(&b, st.History, limits)
+			return clip(b.String(), resumeBriefMaxChars-1)
 		}
 		limits = briefLimits{text: limits.text * 2 / 3, steps: max(limits.steps-2, 3), questions: max(limits.questions-1, 1)}
 	}
@@ -173,12 +139,31 @@ func renderResumeBrief(st *resumeState) string {
 
 func renderBriefWith(st *resumeState, l briefLimits) string {
 	var b strings.Builder
-	if len(st.Tasks) > 0 {
-		writeBriefSteps(&b, st.Tasks, l, "Unfinished family tasks")
+	if st.Incomplete {
+		b.WriteString("Some records could not be read. This list may be incomplete.\n")
 	}
-	if st.ID == "" {
-		writeResumeHistory(&b, st.History, l)
-		return b.String()
+	if st.ID != "" {
+		writeActiveBrief(&b, st, l)
+	}
+	for _, worker := range st.Workers {
+		fmt.Fprintf(&b, "\n- %s: %s (%s)", worker.State, clip(oneLine(worker.Name), 100), worker.Item)
+	}
+	writeBriefSteps(&b, st.Tasks, l, "Unfinished family tasks")
+	return b.String()
+}
+
+func writeActiveBrief(b *strings.Builder, st *resumeState, l briefLimits) {
+	notes := st.Notes.Visible()
+	lines := 12
+	for i, n := range notes {
+		if n.Kind == "next" {
+			next := (models.ProgressNotes{n}).StateOfWork(1, func(s string) string { return clip(s, l.text) })
+			_, line, _ := strings.Cut(next, "\n")
+			b.WriteString(line)
+			lines--
+			notes = append(notes[:i], notes[i+1:]...)
+			break
+		}
 	}
 	head := "# Resume: " + st.ID
 	if st.Title != "" {
@@ -186,46 +171,44 @@ func renderBriefWith(st *resumeState, l briefLimits) string {
 	}
 	b.WriteString(head + "\n")
 	b.WriteString("Your context was compacted. Keep working on this item; this is your current assignment.\n")
-	b.WriteString("\n" + st.Notes.StateOfWork(12, func(s string) string { return clip(s, l.text) }))
+	if len(notes) > 0 || len(st.Notes) == 0 {
+		b.WriteString("\n" + notes.StateOfWork(lines, func(s string) string { return clip(s, l.text) }))
+	}
 	if st.Why != "" {
-		fmt.Fprintf(&b, "\n**Why:** %s\n", clip(st.Why, l.text))
+		fmt.Fprintf(b, "\n**Why:** %s\n", clip(st.Why, l.text))
 	}
 	if st.DoneWhen != "" {
-		fmt.Fprintf(&b, "\n**Done when:** %s\n", clip(st.DoneWhen, l.text))
+		fmt.Fprintf(b, "\n**Done when:** %s\n", clip(st.DoneWhen, l.text))
 	}
-	writeBriefSteps(&b, st.Steps, l, "Steps")
+	writeBriefSteps(b, st.Steps, l, "Steps")
 	if len(st.Questions) > 0 {
 		b.WriteString("\n**Open questions:**\n")
 		for i, q := range st.Questions {
 			if i == l.questions {
-				fmt.Fprintf(&b, "- … %d more\n", len(st.Questions)-i)
+				fmt.Fprintf(b, "- … %d more\n", len(st.Questions)-i)
 				break
 			}
-			fmt.Fprintf(&b, "- %s\n", clip(q, l.text/2))
+			fmt.Fprintf(b, "- %s\n", clip(q, l.text/2))
 		}
 	}
 	if next := st.nextOpenStep(); next != "" {
-		fmt.Fprintf(&b, "\nNext step: %s\n", clip(next, l.text/2))
+		fmt.Fprintf(b, "\nNext step: %s\n", clip(next, l.text/2))
 	}
-	fmt.Fprintf(&b, "\nRun `wipnote context-pack %s` for the full brief.", st.ID)
-	return b.String()
+	fmt.Fprintf(b, "\nRun `wipnote context-pack %s` for the full brief.", st.ID)
 }
 
 func writeResumeHistory(b *strings.Builder, history []resumeItem, l briefLimits) {
 	for _, it := range history {
+		if b.Len() >= resumeBriefMaxChars {
+			return
+		}
 		fmt.Fprintf(b, "\n%s — %s", it.ID, clip(oneLine(it.Title), 120))
 		if it.Done {
 			b.WriteString(" (done)\n")
 			continue
 		}
 		b.WriteString("\n" + it.Notes.StateOfWork(2, func(s string) string { return clip(s, l.text) }))
-		var open []resumeStep
-		for _, step := range it.Steps {
-			if !step.Done {
-				open = append(open, step)
-			}
-		}
-		writeBriefSteps(b, open, l, "Open steps")
+		writeBriefSteps(b, it.Steps, l, "Open steps")
 	}
 }
 
