@@ -57,3 +57,14 @@ identifies the source, license, and the scope of the included material.
   not merged, used for stale worktree reporting. Adapted with attribution into
   `internal/gitwatch/worktrees.go`; merged and squash-merged are decided from
   local git rather than a PR's commit list.
+
+## Lobe Icons — LobeHub
+
+- Source: https://github.com/lobehub/lobe-icons
+  (`@lobehub/icons-static-svg` 1.107.0, `icons/{claude,codex,antigravity}.svg`)
+- License: MIT
+- Copyright: Copyright (c) 2023 LobeHub
+- Scope: The single-colour Claude, Codex and Antigravity logos on the page that
+  `wipnote cloud env open` writes, in `internal/cloudenv/page/logos/`. The size
+  and title attributes are removed. The logos are trademarks of Anthropic,
+  OpenAI and Google, and only name the product each choice is for.

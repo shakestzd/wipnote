@@ -40,17 +40,17 @@ func sample() definition.Definition {
 }
 
 func TestClaudeSteps(t *testing.T) {
-	inOrder(t, stepsOf(t, "Claude", sample()), "wipnote cloud env export", "https://claude.ai/code", "New environment", "app",
+	inOrder(t, stepsOf(t, "Claude", sample()), "wipnote cloud env export", "Settings > Code > Cloud environments > Add", "https://claude.ai/code", "app", "Repositories",
 		"Network access", "Limited", "Allow package managers", "Allowed domains", "npm.acme.dev",
 		"Setup script", "Choose file", SetupFile, "Environment variables", VariablesFile, "MODE=test", "Add environment",
 		"/var/tmp/wipnote-cloud-setup.txt", "(cd core && go version)", "wipnote version")
 }
 
 func TestCodexSteps(t *testing.T) {
-	inOrder(t, stepsOf(t, "Codex", sample()), "wipnote cloud env export", "Settings > Codex Cloud > Environments", "Create environment",
-		"Get started", "Allow unrestricted internet access", "Allow package manager domains",
+	inOrder(t, stepsOf(t, "Codex", sample()), "wipnote cloud env export", "Settings > Codex Cloud > Environments", "Create environment", "https://chatgpt.com/settings/codex-cloud",
+		"search", "Get started", "Allow unrestricted internet access", "Allow package manager domains",
 		"Additional allowed domains", "npm.acme.dev", "Environment variables", VariablesFile, "MODE=test",
-		SetupFile, "Install script", "Publish",
+		"Install script", SetupFile, "Publish",
 		"/var/tmp/wipnote-cloud-setup.txt", "(cd core && go version)")
 }
 
@@ -74,6 +74,39 @@ func TestStepsLeaveOutWhatTheDefinitionLacks(t *testing.T) {
 	for _, name := range []string{"Claude", "Codex"} {
 		if got := stepsOf(t, name, d); strings.Contains(got, VariablesFile) || strings.Contains(got, "llowed domains") {
 			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+}
+
+func TestCloudCodexPublish(t *testing.T) {
+	got := stepsOf(t, "Codex", sample())
+	if strings.Contains(got, "for a name") {
+		t.Error(got)
+	}
+	inOrder(t, got, ".env", "setup conversation", "Install script", "Publish", "new tasks")
+}
+
+func TestCloudShowHandoffs(t *testing.T) {
+	for _, kind := range Targets {
+		got := stepsOf(t, kind.Name, sample())
+		if strings.Contains(got, "#!/usr/bin/env bash") {
+			t.Errorf("%s embeds the script", kind.Name)
+		}
+		for _, part := range []string{"wipnote cloud env export", "wipnote-cloud-setup.sh", "Every step in the report must say rc=0", "MODE=test", "cat /var/tmp/wipnote-cloud-setup.txt", "(cd core && go version)"} {
+			if !strings.Contains(got, part) {
+				t.Errorf("%s missing %q", kind.Name, part)
+			}
+		}
+	}
+}
+
+func TestCloudShortDirections(t *testing.T) {
+	for _, kind := range Targets {
+		for _, step := range kind.Directions(sample()) {
+			line, _, _ := strings.Cut(step.Sentence, "\n")
+			if strings.Contains(line, ". ") || len(strings.Fields(line)) > 20 {
+				t.Errorf("%s: %s", kind.Name, line)
+			}
 		}
 	}
 }

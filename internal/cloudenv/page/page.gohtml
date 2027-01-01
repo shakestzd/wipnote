@@ -1,0 +1,48 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><link rel="icon" href="{{.Icon}}"><title>{{.Settings.Name}} cloud environment</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&family=JetBrains+Mono:wght@400&display=swap"><script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js" integrity="sha256-g3pvpbDHNrUrveKythkPMF2j/J7UFoHbUyFQcFe1yEY=" crossorigin="anonymous"></script>
+<style>{{.CSS}}</style></head>
+<body><main>
+<header><h1>{{.Mark}}{{.Settings.Name}} cloud environment</h1></header>
+<div role="radiogroup" aria-label="Cloud">
+{{range .Views}}<label><input type="radio" name="cloud" value="{{.Name}}" {{if eq .Name "Claude"}}checked{{end}}>{{.Logo}}{{.Name}}</label>{{end}}
+</div>
+<section data-cloud="Claude">
+<ol class="how">
+<li><span>Drag to your bookmarks bar, once for all projects</span><a data-btn="outline" id="mark" href="{{.Bookmark}}">Fill cloud environment</a></li>
+<li><span>Copy this project’s settings</span><button type="button" data-btn="primary" data-copy="all">{{template "copyIcon"}}Copy settings</button></li>
+<li><span>Go to Settings > Code > Cloud environments > Add</span>{{template "open" "https://claude.ai/code"}}</li>
+<li><span>Click in the form, then the bookmark. Add the repository and save.</span></li>
+</ol>
+<h2>Or copy each field</h2>
+<dl class="rows">
+<div><dt>Name</dt><dd><samp id="name">{{.Settings.Name}}</samp></dd><span>{{template "copy" "name"}}</span></div>
+<div><dt>Repositories</dt>{{if .Settings.Repository}}<dd><samp id="repo">{{.Settings.Repository}}</samp></dd><span>{{template "copy" "repo"}}</span>{{else}}<dd>Add your project's repository</dd>{{end}}</div>
+<div><dt>Network access</dt><dd>{{.Network}}</dd></div>
+{{if or .Settings.Hosts (eq .Network "Limited")}}<div><dt>Allowed domains</dt><dd class="hosts">{{if .Settings.Hosts}}{{.Settings.Hosts}}{{else}}Package managers only{{end}}</dd></div>{{end}}
+<div><dt>Network secrets</dt><dd>None</dd></div>
+<div><dt>Setup script</dt><dd>{{.Lines}} lines, runs as root</dd><span>{{template "buttons" "script"}}</span></div>
+<div><dt>Environment variables</dt><dd>{{.Count}} variable{{if ne .Count 1}}s{{end}}</dd><span>{{if .Count}}{{template "buttons" "vars"}}{{end}}</span></div>
+</dl>
+<h2>After you save</h2>
+<dl class="rows"><div><dt>Check message</dt><dd>Send it in the first session</dd><span>{{template "buttons" "check"}}</span></div></dl>
+</section>
+{{range .Views}}{{if .Steps}}
+<ol class="how" data-cloud="{{.Name}}" hidden>
+{{range .Steps}}
+<li><span>{{.Sentence}}</span>
+{{if .Address}}{{template "open" .Address}}{{end}}
+{{if .Field}}<span class="actions">{{template "buttons" .Field}}</span>{{end}}</li>
+{{end}}
+</ol>
+{{end}}{{end}}
+<p role="status" id="said"></p></main>
+<dialog id="reader" tabindex="-1" aria-labelledby="rt"><header><h2 id="rt"></h2><form method="dialog"><button type="submit" data-btn="icon" aria-label="Close" title="Close"><svg data-icon viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></form></header><pre tabindex="0"></pre></dialog>
+<template id="tick"><svg data-icon viewBox="0 0 16 16" aria-hidden="true"><path d="m3 8.5 3 3 7-7"/></svg></template>
+<pre id="check" hidden>{{.Check}}</pre>
+<script type="application/json" id="all">{{.Settings}}</script>
+<script>{{.JS}}</script>
+</body></html>
+{{define "label"}}{{if eq . "script"}}setup script{{else if eq . "vars"}}environment variables{{else if eq . "check"}}check message{{else if eq . "repo"}}repository{{else}}name{{end}}{{end}}
+{{define "open"}}<a data-btn="outline" href="{{.}}" target="_blank" rel="noreferrer" title="{{.}}"><svg data-icon viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v3a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3"/></svg>Open</a>{{end}}
+{{define "copyIcon"}}<svg data-icon viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>{{end}}
+{{define "copy"}}<button type="button" data-btn="icon" data-copy="{{.}}" aria-label="Copy {{template "label" .}}" title="Copy {{template "label" .}}">{{template "copyIcon"}}</button>{{end}}
+{{define "buttons"}}<button type="button" data-btn="icon" data-read="{{.}}" aria-haspopup="dialog" aria-label="Read {{template "label" .}}" title="Read {{template "label" .}}"><svg data-icon viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.5C6.5 3.2 4.5 3 2.5 3.5v9c2-.5 4-.3 5.5 1 1.5-1.3 3.5-1.5 5.5-1v-9c-2-.5-4-.3-5.5 1zM8 4.5v9"/></svg></button>{{template "copy" .}}{{end}}

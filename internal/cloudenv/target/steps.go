@@ -9,21 +9,67 @@ import (
 
 const exportStep = "Write the files to a folder outside the repository: wipnote cloud env export <folder>"
 
-func claudeSteps(d definition.Definition) []string {
-	steps := []string{
-		exportStep,
-		"Open https://claude.ai/code. On the new-session screen, open the environment selector, the first control under the message box.",
-		"Select New environment. (With the message box in the middle of the window, it is in the Environments submenu.)",
-		"Name it " + d.Name + ".",
-		claudeNetwork(d),
-		"Select Setup script > Choose file and load " + SetupFile + ".",
+// Step describes one action. Field names the text the reader can copy.
+type Step struct {
+	Sentence string
+	Address  string
+	Field    string
+}
+
+const (
+	setup     = "script"
+	variables = "vars"
+	check     = "check"
+)
+
+// Steps names the exported script and prints the variables and check message.
+func (t Target) Steps(d definition.Definition) []string {
+	lines := []string{exportStep}
+	for _, step := range t.Directions(d) {
+		line := step.Sentence
+		if step.Address != "" {
+			line += " " + step.Address
+		}
+		switch step.Field {
+		case setup:
+			line += " " + SetupFile
+		case variables:
+			line += " " + VariablesFile + ":" + indented(Variables(d))
+		case check:
+			line += " " + CheckStep(d)
+		}
+		lines = append(lines, line)
 	}
+	return lines
+}
+
+func claudeSteps(d definition.Definition) []Step {
+	steps := []Step{
+		{Sentence: "Open Settings > Code > Cloud environments > Add.", Address: "https://claude.ai/code"},
+		{Sentence: "Name it " + d.Name + " and add the project's repository under Repositories."},
+		{Sentence: claudeNetwork(d)},
+	}
+	steps = addDomains(steps, d, "Allowed domains")
+	steps = append(steps, Step{Sentence: "Select Setup script > Choose file and load the script.", Field: setup})
 	if len(d.Variables) > 0 {
-		steps = append(steps, "Select Environment variables and paste "+VariablesFile+":"+indented(Variables(d)))
+		steps = append(steps, Step{Sentence: "Select Environment variables and paste the variables.", Field: variables})
 	}
-	return append(steps,
-		"Select Add environment.",
-		"Start a new session in it. "+checkStep(d))
+	return append(steps, Step{Sentence: "Select Add environment."}, Step{Sentence: "Start a new session and send the check message.", Field: check})
+}
+
+// Domains lists the extra hosts that apply at this network level.
+func Domains(d definition.Definition) string {
+	if d.Network != definition.NetworkLimited {
+		return ""
+	}
+	return strings.Join(d.Hosts, "\n")
+}
+
+func addDomains(steps []Step, d definition.Definition, label string) []Step {
+	if domains := Domains(d); domains != "" {
+		steps = append(steps, Step{Sentence: "Under " + label + ", add:" + indented(domains)})
+	}
+	return steps
 }
 
 func claudeNetwork(d definition.Definition) string {
@@ -33,27 +79,23 @@ func claudeNetwork(d definition.Definition) string {
 	case definition.NetworkFull:
 		return "Under Network access, select Full."
 	}
-	step := "Under Network access, select Limited and keep Allow package managers checked."
-	if len(d.Hosts) > 0 {
-		step += " In Allowed domains, enter:" + indented(strings.Join(d.Hosts, "\n"))
-	}
-	return step
+	return "Under Network access, select Limited and keep Allow package managers checked."
 }
 
-func codexSteps(d definition.Definition) []string {
-	steps := []string{
-		exportStep,
-		"Open Settings > Codex Cloud > Environments and select Create environment.",
-		"Select the project's repository, then select Get started. If it asks for a name, use " + d.Name + ".",
-		codexNetwork(d),
+func codexSteps(d definition.Definition) []Step {
+	steps := []Step{
+		{Sentence: "Open Settings > Codex Cloud > Environments and select Create environment.", Address: "https://chatgpt.com/settings/codex-cloud"},
+		{Sentence: "Use the search box to find the project's repository, check its box and select Get started."},
+		{Sentence: codexNetwork(d)},
 	}
+	steps = addDomains(steps, d, "Additional allowed domains")
 	if len(d.Variables) > 0 {
-		steps = append(steps, "Beside Environment variables, select Manage and paste "+VariablesFile+":"+indented(Variables(d)))
+		steps = append(steps, Step{Sentence: "Beside Environment variables, select Manage and paste the variables.", Field: variables})
 	}
 	return append(steps,
-		"In the setup conversation, add "+SetupFile+". Ask Codex to run it and to record it as the Install script.",
-		"Review the setup report, save the changes and select Publish.",
-		"Start a new task in it. "+checkStep(d))
+		Step{Sentence: "In the setup conversation, paste the script and ask Codex to run and save it as the Install script.", Field: setup},
+		Step{Sentence: "Review the setup report, save your changes and select Publish to apply them to new tasks."},
+		Step{Sentence: "Start a new task and send the check message.", Field: check})
 }
 
 func codexNetwork(d definition.Definition) string {
@@ -63,20 +105,29 @@ func codexNetwork(d definition.Definition) string {
 	case definition.NetworkFull:
 		return "Under Network access, turn on Allow unrestricted internet access."
 	}
-	step := "Under Network access, turn off Allow unrestricted internet access and turn on Allow package manager domains."
-	if len(d.Hosts) > 0 {
-		step += " In Additional allowed domains, add:" + indented(strings.Join(d.Hosts, "\n"))
-	}
-	return step
+	return "Under Network access, turn off Allow unrestricted internet access and turn on Allow package manager domains."
 }
 
-// checkStep asks for the probe: the setup report, then the checks.
-func checkStep(d definition.Definition) string {
+func antigravitySteps(d definition.Definition) []Step {
+	steps := []Step{
+		{Sentence: "On the website or in the app, select New Project > Remote.", Address: "https://antigravity.google.com"},
+		{Sentence: "Select Add Resource > GitHub, choose the repository and name the project " + d.Name + "."},
+		{Sentence: "Use the project's settings because Settings > Environments applies to every project."},
+		{Sentence: "Under Project Settings > Environment > Setup script, paste the script.", Field: setup},
+	}
+	if len(d.Variables) > 0 {
+		steps = append(steps, Step{Sentence: "Select Add variable > Paste .env and paste the variables.", Field: variables})
+	}
+	return append(steps, Step{Sentence: "Start a conversation in the project and send the check message.", Field: check})
+}
+
+// CheckStep asks for the probe: the setup report, then the checks.
+func CheckStep(d definition.Definition) string {
 	lines := []string{"cat " + WorkDir + "/" + reportFile}
 	for _, c := range d.Checks {
 		lines = append(lines, inFolder(c))
 	}
-	return "Ask it to run these commands in the repository. Every line of the report must say rc=0, and every other command must succeed:" +
+	return "Ask it to run these commands in the repository. Every step in the report must say rc=0, and every other command must succeed:" +
 		indented(strings.Join(lines, "\n"))
 }
 

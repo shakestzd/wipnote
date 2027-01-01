@@ -4,16 +4,17 @@ package target
 
 import "github.com/shakestzd/wipnote/internal/cloudenv/definition"
 
-// Target is a kind of cloud environment. Steps are what a person does to
+// Target is a kind of cloud environment. Directions are what a person does to
 // create one, in order.
 type Target struct {
-	Name   string
-	Source string // the documentation the steps follow
-	Steps  func(definition.Definition) []string
+	Name       string
+	Source     string // the documentation the steps follow
+	Directions func(definition.Definition) []Step
 }
 
 // Targets are the kinds that wipnote knows. A new kind is one more entry.
 var Targets = []Target{
-	{Name: "Claude", Source: "https://code.claude.com/docs/en/cloud-environments.md", Steps: claudeSteps},
-	{Name: "Codex", Source: "https://learn.chatgpt.com/docs/environments/cloud-environments", Steps: codexSteps},
+	{Name: "Claude", Source: "https://code.claude.com/docs/en/cloud-environments.md", Directions: claudeSteps},
+	{Name: "Codex", Source: "https://learn.chatgpt.com/docs/environments/cloud-environments", Directions: codexSteps},
+	{Name: "Antigravity", Source: "https://antigravity.google/docs/remote-agents/", Directions: antigravitySteps},
 }

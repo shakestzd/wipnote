@@ -27,12 +27,21 @@ type repository string
 
 var githubURL = regexp.MustCompile(`(?i)^(?:(?:https|ssh)://(?:[^-/@\s][^/@\s]*@)?github\.com(?::\d+)?/|(?:[^-/@\s][^/@\s]*@)?github\.com:/?)([a-z0-9][a-z0-9_-]*)/([a-z0-9._-]+?)(?:\.git)?/?$`)
 
-func parseRepository(url string) (repository, bool) {
+// GitHubName returns owner/name without credentials, or an empty string for other origins.
+func GitHubName(url string) string {
 	m := githubURL.FindStringSubmatch(url)
 	if m == nil {
+		return ""
+	}
+	return m[1] + "/" + m[2]
+}
+
+func parseRepository(url string) (repository, bool) {
+	name := GitHubName(url)
+	if name == "" {
 		return "", false
 	}
-	return repository(strings.ToLower("github.com/" + m[1] + "/" + m[2])), true
+	return repository(strings.ToLower("github.com/" + name)), true
 }
 
 // originOf returns the project's origin as it is configured, and the repository

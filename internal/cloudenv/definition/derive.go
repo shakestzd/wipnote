@@ -12,10 +12,10 @@ import (
 
 const (
 	wipnoteRepo = "https://github.com/shakestzd/wipnote"
+	asRoot      = "as_root "
 
-	// installWipnote runs the one installer, which pins the release. /usr/local/bin
-	// is on every session's PATH. Strict makes a failed install a failed step.
-	installWipnote = "WIPNOTE_BIN_DIR=/usr/local/bin WIPNOTE_SETUP_STRICT=1 bash "
+	// The installer pins the release. The setup helper checks PATH.
+	installWipnote = "install_wipnote "
 	installerPath  = "scripts/cloud-env-setup.sh"
 )
 
@@ -71,12 +71,30 @@ func (b *builder) addVariables(variables []needs.Variable) {
 	}
 }
 
+// NeedsSetupUpdate reports when write would switch a generated command
+// to a setup helper. Merge preserves edits, including deleted steps.
+func (f File) NeedsSetupUpdate(derived Definition) bool {
+	next, _ := Merge(f, derived)
+	steps := commandEntries(next.Steps)
+	helpers := map[string]string{"apt": asRoot, "wipnote": installWipnote}
+	for _, step := range f.Steps {
+		helper, ok := helpers[step.Name]
+		if !ok || strings.Contains(step.Run, helper) {
+			continue
+		}
+		if i := find(steps, step.Name); i >= 0 && strings.Contains(steps[i].value.Run, helper) {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *builder) addPackages(packages []string) {
 	if len(packages) == 0 {
 		return
 	}
 	list := strings.Join(packages, " ")
-	b.step("apt", "", "apt-get update -qq && apt-get install -y -qq "+list)
+	b.step("apt", "", asRoot+"apt-get update -qq && "+asRoot+"apt-get install -y -qq "+list)
 	b.check("apt", "", "dpkg -s "+list+" >/dev/null")
 }
 

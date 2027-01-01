@@ -49,12 +49,11 @@ the project:
 
 ```bash
 wipnote cloud env write              # read the project, store one definition
-wipnote cloud env show               # the steps to create the environment, for Claude and for Codex
+wipnote cloud env show               # the steps to create the environment, for Claude, Codex and Antigravity
 wipnote cloud env export ~/cloud     # write the setup script and the variables file
 ```
 
-Then follow the steps that `show` prints. You create the environment by hand:
-neither Claude nor Codex documents a command for it.
+Then follow the steps that `show` prints. Create the environment in your cloud app.
 
 **What `write` reads.** It reads `go.mod` in every module and `package.json`
 with its `package-lock.json`. It reads the install steps and plain variables of
@@ -97,9 +96,11 @@ secrets.
 - **Never blocks startup.** Run on its own, it prints why an install failed and
   exits 0. The generated script sets `WIPNOTE_SETUP_STRICT=1`, so the report
   shows the failed step, and still exits 0 itself.
-- **Where it installs.** `~/.local/share/wipnote` and `~/.local/bin`. The
-  generated script sets `WIPNOTE_BIN_DIR=/usr/local/bin`, which is on every
-  thread's `PATH`.
+- **Where it installs.** The plugin trees go in `~/.local/share/wipnote`.
+  Root installs the binary in `/usr/local/bin`. Other users install it in
+  `~/.local/bin`. If that directory is outside `PATH`, the script uses
+  `sudo -n` to copy the binary into `/usr/local/bin`. If `PATH` selects another
+  version, the step fails and logs both versions.
 
 ### 2. Enable the plugin at claude.ai/customize/plugins
 
