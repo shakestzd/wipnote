@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ type Request struct {
 	SessionID     string // names the folder under scratch/
 	ScratchpadDir string // the harness scratchpad, from the hook payload
 	WorkItem      string // the session's active work item, or ""
+	DryRun        bool   // report what a pass would save and write nothing
 }
 
 // Result reports what one pass did.
@@ -23,6 +25,10 @@ type Result struct {
 	Saved        int    // drafts copied by this pass
 	Wrote        bool   // the manifest changed on disk
 	StoppedEarly string // StopTimeBudget, StopFileCount or ""
+
+	Drafts  []string // paths of the saved drafts, in walk order
+	Skipped int      // files in the scratchpad that have no saved copy
+	Failed  int      // drafts that could not be read or copied
 }
 
 // Capture runs one bounded pass over the scratchpad. It copies new and
@@ -30,6 +36,14 @@ type Result struct {
 // empty or missing scratchpad, or a missing store, is a no-op and no error.
 func Capture(req Request) (Result, error) {
 	return capture(req, defaultLimits())
+}
+
+// Import is Capture with no time or file-count budget, for a command that a
+// person waits for. The size caps and every other guard apply.
+func Import(req Request) (Result, error) {
+	lim := defaultLimits()
+	lim.maxFiles, lim.budget = math.MaxInt, math.MaxInt64
+	return capture(req, lim)
 }
 
 func capture(req Request, lim limits) (Result, error) {
@@ -45,14 +59,41 @@ func capture(req Request, lim limits) (Result, error) {
 		return Result{}, nil // nothing to list: leave no folder behind
 	}
 	p := &pass{
-		root: root, sessionDir: sessionDir, item: req.WorkItem, lim: lim,
+		root: root, sessionDir: sessionDir, item: req.WorkItem, lim: lim, dryRun: req.DryRun,
 		deadline: lim.now().Add(lim.budget),
 	}
-	wrote, err := update(sessionDir, func(m *Manifest) error {
+	wrote, err := p.apply()
+	return Result{
+		Saved: len(p.saved), Wrote: wrote, StoppedEarly: p.stopped,
+		Drafts: p.saved, Skipped: p.skipped(), Failed: p.failed,
+	}, err
+}
+
+// apply runs the pass and writes the manifest, or only runs it in a dry run.
+func (p *pass) apply() (wrote bool, err error) {
+	if p.dryRun {
+		m, _, err := load(ManifestPath(p.sessionDir))
+		if err != nil {
+			return false, err
+		}
+		p.run(&m)
+		return false, nil
+	}
+	return update(p.sessionDir, func(m *Manifest) error {
 		p.run(m)
 		return nil
 	})
-	return Result{Saved: p.saved, Wrote: wrote, StoppedEarly: p.stopped}, err
+}
+
+// skipped counts the files in the scratchpad that have no saved copy.
+func (p *pass) skipped() int {
+	n := 0
+	for _, r := range p.rows {
+		if r.State == StatePresent && !r.Saved {
+			n++
+		}
+	}
+	return n
 }
 
 // pass is the state of one walk, held under the manifest lock.
@@ -62,6 +103,7 @@ type pass struct {
 	item       string
 	lim        limits
 	deadline   time.Time
+	dryRun     bool
 
 	rows    map[string]*Row // by path
 	seen    map[string]bool // paths this walk met
@@ -69,7 +111,8 @@ type pass struct {
 	expired map[string]bool // content hashes that retention dropped
 	used    int64           // bytes of saved copies
 	visited int
-	saved   int
+	saved   []string
+	failed  int
 	stopped string
 }
 

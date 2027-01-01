@@ -116,6 +116,19 @@ func defaultGhMergedPR(repoRoot, branch, tip string) (int, bool) {
 	return 0, false
 }
 
+// Paths returns the folder of every worktree of the repo, the main one first.
+func Paths(repoRoot string) ([]string, error) {
+	out, err := git(repoRoot, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, fmt.Errorf("git worktree list: %w: %s", err, out)
+	}
+	var paths []string
+	for _, e := range parseWorktreeList(out) {
+		paths = append(paths, e.Path)
+	}
+	return paths, nil
+}
+
 // ListWorktrees returns every worktree of the repo; cwd marks the current one.
 func ListWorktrees(repoRoot, cwd string) ([]Entry, error) {
 	out, err := git(repoRoot, "worktree", "list", "--porcelain")

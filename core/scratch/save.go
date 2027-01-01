@@ -29,6 +29,7 @@ func (p *pass) document(path, rel string, info fs.FileInfo) {
 	}
 	data, ok := readRegular(path, info, p.lim.maxFile)
 	if !ok {
+		p.failed++
 		return // unreadable or swapped under us: make no claim about it
 	}
 	switch {
@@ -58,11 +59,14 @@ func (p *pass) keep(rel string, info fs.FileInfo, data []byte) {
 		p.listExpired(rel, info, hash)
 		return
 	}
-	if err := writeCopy(filepath.Join(filesDir(p.sessionDir), filepath.FromSlash(rel)), data); err != nil {
-		return
+	if !p.dryRun {
+		if err := writeCopy(filepath.Join(filesDir(p.sessionDir), filepath.FromSlash(rel)), data); err != nil {
+			p.failed++
+			return
+		}
 	}
 	p.used += int64(len(data)) - savedSize(old)
-	p.saved++
+	p.saved = append(p.saved, rel)
 	row := savedRow(rel, info, data, p.workItems(old))
 	if old != nil {
 		row.Pinned = old.Pinned

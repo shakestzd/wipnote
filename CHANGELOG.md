@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `wipnote scratch list`, `show` and `keep` find, read and pin the drafts that wipnote saved from a session's scratchpad. `wipnote context-pack` names an item's ten newest saved drafts, with the command that prints each one.
 - `wipnote scratch prune` removes a saved draft 30 days after every work item it belongs to was done, or when it is 30 days old and has no item. Pinned drafts stay, `--dry-run` lists what would go, and `wipnote cleanup` runs it too.
+- `wipnote scratch import` saves drafts from the scratchpads that sessions of this project left before this release. `--dry-run` lists them.
 
 ## [0.109.0] - 2027-01-01
 

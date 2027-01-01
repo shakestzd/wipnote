@@ -67,10 +67,10 @@ func ProjectsDir() string { return filepath.Join(DataDir(), "projects") }
 // and the store's temp name during creation is a little longer.
 const maxShadowName = 200
 
-// encodeProjectPath names a project's shadow root the way Claude Code names its
+// EncodeProjectPath names a project's shadow root the way Claude Code names its
 // transcript folders: every character that is not an ASCII letter, digit or -
 // becomes -.
-func encodeProjectPath(realPath string) string {
+func EncodeProjectPath(realPath string) string {
 	var b strings.Builder
 	for _, r := range realPath {
 		switch {
@@ -92,7 +92,7 @@ func ShadowRootFor(root string) string {
 	real := realDir(root)
 	sum := sha256.Sum256([]byte(real))
 	suffix := "-" + hex.EncodeToString(sum[:4])
-	name := encodeProjectPath(real)
+	name := EncodeProjectPath(real)
 	if len(name) > maxShadowName {
 		return filepath.Join(ProjectsDir(), name[:maxShadowName-len(suffix)]+suffix)
 	}
