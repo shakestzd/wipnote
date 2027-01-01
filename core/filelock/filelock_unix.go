@@ -3,6 +3,7 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -36,6 +37,20 @@ func lockSidecar(path string, fallbackRelease func()) func() {
 // the guarded file, so its directory is made first: without it the open fails
 // before the very first write to a brand-new artifact.
 func lockSidecarStrict(path string) (func(), error) {
+	return flockSidecar(path, syscall.LOCK_EX)
+}
+
+// lockSidecarTry is lockSidecarStrict that does not wait: held is false when
+// another holder has the lock.
+func lockSidecarTry(path string) (unlock func(), held bool, err error) {
+	unlock, err = flockSidecar(path, syscall.LOCK_EX|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, false, nil
+	}
+	return unlock, err == nil, err
+}
+
+func flockSidecar(path string, how int) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
 	}
@@ -43,7 +58,7 @@ func lockSidecarStrict(path string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {
+	if err := syscall.Flock(int(f.Fd()), how); err != nil {
 		_ = f.Close()
 		return nil, err
 	}

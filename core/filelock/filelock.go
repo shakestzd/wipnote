@@ -68,3 +68,26 @@ func GuardStrict(path string) (release func(), err error) {
 		mu.Unlock()
 	}, nil
 }
+
+// TryGuardStrict is GuardStrict that never waits. held is false, with no
+// error, when another goroutine or process has the lock: the caller skips its
+// work. It is for work that the holder is doing already.
+func TryGuardStrict(path string) (release func(), held bool, err error) {
+	muVal, _ := guards.LoadOrStore(path, &sync.Mutex{})
+	mu := muVal.(*sync.Mutex)
+	if !mu.TryLock() {
+		return nil, false, nil
+	}
+	unlock, held, err := lockSidecarTry(path)
+	if err != nil || !held {
+		mu.Unlock()
+		if err != nil {
+			err = fmt.Errorf("lock %s: %w", path+LockSuffix, err)
+		}
+		return nil, false, err
+	}
+	return func() {
+		unlock()
+		mu.Unlock()
+	}, true, nil
+}
