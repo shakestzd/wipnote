@@ -25,6 +25,7 @@ const KillSwitchEnv = "WIPNOTE_USAGE_GUARD"
 // Config holds one switch per lever plus its thresholds. Keys are flat so the
 // layered config merges them one by one. A missing key keeps its default.
 type Config struct {
+	FreshStart string `json:"fresh_start"`
 	// Monitor (zero context cost).
 	Statusline      bool `json:"statusline"`
 	StatuslineAmber int  `json:"statusline_amber_tokens"`
@@ -106,7 +107,7 @@ func DefaultConfig() Config {
 		ClipCommands: DefaultClipCommands, ClipBashModes: []string{"bypassPermissions", "auto"},
 		ReadLimit: true, ReadLimitBytes: 100_000, ReadLimitLines: 600,
 		ClipMCP: true, ClipMCPChars: 40_000,
-		Handoff: true, HandoffThresholds: []int{250_000, 500_000},
+		FreshStart: "auto", Handoff: true, HandoffThresholds: []int{250_000, 500_000},
 		ColdResume: true, ColdResumeBlock: true, ColdResumeMinContext: 100_000, FreshSessionTokens: 30_000,
 		DelegateHint: true,
 	}

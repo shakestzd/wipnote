@@ -54,13 +54,17 @@ func startNewSession(projectDir, sid, transcript, draft string, now time.Time) n
 	} else if opened, err := openHandoffTab(projectDir, sid, transcript, st.DraftFile); err != nil {
 		st.OpenError = err.Error()
 		if st.Uncertain = errors.Is(err, herdr.ErrTabUncertain); st.Uncertain {
+			st.Prompt = ""
 			return st
 		}
 	} else {
+		st.Prompt = ""
 		st.Opened = opened
 		return st
 	}
-	hooks.DropReturnedPrompt(projectDir, st.ColdStatus)
+	if st.Prompt != "" {
+		st.Prompt = hooks.TakeHeldPrompt(projectDir, sid, transcript)
+	}
 	if st.DraftFile != "" {
 		_ = hooks.DropDraft(projectDir, sid, st.DraftFile, false)
 	}

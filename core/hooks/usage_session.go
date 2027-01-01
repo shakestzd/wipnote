@@ -334,11 +334,12 @@ const clearPickupWindow = 2 * time.Minute
 // not yet consumed, written by a session that has ended.
 func latestHandoff(projectDir, sessionID, family string, afterClear bool, now time.Time) (handoffRecord, bool) {
 	newest, consumed := readHandoffLog(projectDir)
+	reserved := reservedSwitches(projectDir)
 	var best handoffRecord
 	var bestEnd time.Time
 	found := false
 	for sid, r := range newest {
-		if sid == sessionID || !consumed[sid].Before(r.Time) || now.Sub(r.Time) > handoffPickupAge {
+		if reserved[sid] || sid == sessionID || !consumed[sid].Before(r.Time) || now.Sub(r.Time) > handoffPickupAge {
 			continue // a handoff consumed after it was written is used up
 		}
 		note, ok := ReadSessionEndNote(projectDir, sid)

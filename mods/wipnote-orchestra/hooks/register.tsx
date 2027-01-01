@@ -242,7 +242,7 @@ async function payOwed($: EngineInterface) {
 const GIVE_BACK_MS = 120_000
 /** Long enough to read and to look at the tabs. */
 const UNSURE_TOAST_MS = 15_000
-const restart = { busy: false, prompt: '', draft: '', copy: undefined as string[] | undefined, tookBox: false, at: 0, openedGap: '' }
+const restart = { interactive: false, busy: false, prompt: '', draft: '', copy: undefined as string[] | undefined, tookBox: false, at: 0, openedGap: '' }
 
 /** leaving: the conversation that a /clear or a resume ends, when the texts are for the next one. */
 async function giveBackPrompt($: EngineInterface, leaving?: string) {
@@ -661,6 +661,7 @@ async function takeDraft($: EngineInterface) {
 /** session.start: the /orchestra command, the first reads and the one-second clock. */
 function onSessionStart(on: On, pending: ReadonlyMap<string, Hint>) {
   on('session.start', async ($, e, next) => {
+    restart.interactive = e.isInteractive && e.surface === 'terminal'
     await $.command.register({
       name: 'orchestra',
       description: 'Orchestra band: full (agents by work item, stalled or failed ones), compact (one line), off; above or below the prompt',
@@ -762,9 +763,78 @@ function onToolCall(on: On, pending: ReadonlyMap<string, Hint>) {
   }).catch(($, e, next) => next(e))
 }
 
+// The settings hook claims the file when the submission actually arrives.
+// Until then only the destination may read it, including after a dropped submit.
+let retry = false
+let sending = ''
+const switchArgv = ['wipnote', 'usage', 'switch']
+
+async function deliver($: EngineInterface, first = false) {
+  const r = await wipnoteJSON($, [...switchArgv, '--pending'])
+  const prompt = r.ok && JSON.parse(r.stdout).prompt
+  if (!prompt) {
+    if (first) $.ui.toast('Move unconfirmed. Your prompt is held.')
+    return
+  }
+  if (first) $.ui.toast('Work moved to a fresh session here. Use wipnote usage keep to stay next time.')
+  const filled = await $.prompt.fill({ text: '', mode: 'replace' })
+  if (!filled.isFilled) return
+  sending = prompt
+  try {
+    const result = await $.prompt.submit({ text: prompt, asUser: true })
+    retry = result.drop !== undefined
+  } finally {
+    sending = ''
+  }
+}
+
+async function clearForSwitch($: EngineInterface, text: string) {
+  try {
+    await $.command.run({ command: 'clear' })
+  } catch {
+    const manual = await wipnoteJSON($, [...switchArgv, '--manual'])
+    if (manual.ok) {
+      await $.prompt.fill({ text, mode: 'replace' })
+      $.ui.toast('Prompt held. Type /clear to switch or run wipnote usage keep.')
+    } else {
+      $.ui.toast('Clear unconfirmed. Your prompt is held.')
+    }
+    return
+  }
+  retry = true
+  await deliver($, true)
+}
+
+function scheduleSwitch($: EngineInterface, work: () => Promise<void>) {
+  restart.busy = true
+  $.clock.after(400, () => {
+    void work()
+      .catch(() => $.ui.toast('Submission unconfirmed. Your prompt is held.'))
+      .finally(() => { restart.busy = false })
+  })
+}
+
+function onThreshold(on: On) {
+  on('prompt.submit', async ($, e, next) => {
+    if (!restart.interactive || !e.text || e.text.startsWith('/') || e.text === sending) return next(e)
+    if (restart.busy) return { drop: 'A fresh start is in progress.' }
+    restart.busy = true
+    const r = await wipnoteJSON($, switchArgv, CLI_TIMEOUT_MS, e.text)
+    restart.busy = false
+    if (!r.ok) return next(e)
+    const { action, notice } = JSON.parse(r.stdout)
+    if (action === 'ask' || action === 'held') return { drop: notice }
+    if (action !== 'switch') return next(e)
+    scheduleSwitch($, () => clearForSwitch($, e.text))
+    return { drop: notice?.startsWith('Invalid') ? 'Invalid usage.fresh_start. Using auto.' : 'Starting a fresh session.' }
+  })
+}
+
 /** turn.complete refreshes; session.end catches a /resume, /branch or /clear swap. */
 function onTurnAndSwap(on: On) {
+  onThreshold(on)
   on('turn.complete', async ($, e, next) => {
+    if (retry && !restart.busy) scheduleSwitch($, () => deliver($))
     await update($, mainTool, () => null)
     active.cold.invalidate()
     await update($, cold, () => null) // a turn just ran: the cache is warm again

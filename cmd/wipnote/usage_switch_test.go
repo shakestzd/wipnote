@@ -1,0 +1,70 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/shakestzd/wipnote/core/hooks"
+)
+
+func TestSwitchKeep(t *testing.T) {
+	dir, _ := handoffProject(t, "")
+	t.Setenv("WIPNOTE_PROJECT_DIR", dir)
+	t.Chdir(dir)
+	t.Setenv("CLAUDE_CODE_SESSION_ID", handoffSID)
+	c := usageCmd()
+	var out bytes.Buffer
+	c.SetOut(&out)
+	c.SetArgs([]string{"keep"})
+	if err := c.Execute(); err != nil || !strings.Contains(out.String(), handoffSID) {
+		t.Fatalf("%v %q", err, out.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".wipnote", "sessions", handoffSID, "fresh-keep")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSwitchWaitsForClear(t *testing.T) {
+	dir, transcript := handoffProject(t, "")
+	t.Setenv("WIPNOTE_PROJECT_DIR", dir)
+	t.Setenv("WIPNOTE_DELEGATE_RUN", "")
+	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
+	t.Setenv("CLAUDE_CODE_SESSION_ID", handoffSID)
+	t.Chdir(dir)
+	line := fmt.Sprintf(`{"type":"assistant","timestamp":"%s","message":{"id":"ready","usage":{"input_tokens":250000,"output_tokens":1}}}`+"\n", time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano))
+	if err := os.WriteFile(transcript, []byte(line), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		cmd := usageCmd()
+		cmd.SetArgs(args)
+		cmd.SetIn(strings.NewReader("late start"))
+		var out bytes.Buffer
+		cmd.SetOut(&out)
+		if err := cmd.Execute(); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	if got := run("switch"); !strings.Contains(got, `"action":"switch"`) {
+		t.Fatal(got)
+	}
+	hooks.RecordSessionEndNote(&hooks.CloudEvent{SessionID: handoffSID, Reason: "clear"}, dir)
+	const fresh = "ab1c2d3e-aaaa-bbbb-cccc-111122223333"
+	t.Setenv("CLAUDE_CODE_SESSION_ID", fresh)
+	done := make(chan error, 1)
+	go func() {
+		time.Sleep(100 * time.Millisecond)
+		_, err := hooks.SessionStart(&hooks.CloudEvent{SessionID: fresh, Source: "clear", Harness: hooks.HarnessClaude, CWD: dir}, dir)
+		done <- err
+	}()
+	got := run("switch", "--pending")
+	if err := <-done; err != nil || !strings.Contains(got, `"prompt":"late start"`) {
+		t.Fatalf("got %q err %v", got, err)
+	}
+}

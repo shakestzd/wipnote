@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 )
@@ -363,6 +364,30 @@ func TestHandoffTabDir_SessionInASubmodule(t *testing.T) {
 			got := handoffTabDir(dir, folderTranscript(t, filepath.Join(checkout, "lib")))
 			if !sameFolder(got, checkout) {
 				t.Errorf("tab folder = %q, want %q", got, checkout)
+			}
+		})
+	}
+}
+
+func TestSwitchTabAcknowledgment(t *testing.T) {
+	for _, outcome := range []string{"uncertain", "opened", "claimed before error"} {
+		t.Run(outcome, func(t *testing.T) {
+			dir, transcript := handoffProject(t, "keep going")
+			r, _ := newSessionStart(t, dir, transcript, func(herdr.TabSpec) (string, error) {
+				switch outcome {
+				case "opened":
+					return "t9", nil
+				case "uncertain":
+					return "", herdr.ErrTabUncertain
+				default:
+					if c := hooks.ClaimHeldPrompt(dir, handoffSID, transcript); c.Text != "keep going" {
+						t.Fatal(c)
+					}
+					return "", errors.New("late failure")
+				}
+			})
+			if r.Prompt != "" {
+				t.Fatalf("old session got %q", r.Prompt)
 			}
 		})
 	}

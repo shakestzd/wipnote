@@ -81,6 +81,11 @@ func startupHandoff(event *CloudEvent, projectDir, sessionID string, cfg usage.C
 	source := handoffFromEnv(event)
 	if source == "" {
 		afterClear := event.Source == "clear"
+		if afterClear {
+			if text, ok := clearSwitch(projectDir, sessionID, now); ok {
+				return text
+			}
+		}
 		if cfg.Handoff {
 			return pickUpHandoff(projectDir, sessionID, afterClear, now)
 		}

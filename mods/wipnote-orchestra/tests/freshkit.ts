@@ -60,6 +60,7 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
   on('process.run', async (_$, e) => {
     const done = (exitCode: number, stdout: string) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (e.argv[1] !== 'usage') return done(1, '')
+    if (e.argv[2] === 'switch') return done(0, JSON.stringify(e.argv.includes('--pending') ? { prompt: seen.id === 'fresh' ? 'move me' : '' } : reply))
     if (e.argv[2] === 'draft') {
       seen.drafts.push(e.argv.slice(3).join(' '))
       return done(0, '')
