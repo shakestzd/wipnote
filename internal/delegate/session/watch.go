@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/agent"
+	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
 // DefaultWatchTimeout stays under Claude Code's Monitor cap of 30 minutes.
@@ -24,21 +27,53 @@ const stateWorking = "working"
 // state=queued, then its worker's lines once it started. Unlike wait, a pending
 // question is not terminal: Watch prints it and keeps watching. Every other
 // settled outcome, and the timeout, ends the watch; its result carries the
-// exit status. Like wait it writes no run state.
+// exit status. A switched run records its last delivered task.
 func Watch(ctx context.Context, d Deps, name string, o WaitOptions, emit func(line string)) (WaitResult, error) {
+	if stop, err := watchHandedOff(d); stop || err != nil {
+		return WaitResult{Outcome: OutcomeStopped}, err
+	}
+	var deliveryErr error
 	last := ""
 	res, err := lookLoop(ctx, d, name, o, func(res WaitResult, settled bool) bool {
 		if key := watchKey(res, settled); key != last {
 			last = key
-			emit(WatchLine(res, settled))
+			deliveryErr = emitWorker(d, res, settled, emit)
+			if deliveryErr != nil {
+				return true
+			}
 		}
 		return settled && res.Outcome != OutcomeAsks
 	})
+	if deliveryErr != nil {
+		return res, deliveryErr
+	}
 	if err == nil && res.Outcome == OutcomeTimeout {
 		emit(watchSubject(res) + " state=timeout")
 		emit(WatchRerun)
 	}
 	return res, err
+}
+
+func watchHandedOff(d Deps) (bool, error) {
+	sid, _ := agent.CallerSessionID("")
+	routes, err := sessionmove.Read(d.Ledger.Dir())
+	return routes[sid].To != "", err
+}
+
+func emitWorker(d Deps, res WaitResult, settled bool, emit func(string)) error {
+	sid, _ := agent.CallerSessionID("")
+	if res.Run == "" {
+		if stop, err := watchHandedOff(d); stop || err != nil {
+			return err
+		}
+	} else {
+		ok, err := d.Ledger.AcceptNotice(res.Run, sid, res.Task, settled && res.Outcome != OutcomeAsks)
+		if err != nil || !ok {
+			return err
+		}
+	}
+	emit(WatchLine(res, settled))
+	return nil
 }
 
 // watchKey identifies the observed state: the outcome, and for asks the

@@ -68,6 +68,9 @@ func marshalRow(e Episode) []byte {
 		endStr = FormatTime(e.EndedAt)
 	}
 	htmlledger.WriteAttr(&buf, "data-end", endStr)
+	if e.SwitchID != "" {
+		htmlledger.WriteAttr(&buf, "data-switch-id", e.SwitchID)
+	}
 	htmlledger.WriteAttr(&buf, "data-outcome", string(e.Outcome))
 	buf.WriteString(">")
 
@@ -111,6 +114,7 @@ func parseRow(row *goquery.Selection) (Episode, bool) {
 		SessionID:     strings.TrimSpace(htmlledger.Attr(row, "data-session")),
 		RootSessionID: strings.TrimSpace(htmlledger.Attr(row, "data-root-session")),
 		AgentID:       strings.TrimSpace(htmlledger.Attr(row, "data-agent")),
+		SwitchID:      htmlledger.Attr(row, "data-switch-id"),
 		Outcome:       Outcome(strings.TrimSpace(htmlledger.Attr(row, "data-outcome"))),
 	}
 	started, err := ParseTime(htmlledger.Attr(row, "data-start"))

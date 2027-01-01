@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
+
+	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
 // RunState is what a Starter knows about the run of an earlier attempt.
@@ -226,6 +229,14 @@ func (d *drainer) start() (Event, error) {
 		r.RunID = d.s.NewRunID()
 	}
 	r.State = StateWaiting
+	// A switch may have stopped after writing its intent, before rewriting the queue.
+	routes, err := sessionmove.Read(filepath.Dir(d.q.Dir()))
+	if err != nil {
+		return Event{}, err
+	}
+	if m := routes[r.Spec.CallerSession]; m.To != "" {
+		r.Reassign(m.To, m.ID)
+	}
 	if err := d.save(); err != nil || d.pastDeadline() {
 		return Event{}, err
 	}

@@ -143,6 +143,13 @@ func (s *Store) openShard(rootSessionID string, e Episode) (Episode, bool, error
 	if err != nil {
 		return Episode{}, false, err
 	}
+	if e.SwitchID != "" {
+		for _, prior := range existing {
+			if prior.SwitchID == e.SwitchID && prior.WorkItemID == e.WorkItemID {
+				return prior, false, nil
+			}
+		}
+	}
 	if i := latestOpen(existing, e.SessionID, e.AgentID, &e.WorkItemID); i >= 0 {
 		last := LatestOpen(existing, e.SessionID, e.AgentID)
 		if last.ID == existing[i].ID {
@@ -172,36 +179,7 @@ func (s *Store) openShard(rootSessionID string, e Episode) (Episode, bool, error
 //
 // Returns ErrNoOpenEpisode when nothing matched.
 func (s *Store) Close(rootSessionID, sessionID, agentID, workItemID string, outcome Outcome, endedAt time.Time) (Episode, error) {
-	if !outcome.valid() {
-		return Episode{}, fmt.Errorf("claimledger: invalid outcome %q", outcome)
-	}
-	if endedAt.IsZero() {
-		endedAt = time.Now().UTC()
-	}
-
-	path := s.ShardPath(rootSessionID)
-	release := filelock.Guard(path)
-	defer release()
-
-	episodes, err := readShard(path)
-	if err != nil {
-		return Episode{}, err
-	}
-	idx := latestOpen(episodes, sessionID, agentID, &workItemID)
-	if idx < 0 {
-		return Episode{}, ErrNoOpenEpisode
-	}
-
-	if endedAt.Before(episodes[idx].StartedAt) {
-		endedAt = episodes[idx].StartedAt
-	}
-	episodes[idx].EndedAt = endedAt
-	episodes[idx].Outcome = outcome
-	if err := writeAllLocked(path, episodes); err != nil {
-		return Episode{}, err
-	}
-	s.notify(path, "release")
-	return episodes[idx], nil
+	return s.CloseForSwitch(rootSessionID, sessionID, agentID, workItemID, outcome, endedAt, "")
 }
 
 // CloseAllForSession closes every open episode in a root session's shard in ONE

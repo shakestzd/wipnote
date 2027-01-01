@@ -31,6 +31,7 @@ const (
 // handoffRecord is one line of usage/handoffs.jsonl: a handoff written, or
 // (Consumed set) one picked up by a later session.
 type handoffRecord struct {
+	SwitchID string    `json:"switch_id,omitempty"`
 	Time     time.Time `json:"ts"`
 	Session  string    `json:"session"`
 	Family   string    `json:"family,omitempty"`
@@ -230,7 +231,13 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 // launcher named) and the delegation hint.
 // Resume and compact are left alone (their injected text is pinned).
 func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
-	if event == nil || event.Harness != HarnessClaude || isSubagentEvent(event) || (event.Source != "startup" && event.Source != "clear" && event.Source != "") {
+	if event == nil || isSubagentEvent(event) {
+		return ""
+	}
+	if event.Source != "startup" && event.Source != "clear" && event.Source != "" {
+		return ""
+	}
+	if event.Harness != HarnessClaude && handoffFromEnv(event) == "" && event.Source != "clear" {
 		return ""
 	}
 	cfg := usage.LoadConfig(projectDir)
@@ -238,7 +245,7 @@ func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
 	if h := startupHandoff(event, projectDir, sessionID, cfg, time.Now()); h != "" {
 		parts = append(parts, h)
 	}
-	if cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
+	if event.Harness == HarnessClaude && cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
 		usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionDelegate})
 		parts = append(parts, usage.DelegateHint)
 	}
@@ -273,29 +280,18 @@ func handoffPointer(from string, rec handoffRecord) string {
 	return fmt.Sprintf("A handoff from %s is at %s. Read it instead of re-reading files if you continue that work.", from, rec.Path)
 }
 
-// consumeHandoff marks rec consumed by sessionID and moves the source's work
-// item claims to it. named says that the launcher named the source session. It
-// returns the sentence about the claims, or "", and rec's brief in full,
-// re-rendered so work done since it was written is in it. When another session
-// took rec first, it returns only a pointer to the brief.
 func consumeHandoff(projectDir, sessionID string, rec handoffRecord, named bool, now time.Time) (claim, brief string) {
-	err := consumeOnce(projectDir, sessionID, rec, now)
+	tx := ownershipSwitch{dir: projectDir, to: sessionID, rec: rec, named: named, now: now}
+	claim, brief, err := tx.run()
 	if errors.Is(err, errHandoffTaken) {
 		return "", handoffPointer("session "+rec.Session, rec)
 	}
-	var handover claimHandover
-	if err == nil {
-		handover = planClaimHandover(projectDir, sessionID, rec, named)
-	}
-	// Rendered before the claims move, and from the claim that moves: the
-	// source may have ended, and then it has no active item to render.
-	resume := renderResumeBrief(loadResumeState(projectDir, rec.Session, handover.activeItem()))
-	body := renderUsageHandoff(projectDir, rec.Session, rec.Item, resume, rec.Context)
-	if writeSessionFile(projectDir, rec.Session, usageHandoffFile, []byte(body)) != nil {
+	if err != nil {
+		LogError("handoff-claim", sessionID, err.Error())
 		data, _ := os.ReadFile(rec.Path)
-		body = string(data)
+		return "", "Ownership transfer pending. Retry on session start.\n" + clip(string(data), usageHandoffMax)
 	}
-	return handover.move(), clip(body, usageHandoffMax)
+	return claim, brief
 }
 
 // readHandoffLog returns each session's newest handoff and when a handoff

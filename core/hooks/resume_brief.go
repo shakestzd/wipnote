@@ -138,10 +138,58 @@ func renderResumeBrief(st *resumeState) string {
 			var b strings.Builder
 			b.WriteString(out)
 			writeResumeHistory(&b, st.History, limits)
+			if b.Len() >= resumeBriefMaxChars && len(st.History) > 0 {
+				return compactActions(st)
+			}
 			return clip(b.String(), resumeBriefMaxChars-1)
 		}
 		limits = briefLimits{text: limits.text * 2 / 3, steps: max(limits.steps-2, 3), questions: max(limits.questions-1, 1)}
 	}
+}
+
+func compactActions(st *resumeState) string {
+	var b strings.Builder
+	b.WriteString("For details run `wipnote context-pack <id>`.\n")
+	if st.ID != "" {
+		fmt.Fprintf(&b, "%s — # Resume: %s\n", clip(itemAction(st.resumeItem), 120), st.ID)
+	}
+	for _, w := range st.Workers {
+		fmt.Fprintf(&b, "%s %s (%s)\n", w.State, clip(oneLine(w.Name), 60), w.Item)
+	}
+	writeBriefSteps(&b, st.Tasks, briefLimits{text: 60, steps: 3}, "Unfinished family tasks")
+	budget := resumeBriefMaxChars - 1 - b.Len()
+	open := 0
+	for _, it := range st.History {
+		budget -= len(it.ID) + len(" — \n")
+		if it.Done {
+			budget -= len("(done)")
+		} else {
+			open++
+		}
+	}
+	width := budget / max(1, open)
+	for _, it := range st.History {
+		action := "(done)"
+		if !it.Done {
+			action = clip(itemAction(it), width)
+		}
+		fmt.Fprintf(&b, "%s — %s\n", it.ID, action)
+	}
+	return clip(b.String(), resumeBriefMaxChars-1)
+}
+
+func itemAction(it resumeItem) string {
+	for i := len(it.Notes) - 1; i >= 0; i-- {
+		if it.Notes[i].Kind == "next" {
+			return oneLine(it.Notes[i].Text)
+		}
+	}
+	for _, step := range it.Steps {
+		if !step.Done {
+			return oneLine(step.Text)
+		}
+	}
+	return "Review item"
 }
 
 func renderBriefWith(st *resumeState, l briefLimits) string {
@@ -303,7 +351,7 @@ func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	if n <= 1 {
+	if n < len("…") {
 		return ""
 	}
 	cut := n - len("…")

@@ -81,6 +81,8 @@ func set(vs ...string) map[string]bool {
 // Record is one delegation run. Column meanings follow the plan's data-model
 // block; empty strings and a nil Exit mean "not recorded".
 type Record struct {
+	SwitchID      string
+	NotifiedTask  string
 	ID            string // dlg-<12 hex>, also the row's fragment id
 	Mode          string // oneshot | interactive
 	Harness       string // claude | claude-print | codex | codex-review | ccx | antigravity | antigravity-print
@@ -120,9 +122,16 @@ type Record struct {
 // (end_reason=imported) is closed even when orch left no end time.
 func (r Record) IsOpen() bool { return r.Ended.IsZero() && r.EndReason == "" }
 
-// Callers returns every session the run works for: the one that began it, then
-// each that took over from it.
+// Callers returns the current receivers. Switched runs have only one.
 func (r Record) Callers() []string {
+	if r.SwitchID != "" && len(r.LaterCallers) > 0 {
+		return r.LaterCallers[len(r.LaterCallers)-1:]
+	}
+	return r.CallerHistory()
+}
+
+// CallerHistory includes previous callers for lineage queries.
+func (r Record) CallerHistory() []string {
 	if r.CallerSession == "" {
 		return r.LaterCallers
 	}

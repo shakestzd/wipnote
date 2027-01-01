@@ -15,7 +15,7 @@ const WatchNone = "watch: no live delegate workers; spawn one, then run delegate
 // worker state change, the same key=value lines, and workers spawned later
 // join on the next poll, as do queued starts (state=queued until they start). A worker that settles (anything but asks) prints its
 // line and is no longer watched. The watch ends when none is left to watch or
-// at the timeout, whose result carries exit status 124. It writes no run state.
+// at the timeout, whose result carries exit status 124. Switched workers record delivery.
 func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)) (WaitResult, error) {
 	if o.Timeout <= 0 {
 		return WaitResult{}, ErrNoTimeout
@@ -29,6 +29,9 @@ func WatchAll(ctx context.Context, d Deps, o WaitOptions, emit func(line string)
 	defer cancel()
 	last, finished, tick := map[string]string{}, map[string]bool{}, newTicker(o)
 	for first := true; ; first = false {
+		if stop, err := watchHandedOff(d); stop || err != nil {
+			return WaitResult{Outcome: OutcomeStopped}, err
+		}
 		tick.run(look)
 		watched, err := watchRound(look, d, last, finished, emit)
 		watched += watchQueued(d, o.Starts, last, finished, emit)
@@ -65,7 +68,8 @@ func watchRound(ctx context.Context, d Deps, last map[string]string, finished ma
 	}
 	watched := 0
 	for _, r := range recs {
-		if r.Mode != delegationledger.ModeInteractive || !r.IsOpen() || finished[r.ID] {
+		pendingClose := r.SwitchID != "" && r.NotifiedTask == ""
+		if r.Mode != delegationledger.ModeInteractive || (!r.IsOpen() && !pendingClose) || finished[r.ID] {
 			continue
 		}
 		res, settled := waitOnce(ctx, d, r.ID, r.Name)
@@ -74,7 +78,9 @@ func watchRound(ctx context.Context, d Deps, last map[string]string, finished ma
 		}
 		if key := watchKey(res, settled); key != last[r.ID] {
 			last[r.ID] = key
-			emit(WatchLine(res, settled))
+			if err := emitWorker(d, res, settled, emit); err != nil {
+				return 0, err
+			}
 		}
 		if settled && res.Outcome != OutcomeAsks {
 			finished[r.ID] = true

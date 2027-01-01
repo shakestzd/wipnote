@@ -1,0 +1,180 @@
+package hooks
+
+import (
+	"path/filepath"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shakestzd/wipnote/core/agent"
+	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/core/sessionmove"
+	"github.com/shakestzd/wipnote/core/spawnqueue"
+	"github.com/shakestzd/wipnote/core/usage"
+)
+
+type ownershipSwitch struct {
+	dir, to string
+	rec     handoffRecord
+	now     time.Time
+	named   bool
+	after   func(string) error
+}
+
+func sessionSwitchFor(dir, sid string) (sessionmove.Move, string) {
+	var none sessionmove.Move
+	if !canTakeClaims() {
+		return none, ""
+	}
+	routes, err := sessionmove.Read(usageStoreDir(dir))
+	if err != nil {
+		LogError("session-switch", sid, err.Error())
+		return none, ""
+	}
+	if next := routes[sid].To; next != "" {
+		return none, next
+	}
+	for _, m := range routes {
+		if m.To != sid {
+			continue
+		}
+		newest, used := readHandoffLog(dir)
+		if used[m.From].Before(m.Offer) && newest[m.From].Time.Equal(m.Offer) {
+			return m, ""
+		}
+	}
+	return none, ""
+}
+
+func startOrRecover(event *CloudEvent, dir, sid string, pending sessionmove.Move) string {
+	if pending.From == "" {
+		return usageSessionStart(event, dir, sid)
+	}
+	newest, _ := readHandoffLog(dir)
+	claim, brief := consumeHandoff(dir, sid, newest[pending.From], pending.Named, time.Now())
+	if !usage.LoadConfig(dir).Handoff {
+		brief = ""
+	}
+	return joinSessionStartContext(claim, brief)
+}
+
+func (tx ownershipSwitch) wrote(step string, err error) error {
+	if err != nil || tx.after == nil {
+		return err
+	}
+	return tx.after(step)
+}
+
+// Hold the pickup lock through the final receipt. A crash leaves the route
+// in place so only its destination can finish the same offer.
+func (tx ownershipSwitch) run() (string, string, error) {
+	unlock, err := filelock.GuardStrict(handoffsLog(tx.dir))
+	if err != nil {
+		return "", "", err
+	}
+	defer unlock()
+	rec := tx.rec
+	if _, used := readHandoffLog(tx.dir); !used[rec.Session].Before(rec.Time) {
+		return "", "", errHandoffTaken
+	}
+	h := prepareHandover(tx.dir, tx.to, rec, tx.named)
+	var moved []string
+	reader := rec.Session
+	if h.store != nil {
+		h.transfer, err = tx.reserve()
+		if err != nil {
+			return "", "", err
+		}
+		h.after = tx.after
+		h = h.collect()
+		moved, err = tx.moveOwnership(h)
+		if err != nil {
+			return "", "", err
+		}
+		reader = tx.to
+	}
+	st := loadResumeState(tx.dir, reader, "")
+	if reader != rec.Session {
+		st.includeHistory(usageStoreDir(tx.dir), rec.Session)
+	}
+	body := renderUsageHandoff(tx.dir, rec.Session, rec.Item, renderResumeBrief(st), rec.Context)
+	if err = tx.wrote("brief", writeSessionFile(tx.dir, rec.Session, usageHandoffFile, []byte(body))); err != nil {
+		return "", "", err
+	}
+	receipt := handoffRecord{Time: tx.now.UTC(), Session: rec.Session, Path: rec.Path, Consumed: tx.to, SwitchID: h.transfer.ID}
+	if err = appendHandoffRecord(tx.dir, receipt); err != nil {
+		return "", "", err
+	}
+	return h.announce(moved), body, nil
+}
+
+func (tx ownershipSwitch) reserve() (sessionmove.Move, error) {
+	store := usageStoreDir(tx.dir)
+	routes, err := sessionmove.Read(store)
+	m := routes[tx.rec.Session]
+	if err != nil {
+		return m, err
+	}
+	if m.Offer.Equal(tx.rec.Time) {
+		if m.To != tx.to {
+			return m, errHandoffTaken
+		}
+		return m, nil
+	}
+	m = sessionmove.Move{ID: uuid.NewString(), From: tx.rec.Session, To: tx.to, Offer: tx.rec.Time, At: tx.now.UTC(), Named: tx.named}
+	return m, tx.wrote("intent", sessionmove.Save(store, m))
+}
+
+func (tx ownershipSwitch) moveOwnership(h claimHandover) ([]string, error) {
+	m, dir := h.transfer, usageStoreDir(tx.dir)
+	if h.err != nil {
+		return nil, h.err
+	}
+	if _, err := h.store.ReadShard(m.To); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(dir, "delegate", spawnqueue.FileName)
+	if err := tx.wrote("queue", spawnqueue.SwitchCaller(path, m.From, m.To, m.ID)); err != nil {
+		return nil, err
+	}
+	if err := tx.wrote("workers", delegationledger.NewStore(dir).SwitchCaller(m)); err != nil {
+		return nil, err
+	}
+	family, err := agent.LookupSessionFamily(tx.dir, m.From)
+	if err != nil {
+		return nil, err
+	}
+	if family == "" {
+		family = m.From
+	}
+	if err := tx.wrote("family", agent.RegisterSessionFamilyForSwitch(tx.dir, m.To, family, m.ID)); err != nil {
+		return nil, err
+	}
+	state, err := agent.ReadSessionState(tx.dir, m.To)
+	if err != nil {
+		return nil, err
+	}
+	var name string
+	if state != nil {
+		name = state.AgentID
+	}
+	if err := tx.wrote("state", agent.WriteSessionStateForSwitch(tx.dir, m.To, name, family, m.ID)); err != nil {
+		return nil, err
+	}
+	return h.moveClaims()
+}
+
+func (st *resumeState) includeHistory(dir, source string) {
+	old := &resumeState{}
+	resumeReader{dir, source, old}.history()
+	seen := map[string]bool{st.ID: true}
+	for _, it := range st.History {
+		seen[it.ID] = true
+	}
+	for _, it := range old.History {
+		if !seen[it.ID] {
+			st.History = append(st.History, it)
+		}
+	}
+	st.Incomplete = st.Incomplete || old.Incomplete
+}

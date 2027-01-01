@@ -122,11 +122,17 @@ func itemSection(body, id string) string {
 	if before, _, ok := strings.Cut(body, "\n# Resume: "+id); ok {
 		return before
 	}
+	if before, _, ok := strings.Cut(body, " — # Resume: "+id+"\n"); ok {
+		return before
+	}
 	_, after, ok := strings.Cut(body, "\n"+id+" — ")
 	if !ok {
 		return ""
 	}
-	_, after, _ = strings.Cut(after, "\n")
+	heading, after, _ := strings.Cut(after, "\n")
+	if strings.Contains(body, "For details run `wipnote context-pack <id>`.") {
+		return heading
+	}
 	var lines []string
 	for line := range strings.SplitSeq(after, "\n") {
 		if line != "## State of work" && !strings.HasPrefix(line, "- ") {

@@ -80,6 +80,12 @@ func marshalRow(r Record) []byte {
 	var buf bytes.Buffer
 	buf.WriteString("<tr")
 	htmlledger.WriteAttr(&buf, "id", r.ID)
+	if r.SwitchID != "" {
+		htmlledger.WriteAttr(&buf, "data-switch-id", r.SwitchID)
+	}
+	if r.NotifiedTask != "" {
+		htmlledger.WriteAttr(&buf, "data-notified-task", r.NotifiedTask)
+	}
 	for _, c := range cols {
 		htmlledger.WriteAttr(&buf, "data-"+c.name, c.value)
 	}
@@ -111,7 +117,7 @@ func ReadFile(path string) ([]Record, error) {
 func parseRow(row *goquery.Selection) (Record, bool) {
 	a := func(name string) string { return strings.TrimSpace(htmlledger.Attr(row, "data-"+name)) }
 	r := Record{
-		ID: a("run-id"), Mode: a("mode"), Harness: a("harness"), Name: a("name"),
+		SwitchID: a("switch-id"), NotifiedTask: a("notified-task"), ID: a("run-id"), Mode: a("mode"), Harness: a("harness"), Name: a("name"),
 		Label: htmlledger.Attr(row, "data-label"), WorkItem: a("work-item"), Link: a("link"),
 		CallerSession: a("caller-session"), WorkerSessions: strings.Fields(a("worker-sessions")),
 		Host: a("host"), EndReason: a("end-reason"), ResumedFrom: a("resumed-from"), Model: a("model"), Setup: a("setup"),

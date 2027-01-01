@@ -3,14 +3,15 @@ package delegationledger
 import (
 	"errors"
 	"fmt"
-	"github.com/shakestzd/wipnote/core/containerwrite"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
 // ErrNoRow is returned by Close and Enrich when no row has the run id.
@@ -218,6 +219,14 @@ func applyEnrichment(r *Record, e Enrichment) bool {
 // AddCaller records that next took over from caller: it becomes a caller of
 // every open run that works for caller. Closed runs keep their history.
 func (s *Store) AddCaller(caller, next string) error {
+	return s.SwitchCaller(sessionmove.Move{From: caller, To: next})
+}
+
+func (s *Store) Dir() string { return s.current().wipnoteDir }
+
+func (s *Store) SwitchCaller(m sessionmove.Move) error {
+	s = s.current()
+	caller, next := m.From, m.To
 	if caller == "" || next == "" || caller == next {
 		return nil
 	}
@@ -235,10 +244,14 @@ func (s *Store) AddCaller(caller, next string) error {
 	for i := range records {
 		r := &records[i]
 		callers := r.Callers()
-		if !r.IsOpen() || !slices.Contains(callers, caller) || slices.Contains(callers, next) {
+		if !r.IsOpen() && (m.At.IsZero() || r.Ended.Before(m.At)) {
+			continue
+		}
+		if !slices.Contains(callers, caller) || slices.Contains(callers, next) {
 			continue
 		}
 		r.LaterCallers = append(r.LaterCallers, next)
+		r.SwitchID = m.ID
 		if err := r.Validate(); err != nil {
 			return err
 		}
