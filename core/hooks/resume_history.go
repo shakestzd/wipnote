@@ -98,6 +98,8 @@ func (r resumeReader) history() {
 	for i, it := range history {
 		if owner := owners[it.ID]; owner != r.session {
 			history[i].Owner = owner
+		} else {
+			history[i].Claimed = true
 		}
 	}
 	sort.Slice(history, func(i, j int) bool {
@@ -127,12 +129,10 @@ func (r resumeReader) historyItem(path string, at time.Time) {
 		r.failed(path, err)
 		return
 	}
-	notes, err := node.ProgressNotes()
-	if err != nil {
-		r.failed(path, err)
-	}
+	it := r.activeItem(node.ID, node)
+	it.Claimed = false
 	found := !at.IsZero()
-	for _, note := range notes {
+	for _, note := range it.Notes {
 		if note.SessionID == r.session && (!found || note.Time.After(at)) {
 			at, found = note.Time, true
 		}
@@ -140,10 +140,8 @@ func (r resumeReader) historyItem(path string, at time.Time) {
 	if !found {
 		return
 	}
-	it := resumeItem{ID: node.ID, Title: node.Title, Done: node.Status == models.StatusDone, Touched: at, Notes: notes}
-	if !it.Done {
-		it.Steps = openResumeSteps(node)
-	}
+	it.Touched = at
+	it.Steps = openResumeSteps(node)
 	r.state.History = append(r.state.History, it)
 }
 

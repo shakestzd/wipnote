@@ -94,6 +94,18 @@ func (s *Store) ReadAll() ([]Event, error) {
 	return out, nil
 }
 
+// SessionRecords reads only this session's shard. Stop can still resume it.
+func (s *Store) SessionRecords(session string) ([]Record, error) {
+	events, err := readFile(s.ShardPath(session))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return Fold(events, nil), nil
+}
+
 // Records folds every event into runs. sessionEnded reports whether a session
 // is over, which turns a run with no end into "unknown" instead of "running".
 func (s *Store) Records(sessionEnded func(string) bool) ([]Record, error) {

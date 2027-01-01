@@ -22,6 +22,7 @@ const resumeBriefMaxChars = 2500
 
 type resumeState struct {
 	resumeItem
+	MovingTo   string
 	Workers    []resumeWorker
 	Incomplete bool
 	History    []resumeItem
@@ -29,6 +30,8 @@ type resumeState struct {
 }
 
 type resumeItem struct {
+	Claimed   bool
+	Changed   time.Time
 	Owner     string
 	Touched   time.Time
 	Done      bool
@@ -78,6 +81,7 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 	}
 	// Reading through the task command can finish a pending transfer.
 	if tasks, err := htmlparse.ParseFile(filepath.Join(dir, "tasks", paths.FamilyTaskID(family)+".html")); err == nil {
+		st.MovingTo, _ = tasks.Properties["task-destination"].(string)
 		st.Tasks = openResumeSteps(tasks)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		reader.failed("family tasks", err)
@@ -86,11 +90,12 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 }
 
 func (r resumeReader) activeItem(id string, node *models.Node) resumeItem {
-	st := resumeItem{ID: id}
+	st := resumeItem{ID: id, Claimed: true}
 	if node == nil {
 		r.failed(id, errors.New("active item missing or unreadable"))
 		return st
 	}
+	st.Changed = node.UpdatedAt
 	st.Done = node.Status == models.StatusDone
 	st.Title = node.Title
 	var err error

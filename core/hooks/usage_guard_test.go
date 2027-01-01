@@ -185,24 +185,26 @@ func transcriptAt(t *testing.T, dir string, ctx int64, ts time.Time) string {
 
 func TestUsageHandoff_OncePerThresholdPerSession(t *testing.T) {
 	dir := usageTestProject(t)
+	putResumeNotes(t, dir, briefItemID)
+	holdRoot(t, dir, "s1", briefItemID, time.Minute)
 	ev := &CloudEvent{SessionID: "s1", TranscriptPath: transcriptAt(t, dir, 100_000, time.Now())}
-	if msg := usageHandoffOnStop(ev, dir, "s1"); msg != "" {
+	if msg := usageHandoffOnStop(ev, dir, "s1").SystemMessage; msg != "" {
 		t.Errorf("below threshold: %q", msg)
 	}
 	transcriptAt(t, dir, 260_000, time.Now())
-	msg := usageHandoffOnStop(ev, dir, "s1")
+	msg := usageHandoffOnStop(ev, dir, "s1").SystemMessage
 	if !strings.Contains(msg, "Handoff saved") || !strings.Contains(msg, "/clear") {
 		t.Fatalf("first threshold: %q", msg)
 	}
-	if again := usageHandoffOnStop(ev, dir, "s1"); again != "" {
+	if again := usageHandoffOnStop(ev, dir, "s1").SystemMessage; again != "" {
 		t.Errorf("first threshold fired twice: %q", again)
 	}
 	transcriptAt(t, dir, 520_000, time.Now())
-	second := usageHandoffOnStop(ev, dir, "s1")
+	second := usageHandoffOnStop(ev, dir, "s1").SystemMessage
 	if !strings.Contains(second, "units") {
 		t.Errorf("second threshold must name the cost per call: %q", second)
 	}
-	if again := usageHandoffOnStop(ev, dir, "s1"); again != "" {
+	if again := usageHandoffOnStop(ev, dir, "s1").SystemMessage; again != "" {
 		t.Errorf("second threshold fired twice: %q", again)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".wipnote", "sessions", "s1", usageHandoffFile)); err != nil {
@@ -221,7 +223,7 @@ func TestUsageHandoff_SubagentsIgnored(t *testing.T) {
 		{SessionID: "s1", TranscriptPath: sub},
 		{SessionID: "s1", TranscriptPath: p, AgentID: "agent-abc"},
 	} {
-		if msg := usageHandoffOnStop(ev, dir, "s1"); msg != "" {
+		if msg := usageHandoffOnStop(ev, dir, "s1").SystemMessage; msg != "" {
 			t.Errorf("subagent triggered a handoff: %q", msg)
 		}
 		if msg := usageColdResume(ev, dir, "s1", coldResumeInput{}, time.Now().Add(2*time.Hour)); msg != "" {
