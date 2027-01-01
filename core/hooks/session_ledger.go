@@ -41,6 +41,13 @@ func recordSessionLedgerOpen(projectDir string, s *models.Session, event *CloudE
 		return ""
 	}
 	store := sessionledger.NewStore(filepath.Join(projectDir, ".wipnote"))
+	// An interrupted exit may have saved only its note. Finish that interval
+	// before Open decides whether this start begins a new run.
+	if event.Source == "resume" {
+		if note, ok := ReadSessionEndNote(projectDir, s.SessionID); ok {
+			closeSessionClaimsAndLedger(projectDir, note)
+		}
+	}
 	harness := activeSessionHarness(event)
 	path, explicit := sessionTranscriptPath(harness, event)
 	written, err := store.Open(sessionledger.Record{

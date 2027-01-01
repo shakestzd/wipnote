@@ -239,6 +239,10 @@ func (s *Store) CloseAllForSession(rootSessionID, onlySessionID string, outcome 
 		if onlySessionID != "" && episodes[i].SessionID != onlySessionID {
 			continue
 		}
+		// Catch-up can replay the prior exit after a resume opened new episodes.
+		if outcome == OutcomeAbandoned && episodes[i].StartedAt.After(endedAt) {
+			continue
+		}
 		end := endedAt
 		if end.Before(episodes[i].StartedAt) {
 			end = episodes[i].StartedAt

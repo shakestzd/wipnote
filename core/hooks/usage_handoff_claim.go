@@ -75,8 +75,7 @@ func canTakeClaims() bool {
 	return os.Getenv(DelegateRunEnv) == "" && !containerwrite.Active()
 }
 
-// Only a new ledger run can restore claims. Check the local shard before
-// reading other sessions for collisions. A resume never announces a handoff.
+// A resume opens new episodes without announcing a handoff.
 func resumeClaims(projectDir, sessionID string) {
 	if !canTakeClaims() {
 		return
@@ -85,21 +84,19 @@ func resumeClaims(projectDir, sessionID string) {
 	if !ok || note.Reason == "clear" || note.EndTime().IsZero() {
 		return
 	}
-	h := claimHandover{projectDir: projectDir, source: sessionID, sessionID: sessionID, ended: note.EndTime()}
-	h.rootAgent = sessionRootAgent(projectDir, sessionID)
-	store := claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))
-	for _, root := range cheapClaimRoots(projectDir, sessionID) {
-		rows, err := store.ReadShard(root)
-		if err != nil {
-			return
-		}
-		for _, e := range rows {
-			if h.heldBySource(e) {
-				h.collect().moveClaims()
-				return
-			}
+	h := claimHandover{projectDir: projectDir, source: sessionID, sessionID: sessionID, ended: note.EndTime(),
+		rootAgent: sessionRootAgent(projectDir, sessionID), store: claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))}
+	rows, err := h.store.Restorable(sessionID, h.ended)
+	if err != nil {
+		LogError("resume-claim", sessionID, err.Error())
+		return
+	}
+	for _, e := range rows {
+		if h.heldBySource(e) && h.inProgress(e.WorkItemID) {
+			h.claims = append(h.claims, e)
 		}
 	}
+	h.moveClaims()
 }
 
 func (h claimHandover) collect() claimHandover {

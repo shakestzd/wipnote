@@ -13,34 +13,11 @@ const preCompactMaxChars = 4000
 // PreCompact returns summary instructions when the session has active work.
 func PreCompact(event *CloudEvent, projectDir string) string {
 	sessionID := resolveSessionIDWithHarness(event)
-	st := loadResumeState(projectDir, sessionID)
-	if st == nil {
+	brief := BuildResumeBrief(projectDir, sessionID)
+	if brief == "" {
 		return ""
 	}
-	return compactInstructions(st)
-}
-
-// compactInstructions tells the summariser what to keep. Claude Code uses the
-// PreCompact hook's plain stdout as instructions for the summary.
-func compactInstructions(st *resumeState) string {
-	item := st.ID
-	if st.Title != "" {
-		item += " — " + clip(st.Title, 120)
-	}
-	lines := []string{
-		"Keep this work item state in the summary:",
-		"- Active work item: " + item,
-	}
-	if next := st.nextOpenStep(); next != "" {
-		lines = append(lines, "- Current step: "+clip(next, 200))
-	}
-	lines = append(lines,
-		"- The decisions made so far, and the reason for each",
-		"- The files changed so far",
-		"- The next step to take",
-		fmt.Sprintf("After compaction the agent can run `wipnote context-pack %s` for the full brief.", st.ID),
-	)
-	return clip(strings.Join(lines, "\n"), preCompactMaxChars)
+	return clip("Keep this work item state in the summary, including decisions, files changed and the next step:\n"+brief, preCompactMaxChars)
 }
 
 // PostCompact acknowledges compaction without retaining the summary.
