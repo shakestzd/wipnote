@@ -22,11 +22,20 @@ import (
 // directories from disk, which is a durable filesystem effect, and it consults
 // the projection only to ask which session dirs have no corresponding session —
 // a question the canonical ledger genuinely answers.
+//
+// `cleanup` with no subcommand runs `scratch prune`. NoArgs makes a mistyped
+// subcommand an error, so it can never start that prune.
 func cleanupCmd() *cobra.Command {
+	var dryRun bool
 	cmd := &cobra.Command{
 		Use:   "cleanup",
 		Short: "Cleanup operations that respect the HTML-canonical invariant",
+		Long: `With no subcommand, remove the saved scratch drafts that are past retention,
+as 'wipnote scratch prune' does. See 'wipnote scratch prune --help' for the rule.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return runScratchPrune(cmd, dryRun) },
 	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "list the drafts that would go and change no file")
 	cmd.AddCommand(cleanupOrphanSessionsCmd())
 	return cmd
 }
