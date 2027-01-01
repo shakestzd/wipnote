@@ -30,7 +30,7 @@ type Row struct {
 	SkipReason string   `json:"skip_reason,omitempty"` // why the current file was not copied
 	WorkItems  []string `json:"work_items"`            // items active when the draft changed
 	State      string   `json:"state"`                 // one of the State constants
-	Pinned     bool     `json:"pinned"`                // set by a later slice; Capture only keeps it
+	Pinned     bool     `json:"pinned"`                // set by Keep; Capture only carries it
 }
 
 // Manifest is the content of <store>/scratch/<session>/manifest.json.

@@ -74,6 +74,7 @@ func queryCommands() []cliinternal.GroupedCommand {
 		blameCmd(),
 		codeAreasCmd(),
 		contextPackCmd(),
+		scratchCmd(),
 		usageCmd(),
 		executePreviewCmd(),
 		searchCmd(),

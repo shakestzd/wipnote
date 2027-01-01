@@ -1,8 +1,6 @@
 package scratch
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"io/fs"
 	"os"
@@ -44,37 +42,52 @@ func (p *pass) document(path, rel string, info fs.FileInfo) {
 }
 
 // keep saves data as the copy of rel, unless the store already holds that
-// content or retention already dropped it.
+// content or retention already dropped it. A saved copy wins over an expired
+// row with the same content, so a pinned draft is never dropped here.
 func (p *pass) keep(rel string, info fs.FileInfo, data []byte) {
-	sum := sha256.Sum256(data)
-	hash := hex.EncodeToString(sum[:])
+	hash := hashOf(data)
 	old := p.rows[rel]
-	if p.expired[hash] {
-		p.listExpired(rel, info, hash)
-		return
-	}
-	if old != nil && old.Saved && old.SHA256 == hash {
+	if old != nil && old.Saved && old.State != StateExpired && old.SHA256 == hash {
 		// Same content as the saved copy: only the file's time moved.
 		old.MTime, old.State, old.SkipReason = stamp(info.ModTime()), StatePresent, ""
 		return
 	}
-	dst := filepath.Join(p.sessionDir, "files", filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+	if p.expired[hash] {
+		p.listExpired(rel, info, hash)
 		return
 	}
-	if err := filelock.WriteFileAtomic(dst, data, 0o600); err != nil {
+	if err := writeCopy(p.sessionDir, rel, data); err != nil {
 		return
 	}
 	p.used += int64(len(data)) - savedSize(old)
 	p.saved++
+	row := savedRow(rel, info, data, old)
+	row.WorkItems = p.workItems(old)
+	p.rows[rel] = &row
+}
+
+// writeCopy writes data as the saved copy of rel in the session's folder.
+func writeCopy(sessionDir, rel string, data []byte) error {
+	dst, err := copyPath(sessionDir, rel)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
+		return err
+	}
+	return filelock.WriteFileAtomic(dst, data, 0o600)
+}
+
+// savedRow is the row of a file just copied. It keeps old's pin and items.
+func savedRow(rel string, info fs.FileInfo, data []byte, old *Row) Row {
 	row := Row{
-		Path: rel, Kind: KindDocument, Size: int64(len(data)), MTime: stamp(info.ModTime()),
-		SHA256: hash, Saved: true, State: StatePresent, WorkItems: p.workItems(old),
+		Path: rel, Kind: kindOf(rel), Size: int64(len(data)), MTime: stamp(info.ModTime()),
+		SHA256: hashOf(data), Saved: true, State: StatePresent,
 	}
 	if old != nil {
-		row.Pinned = old.Pinned
+		row.Pinned, row.WorkItems = old.Pinned, old.WorkItems
 	}
-	p.rows[rel] = &row
+	return row
 }
 
 // workItems is old's list plus the active item, each item once.

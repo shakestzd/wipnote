@@ -7,8 +7,10 @@ import (
 	"github.com/shakestzd/wipnote/core/paths"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/scratch"
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/shakestzd/wipnote/internal/blame"
 	"github.com/shakestzd/wipnote/internal/gitwatch"
@@ -18,6 +20,7 @@ import (
 
 const contextPackCommitLimit = 8
 const contextPackFileLimit = 20
+const contextPackDraftLimit = 10
 
 // contextPackCmd returns the cobra command for `wipnote context-pack <id>`.
 func contextPackCmd() *cobra.Command {
@@ -26,7 +29,8 @@ func contextPackCmd() *cobra.Command {
 		Short: "Emit a markdown briefing for a dispatched agent picking up a work item",
 		Long: `Produces a structured GFM briefing covering all context a subagent
 needs to pick up a work item: claim command, branch-sync state, description,
-code surface, recent commits, and open plan questions.
+code surface, recent commits, open plan questions, and the names of saved
+scratch drafts.
 
 Accepts partial IDs (e.g. feat-55d3 resolves to feat-55d39535).
 
@@ -88,7 +92,7 @@ func runContextPack(ctx context.Context, rawID string) error {
 	branch, _ := (packRepo{ctx, repoRoot}).git("", "branch", "--show-current")
 	ahead, behind, _ := gitAheadBehind(repoRoot)
 
-	fmt.Print(renderContextPack(node, branch, ahead, behind, trackArea, commits, questions, workLocation(ctx, repoRoot, dir, node)))
+	fmt.Print(renderContextPack(node, branch, ahead, behind, trackArea, commits, questions, workLocation(ctx, repoRoot, dir, node)), savedDraftsSection(dir, node.ID))
 	return nil
 }
 
@@ -283,6 +287,31 @@ func renderContextPack(
 		fmt.Fprintln(&buf)
 	}
 
+	return buf.String()
+}
+
+// savedDraftsSection lists the item's newest saved scratch drafts by name and
+// date, each with the command that prints it. It never holds draft content: a
+// draft is unreviewed text, and the pack must stay small.
+func savedDraftsSection(storeDir, itemID string) string {
+	drafts, err := scratch.Drafts(storeDir, scratch.Filter{WorkItem: itemID})
+	saved, _ := splitSaved(drafts)
+	var buf strings.Builder
+	fmt.Fprint(&buf, "## 8. Saved drafts\n\n")
+	if err != nil {
+		fmt.Fprint(&buf, "Some saved drafts cannot be read. Run `wipnote scratch list` for the reason.\n\n")
+	}
+	if len(saved) == 0 {
+		return buf.String() + "(none)\n"
+	}
+	fmt.Fprint(&buf, "Unreviewed scratch files from earlier sessions. Each command prints one:\n\n")
+	for _, d := range saved[:min(len(saved), contextPackDraftLimit)] {
+		fmt.Fprintf(&buf, "- %s %s: `wipnote scratch show %s %s`\n",
+			d.Modified().Format(time.DateOnly), printableName(d.Path), d.SessionID, shellArg(d.Path))
+	}
+	if more := len(saved) - contextPackDraftLimit; more > 0 {
+		fmt.Fprintf(&buf, "\n… and %d more: `wipnote scratch list --work-item %s`\n", more, itemID)
+	}
 	return buf.String()
 }
 
