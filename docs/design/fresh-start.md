@@ -199,11 +199,6 @@ Its id is `<session>:<threshold>:<ordinal>`. Every record of the event carries t
 
 The outcome of an event is the furthest step it got to. Within one row of this table the latest record counts.
 
-One session can open several events:
-
-- **Two thresholds.** A session that passes 250k and then 500k opens an event at each. A handoff belongs to the highest event that is open. A session that saves a handoff at both and then moves has two ready events and one taken, so the rate shows 1 of 2 for one session that did move. The rate is per event, not per session, and this lowers it.
-- **One threshold, several times.** A context that moves around the threshold, such as 250.2k, 249.9k and 250.1k, opens an event at each crossing. There is no margin. The event count goes up. The rate changes only when a handoff was saved for the later events too.
-
 | Step | Outcome | Meaning |
 |---|---|---|
 | 5 | taken | A later session took the handoff |
@@ -212,9 +207,14 @@ One session can open several events:
 | 2 | ready, not ready, failed | A handoff was saved, missed something, or could not be written |
 | 1 | reached | Nothing else happened yet |
 
+One session can open several events:
+
+- **Two thresholds.** A session that passes 250k and then 500k opens an event at each. A handoff belongs to the highest event that is open. A session that saves a handoff at both and then moves has two ready events and one taken, so the rate shows 1 of 2 for one session that did move. The rate is per event, not per session, and this lowers it.
+- **One threshold, several times.** A context that moves around the threshold, such as 250.2k, 249.9k and 250.1k, opens an event at each crossing. There is no margin. The event count goes up. The rate changes only when a handoff was saved for the later events too.
+
 ### A root session
 
-Every figure below covers root sessions, and all of them use one rule (`core/usage/rootsession.go`). A root session has its own top-level transcript and is not known to this store as a delegate. The store knows a delegate from any of these:
+Every figure below covers root sessions, and all of them use one rule. The same rule decides which events the outcome line counts as in delegate sessions. It is in `core/usage/rootsession.go`. A root session has its own top-level transcript and is not known to this store as a delegate. The store knows a delegate from any of these:
 
 - its session id is in the delegation ledger
 - its hooks wrote into a run folder under `.wipnote/delegate/runs/`. This also covers a harness that a worker started itself
