@@ -54,7 +54,10 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 
 	pending, redirect := sessionSwitchFor(projectDir, sessionID)
 	if redirect != "" {
-		return &HookResult{AdditionalContext: "Work handed off to session " + redirect + "."}, nil
+		// The session can still hold prompts of its own, or have one returned.
+		res := &HookResult{AdditionalContext: "Work handed off to session " + redirect + "."}
+		startEffects(event, projectDir, sessionID, res.AdditionalContext).into(res)
+		return res, nil
 	}
 
 	// A delegate worker's bind event (plan-28b4a7f6 slice 10): one small
@@ -80,10 +83,8 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 	if rules := gitlink.RulesFor(projectDir); rules != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, rules)
 	}
-	extra := startOrRecover(event, projectDir, sessionID, pending)
-	if extra != "" {
-		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, extra)
-	}
+	extra := startOrRecover(event, projectDir, sessionID, pending, res)
+	res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, extra)
 	return res, nil
 }
 

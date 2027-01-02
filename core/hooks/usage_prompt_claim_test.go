@@ -117,7 +117,7 @@ func TestManualFreshStart_KeepsAPromptItDoesNotReturn(t *testing.T) {
 	if err := writeSessionFile(dir, "old", "cold-prompt.md", []byte("a newer one")); err != nil {
 		t.Fatal(err)
 	}
-	DropReturnedPrompt(dir, st)
+	dropReturnedPrompt(dir, st)
 	if len(promptFiles(t, dir)) != 1 {
 		t.Error("a newer prompt was dropped for the one returned")
 	}
