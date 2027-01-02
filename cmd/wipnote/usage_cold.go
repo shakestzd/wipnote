@@ -19,6 +19,7 @@ type usageColdOpts struct {
 	session    string
 	transcript string
 	fresh      bool
+	force      bool
 	newSession bool
 	jsonOut    bool
 	draftStdin bool
@@ -39,8 +40,10 @@ func usageColdCmd() *cobra.Command {
 expired, what resuming costs against a fresh session with the handoff, and
 the prompt the cold-resume guard held, if any.
 
-  --fresh-start   write the handoff the next session picks up after /clear
-                  and take the held prompt (it is returned once)
+  --fresh-start   check readiness before saving the handoff for /clear
+                  and taking the held prompt. Missing facts stop the switch.
+  --force         report missing facts and proceed with manual --fresh-start
+                  only, without --new-session
   --new-session   with --fresh-start: open a new herdr tab running
                   ` + "`wipnote claude --handoff-from <session>`" + `, which takes the
                   handoff and the held prompt; this session is kept. "opened"
@@ -54,6 +57,9 @@ the prompt the cold-resume guard held, if any.
 
 The session defaults to $CLAUDE_CODE_SESSION_ID.`,
 		RunE: func(_ *cobra.Command, _ []string) error {
+			if o.force && (!o.fresh || o.newSession) {
+				return errors.New("--force requires manual --fresh-start without --new-session")
+			}
 			if o.newSession && !o.fresh {
 				return errors.New("--new-session needs --fresh-start")
 			}
@@ -66,6 +72,7 @@ The session defaults to $CLAUDE_CODE_SESSION_ID.`,
 	}
 	cmd.Flags().StringVar(&o.session, "session", "", "Claude Code session id (default $CLAUDE_CODE_SESSION_ID)")
 	cmd.Flags().StringVar(&o.transcript, "transcript", "", "Transcript path (default: found by session id)")
+	cmd.Flags().BoolVar(&o.force, "force", false, "With manual --fresh-start, print missing facts and proceed anyway")
 	cmd.Flags().BoolVar(&o.fresh, "fresh-start", false, "Write the handoff and take the held prompt")
 	cmd.Flags().BoolVar(&o.newSession, "new-session", false, "With --fresh-start: open the new session in a new herdr tab")
 	cmd.Flags().BoolVar(&o.draftStdin, "draft-stdin", false, "With --new-session: read the prompt box's unsent text from stdin")
@@ -103,9 +110,12 @@ func runUsageCold(w io.Writer, o usageColdOpts, now time.Time) error {
 			return nil
 		}
 		fmt.Fprintln(w, "no new session opened: "+ns.OpenError)
+		if ns.NotReady != "" {
+			return nil
+		}
 		st = ns.ColdStatus
 	case o.fresh:
-		st = hooks.PrepareFreshStart(projectDir, sid, transcript, now)
+		st = hooks.ManualFreshStart(projectDir, sid, transcript, now, o.force)
 	default:
 		st = hooks.ColdResumeStatus(projectDir, sid, transcript, now)
 	}
@@ -118,6 +128,12 @@ func runUsageCold(w io.Writer, o usageColdOpts, now time.Time) error {
 
 // printColdStatus is the text form of a cold status.
 func printColdStatus(w io.Writer, st hooks.ColdStatus) {
+	if st.NotReady != "" {
+		fmt.Fprintln(w, st.NotReady)
+		if st.Handoff == "" {
+			return
+		}
+	}
 	switch {
 	case st.FreshStart:
 		fmt.Fprintln(w, st.Label)

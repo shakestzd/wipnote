@@ -107,10 +107,10 @@ func TestClaimHeldPrompt_KilledLaunchLeavesTheFile(t *testing.T) {
 }
 
 // --fresh-start takes only the prompt it returns.
-func TestPrepareFreshStart_KeepsAPromptItDoesNotReturn(t *testing.T) {
-	dir := usageTestProject(t)
+func TestManualFreshStart_KeepsAPromptItDoesNotReturn(t *testing.T) {
+	dir := readyProject(t, "old")
 	transcript := heldIn(t, dir, "keep going")
-	if st := PrepareFreshStart(dir, "old", "", time.Now()); st.Prompt != "" || len(promptFiles(t, dir)) != 1 {
+	if st := ManualFreshStart(dir, "old", "", time.Now(), false); st.Prompt != "" || len(promptFiles(t, dir)) != 1 {
 		t.Errorf("no transcript: prompt %q, files %q", st.Prompt, promptFiles(t, dir))
 	}
 	st := FreshStartHandoff(dir, "old", transcript, time.Now())
@@ -121,7 +121,7 @@ func TestPrepareFreshStart_KeepsAPromptItDoesNotReturn(t *testing.T) {
 	if len(promptFiles(t, dir)) != 1 {
 		t.Error("a newer prompt was dropped for the one returned")
 	}
-	if st := PrepareFreshStart(dir, "old", transcript, time.Now()); st.Prompt != "a newer one" || len(promptFiles(t, dir)) != 0 {
+	if st := ManualFreshStart(dir, "old", transcript, time.Now(), false); st.Prompt != "a newer one" || len(promptFiles(t, dir)) != 0 {
 		t.Errorf("returned prompt %q must be taken, files %q", st.Prompt, promptFiles(t, dir))
 	}
 }

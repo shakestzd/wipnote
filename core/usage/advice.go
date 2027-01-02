@@ -20,6 +20,9 @@ func HandoffLevel(ctx int64, thresholds []int) int {
 // HandoffKey is the once-per-session key for a handoff threshold.
 func HandoffKey(threshold int) string { return "usage-handoff-" + strconv.Itoa(threshold) }
 
+// HandoffBlockKey limits retries independently of the saved handoff.
+func HandoffBlockKey(threshold int) string { return HandoffKey(threshold) + "-block" }
+
 // HandoffMessage is the user-facing note after a handoff was written. The
 // first threshold says what to do; later ones add the cost of not doing it.
 func HandoffMessage(level int, ctx int64, path string) string {

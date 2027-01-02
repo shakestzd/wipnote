@@ -77,7 +77,8 @@ A completed turn clears the offer and schedules a new read on the next check.
 If the store is unknown or the signal fails, the cached result expires after five minutes.
 When the cache is cold and context exceeds `usage.cold_resume_min_context`, a row above the prompt shows the cost of resuming.
 It also shows a **Fresh start with handoff** button. The button (or `/fresh-start`) runs
-`wipnote usage cold --fresh-start --new-session`, which writes the handoff and opens a new session.
+`wipnote usage cold --fresh-start --new-session`, which checks [handoff readiness](../../docs/guides/usage-guard.md#handoff-readiness) first.
+If the check fails, the button explains why and keeps this conversation.
 Text you typed and did not send (the draft) goes along. It is never sent for you.
 
 - **In Herdr**: the new session opens in its own tab, in the same space and folder, and the tab is
