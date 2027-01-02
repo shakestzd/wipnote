@@ -2,10 +2,10 @@ import type { Engine } from 'claude-code/testing'
 import { expect, test } from 'claude-code/testing'
 
 import type { Seen } from './freshkit'
-import { engine, press, pressRow, settle, UNSURE } from './freshkit'
+import { engine, GO_COLD, go, press, pressRow, settle, UNSURE } from './freshkit'
 
-const OPENED = { handoff: '/p/handoff.md', prompt: 'keep going', opened: 't9', draft_saved: true }
-const NOT_OPENED = { handoff: '/p/handoff.md', prompt: 'keep going', opened: '' }
+const OPENED = go(GO_COLD.openedDraft)
+const NOT_OPENED = go(GO_COLD.notOpened)
 const DRAFT = "fix the 'login' page\nthen the tests"
 
 test('a draft goes to the new session on stdin, and leaves this box once the tab opened', async ($, on) => {
@@ -83,7 +83,7 @@ test('a draft that is the held prompt comes back once', async ($, on) => {
 })
 
 test('no handoff: the held prompt is added to the draft, not put over it', async ($, on) => {
-  const { seen } = engine(on, { prompt: 'keep going', opened: '' }, true, DRAFT)
+  const { seen } = engine(on, go(GO_COLD.noHandoff), true, DRAFT)
   await press($)
   expect(seen.box).toBe(`${DRAFT}\n\nkeep going`)
 })
@@ -93,7 +93,7 @@ const end = async ($: Engine, reason: 'clear' | 'resume') => {
   await settle()
 }
 
-test('/clear waits for Enter: the draft comes back after it, however late', async ($, on) => {
+test('/clear waits for Enter: both texts come back after it, however late', async ($, on) => {
   const { seen, clock } = engine(on, NOT_OPENED, false, DRAFT)
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   await press($)
@@ -101,7 +101,7 @@ test('/clear waits for Enter: the draft comes back after it, however late', asyn
   await clock.advance(121_000)
   seen.box = ''
   await end($, 'clear')
-  expect(seen.box).toBe(DRAFT) // the held prompt expired after two minutes, the draft did not
+  expect(seen.box).toBe(`keep going\n\n${DRAFT}`)
 })
 
 test('/clear waits for Enter and another session is resumed: the draft is not lost', async ($, on) => {
@@ -201,7 +201,7 @@ test('a box that refuses the text after /clear gets it on a later tick', async (
 })
 
 const UNCLAIMED = '--from session-1 --file draft-prompt.1.md --unclaimed'
-const UNSURE_DRAFT = { ...UNSURE, draft_saved: true, draft_file: 'draft-prompt.1.md' }
+const UNSURE_DRAFT = go(GO_COLD.unsureDraft)
 
 test('an uncertain open and then a typed /clear: the unclaimed copy is deleted once the box has the draft', async ($, on) => {
   const { seen, clock } = engine(on, UNSURE_DRAFT, true, DRAFT)
@@ -219,23 +219,31 @@ test('an uncertain open and then a typed /clear: the unclaimed copy is deleted o
   expect(seen.drafts).toEqual([UNCLAIMED])
 })
 
-test('an uncertain open and a /clear typed more than two minutes later: the draft comes back, the held prompt does not', async ($, on) => {
+test('an uncertain open and a /clear typed more than two minutes later: both texts come back', async ($, on) => {
   const { seen, clock } = engine(on, UNSURE_DRAFT, true, DRAFT)
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   await press($)
   seen.box = ''
   await clock.advance(121_000)
+  expect(seen.box).toBe('keep going')
+  seen.box = ''
   await end($, 'clear')
-  expect(seen.box).toBe(DRAFT)
+  expect(seen.box).toBe(`keep going\n\n${DRAFT}`)
   expect(seen.drafts).toEqual([UNCLAIMED])
 })
 
-test('an uncertain open and then another turn here: a later /clear gives nothing back', async ($, on) => {
-  const { seen } = engine(on, UNSURE_DRAFT, true, DRAFT)
+test('an uncertain open and then another turn here: the held prompt comes back here, once', async ($, on) => {
+  const { seen, clock } = engine(on, UNSURE_DRAFT, true, DRAFT)
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   await press($)
-  seen.box = ''
+  seen.box = 'the next message'
   await turn($)
+  expect(seen.box).toBe('the next message')
+  seen.box = ''
+  await clock.advance(1_000)
+  await settle()
+  expect(seen.box).toBe('keep going')
+  seen.box = ''
   await end($, 'clear')
   expect(seen.box).toBe('')
   expect(seen.drafts).toEqual([])
@@ -328,10 +336,10 @@ test('a refused /clear fill: the draft stays, and the toast says to type /clear'
   expect(seen.box).toBe(DRAFT)
   expect(seen.toasts[0]).toMatch(/[Tt]ype \/clear/)
   expect(seen.toasts[0]).not.toMatch(/Press Enter/)
-  // The draft never left the box, so a turn here gives nothing back.
+  // The draft never left the box, so a turn here gives back only the held prompt.
   seen.box = ''
   await turn($)
-  expect(seen.box).toBe('')
+  expect(seen.box).toBe('keep going')
 })
 
 test('a refused /clear fill and then a typed /clear: both texts come back', async ($, on) => {
