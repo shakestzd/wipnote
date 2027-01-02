@@ -75,8 +75,7 @@ func canTakeClaims() bool {
 	return os.Getenv(DelegateRunEnv) == "" && !containerwrite.Active()
 }
 
-// Only a new ledger run can restore claims. Check the local shard before
-// reading other sessions for collisions. A resume never announces a handoff.
+// A resume opens new episodes without announcing a handoff.
 func resumeClaims(projectDir, sessionID string) {
 	if !canTakeClaims() {
 		return
@@ -85,21 +84,19 @@ func resumeClaims(projectDir, sessionID string) {
 	if !ok || note.Reason == "clear" || note.EndTime().IsZero() {
 		return
 	}
-	h := claimHandover{projectDir: projectDir, source: sessionID, sessionID: sessionID, ended: note.EndTime()}
-	h.rootAgent = sessionRootAgent(projectDir, sessionID)
-	store := claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))
-	for _, root := range cheapClaimRoots(projectDir, sessionID) {
-		rows, err := store.ReadShard(root)
-		if err != nil {
-			return
-		}
-		for _, e := range rows {
-			if h.heldBySource(e) {
-				h.collect().moveClaims()
-				return
-			}
+	h := claimHandover{projectDir: projectDir, source: sessionID, sessionID: sessionID, ended: note.EndTime(),
+		rootAgent: sessionRootAgent(projectDir, sessionID), store: claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))}
+	rows, err := h.store.Restorable(sessionID, h.ended)
+	if err != nil {
+		LogError("resume-claim", sessionID, err.Error())
+		return
+	}
+	for _, e := range rows {
+		if h.heldBySource(e) && h.inProgress(e.WorkItemID) {
+			h.claims = append(h.claims, e)
 		}
 	}
+	h.moveClaims()
 }
 
 func (h claimHandover) collect() claimHandover {
@@ -238,13 +235,17 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool
 		}
 		// Else the source's own SessionEnd closed it just now, as abandoned.
 	}
-	// Another session may run another harness, so its claim names no harness.
-	holder := db.AgentRootSentinel
+	next := claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
+	var err error
 	if h.sessionID == h.source {
-		holder = e.AgentID
+		next.AgentID = e.AgentID
+		opened, restoreErr := h.store.Restore(next)
+		if restoreErr != nil || !opened {
+			return false, restoreErr
+		}
+	} else {
+		_, _, err = h.store.Open(h.sessionID, next)
 	}
-	_, _, err := h.store.Open(h.sessionID, claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: h.sessionID,
-		RootSessionID: h.sessionID, AgentID: holder, StartedAt: startedAt})
 	if err != nil {
 		if closed {
 			_, _, back := h.store.Open(root, claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: e.SessionID, RootSessionID: root, AgentID: e.AgentID})
@@ -257,7 +258,7 @@ func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time) (bool
 	}
 	// Completed while the claim moved: the completion closes only claims that
 	// began before it, so this one would stay open on a finished item.
-	_, err = h.store.Close(h.sessionID, h.sessionID, holder, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
+	_, err = h.store.Close(h.sessionID, h.sessionID, next.AgentID, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
 	return false, err
 }
 

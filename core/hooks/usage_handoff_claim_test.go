@@ -298,7 +298,8 @@ func TestHandoffClaim_NeverAnItemThatIsNotInProgress(t *testing.T) {
 		endByClear(t, dir, "old", false)
 		got := afterClear(dir, "new")
 		wantHeld(t, dir, "new", "feat-aaaa0002")
-		if strings.Contains(got, "feat-aaaa0001") {
+		// A previous item belongs in history, never in the active heading.
+		if !strings.Contains(got, "# Resume: feat-aaaa0002") || strings.Contains(got, "# Resume: feat-aaaa0001") {
 			t.Errorf("%s item named as current: %q", status, got)
 		}
 	}
