@@ -74,7 +74,7 @@ func withNewestTask(d Deps, res WaitResult) WaitResult {
 	if t, ok := newestTask(d.Store, res.Name, res.Run); ok {
 		res.Task = t.msg.ID
 		if _, answered, _ := t.mb.Result(res.Task); answered {
-			res.Outcome = OutcomeDone
+			res.Outcome, res.Detail = OutcomeDone, "" // the end reason is not a result
 		}
 	}
 	return res

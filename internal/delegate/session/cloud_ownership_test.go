@@ -53,8 +53,30 @@ func TestCloudWatchWithoutReceipts(t *testing.T) {
 		if got := watchLines(t, e, r.CallerSession); got != WatchNone {
 			t.Errorf("closed after %d: %q", turns, got)
 		}
-		if _, err := WatchTo(context.Background(), e.deps, r.Name, WaitOptions{Timeout: time.Second}, func(line string) error { t.Errorf("closed named watch: %s", line); return nil }); err != nil {
-			t.Fatal(err)
+		log, done := e.startWatch(r.Name, time.Second)
+		if res := <-done; res.Outcome != OutcomeStopped || res.ExitCode() != 0 {
+			t.Errorf("closed named watch: %+v", res)
 		}
+		if got := log.snapshot(); len(got) != 1 || !strings.HasSuffix(got[0], "run="+r.ID+" name=remote state=stopped") {
+			t.Errorf("closed named watch: %q", got)
+		}
+	}
+}
+
+func TestCloudStopDuringNamedWatch(t *testing.T) {
+	e := newEnv(t)
+	r := openCloudWorker(t, e)
+	watchAs(t, r.CallerSession)
+	e.deps.CloudLook = func(context.Context, delegationledger.Record, bool) (WaitResult, bool) {
+		return WaitResult{Run: r.ID, Name: r.Name}, false
+	}
+	log, done := e.startWatch(r.Name, 10*time.Second)
+	log.waitLine(t, "state=working")
+	e.closeRun(r.ID)
+	if res := <-done; res.Outcome != OutcomeStopped || res.ExitCode() != 0 {
+		t.Errorf("%+v", res)
+	}
+	if got := log.snapshot(); len(got) != 2 || !strings.HasSuffix(got[1], "run="+r.ID+" name=remote state=stopped") {
+		t.Errorf("lines %q", got)
 	}
 }

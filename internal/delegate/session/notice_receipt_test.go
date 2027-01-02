@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/delegationledger"
 )
 
 // watchLines runs one watch over every worker as sid and returns its lines.
@@ -42,6 +44,34 @@ func TestClosedWorkerWithoutTaskIsReportedOnce(t *testing.T) {
 	}
 	if got := watchLines(t, e, "sess-caller"); got != WatchNone {
 		t.Fatalf("end reported twice: %q", got)
+	}
+}
+
+// The end reason of a closed worker that answered is not its result.
+func TestClosedWorkerWithAnswerPrintsPlainDone(t *testing.T) {
+	for _, reason := range []string{delegationledger.EndStop, delegationledger.EndGone, delegationledger.EndExit} {
+		for _, name := range []string{"", "w1"} {
+			t.Run(reason+"/name="+name, func(t *testing.T) {
+				e := newEnv(t)
+				watchAs(t, "sess-caller")
+				s := e.worker("w1", "brief")
+				e.startTurn(s, "sid-1")
+				task := e.task("w1")
+				e.writeResult("w1", task, "answer")
+				if err := e.deps.Ledger.Close(s.Run, delegationledger.CloseInfo{Ended: time.Now().UTC(), Reason: reason}); err != nil {
+					t.Fatal(err)
+				}
+				log, done := e.startWatch(name, time.Second)
+				<-done
+				want := "task=" + task + " run=" + s.Run + " name=w1 state=done"
+				if name == "" {
+					want += "\n" + WatchNone
+				}
+				if got := strings.Join(log.snapshot(), "\n"); got != want {
+					t.Errorf("printed %q, want %q", got, want)
+				}
+			})
+		}
 	}
 }
 

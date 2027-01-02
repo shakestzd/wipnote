@@ -22,9 +22,6 @@ func (s *Store) DeliverNotice(run, sid, task string, terminal bool, print func()
 	if !ok {
 		return print()
 	}
-	if !r.Watchable() {
-		return nil
-	}
 	if r.Mode == ModeCloud {
 		return print()
 	}

@@ -1,9 +1,13 @@
 package main
 
 import (
+	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
@@ -48,4 +52,54 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"'
 			}
 		})
 	}
+}
+
+// killedReview is the name of a review whose command was killed, and whose row
+// is still open.
+func killedReview(t *testing.T) string {
+	t.Helper()
+	p, id := flakyCodex(t)
+	p.write(t, "../../busy", "")
+	child := exec.Command(os.Args[0], "-test.run", "^TestCloudReviewProcess$")
+	child.Env = append(os.Environ(), "CLOUD_REVIEW_ITEM="+id, "CLOUD_REVIEW_HOME="+os.Getenv("HOME"))
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	out := ""
+	for range 200 {
+		if out = mustCLI(t, "delegate", "list", "--json"); strings.Contains(out, `"running"`) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	name := regexp.MustCompile(`"(cloud-[^"]+)"`).FindStringSubmatch(out)
+	if name == nil || !strings.Contains(out, `"running"`) {
+		t.Fatalf("no review runs: %s", out)
+	}
+	return name[1]
+}
+
+// The look that finds a killed review also closes its row, so only that watch
+// can report the end.
+func TestCloudWatchReportsKilledReview(t *testing.T) {
+	t.Run("all", func(t *testing.T) {
+		name := killedReview(t)
+		got := mustCLI(t, "delegate", "watch", "--timeout", "10s")
+		if !strings.HasSuffix(got, " name="+name+" state=gone\n"+session.WatchNone+"\n") {
+			t.Errorf("watch printed %q", got)
+		}
+	})
+	t.Run("named", func(t *testing.T) {
+		name := killedReview(t)
+		code := captureWaitExit(t)
+		got := mustCLI(t, "delegate", "watch", name, "--timeout", "10s")
+		if !strings.HasSuffix(got, " name="+name+" state=gone\n") || strings.Count(got, "\n") != 1 {
+			t.Errorf("watch printed %q", got)
+		}
+		if *code != session.GoneExit {
+			t.Errorf("exit %d, want %d", *code, session.GoneExit)
+		}
+	})
 }
