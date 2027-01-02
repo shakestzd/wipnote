@@ -22,7 +22,9 @@ test('a warm cache, a small context or unreadable output offers nothing', async 
 })
 
 test('a fresh start returns the handoff and the held prompt, or empty strings', async () => {
-  const none = { handoff: '', prompt: '', opened: '', uncertain: false, gap: '', draftSaved: false, draftFile: '' }
+  const none = { reason: '', handoff: '', prompt: '', opened: '', uncertain: false, gap: '', draftSaved: false, draftFile: '' }
+  expect(parseFresh('{"not_ready":"Wait for task"}').reason).toBe('Wait for task')
+  expect(parseFresh('{"open_error":"No tab"}').reason).toBe('No tab')
   expect(parseFresh(JSON.stringify({ prompt: 'keep going', handoff: '/p/handoff.md' }))).toEqual({ ...none, handoff: '/p/handoff.md', prompt: 'keep going' })
   expect(parseFresh(JSON.stringify({ prompt: 'keep going' }))).toEqual({ ...none, prompt: 'keep going' })
   expect(parseFresh(JSON.stringify({ handoff: '/p/handoff.md', opened: 't9', warm_until: 'g' }))).toEqual({

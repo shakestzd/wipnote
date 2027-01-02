@@ -38,15 +38,16 @@ func Stop(event *CloudEvent) (*HookResult, error) {
 	}
 	// Re-title an item-less session from its work, in the background.
 	refreshTitleOnStop(event, projectDir, sessionID)
-	if block := stopQuestionNudge(event, projectDir, sessionID); block != nil {
-		return block, nil
+	result := usageHandoffOnStop(event, projectDir, sessionID)
+	if result.Decision == "" && result.SystemMessage == "" {
+		if block := stopQuestionNudge(event, projectDir, sessionID); block != nil {
+			return block, nil
+		}
+		if block := stopProgressNudge(event, projectDir, sessionID); block != nil {
+			return block, nil
+		}
 	}
-	if block := stopProgressNudge(event, projectDir, sessionID); block != nil {
-		return block, nil
-	}
-	// A handoff the first time context reaches each usage threshold; the note
-	// is user-only (systemMessage), so it costs no context.
-	return &HookResult{Continue: true, SystemMessage: usageHandoffOnStop(event, projectDir, sessionID)}, nil
+	return result, nil
 }
 
 // resolveStopSessionID is the Stop handler's session-id resolution

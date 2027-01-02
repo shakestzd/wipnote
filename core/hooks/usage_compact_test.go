@@ -39,7 +39,7 @@ func TestUsageColdBlock_UsesSizeAfterCompaction(t *testing.T) {
 
 // A fresh start that was asked for needs its handoff even when the size is unknown.
 func TestFreshStartHandoff_UnknownSizeAfterCompaction(t *testing.T) {
-	dir := usageTestProject(t)
+	dir := readyProject(t, "s1")
 	path := transcriptAt(t, dir, 223_000, time.Now().Add(-10*time.Minute))
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {

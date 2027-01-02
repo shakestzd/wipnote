@@ -79,10 +79,10 @@ func openIn(t *testing.T, dir, root string) (n int) {
 	return n
 }
 
-// askFreshStart is `wipnote usage cold --fresh-start` in session sid.
+// Claim transfer fixtures exercise the explicit override, including completed items.
 func askFreshStart(t *testing.T, dir, sid string) {
 	t.Helper()
-	if st := PrepareFreshStart(dir, sid, transcriptAt(t, dir, 240_000, time.Now()), time.Now()); st.Handoff == "" {
+	if st := ManualFreshStart(dir, sid, transcriptAt(t, dir, 240_000, time.Now()), time.Now(), true); st.Handoff == "" {
 		t.Fatal("no handoff written")
 	}
 }

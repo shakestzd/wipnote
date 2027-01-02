@@ -120,7 +120,7 @@ func TestWriteEnvVars_ClearsHandoffFromForChildren(t *testing.T) {
 }
 
 func TestFreshStartHandoff_KeepsTheHeldPrompt(t *testing.T) {
-	dir := usageTestProject(t)
+	dir := readyProject(t, "s1")
 	t.Setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
 	t.Setenv(DelegateRunEnv, "")
 	ev := &CloudEvent{SessionID: "s1", Prompt: "keep going", TranscriptPath: transcriptAt(t, dir, 240_000, time.Now().Add(-10*time.Minute))}

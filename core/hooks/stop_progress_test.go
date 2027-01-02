@@ -105,3 +105,14 @@ func TestStopProgressSkipsNestedHarness(t *testing.T) {
 		t.Error("the worker got no reminder")
 	}
 }
+
+func TestSmallSessionProgressWording(t *testing.T) {
+	root, id := progressProject(t, "in-progress", "")
+	recordTool(t, root, nudgeSession, "Edit", "main.go", "")
+	e := &CloudEvent{CWD: root, SessionID: nudgeSession, Harness: HarnessClaude, TranscriptPath: transcriptAt(t, root, 20000, time.Now())}
+	got, err := Stop(e)
+	want := "Before stopping, record your progress with `wipnote note " + id + " --kind state \"what you verified, what failed, decisions and next action\"`."
+	if err != nil || got.Decision != "block" || got.Reason != want {
+		t.Fatalf("Stop returned %+v, %v", got, err)
+	}
+}
