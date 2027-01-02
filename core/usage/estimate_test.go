@@ -64,24 +64,44 @@ func TestEstimateFresh_ConfiguredBelowTheMinimum(t *testing.T) {
 // estimateFile is where the store keeps the measured value.
 func estimateFile(store string) string { return filepath.Join(store, "usage", "fresh-estimate.jsonl") }
 
-func TestEstimateFresh_ReusesTheMeasuredValueForAWhile(t *testing.T) {
-	cfg := DefaultConfig()
-	store, root := freshStore(t, MinSample, 90_000, eventT0)
-	now := eventT0.Add(time.Hour)
-	EstimateFresh(store, root, cfg, false, now)
+// measuredOnce is a store that measured its first-call cost at now and whose
+// transcripts are gone since, so only the saved value can still give that cost.
+func measuredOnce(t *testing.T, now time.Time) (store, root string) {
+	t.Helper()
+	store, root = freshStore(t, MinSample, 90_000, now.Add(-time.Hour))
+	if got, bad := EstimateFresh(store, root, DefaultConfig(), false, now); got.Sessions != MinSample || len(bad) != 0 {
+		t.Fatalf("first measurement: %+v %v", got, bad)
+	}
 	if err := os.RemoveAll(filepath.Join(root, "-p")); err != nil {
 		t.Fatal(err)
 	}
-	for _, oneHour := range []bool{false, true} { // the value does not depend on the caller's cache
-		if got, bad := EstimateFresh(store, root, cfg, oneHour, now.Add(time.Minute)); got.Sessions != MinSample || got.Units != 90_000 || len(bad) != 0 {
-			t.Errorf("a minute later: %+v %v, want the measured value again", got, bad)
-		}
-	}
-	for name, at := range map[string]time.Time{"a day later": now.Add(24 * time.Hour), "before it was measured": now.Add(-time.Minute)} {
-		if got, _ := EstimateFresh(store, root, cfg, false, at); got.Sessions != 0 {
-			t.Errorf("%s the saved value still counts: %+v", name, got)
-		}
-		_, _ = EstimateFresh(store, root, cfg, false, now)
+	return store, root
+}
+
+// Each case has its own store: a case that measures again saves what it found.
+func TestEstimateFresh_ReusesTheMeasuredValueForAWhile(t *testing.T) {
+	now := eventT0
+	for _, c := range []struct {
+		name    string
+		age     time.Duration
+		oneHour bool // the caller's cache, which the value does not depend on
+		reused  bool
+	}{
+		{"before it was measured", -time.Nanosecond, false, false},
+		{"at once", 0, false, true},
+		{"at once, for a 1-hour cache", 0, true, true},
+		{"just before the maximum age", time.Hour - time.Nanosecond, false, true},
+		{"at the maximum age", time.Hour, false, false},
+		{"just after the maximum age", time.Hour + time.Nanosecond, false, false},
+		{"a day later", 24 * time.Hour, false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			store, root := measuredOnce(t, now)
+			got, bad := EstimateFresh(store, root, DefaultConfig(), c.oneHour, now.Add(c.age))
+			if reused := got.Sessions == MinSample && got.Units == 90_000; reused != c.reused || len(bad) != 0 {
+				t.Errorf("%+v %v, saved value used: %v, want %v", got, bad, reused, c.reused)
+			}
+		})
 	}
 }
 
