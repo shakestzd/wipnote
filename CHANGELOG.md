@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Start a Codex or Claude cloud worker with `wipnote delegate spawn --cloud`. Follow it with `wait` or `watch` and collect commits with `result`.
+- Start a Codex or Claude cloud worker with `wipnote delegate spawn --cloud`. Follow it with `wait` or `watch`, read its reply and collect commits with `result`, and close it with `stop`.
 
 ## [0.109.0] - 2027-01-01
 

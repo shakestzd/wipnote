@@ -28,18 +28,27 @@ Cloud runs have six slots independent of the local load guard and pane count.
 1. Run `wipnote delegate list` to find the worker.
 2. Run `wipnote delegate wait parser --timeout 20m` or `wipnote delegate watch parser`.
 3. Send another task with `wipnote delegate send parser "Check the edge cases"`.
-4. Run `wipnote delegate result parser` to fetch work, link commits, report CI and release the slot.
-5. Run `wipnote delegate stop parser` to release the local slot and claim. Stop the vendor session by hand.
+4. Run `wipnote delegate result parser` to read the reply, fetch work, link commits and report CI. The worker stays open.
+5. Run `wipnote delegate stop parser` to release the local slot and claim. It ends the local Codex process. Stop the vendor session by hand.
 
 The ledger records cloud runs by name. The run folder stores the vendor session and reply.
 Codex returns its final message. Claude pushes `result.md` to `delegate/<run>-result`.
-Each follow-up adds a turn number to the report branch. Send follow-ups before closing the run with `result` or `stop`.
-The list command leaves reports alone. Wait checks for the remote ref. Only result fetches and removes the worker report.
-**That report is public in a public repository.** Collection deletes only the requested report branch with a lease.
+Each follow-up adds a turn number to the report branch. Only `stop` closes the worker, and a closed worker takes no follow-up.
+The list command leaves reports alone. Wait checks for the remote ref at once, again after 2 seconds, and then ever more rarely, down to every 30 seconds.
+A failed check is tried again until the timeout. Only result fetches reports. It returns and removes those of every turn.
+
+A follow-up is saved as pending before it is sent. When its outcome is unknown, `send` prints `"status": "unknown"` and the reason.
+The report of that turn settles it. Until then `result` is `none` and never repeats the older reply. You can send again: each send has its own number.
+
+Result collects commits and default-branch changes also when the worker failed. It then prints them with `"result": "failed"` and exits 1.
+A failed worker keeps its slot until `stop`.
+**That report is public in a public repository.** Collection deletes only the run's own report branches, each with a lease.
 Review `delegate/<run>` yourself. Collection never merges it.
-Check stray commits before merging. Collection reports every new default-branch commit, including concurrent work by others.
+Check stray commits before merging. Collection reports every new default-branch commit, including concurrent work by others, and a default branch that was rewound.
 On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head.
-Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review.
+Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review. A review or probe names stray commits on stderr and closes itself.
+`delegate run` and `delegate spawn NAME -- FLAGS` refuse every other call with `--cloud`: it would skip the environment proof, the text check, the cap and the ledger.
+The rules of a cloud worker's life are in `internal/delegate/cloud` (`Service`). Commands only parse and print.
 
 **Status words.** "Available" means the command is on main today, and its flags and exit codes here
 are taken from the code. "Planned (slice N)" means plan-28b4a7f6 slice N will add it. A planned
