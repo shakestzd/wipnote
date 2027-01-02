@@ -93,6 +93,7 @@ const (
 	ReasonNoProcess   Reason = "no_process"
 	ReasonProcessGone Reason = "process_gone"
 	ReasonHalted      Reason = "halted"
+	ReasonNotSent     Reason = "not_sent"
 	// These say why the outcome of a send is unknown (Session.Pending).
 	ReasonSending         Reason = "sending"
 	ReasonSendCut         Reason = "send_cut"
@@ -117,6 +118,8 @@ var reasonTexts = map[Reason]string{
 	ReasonProcessGone: "the local Codex process ended before its turn did. The cloud session may still run",
 	ReasonHalted:      "wipnote ended the local Codex process. The cloud session may still run",
 
+	ReasonNotSent: "the turn was not sent, because wipnote was stopped first. Use delegate send to send it again, or delegate stop to release the slot",
+
 	ReasonSending:         "the message was saved, and its send was not seen to end. It may have been sent",
 	ReasonSendCut:         "the send did not end in time. The message may have been sent",
 	ReasonSendExit:        "claude ended with an error during the send. The message may have been sent",
@@ -136,6 +139,8 @@ type Session struct {
 	// Pending says why it is unknown whether the newest turn was sent. It is
 	// empty once that is known.
 	Pending Reason `json:"pending,omitempty"`
+	// Sent is when the newest turn was sent, in Unix seconds.
+	Sent int64 `json:"sent,omitempty"`
 	// Body is the newest turn's reply. It is empty until that was read.
 	Body string `json:"body,omitempty"`
 	// Process is the local process that follows a Codex turn (core/procid).
@@ -175,8 +180,20 @@ func (s Session) valid() bool {
 	return false
 }
 
-// ErrNotStarted refuses a follow-up to a run with no started session.
-var ErrNotStarted = errors.New("cloud: the run has no started cloud session")
+// PendingAge is how long the outcome of a send may stay unknown before a look
+// settles it from GitHub, or calls it unknown.
+const PendingAge = 15 * time.Minute
+
+// stale reports whether the outcome of the newest send is unknown for too long.
+func (s Session) stale() bool {
+	return s.Pending != "" && time.Since(time.Unix(s.Sent, 0)) > PendingAge
+}
+
+// Refusals of a follow-up.
+var (
+	ErrNotStarted = errors.New("cloud: the run has no started cloud session")
+	ErrBusy       = errors.New("cloud: the worker's turn is still running. Wait for it with delegate wait, then send again")
+)
 
 var errRecord = errors.New("cloud: the record has no known state or lacks a field that its state needs")
 
@@ -200,6 +217,18 @@ func advance(run *runstore.RunFolder, decide func(Session) (Session, error)) (Se
 // run's lock. It returns the record that holds now, or the changed one with an
 // error when it could not be saved.
 func update(run *runstore.RunFolder, change func(Session) (Session, error)) (Session, error) {
+	return locked(run, func(s Session) (Session, error) {
+		next, err := change(s)
+		if err != nil || next == s {
+			return s, err
+		}
+		return next, save(run, next)
+	})
+}
+
+// locked runs fn with the run's record under its lock, for a caller that saves
+// by itself. Nothing in fn may wait for the network: list and stop need the lock.
+func locked(run *runstore.RunFolder, fn func(Session) (Session, error)) (Session, error) {
 	release, err := filelock.GuardStrict(filepath.Join(run.Dir(), runstore.FileCloud))
 	if err != nil {
 		return Session{}, err
@@ -209,15 +238,10 @@ func update(run *runstore.RunFolder, change func(Session) (Session, error)) (Ses
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Session{}, err
 	}
-	next, err := change(s)
-	if err != nil || next == s {
-		return s, err
-	}
-	return next, save(run, next)
+	return fn(s)
 }
 
-// save writes the record. Only update calls it, and a send inside update, which
-// saves its turn before the message goes out. A failed start also ends the
+// save writes the record. Its caller holds the run's lock. A failed start also ends the
 // run; a started session goes on in the cloud, so its run stays open.
 func save(run *runstore.RunFolder, s Session) error {
 	if !s.valid() {

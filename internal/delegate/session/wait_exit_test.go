@@ -19,6 +19,8 @@ func TestWaitResult_ExitCodePerOutcome(t *testing.T) {
 		OutcomeTimeout:      124,
 		OutcomeGone:         GoneExit,
 		OutcomeBlocked:      BlockedExit,
+		OutcomeNotStarted:   NotStartedExit,
+		OutcomeUnknown:      UnknownExit,
 	}
 	for outcome, code := range want {
 		if got := (WaitResult{Outcome: outcome}).ExitCode(); got != code {
@@ -26,7 +28,7 @@ func TestWaitResult_ExitCodePerOutcome(t *testing.T) {
 		}
 	}
 	codes := map[int]bool{0: true, 1: true, TimeoutExit: true}
-	for _, c := range []int{GoneExit, BlockedExit} {
+	for _, c := range []int{GoneExit, BlockedExit, NotStartedExit, UnknownExit} {
 		if codes[c] {
 			t.Errorf("exit %d clashes with 0, 1 or 124", c)
 		}

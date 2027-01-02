@@ -13,7 +13,7 @@ import (
 var starters = []string{
 	"cmd/wipnote/delegate_boot.go",
 	"internal/delegate/cloud/claude.go",
-	"internal/delegate/cloud/codex.go",
+	"internal/delegate/cloud/codex_turn.go",
 	"internal/delegate/cloud/followup.go",
 	"internal/delegate/oneshot/exec.go",
 }
@@ -26,6 +26,7 @@ var helpers = []string{
 	"cmd/wipnote/delegate_boot_agy.go",
 	"cmd/wipnote/delegate_queue.go",
 	"internal/delegate/cloud/binary.go",
+	"internal/delegate/cloud/codex.go",
 	"internal/delegate/cloud/git.go",
 	"internal/delegate/codex/doctor.go",
 	"internal/delegate/codex/probe.go",

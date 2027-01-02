@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
@@ -12,7 +13,7 @@ import (
 // Review runs one review to its end and returns the answer with anything the
 // session left on GitHub, also when it failed.
 func (svc *Service) Review(ctx context.Context, q WorkerRequest) (Collection, error) {
-	q.Review = true
+	q.Review, q.oneShot = true, true
 	row, _, err := svc.Start(ctx, q)
 	if err != nil {
 		return Collection{}, err
@@ -20,11 +21,42 @@ func (svc *Service) Review(ctx context.Context, q WorkerRequest) (Collection, er
 	return svc.finish(ctx, row, func(string) error { return nil })
 }
 
+// cleanupTime is how long a cancelled one-shot run may take to collect.
+const cleanupTime = 30 * time.Second
+
+// cleanup is the context for the work after a wait. It outlives ctx by
+// cleanupTime, and ends at once when Abort closes.
+func (svc *Service) cleanup(ctx context.Context) (context.Context, context.CancelFunc) {
+	out, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	go func() {
+		defer cancel()
+		select {
+		case <-ctx.Done():
+		case <-svc.Abort:
+			return
+		case <-out.Done():
+			return
+		}
+		timer := time.NewTimer(cleanupTime)
+		defer timer.Stop()
+		select {
+		case <-timer.C:
+		case <-svc.Abort:
+		case <-out.Done():
+		}
+	}()
+	return out, cancel
+}
+
 // finish waits for a one-shot run, collects it, lets accept judge the answer and
 // closes the row in every case. A cancelled wait is cleaned up too.
 func (svc *Service) finish(ctx context.Context, row delegationledger.Record, accept func(body string) error) (Collection, error) {
 	waitErr := svc.await(ctx, row)
-	ctx = context.WithoutCancel(ctx)
+	if ctx.Err() != nil {
+		waitErr = fmt.Errorf("%w: the wait was stopped. The cloud session may still run. Look for it in %s at %s", waitErr, row.Harness, sessionPage(row.Harness, Session{}))
+	}
+	ctx, stop := svc.cleanup(ctx)
+	defer stop()
 	_, haltErr := svc.adapter(row.Harness).Halt(row.ID)
 	_, out, err := Gather(ctx, svc.Deps.Store, row.ID, row.Harness == "claude")
 	if waitErr != nil && errors.Is(err, ErrPending) {
@@ -38,7 +70,9 @@ func (svc *Service) finish(ctx context.Context, row delegationledger.Record, acc
 	if err != nil {
 		code = 1
 	}
-	return out, errors.Join(err, svc.end(row.ID, code))
+	err = errors.Join(err, svc.end(row.ID, code))
+	svc.disown(row.ID)
+	return out, err
 }
 
 func (svc *Service) await(ctx context.Context, r delegationledger.Record) error {

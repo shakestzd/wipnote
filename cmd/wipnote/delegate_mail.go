@@ -94,8 +94,9 @@ pending question (hook or outbox q-file), or the Stop hook's turn-ended signal
 for the current task (an older turn's never counts). herdr state and the input
 line are never read as done. Polls at most twice a second and writes no run
 state. Prints {run, name, turn, outcome, task, detail, asks}: outcome is ready,
-done, asks, idle_no_result, idle_shell, blocked, timeout, gone, stopped or
-not_started.
+done, asks, idle_no_result, idle_shell, blocked, timeout, gone, stopped,
+not_started or unknown (a cloud worker may have got its message or not, and no
+report came for 15 minutes).
 
 A NAME whose start is queued (spawn --queue) waits for the start and then for
 the worker, within the one --timeout. Until the worker starts the payload has
@@ -108,8 +109,8 @@ the load falls.
 
 --timeout is required. Exit status: 124 for a timeout (which changes no
 claim), 3 for gone (the worker is lost), 4 for blocked (the worker waits at a
-dialog in its pane), 5 for not_started, 0 for every other outcome, 1 for an
-error.`,
+dialog in its pane), 5 for not_started, 6 for unknown, 0 for every other
+outcome, 1 for an error.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("timeout") {

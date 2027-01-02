@@ -267,12 +267,7 @@ func queuedSpec(cmd *cobra.Command, a spawnArgs) (spawnqueue.Spec, string, error
 	if err := checkQueuedText(a); err != nil {
 		return none, "", err
 	}
-	cfg := session.LoadDelegateConfig(paths.UserConfigPath())
-	o := spawnOptionsOf(a, cfg)
-	if _, err := routeSpawn(&o, "", cfg.HarnessOrder, a.profileGiven); err != nil {
-		return none, "", err
-	}
-	if err := o.CheckLocal(); err != nil {
+	if err := checkQueuedRoute(a); err != nil {
 		return none, "", err
 	}
 	wipnoteDir, err := findWipnoteDir()
@@ -303,6 +298,17 @@ func queuedSpec(cmd *cobra.Command, a spawnArgs) (spawnqueue.Spec, string, error
 		}
 	}
 	return spec, wipnoteDir, nil
+}
+
+// checkQueuedRoute refuses a start that no harness can take, or whose tool would
+// work in a cloud.
+func checkQueuedRoute(a spawnArgs) error {
+	cfg := session.LoadDelegateConfig(paths.UserConfigPath())
+	o := spawnOptionsOf(a, cfg)
+	if _, err := routeSpawn(&o, "", cfg.HarnessOrder, a.profileGiven); err != nil {
+		return err
+	}
+	return o.CheckLocal()
 }
 
 // checkQueuedText refuses a start whose saved text looks like a secret. The

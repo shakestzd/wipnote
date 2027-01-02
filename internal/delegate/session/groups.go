@@ -33,6 +33,9 @@ func (g Group) Label() string { return groupLabels[g] }
 // StateFailed is an ended run whose exit code was not 0.
 const StateFailed State = "failed"
 
+// StateUnknown is a cloud worker that may have got its message or not.
+const StateUnknown State = "unknown"
+
 // stateGroups is the table. Waiting on you holds what statusall's needs_you
 // lists for runs and agents: blocked (blocked_agent), failed (failed_run)
 // and gone (lost_run); plus a question and a turn that ended owing its result.
@@ -49,6 +52,7 @@ var stateGroups = map[State]Group{
 	StateRunning:      GroupWorking,
 	StateEnded:        GroupResolved,
 	StateFailed:       GroupWaitingOnYou,
+	StateUnknown:      GroupWaitingOnYou,
 }
 
 // AllStates is every readiness state, then every run state.
@@ -56,7 +60,7 @@ func AllStates() []State {
 	return []State{
 		StateStarting, StateReady, StateWorking, StateQuestion, StateDone,
 		StateIdleNoResult, StateIdleShell, StateBlocked, StateGone,
-		StateRunning, StateEnded, StateFailed,
+		StateRunning, StateEnded, StateFailed, StateUnknown,
 	}
 }
 

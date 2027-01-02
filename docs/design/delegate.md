@@ -39,14 +39,21 @@ A failed check is tried again until the timeout. Only result fetches reports. It
 
 A follow-up is saved as pending before it is sent. When its outcome is unknown, `send` prints `"status": "unknown"` and the reason.
 The report of that turn settles it. Until then `result` is `none` and never repeats the older reply. You can send again: each send has its own number.
+After 15 minutes the next `list`, `wait` or `result` asks GitHub for the report. Without one the worker is `unknown`, and `wait` exits 6. A report that comes later still counts.
+
+A Codex process waits until its id is saved, and only then sends the turn. After a crash the turn is therefore `gone` as not sent, or its process is known.
+Send again after any failed Codex turn that has a session. A send during a running turn is refused as still running. A start that was killed is `gone`, and `stop` releases its slot.
 
 Result collects commits and default-branch changes also when the worker failed. It then prints them with `"result": "failed"` and exits 1.
 A failed worker keeps its slot until `stop`.
+Collection reads GitHub without the lock that `list` and `stop` need. One Git call may take 30 seconds. Only the first fetch and the checkout of a clone may take longer.
+A report branch without text in `result.md` gives a reply that says so and holds its last commit message.
 **That report is public in a public repository.** Collection deletes only the run's own report branches, each with a lease.
 Review `delegate/<run>` yourself. Collection never merges it.
-Check stray commits before merging. Collection reports every new default-branch commit, including concurrent work by others, and a default branch that was rewound.
+Check stray commits before merging. Each collection reports the default-branch commits since the last one that had no error, including concurrent work by others, and a default branch that was rewound.
 On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head.
 Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review. A review or probe names stray commits on stderr and closes itself.
+The first Ctrl-C ends the wait and leaves 30 seconds to collect. A second one ends the collection too. When the command is killed, the next `list` or cloud start on that computer ends its local process and releases its slot.
 Every other call is judged by `internal/delegate/cloudgate`, where the process starts: in `delegate run`, in its pane, and in a worker's boot, after all flags, containers, saved starts and defaults are resolved. The gate knows the flags that keep work on this computer and refuses the rest, so it needs no list of cloud spellings. Only the cloud service holds a pass, after the environment proof, the text check, the cap and the ledger row.
 When a new local flag of Claude, Codex or agy is refused, add it to `cloudgate/flags.go` and to the recorded list in `cloudgate/testdata`. Put a prompt of several words in one pair of quotes: a tool can run its first word as a command.
 The rules of a cloud worker's life are in `internal/delegate/cloud` (`Service`). Commands only parse and print.
@@ -386,7 +393,7 @@ Projects Overview group (decision P). `internal/delegate/session/groups.go` hold
 | Group | States |
 |-------|--------|
 | Working | `starting`, `working`, `idle_shell`, `running` (an open one-shot run) |
-| Waiting on you | `question`, `blocked`, `idle_no_result`, `gone` (incl. a run ended `gone`), `failed` (ended with a non-zero exit) |
+| Waiting on you | `question`, `blocked`, `idle_no_result`, `gone` (incl. a run ended `gone`), `failed` (ended with a non-zero exit), `unknown` (a cloud send without an outcome) |
 | Ready for review | `done` (the result file waits to be read); any idle or ended run with an open PR |
 | Landing | an idle or ended run whose PR is approved or queued |
 | Idle | `ready` |
@@ -827,6 +834,7 @@ cancels the failure. `wait` has no such grace and reports what it sees.
 | 3 | wait: `gone`, the worker is lost (pane or harness gone, or its run ended `gone`) |
 | 4 | wait: `blocked`, the worker waits at a dialog in its pane (folder trust) |
 | 5 | wait, watch: `not_started`, the queued start of that name stopped or was cancelled (2.5.1) |
+| 6 | wait, watch: `unknown`, a cloud worker may have got its message or not, and no report came |
 | 124 | wait: the timeout passed |
 | 1 | a refusal or error, including wait without `--timeout` |
 

@@ -18,6 +18,7 @@ const (
 	firstRemotePoll   = 2 * time.Second
 	maxRemotePoll     = 30 * time.Second
 	remotePollTimeout = 30 * time.Second
+	listPollTimeout   = 10 * time.Second // list asks for each worker with a stale send
 )
 
 // remotePoll is when a turn's report may be asked for again.
@@ -30,7 +31,7 @@ type remotePoll struct {
 
 // reportReady is ReportReady at the pace of remotePoll. The error is the last
 // call's, and a later call may still succeed.
-func (svc *Service) reportReady(ctx context.Context, id string, s Session) (bool, error) {
+func (svc *Service) reportReady(ctx context.Context, id string, s Session, limit time.Duration) (bool, error) {
 	svc.mu.Lock()
 	defer svc.mu.Unlock()
 	p := svc.polls[id]
@@ -41,7 +42,7 @@ func (svc *Service) reportReady(ctx context.Context, id string, s Session) (bool
 	if time.Now().Before(p.next) {
 		return false, p.err
 	}
-	call, cancel := context.WithTimeout(ctx, remotePollTimeout)
+	call, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	ready, err := ReportReady(call, svc.Deps.Store, id, s)
 	if ctx.Err() == nil { // else the wait is over, and its end is no answer
@@ -52,10 +53,15 @@ func (svc *Service) reportReady(ctx context.Context, id string, s Session) (bool
 }
 
 // Look is session.Deps.CloudLook: one look at a run for list, and for wait and
-// watch with wait set, which alone ask GitHub for a report. It never closes the
-// run's row.
+// watch with wait set. Those ask GitHub for a report, and every look does for a
+// send whose outcome stayed unknown too long. It closes no row but that of a
+// one-shot run whose command was killed.
 func (svc *Service) Look(ctx context.Context, r delegationledger.Record, wait bool) (session.WaitResult, bool) {
 	res := session.WaitResult{Name: r.Name, Run: r.ID}
+	if outcome, detail, ok := svc.lookAtStart(r); ok {
+		res.Outcome, res.Detail = outcome, detail
+		return res, outcome != ""
+	}
 	s, err := svc.adapter(r.Harness).Look(ctx, r.ID)
 	if err == nil && s.SessionID != "" && r.LastWorkerSession() != s.SessionID {
 		_, err = svc.Deps.Ledger.Enrich(r.ID, delegationledger.Enrichment{WorkerSessions: []string{s.SessionID}})
@@ -70,26 +76,49 @@ func (svc *Service) Look(ctx context.Context, r delegationledger.Record, wait bo
 		res.Outcome, res.Detail = session.OutcomeBlocked, s.Reason.String()
 	case s.Body != "":
 		res.Outcome, res.Detail = session.OutcomeDone, s.Body
+	case !wait && (s.State == StateTimedOut || s.State == StateStarting) && !svc.ownerLives(r.ID):
+		res.Outcome, res.Detail = session.OutcomeBlocked, ReasonNoAnswer.String() // no command waits for it any more
 	default:
-		res.Detail = s.Pending.String()
-		if !wait || s.State != StateStarted || r.Harness != "claude" {
-			return res, false
-		}
-		ready, err := svc.reportReady(ctx, r.ID, s)
-		if ready {
-			res.Outcome, res.Detail = session.OutcomeDone, ""
-			return res, true
-		}
-		if err != nil {
-			res.Detail = strings.TrimSpace(res.Detail + " GitHub cannot be read: " + err.Error())
-		}
-		return res, false
+		return svc.lookForReport(ctx, r, s, wait, res)
 	}
 	return res, true
 }
 
+// lookForReport is Look for a turn without a reply.
+func (svc *Service) lookForReport(ctx context.Context, r delegationledger.Record, s Session, wait bool, res session.WaitResult) (session.WaitResult, bool) {
+	res.Detail = s.Pending.String()
+	if s.State != StateStarted || r.Harness != "claude" || (!wait && !s.stale()) {
+		return res, false
+	}
+	limit := remotePollTimeout
+	if !wait {
+		limit = listPollTimeout
+	}
+	ready, err := svc.reportReady(ctx, r.ID, s, limit)
+	switch {
+	case ready:
+		res.Outcome, res.Detail = session.OutcomeDone, ""
+	case s.stale() && (err == nil || !wait): // a wait asks again after an error
+		res.Outcome, res.Detail = session.OutcomeUnknown, settleStale(s, err)
+	case err != nil:
+		res.Detail = strings.TrimSpace(res.Detail + " GitHub cannot be read: " + err.Error())
+	}
+	return res, res.Outcome != ""
+}
+
+// settleStale says what is known of a send whose outcome stayed unknown for
+// longer than PendingAge. askErr is why GitHub could not be asked.
+func settleStale(s Session, askErr error) (detail string) {
+	detail = s.Pending.String() + ". Its report is not on GitHub. Send the message again with delegate send, or stop the worker"
+	if askErr != nil {
+		detail = s.Pending.String() + ". GitHub cannot be read: " + askErr.Error()
+	}
+	return detail
+}
+
 // Result is what delegate result prints: the newest turn's reply, every earlier
-// one, and what the run left on GitHub. Result is done, none, blocked or failed.
+// one, and what the run left on GitHub. Result is done, none, unknown, blocked or
+// failed.
 type Result struct {
 	Run     string             `json:"run"`
 	Name    string             `json:"name"`
@@ -122,6 +151,8 @@ func (svc *Service) Result(ctx context.Context, r delegationledger.Record) (Resu
 		out.Result, out.Detail = "blocked", look.Detail
 	case s.Body != "":
 		out.Result = "done"
+	case look.Outcome == session.OutcomeUnknown:
+		out.Result, out.Detail = session.OutcomeUnknown, look.Detail
 	}
 	if out.Result == "failed" || out.Result == "blocked" {
 		err = errors.Join(fmt.Errorf("cloud worker %s: %s", r.Name, out.Detail), err)
@@ -149,7 +180,11 @@ func (svc *Service) Stop(ctx context.Context, r delegationledger.Record) (Stoppe
 	var s Session
 	var halted bool
 	var lookErr, haltErr error
+	_, runErr := svc.Deps.Store.Run(r.ID)
 	err := svc.locked(r.ID, func() error {
+		if runErr != nil { // nothing to look at or to end
+			return session.StopCloud(svc.Deps, r)
+		}
 		a := svc.adapter(r.Harness)
 		s, lookErr = a.Look(ctx, r.ID)
 		if s.SessionID != "" && r.LastWorkerSession() != s.SessionID {
@@ -161,7 +196,11 @@ func (svc *Service) Stop(ctx context.Context, r delegationledger.Record) (Stoppe
 	if err != nil {
 		return Stopped{}, err
 	}
+	svc.disown(r.ID)
 	manual := []string{fmt.Sprintf("Stop session %s by hand in %s at %s", s.SessionID, r.Harness, sessionPage(r.Harness, s))}
+	if s.SessionID == "" {
+		manual[0] = fmt.Sprintf("This computer knows no session of the run. Look for one in %s at %s", r.Harness, sessionPage(r.Harness, s))
+	}
 	if halted {
 		manual = append(manual, "wipnote ended the local Codex process")
 	}

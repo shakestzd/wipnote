@@ -135,7 +135,7 @@ func (c clone) prepare(ctx context.Context, project, branch string) (string, err
 // checkout moves the clone to the fetched branch. Without the flag git writes
 // over an ignored file that the branch tracks.
 func (c clone) checkout(ctx context.Context, branch string) error {
-	_, err := git(ctx, c.dir, "checkout", "-q", "--no-overwrite-ignore", "-B", branch, "--track", "refs/remotes/origin/"+branch)
+	_, err := gitWithin(ctx, slowGitTimeout, c.dir, "checkout", "-q", "--no-overwrite-ignore", "-B", branch, "--track", "refs/remotes/origin/"+branch)
 	return err
 }
 
@@ -225,7 +225,7 @@ func (c clone) fetch(ctx context.Context, project, branch string) (string, error
 	case !onGitHub:
 		return "", notPushed(project, branch)
 	}
-	if _, err := git(ctx, c.dir, "fetch", "-q", "--no-tags", "origin", "+"+ref+":"+remoteRef); err != nil {
+	if _, err := gitWithin(ctx, slowGitTimeout, c.dir, "fetch", "-q", "--no-tags", "origin", "+"+ref+":"+remoteRef); err != nil {
 		return "", err
 	}
 	if local != "" {

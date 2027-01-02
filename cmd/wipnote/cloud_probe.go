@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/spf13/cobra"
@@ -26,7 +24,7 @@ func cloudProbeCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			ctx, stop := watchSignals(cmd.Context(), svc)
 			defer stop()
 			hash, left, err := svc.Probe(ctx, selected, project, base)
 			printLeftovers(cmd, "probe", left)

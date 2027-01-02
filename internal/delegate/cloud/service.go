@@ -33,6 +33,9 @@ type Service struct {
 	// Adapter returns a harness's adapter. Nil uses the real ones.
 	Adapter func(harness string) Adapter
 
+	// Abort closes when the person asks a second time to stop. Nil never does.
+	Abort <-chan struct{}
+
 	mu    sync.Mutex
 	polls map[string]*remotePoll
 }
@@ -88,6 +91,8 @@ type WorkerRequest struct {
 	ProjectDir, Base, Brief                string
 	// Review asks for an answer only: no branch and no commits.
 	Review bool
+
+	oneShot bool // finish waits for the run and closes it
 }
 
 const reviewOnly = "\nReview only. Do not change files or push commits."
@@ -124,17 +129,41 @@ func (svc *Service) launch(ctx context.Context, q WorkerRequest, environment str
 	if err := errors.Join(CheckText(q.Base), CheckText(q.Brief)); err != nil {
 		return row, Session{}, err
 	}
-	if err := session.ReserveCloud(svc.Deps, row, room); err != nil {
+	svc.releaseAllDead()
+	if err := svc.own(id, q.oneShot); err != nil {
 		return row, Session{}, err
 	}
-	s, err := svc.adapter(q.Harness).Start(ctx, StartRequest{RunID: id, ProjectDir: q.ProjectDir, Branch: q.Base, Brief: q.Brief, Environment: environment, Managed: !q.Review, Pass: cloudgate.Grant()})
+	if err := session.ReserveCloud(svc.Deps, row, room); err != nil {
+		svc.disown(id)
+		return row, Session{}, err
+	}
+	s, err := svc.start(ctx, row, StartRequest{RunID: id, ProjectDir: q.ProjectDir, Branch: q.Base, Brief: q.Brief, Environment: environment, Managed: !q.Review, Pass: cloudgate.Grant()})
+	if err != nil {
+		err = errors.Join(err, svc.end(id, 1))
+	}
+	if err != nil || !q.oneShot {
+		svc.disown(id)
+	}
+	return row, s, err
+}
+
+// start starts the session of a reserved row. A row that was stopped meanwhile
+// gets no session, as far as this computer can end it.
+func (svc *Service) start(ctx context.Context, row delegationledger.Record, r StartRequest) (Session, error) {
+	a := svc.adapter(row.Harness)
+	s, err := a.Start(ctx, r)
 	if err == nil && s.State == StateFailed {
 		err = errors.New(s.Reason.String())
 	}
 	if err != nil {
-		return row, s, errors.Join(err, svc.end(id, 1))
+		return s, err
 	}
-	return row, s, nil
+	now, ok, err := svc.Deps.Ledger.Get(row.ID)
+	if err == nil && ok && !now.IsOpen() {
+		_, haltErr := a.Halt(row.ID)
+		err = errors.Join(fmt.Errorf("cloud worker %s was stopped during its start. Stop its session by hand in %s at %s", row.Name, row.Harness, sessionPage(row.Harness, s)), haltErr)
+	}
+	return s, err
 }
 
 // room refuses a name that is in use and a project with no free slot.

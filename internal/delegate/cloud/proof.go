@@ -85,14 +85,15 @@ func (svc *Service) Probe(ctx context.Context, harness, projectDir, base string)
 		return "", Collection{}, err
 	}
 	brief := fmt.Sprintf("Cloud probe. Run all checks below. Do not change the project. Return only JSON with hash %q, boolean passed and optional failure naming the failed check and output line. Pass only when every check and setup step succeeds.\n%s", e.hash, target.CheckStep(e.definition))
-	if err = filelock.WriteFileAtomic(e.path, []byte("{}"), 0o600); err != nil {
-		return e.hash, Collection{}, err
-	}
-	row, _, err := svc.launch(ctx, WorkerRequest{Harness: harness, ProjectDir: projectDir, Base: base, Brief: brief}, e.id)
+	row, _, err := svc.launch(ctx, WorkerRequest{Harness: harness, ProjectDir: projectDir, Base: base, Brief: brief, oneShot: true}, e.id)
 	if err != nil {
-		return e.hash, Collection{}, err
+		return e.hash, Collection{}, err // no check ran, so an earlier proof still holds
 	}
+	resetErr := filelock.WriteFileAtomic(e.path, []byte("{}"), 0o600)
 	out, err := svc.finish(ctx, row, func(body string) error {
+		if resetErr != nil {
+			return resetErr
+		}
 		var p proof
 		if json.Unmarshal([]byte(strings.TrimSpace(body)), &p) != nil || p.Hash != e.hash || !p.Passed || p.Failure != "" {
 			return fmt.Errorf("cloud probe failed or returned invalid proof: %s", p.Failure)

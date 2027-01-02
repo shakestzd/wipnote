@@ -13,14 +13,21 @@ import (
 	"github.com/shakestzd/wipnote/core/paths"
 )
 
-// gitTimeout bounds one git call. The first fetch of a large project is the
-// slow one.
-const gitTimeout = 10 * time.Minute
+// gitTimeout bounds one git call, and slowGitTimeout the fetch and the checkout of
+// a clone, which take long once in a large project.
+var (
+	gitTimeout     = 30 * time.Second
+	slowGitTimeout = 10 * time.Minute
+)
 
 // git runs one git command in dir and returns its output. It runs no hooks and
 // asks for no password. The error holds git's own message.
 func git(ctx context.Context, dir string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
+	return gitWithin(ctx, gitTimeout, dir, args...)
+}
+
+func gitWithin(ctx context.Context, limit time.Duration, dir string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=" + os.DevNull}, args...)...)
 	cmd.Env = append(paths.GitEnv(), "GIT_TERMINAL_PROMPT=0")

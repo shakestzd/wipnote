@@ -43,6 +43,8 @@ type Collection struct {
 	Commits []string `json:"commits"`
 	Strays  []string `json:"strays"`
 	Reports []Report `json:"reports"`
+
+	defaultHead string // the default branch's commit that Strays goes up to
 }
 
 // Collect fetches remote refs without checking out or merging any work. An error
@@ -63,8 +65,7 @@ func collect(ctx context.Context, dir, id string, s Session, report bool, run *r
 	if err != nil {
 		return out, err
 	}
-	const prefix = "refs/remotes/origin/"
-	if _, err := git(ctx, dir, "fetch", "-q", "--no-tags", "origin", "+refs/heads/*:"+prefix+"*"); err != nil {
+	if err := fetchBranches(ctx, dir); err != nil {
 		return out, err
 	}
 	fetchMissing(ctx, dir, s.Commit, s.DefaultCommit)
@@ -79,6 +80,19 @@ func collect(ctx context.Context, dir, id string, s Session, report bool, run *r
 	return out, err
 }
 
+// fetchBranches updates the remote-tracking branches. It tries twice, because git
+// fails when another collector updates the same ones.
+func fetchBranches(ctx context.Context, dir string) error {
+	var err error
+	for range 2 {
+		_, err = git(ctx, dir, "fetch", "-q", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*")
+		if err == nil || errors.Is(err, context.DeadlineExceeded) {
+			break
+		}
+	}
+	return err
+}
+
 // takeReports reads the report of every turn and removes its branch, which is
 // public in a public repository. The text is on disk before its branch goes.
 func (o *Collection) takeReports(ctx context.Context, dir, id string, heads map[string]string, s Session, run *runstore.RunFolder) error {
@@ -89,12 +103,9 @@ func (o *Collection) takeReports(ctx context.Context, dir, id string, heads map[
 		if sha == "" {
 			continue
 		}
-		body, err := git(ctx, dir, "show", sha+":result.md")
-		if err == nil && body == "" {
-			err = errors.New("result.md is empty")
-		}
+		body, err := readReport(ctx, dir, sha)
 		if err == nil && run != nil {
-			err = saveReport(run, Report{turn, body})
+			err = keepReport(run, Report{turn, body})
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("cloud: the report of turn %d: %w", turn, err))
@@ -104,11 +115,46 @@ func (o *Collection) takeReports(ctx context.Context, dir, id string, heads map[
 		if turn == s.turn() {
 			o.Body = body
 		}
-		if _, err = git(ctx, dir, "push", "--force-with-lease="+ref+":"+sha, "origin", ":"+ref); err != nil {
+		if err := dropReport(ctx, dir, ref, sha); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// readReport is the text of a report branch. A worker can forget the file, and the
+// branch is then an answer all the same: it says so and holds the last message.
+func readReport(ctx context.Context, dir, sha string) (string, error) {
+	name, err := git(ctx, dir, "ls-tree", "--full-tree", "--name-only", sha, "--", "result.md")
+	if err != nil {
+		return "", err
+	}
+	if name != "" {
+		if body, err := git(ctx, dir, "show", sha+":result.md"); err != nil || body != "" {
+			return body, err
+		}
+	}
+	message, err := git(ctx, dir, "log", "-1", "--format=%B", sha)
+	return "The worker pushed its report branch without a text in result.md. Its last commit message is:\n\n" + message, err
+}
+
+// dropReport removes a report branch that still holds sha. One that is gone was
+// removed by another collector.
+func dropReport(ctx context.Context, dir, ref, sha string) error {
+	_, err := git(ctx, dir, "push", "--force-with-lease="+ref+":"+sha, "origin", ":"+ref)
+	if err == nil {
+		return nil
+	}
+	if left, askErr := gitSays(ctx, dir, 2, "ls-remote", "--exit-code", "origin", ref); askErr == nil && !left {
+		return nil
+	}
+	return err
+}
+
+// keepReport is saveReport for a caller without the run's lock.
+func keepReport(run *runstore.RunFolder, r Report) error {
+	_, err := locked(run, func(s Session) (Session, error) { return s, saveReport(run, r) })
+	return err
 }
 
 // saveReport keeps one turn's reply in the run folder. The caller holds the
@@ -143,15 +189,20 @@ func loadReports(run *runstore.RunFolder) ([]Report, error) {
 // Gather collects a run and keeps the newest reply in its record, so a later call
 // needs no report branch. fromBranch reads replies from report branches, as Claude
 // writes them. It does not end the run. An error comes with what was collected.
+//
+// It reads the remote without the record's lock, so list and stop never wait for it.
 func Gather(ctx context.Context, store *runstore.Store, id string, fromBranch bool) (Session, Collection, error) {
 	run, err := store.Run(id)
 	if err != nil {
 		return Session{}, Collection{}, err
 	}
-	var out Collection
-	var collectErr error // returned beside the record, which is saved all the same
-	s, err := update(run, func(s Session) (Session, error) {
-		out, collectErr = collect(ctx, projectOf(store.Root()), id, s, fromBranch, run)
+	s, err := load(run)
+	if err != nil {
+		return s, Collection{}, err
+	}
+	out, collectErr := collect(ctx, projectOf(store.Root()), id, s, fromBranch, run)
+	seen := s.DefaultCommit
+	s, err = update(run, func(s Session) (Session, error) {
 		saved, err := loadReports(run)
 		if err != nil {
 			return s, err
@@ -159,10 +210,17 @@ func Gather(ctx context.Context, store *runstore.Store, id string, fromBranch bo
 		out.Reports = saved
 		if n := len(saved); fromBranch && n > 0 && saved[n-1].Turn == s.turn() {
 			s.Body, s.Pending = saved[n-1].Body, ""
-			out.Body = s.Body
 		}
+		// The caller prints the commits up to this one. The next call starts after them.
+		if out.defaultHead != "" && s.DefaultCommit == seen && (collectErr == nil || errors.Is(collectErr, ErrPending)) {
+			s.DefaultCommit = out.defaultHead
+		}
+		out.Body = s.Body
 		return s, nil
 	})
+	if s.Body != "" && errors.Is(collectErr, ErrPending) {
+		collectErr = nil // another collector read the report meanwhile
+	}
 	if err == nil {
 		return s, out, collectErr
 	}

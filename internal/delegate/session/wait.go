@@ -20,6 +20,9 @@ const (
 	OutcomeAsks         = "asks"
 	OutcomeTimeout      = "timeout"
 	OutcomeStopped      = "stopped"
+	// OutcomeUnknown: a cloud worker may have got its message or not, and no
+	// report came for a long time.
+	OutcomeUnknown = string(StateUnknown)
 )
 
 // DefaultWaitPoll is wait's poll period: at most 2 Hz.
@@ -36,6 +39,8 @@ const (
 	// BlockedExit: the worker is alive but held at a dialog it cannot pass
 	// alone (a folder-trust prompt).
 	BlockedExit = 4
+	// UnknownExit: it is unknown whether a cloud worker got its message.
+	UnknownExit = 6
 )
 
 // ErrNoTimeout: every wait must be bounded (cbds: a mandatory timeout).
@@ -73,7 +78,8 @@ type WaitResult struct {
 
 // ExitCode is TimeoutExit for a timeout, GoneExit for a lost worker,
 // BlockedExit for a worker held at a dialog, NotStartedExit for a queued
-// start that stopped or was cancelled, and 0 for any other outcome.
+// start that stopped or was cancelled, UnknownExit for a cloud message whose
+// outcome is unknown, and 0 for any other outcome.
 func (w WaitResult) ExitCode() int {
 	switch w.Outcome {
 	case OutcomeTimeout:
@@ -84,6 +90,8 @@ func (w WaitResult) ExitCode() int {
 		return BlockedExit
 	case OutcomeNotStarted:
 		return NotStartedExit
+	case OutcomeUnknown:
+		return UnknownExit
 	}
 	return 0
 }

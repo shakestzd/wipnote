@@ -42,6 +42,7 @@ func (o *Collection) checkDefault(ctx context.Context, dir string, heads map[str
 	if head == "" {
 		return fmt.Errorf("cloud: default branch %s disappeared", s.DefaultBranch)
 	}
+	o.defaultHead = head
 	if head == s.DefaultCommit {
 		return nil
 	}

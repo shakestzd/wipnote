@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
+	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
 // sentTo is a line of claude's answer that names the session it wrote to.
@@ -30,7 +31,8 @@ func confirms(out, id string) bool {
 
 // FollowUp implements Adapter: claude -p posts the message and exits. The turn is
 // saved as pending before that, and only claude's confirmation or the turn's
-// report (ReportReady) settles it.
+// report (ReportReady) settles it. The record's lock is free while the message goes
+// out. Service.Send lets one turn out at a time.
 func (c *Claude) FollowUp(ctx context.Context, runID, message string, pass cloudgate.Pass) (Session, error) {
 	if err := CheckText(message); err != nil {
 		return Session{}, err
@@ -43,28 +45,50 @@ func (c *Claude) FollowUp(ctx context.Context, runID, message string, pass cloud
 	if err != nil {
 		return Session{}, err
 	}
-	return update(run, func(before Session) (Session, error) {
-		if before.State != StateStarted {
-			return before, fmt.Errorf("%w: run %s is %s", ErrNotStarted, runID, before.State)
-		}
-		s := before
-		s.Pending, s.Body = ReasonSending, ""
-		if s.ReportTurn > 0 {
-			next, err := c.nextTurn(ctx, runID, s.ReportTurn)
-			if err != nil {
-				return before, err
-			}
-			s.ReportTurn = next
-			message += reportInstruction(runID, next)
-		}
-		if err := save(run, s); err != nil {
+	before, err := load(run)
+	if err != nil {
+		return before, err
+	}
+	if before.State != StateStarted {
+		return before, fmt.Errorf("%w: run %s is %s", ErrNotStarted, runID, before.State)
+	}
+	turn := before.ReportTurn
+	if turn > 0 {
+		if turn, err = c.nextTurn(ctx, runID, turn); err != nil {
 			return before, err
 		}
-		if s.Pending, err = c.send(ctx, run.Dir(), pass, []string{bin, "-p", message, "--cloud", s.SessionID}); err != nil {
-			return before, errors.Join(err, save(run, before))
+		message += reportInstruction(runID, turn)
+	}
+	before, s, err := openTurn(run, turn)
+	if err != nil {
+		return before, err
+	}
+	pending, sendErr := c.send(ctx, run.Dir(), pass, []string{bin, "-p", message, "--cloud", s.SessionID})
+	s, err = update(run, func(now Session) (Session, error) {
+		switch {
+		case now.ReportTurn != s.ReportTurn || now.Sent != s.Sent:
+			return now, nil // a later turn holds
+		case sendErr != nil:
+			return before, nil
+		case now.Pending == ReasonSending: // else the turn's report settled it
+			now.Pending = pending
 		}
-		return s, nil
+		return now, nil
 	})
+	return s, errors.Join(sendErr, err)
+}
+
+// openTurn saves the next turn as pending and returns the record from before too.
+func openTurn(run *runstore.RunFolder, turn int) (before, s Session, err error) {
+	s, err = update(run, func(now Session) (Session, error) {
+		before = now
+		if now.State != StateStarted {
+			return now, ErrNotStarted
+		}
+		now.Pending, now.Body, now.ReportTurn, now.Sent = ReasonSending, "", turn, time.Now().Unix()
+		return now, nil
+	})
+	return before, s, err
 }
 
 // nextTurn is the first number after turn whose report branch is free.

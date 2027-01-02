@@ -139,14 +139,38 @@ func codexRun(t *testing.T, s Session) (*Codex, *runstore.RunFolder) {
 	return &Codex{Store: e.claude.Store}, run
 }
 
-func TestCodex_ACrashBeforeTheSendLeavesAPendingTurn(t *testing.T) {
-	c, _ := codexRun(t, Session{State: StateRunning, Pending: ReasonSending, ReportTurn: 2, SessionID: "thread-1"})
-	s, err := c.Look(context.Background(), testRun)
-	if err != nil || s.State != StateRunning || s.Pending != ReasonSending || s.Body != "" {
-		t.Fatalf("Look = %+v, %v", s, err)
+// The process id is saved before the turn goes out, so a turn without one never did.
+func TestCodex_ACrashBeforeTheSendLeavesAnUnsentTurn(t *testing.T) {
+	cut := Session{State: StateRunning, Pending: ReasonSending, ReportTurn: 2, SessionID: "thread-1"}
+	c, _ := codexRun(t, cut)
+	if halted, err := c.Halt(testRun); err != nil || halted {
+		t.Errorf("Halt = %v, %v", halted, err)
 	}
-	if halted, err := c.Halt(testRun); err == nil || halted {
-		t.Fatalf("Halt claims to know the process: %v, %v", halted, err)
+	c, _ = codexRun(t, cut)
+	s, err := c.Look(context.Background(), testRun)
+	if err != nil || s.State != StateFailed || s.Reason != ReasonNotSent || s.Pending != "" {
+		t.Errorf("Look = %+v, %v", s, err)
+	}
+	// It was killed after it saved the id. The process saw its input end.
+	d, run := codexRun(t, Session{State: StateRunning, Process: "1999999999@1", ReportTurn: 2, SessionID: "thread-1"})
+	if err := run.WriteFile(runstore.FileCloudExit, []byte("125\n")); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := d.Look(context.Background(), testRun); err != nil || s.Reason != ReasonNotSent {
+		t.Errorf("Look at a turn that was never let go = %+v, %v", s, err)
+	}
+}
+
+// Nothing goes out when the process id cannot be saved.
+func TestCodex_AHeldTurnRunsNothing(t *testing.T) {
+	_, run := codexRun(t, Session{State: StateStarted, SessionID: "thread-1", URL: "u"})
+	sent := filepath.Join(t.TempDir(), "sent")
+	bad := Session{State: StateRunning} // no branch, so it cannot be saved
+	if err := sendHeld(run, &bad, t.TempDir(), []string{"touch", sent}); err == nil {
+		t.Fatal("no error")
+	}
+	if _, err := os.Stat(sent); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the turn went out: %v", err)
 	}
 }
 

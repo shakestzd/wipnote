@@ -3,10 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
-	"syscall"
 
 	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/htmlparse"
@@ -88,7 +86,7 @@ func reviewCloud(cmd *cobra.Command, workItem, text string) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := watchSignals(cmd.Context(), svc)
 	defer stop()
 	out, err := svc.Review(ctx, q)
 	printLeftovers(cmd, "review", out)
