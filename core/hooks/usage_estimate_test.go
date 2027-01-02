@@ -92,3 +92,26 @@ func TestPromptThatShowsNoEstimateOpensNoOtherTranscript(t *testing.T) {
 		})
 	}
 }
+
+// The band asks twice a minute. Who asks for the estimate measures and saves
+// it, so a warm session must leave no saved value.
+func TestBandOfAWarmSessionAsksForNoEstimate(t *testing.T) {
+	for name, c := range map[string]struct {
+		age  time.Duration
+		asks bool
+	}{"warm": {time.Second, false}, "cold": {2 * time.Hour, true}} {
+		t.Run(name, func(t *testing.T) {
+			dir, e := switchEvent(t, "")
+			measureFresh(t, dir, usage.MinSample)
+			now := time.Now()
+			st := ColdResumeStatus(dir, e.SessionID, transcriptAt(t, t.TempDir(), 260_000, now.Add(-c.age)), now)
+			if st.Context != 260_000 || st.FreshStart != c.asks || (st.Label != "") != c.asks || (st.FreshCost != 0) != c.asks {
+				t.Errorf("status = %+v", st)
+			}
+			_, err := os.Stat(filepath.Join(dir, ".wipnote", "usage", "fresh-estimate.jsonl"))
+			if saved := err == nil; saved != c.asks {
+				t.Errorf("asked for the estimate: %v, want %v", saved, c.asks)
+			}
+		})
+	}
+}

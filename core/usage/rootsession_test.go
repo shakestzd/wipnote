@@ -106,3 +106,14 @@ func TestUnreadableDelegationLedgerIsReported(t *testing.T) {
 		t.Errorf("unreadable = %v, want %s", bad, path)
 	}
 }
+
+// Without the run folders a worker can count as root, so the report names them.
+// A file in the folder's place fails for root too, which no mode bit does.
+func TestUnreadableRunFolderIsReported(t *testing.T) {
+	store := t.TempDir()
+	path := filepath.Join(store, "delegate", "runs")
+	writeLines(t, path, "not a folder")
+	if bad := ReadFreshLog(store).Unreadable; len(bad) != 1 || bad[0].Path != path {
+		t.Errorf("unreadable = %v, want %s", bad, path)
+	}
+}
