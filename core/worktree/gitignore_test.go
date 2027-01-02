@@ -288,3 +288,28 @@ func TestGitignore_IgnoresScratch(t *testing.T) {
 		}
 	}
 }
+
+// A crash between the write and the rename leaves the temp file of a runtime
+// log, in a store with a fresh file and in one that an older wipnote set up.
+func TestGitignore_IgnoresTheTempFileOfARuntimeLog(t *testing.T) {
+	for _, existing := range []string{"", "# Managed by wipnote\n**/*.jsonl\n"} {
+		dir := setupGitRepoWithWipnote(t)
+		store := filepath.Join(dir, ".wipnote")
+		if existing != "" {
+			if err := os.WriteFile(filepath.Join(store, ".gitignore"), []byte(existing), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		worktree.EnsureWipnoteGitignore(dir)
+		if err := os.MkdirAll(filepath.Join(store, "usage"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(store, "usage", "fresh-estimate.jsonl.tmp.123.1"), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command("git", "-C", dir, "status", "--porcelain", "--untracked-files=all").Output()
+		if err != nil || strings.Contains(string(out), "usage/") {
+			t.Errorf("existing=%q: %v, git status lists the temp file:\n%s", existing, err, out)
+		}
+	}
+}
