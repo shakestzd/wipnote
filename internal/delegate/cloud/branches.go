@@ -32,7 +32,8 @@ func defaultHead(ctx context.Context, dir string) (string, string, error) {
 	return name, sha, nil
 }
 
-// Report every intervening commit without assuming which actor pushed it.
+// checkDefault reports every intervening commit without assuming which actor
+// pushed it, and a branch that no longer holds the commit it had at the start.
 func (o *Collection) checkDefault(ctx context.Context, dir string, heads map[string]string, s Session) error {
 	if s.DefaultBranch == "" {
 		return nil
@@ -44,6 +45,20 @@ func (o *Collection) checkDefault(ctx context.Context, dir string, heads map[str
 	if head == s.DefaultCommit {
 		return nil
 	}
+	known := hasCommit(ctx, dir, s.DefaultCommit)
+	kept := false
+	if known {
+		var err error
+		if kept, err = gitSays(ctx, dir, 1, "merge-base", "--is-ancestor", s.DefaultCommit, head); err != nil {
+			return err
+		}
+	}
+	if !kept {
+		o.Strays = append(o.Strays, fmt.Sprintf("%s rewound from %s to %s", s.DefaultBranch, s.DefaultCommit, head))
+	}
+	if !known { // a fetch of every branch did not bring it, so no branch holds it
+		return nil
+	}
 	log, err := git(ctx, dir, "rev-list", s.DefaultCommit+".."+head)
 	if err != nil {
 		return err
@@ -52,6 +67,11 @@ func (o *Collection) checkDefault(ctx context.Context, dir string, heads map[str
 		o.Strays = append(o.Strays, s.DefaultBranch+" "+sha)
 	}
 	return nil
+}
+
+func hasCommit(ctx context.Context, dir, sha string) bool {
+	_, err := git(ctx, dir, "cat-file", "-e", sha+"^{commit}")
+	return err == nil
 }
 
 func reportBranch(id string, turn int) string {
