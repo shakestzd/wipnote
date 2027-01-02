@@ -166,6 +166,16 @@ func TestCheck_StaysLocal(t *testing.T) {
 }
 
 func TestCheckMessage(t *testing.T) {
+	for _, r := range "\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180e\u180f\u200b\u200f\u2060\u2065\u2800\u3164\ufe00\ufe0f\ufeff\uffa0\ufff0\U000e0001\U000e0100\U000e01ef" {
+		for _, text := range []string{string(r) + "/teleport", " \n" + string(r) + " /teleport", "\ue000" + string(r) + "!x", string(r) + "yes", string(r)} {
+			if err := CheckMessage(text); !errors.Is(err, ErrRefused) {
+				t.Errorf("%+q = %v, want a refusal", text, err)
+			}
+		}
+		if err := CheckMessage("Yes" + string(r) + " /teleport"); err != nil {
+			t.Errorf("%U after a visible character = %v", r, err)
+		}
+	}
 	for _, text := range []string{
 		"/ultrareview", "/teleport session_01abc", "/remote-control", " \n/rc", "/ultra", "/code-review ultra\nmain",
 		"\u200b/teleport", "\ufeff/teleport", "/", "!claude --cloud x", "& Review it",
@@ -176,7 +186,7 @@ func TestCheckMessage(t *testing.T) {
 		}
 	}
 	for _, text := range []string{
-		"", "yes, proceed", "1", "Do not run /ultrareview", "/repo/main.go is the file", "/tmp/a", "- one\r\n- two\n\t/three", "Ja, größer & schneller!",
+		"", "yes, proceed", "1", "Do not run /ultrareview", "/repo/main.go is the file", "/tmp/a", "- one\r\n- two\n\t/three", "Ja, größer & schneller!", "☎\ufe0f /teleport", " \n ",
 	} {
 		if err := CheckMessage(text); err != nil {
 			t.Errorf("%q = %v", text, err)

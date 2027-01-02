@@ -170,17 +170,27 @@ var liveCommand = regexp.MustCompile(`^(/[^/\s]*(\s|$)|[!&])`)
 // CheckMessage is the gate for text that wipnote types into a live worker with no
 // words of its own before it. It refuses every command and not only the known cloud
 // ones, because a tool completes a short name and adds new ones. It also refuses
-// control characters, which can clear the line or submit it early.
+// control characters, which can clear the line or submit it early, and an invisible
+// character at the start, which hides a command from a reader and from this check.
 func CheckMessage(text string) error {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	if strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
 		return fmt.Errorf("%w: the text holds a control character, which the worker's input box can read as a key", ErrRefused)
 	}
-	start := strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsGraphic(r) })
+	start := strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsGraphic(r) || invisible(r) })
+	if strings.ContainsFunc(strings.TrimSuffix(text, start), invisible) {
+		return fmt.Errorf("%w: the text starts with an invisible character, which can hide a command. Start with a word", ErrRefused)
+	}
 	if liveCommand.MatchString(start) {
 		return fmt.Errorf("%w: the text starts with %c, which the worker's tool can run as a command. Start with a word", ErrRefused, start[0])
 	}
 	return nil
+}
+
+// invisible reports whether r shows nothing and is no space: the format characters,
+// what Unicode calls default ignorable, and the empty braille pattern.
+func invisible(r rune) bool {
+	return r == '\u2800' || unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // doubleDashes writes agy's one-dash flags with two.
