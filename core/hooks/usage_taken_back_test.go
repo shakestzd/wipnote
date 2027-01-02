@@ -122,6 +122,27 @@ func TestTakenBackThenSentAgain(t *testing.T) {
 	}
 }
 
+// A resend ends the notice only when it is known to have reached the model.
+// Another plugin can refuse it after our hook let it through.
+func TestRefusedResendKeepsTheNotice(t *testing.T) {
+	dir, d, fresh := freshWith(t, "manual")
+	fresh.start(t, dir, recoveryID, "clear")
+	keep(t, dir, recoveryID)
+	fresh.refused(t, dir, recoveryID, d.Text)
+	fresh.model = ""
+	fresh.prompt(t, dir, recoveryID, "continue")
+	if !strings.Contains(fresh.model, "taken back") {
+		t.Fatalf("the model was told %q", fresh.model)
+	}
+	fresh.prompt(t, dir, recoveryID, d.Text)
+	record(t, fresh.transcript, userLine(fresh.turn, d.Text)) // accepted, then Esc
+	fresh.model = ""
+	fresh.prompt(t, dir, recoveryID, "continue")
+	if strings.Contains(fresh.model, "taken back") {
+		t.Fatal("the person asked for it again, and the model is told to leave it")
+	}
+}
+
 // A crash between the save and the removal leaves a copy. The next hook in
 // either session removes it.
 func TestLeftoverCopyIsRemoved(t *testing.T) {

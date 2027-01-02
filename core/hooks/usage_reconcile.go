@@ -44,11 +44,13 @@ type deliveryFacts struct {
 	Approve, Cancel, Withdraw, Resume, Owned bool
 	Attach, Cut, Submit, Manual, Wrote       bool
 	SeenBySource, SeenByFresh                bool
-	// Turn is the id of the submission or of the turn that Stopped. Answered
-	// and Read come from the transcript, see turnProof.
-	Turn                    string
-	Stopped, Answered, Read bool
-	Recall, Resent          bool // the model was told, or the person sent it again
+	// Turn is the id of the submission or of the turn that Stopped. Started,
+	// Answered and Read come from the transcript, see turnProof.
+	Turn                             string
+	Stopped, Started, Answered, Read bool
+	// Recall: Turn was told that the prompt was taken back. With Resent it was
+	// not told, because it is the same text sent again.
+	Recall, Resent bool
 }
 
 func (d delivery) terminal() bool { return d.State == delivered || d.State == returned }
@@ -134,14 +136,15 @@ func reconcile(d delivery, f deliveryFacts) delivery {
 }
 
 // afterReturn records who has heard that the prompt was taken back. The model
-// has when the turn that told it ran, or when the prompt's own turn had ended.
+// has when the turn that told it ran, or when the prompt's own turn had ended. A
+// resend needs no answer: it counts once it is in the conversation.
 func (d delivery) afterReturn(f deliveryFacts) delivery {
 	d.SeenBySource = d.SeenBySource || f.SeenBySource
 	d.SeenByFresh = d.SeenByFresh || f.SeenByFresh
-	d.Recalled = d.Recalled || f.Resent || f.Answered || f.ended(d.RecallTurn) || f.ended(d.Turn)
+	told := d.Told && (f.Answered || f.Stopped && f.Turn == d.RecallTurn || d.Resent && f.Started)
+	d.Recalled = d.Recalled || told || f.ended(d.Turn)
 	if f.Recall {
-		d.RecallTurn = f.Turn
-		d.Recalled = d.Recalled || f.Turn == "" // no id will ever confirm it
+		d.RecallTurn, d.Told, d.Resent = f.Turn, true, f.Resent
 	}
 	return d
 }

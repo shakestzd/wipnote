@@ -14,6 +14,7 @@ import (
 
 // turnProof is what a transcript proves about one record.
 type turnProof struct {
+	started  bool // the turn in question reached the model's conversation
 	answered bool // the model answered the turn in question
 	read     bool // the model read all of the file that holds the prompt
 }
@@ -46,6 +47,7 @@ func (d delivery) evidence(path, dir string) (proof turnProof) {
 		case "user":
 			if id := l.Get("promptId").String(); id != "" {
 				current = id
+				proof.started = proof.started || id == turn
 			}
 			if d.Cut {
 				reader.results(l)
@@ -146,7 +148,7 @@ func (d delivery) textPath(dir string) string {
 func (r *recovery) withEvidence(d delivery, transcript string, f deliveryFacts) deliveryFacts {
 	proof := d.evidence(transcript, r.dir)
 	f.Now, f.Turn, f.Stopped = r.now, r.turn, r.at == atStop
-	f.Answered, f.Read = proof.answered, proof.read
+	f.Started, f.Answered, f.Read = proof.started, proof.answered, proof.read
 	return f
 }
 
@@ -190,19 +192,20 @@ func KeepNotice(dir, sid string) string {
 	return ""
 }
 
-// recall tells the model that a prompt it may hold is no longer to be run.
+// recall tells the model that a prompt it may hold is no longer to be run. The
+// same text again is a new request, so then it says nothing. Either way the
+// receipt names this turn, and only what becomes of the turn ends the notice.
 func (r *recovery) recall(d delivery) {
-	switch {
-	case !d.needsRecall(r.sid) || r.at != atStart && r.at != atPrompt:
-	case r.at == atPrompt && d.is(r.prompt): // a new request with the same text
-		if _, err := advance(r.dir, d, deliveryFacts{Now: r.now, Resent: true}); err != nil {
-			LogError("recall", r.sid, err.Error())
-		}
-	default:
-		r.context(recallNotice)
-		if r.at == atPrompt {
-			r.fx.receipts = append(r.fx.receipts, deliveryReceipt{dir: r.dir, source: d.Source, id: d.ID, text: recallNotice, facts: deliveryFacts{Recall: true, Turn: r.turn}})
-		}
+	if !d.needsRecall(r.sid) || r.at != atStart && r.at != atPrompt {
+		return
+	}
+	c := deliveryReceipt{dir: r.dir, source: d.Source, id: d.ID, facts: deliveryFacts{Recall: true, Turn: r.turn}}
+	if c.facts.Resent = r.at == atPrompt && d.is(r.prompt); !c.facts.Resent {
+		c.text = recallNotice
+		r.context(c.text)
+	}
+	if r.at == atPrompt {
+		r.fx.receipts = append(r.fx.receipts, c)
 	}
 }
 
