@@ -9,6 +9,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/hostpath"
 	"github.com/shakestzd/wipnote/core/secretscan"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 )
 
 // ErrText refuses a brief or message that may not go to the cloud.
@@ -17,7 +18,7 @@ var ErrText = errors.New("cloud: this text is not sent")
 var itemID = regexp.MustCompile(`(?i)\b(?:feat|bug|spk|trk)-[a-z0-9]{6,}\b`)
 
 // attachPattern is a text that --cloud reads as an existing session.
-var attachPattern = regexp.MustCompile(`^(session_|cse_|https?://)\S*$`)
+var attachPattern = regexp.MustCompile(cloudgate.CloudSession + `\S*$`)
 
 // CheckText refuses text that holds a credential or a path in a home folder. It
 // names the line and never the value. It also refuses text that claude would

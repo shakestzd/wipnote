@@ -111,8 +111,11 @@ func checkClaude(args []string) error {
 // ClaudeCommands are claude's own commands. None of them is a print run.
 var ClaudeCommands = strings.Split("mcp|plugin|plugins|auth|agents|attach|auto-mode|daemon|doctor|gateway|import|install|logs|purge|remote-control|respawn|rm|self-hosted-runner|setup-token|stop|kill|ultrareview|update", "|")
 
+// CloudSession is the pattern of how the name of a cloud session starts: an id or a link.
+const CloudSession = `^(session_|cse_|https?://)`
+
 var (
-	cloudSession = regexp.MustCompile(`^(session_|cse_|https?://)`)
+	cloudSession = regexp.MustCompile(CloudSession)
 	// cloudSlash are claude's slash commands that start or open a cloud session.
 	cloudSlash = regexp.MustCompile(`^\s*/(ultrareview|ultraplan|teleport|tp|remote-control|rc|web-setup|(code-)?review\s(.*\s)?ultra)(\s|$)`)
 )
