@@ -14,6 +14,7 @@ import (
 	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/workitem"
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
@@ -27,6 +28,7 @@ import (
 // tab. It returns within seconds with status starting.
 func delegateSpawnCmd() *cobra.Command {
 	var harness, workItem, brief, briefFile, resumeFrom, model, effort string
+	var remote bool
 	var inContainer, userRules, projectRules, inWorktree, queue bool
 	var base string
 	var profile, cacheTTL string
@@ -44,7 +46,7 @@ func delegateSpawnCmd() *cobra.Command {
 					return fmt.Errorf("delegate spawn: --%s cannot be empty", name)
 				}
 			}
-			text, err := readBrief(brief, briefFile, cmd.InOrStdin())
+			text, err := readWorkerBrief(cmd, brief, briefFile, remote)
 			if err != nil {
 				return err
 			}
@@ -53,11 +55,21 @@ func delegateSpawnCmd() *cobra.Command {
 			if len(names) == 1 {
 				name = names[0]
 			}
+			if remote {
+				if err := refuseOtherFlags(cmd, "a cloud worker", cloudSpawnFlags); err != nil {
+					return err
+				}
+				if len(args) > len(names) {
+					return errors.New("delegate spawn: a cloud worker takes no flags after --")
+				}
+				return startCloud(cmd, cloud.WorkerRequest{Name: name, Harness: harness, WorkItem: workItem, Base: base}, text)
+			}
 			return runDelegateSpawn(cmd, spawnArgs{name: name, harness: harness, workItem: workItem, profileGiven: cmd.Flags().Changed("profile"),
 				brief: text, container: inContainer, resume: resumeFrom, model: model, effort: effort, profile: profile, tools: tools, mcp: mcp, plugins: plugins, userRules: userRules, projectRules: projectRules, cacheTTL: cacheTTL, extra: args[len(names):], worktree: inWorktree, base: base, queue: queue})
 		},
 	}
 	registerLoadFlag(cmd)
+	cmd.Flags().BoolVar(&remote, "cloud", false, "send the brief to Codex Cloud or Claude cloud (Claude needs Herdr)")
 	cmd.Flags().BoolVar(&queue, "queue", false, "save the start when there is no room, and start it once there is")
 	registerSpawnFlags(cmd, &spawnFlagVars{harness: &harness, workItem: &workItem, brief: &brief, briefFile: &briefFile, inContainer: &inContainer, model: &model, profile: &profile, tools: &tools, mcp: &mcp, plugins: &plugins, userRules: &userRules, projectRules: &projectRules, cacheTTL: &cacheTTL, effort: &effort, resumeFrom: &resumeFrom, inWorktree: &inWorktree, base: &base})
 	return cmd
@@ -288,6 +300,9 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 	warnHarnessOrder(cmd.ErrOrStderr(), cfg)
 	o := spawnOptionsOf(a, cfg)
 	reason, err := routeSpawn(&o, a.resume, cfg.HarnessOrder, a.profileGiven)
+	if err == nil {
+		err = o.CheckLocal()
+	}
 	if err != nil {
 		return err
 	}
@@ -312,7 +327,7 @@ func prepareDelegateSpawn(cmd *cobra.Command, o session.SpawnOptions, resume, re
 		return err
 	}
 	if err := checkDelegateLoad(cmd, oneshot.LoadSettings(filepath.Dir(wipnoteDir), cmd.ErrOrStderr())); err != nil {
-		return fmt.Errorf("%w, or add --queue to start the worker once there is room", err)
+		return fmt.Errorf("%w, or add --queue to start the worker once there is room. Use --cloud to send the brief to the vendor", err)
 	}
 	d, env, err := delegateSessionDeps(wipnoteDir)
 	if err != nil {
@@ -442,6 +457,7 @@ func delegateSessionDeps(wipnoteDir string) (session.Deps, herdr.Env, error) {
 	if env.InHerdr {
 		d.Herdr = herdr.NewClient(env, 0)
 	}
+	d.CloudLook = newCloudService(d).Look
 	return d, env, nil
 }
 

@@ -37,7 +37,7 @@ func TestLoadBeforeRunCreation(t *testing.T) {
 	}
 	for _, args := range [][]string{{"spawn", "worker", "--brief", "hello"}, {"run", "codex", "exec", "-o", "own.md", "x"}} {
 		_, err := execDelegate(t, args...)
-		if err == nil || !strings.Contains(err.Error(), "999999999") || !strings.Contains(err.Error(), "wait") || strings.Contains(err.Error(), "--cloud") {
+		if err == nil || !strings.Contains(err.Error(), "999999999") || !strings.Contains(err.Error(), "wait") || strings.Contains(err.Error(), "--cloud") != (args[0] == "spawn") {
 			t.Errorf("%s: %v", args[0], err)
 		}
 	}

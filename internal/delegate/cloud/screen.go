@@ -13,14 +13,14 @@ import (
 )
 
 // paneScript runs in the pane. Its words are the clone, claude, the brief file,
-// the run's marker and the exit file. It reads the brief from the file, so no
+// the run's marker, the exit file and the environment. It reads the brief from the file, so no
 // brief text is in the typed line. The marker lines frame what claude printed.
 // The exit file comes last, so all output was printed when it is there.
-const paneScript = `printf "\n%s begins\n" "$4"; cd "$1" && brief=$(cat "$3") && "$2" --cloud "$brief"; status=$?; printf "\n%s ends\n" "$4"; echo "$status" >"$5"`
+const paneScript = `printf "\n%s begins\n" "$4"; cd "$1" && brief=$(cat "$3") && "$2" --cloud "$brief" --environment "$6"; status=$?; printf "\n%s ends\n" "$4"; echo "$status" >"$5"`
 
-func paneLine(clone, bin string, run *runstore.RunFolder) string {
+func paneLine(clone, bin string, run *runstore.RunFolder, environment string) string {
 	words := []string{"sh", "-c", session.Quote(paneScript), "sh"}
-	for _, w := range []string{clone, bin, filepath.Join(run.Dir(), runstore.FileBrief), marker(run.ID()), filepath.Join(run.Dir(), runstore.FileCloudExit)} {
+	for _, w := range []string{clone, bin, filepath.Join(run.Dir(), runstore.FileBrief), marker(run.ID()), filepath.Join(run.Dir(), runstore.FileCloudExit), environment} {
 		words = append(words, session.Quote(w))
 	}
 	return strings.Join(words, " ")
@@ -58,7 +58,7 @@ func claudeOutput(screen, runID string) (out string, begun, ended bool) {
 const created = "Createdcloudsession:"
 
 // sessionLink and the session's id are the whole link to a session.
-const sessionLink = "https://claude.ai/code/"
+const sessionLink = claudePage + "/"
 
 // createdPattern is the whole end of a good start. The id in the link ends at a
 // ? or at the next line's text, and the id of the last line at the end of the

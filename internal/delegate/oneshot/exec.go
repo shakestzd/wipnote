@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/render"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
@@ -159,8 +160,13 @@ func pump(r io.Reader, l *runLogs, lf lineFilter) {
 	_, _ = l.md.WriteString(md)
 }
 
+// command is the one place where a run's tool is started. A command that may
+// send work to the cloud gets an error here, which its Start returns.
 func command(ctx context.Context, job Job) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, job.Argv[0], job.Argv[1:]...)
+	if err := cloudgate.Admit(cloudgate.Pass{}, job.Argv); err != nil {
+		cmd.Err = err
+	}
 	cmd.Dir = job.Cwd
 	cmd.WaitDelay = 2 * time.Second
 	return cmd

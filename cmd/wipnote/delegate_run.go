@@ -14,6 +14,7 @@ import (
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
@@ -69,6 +70,9 @@ container. It refuses without the config or the devcontainer CLI. An argv that
 is not claude or codex is a ccx task's arguments and runs as claude -p inside.
 Codex inside needs this host in dangerFullAccessHosts (bwrap fails there).
 
+A flag that wipnote does not know to keep the work on this computer is refused.
+codex exec --cloud PROMPT runs a checked cloud review instead.
+
 Put every wipnote flag before --; all words after it go to the tool. One tool
 argv only: pipes, ;, && and redirects are refused, and --help and --version are
 not runs. claude -p must not set its own --output-format. A long run blocks until
@@ -92,6 +96,12 @@ func delegateRunCmd() *cobra.Command {
 		Long:  delegateRunLong,
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if prompt, ok := cloud.ReviewPrompt(args); ok {
+				if err := refuseOtherFlags(cmd, "a cloud review", cloudReviewFlags); err != nil {
+					return err
+				}
+				return reviewCloud(cmd, workItem, prompt)
+			}
 			f := runFlags{noPane: noPane, write: write, container: inContainer}
 			if progress {
 				f.progress = newRunProgress(cmd.OutOrStdout())

@@ -24,7 +24,8 @@ func Merge(stored File, derived Definition) (File, []string) {
 	}
 	out.Steps = fromEntries(m.entries("step", commandEntries(mine.Steps), commandEntries(base.Steps), commandEntries(derived.Steps)), entryValue)
 	out.Checks = fromEntries(m.entries("check", commandEntries(mine.Checks), commandEntries(base.Checks), commandEntries(derived.Checks)), entryValue)
-	return File{Definition: out, Generated: derived}, m.changes
+	stored.Definition, stored.Generated = out, derived
+	return stored, m.changes
 }
 
 // entry is one named part of a definition. A variable keeps its value in Run

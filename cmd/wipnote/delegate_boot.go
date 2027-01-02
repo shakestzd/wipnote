@@ -12,6 +12,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
@@ -38,6 +39,9 @@ func delegateBootCmd() *cobra.Command {
 			argv, env, err := delegateBootPlan(cmd.Context(), args[0])
 			if err != nil {
 				return err
+			}
+			if err := cloudgate.Admit(cloudgate.Pass{}, argv); err != nil {
+				return fmt.Errorf("delegate boot: %w", err)
 			}
 			argv0, err := exec.LookPath(argv[0]) // an absolute path is returned as it is
 			if err != nil {

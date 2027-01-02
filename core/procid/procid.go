@@ -44,8 +44,11 @@ func Harness() (id string, ok bool) {
 
 // Self identifies the calling process. ok is false when the system does not
 // tell.
-func Self() (id string, ok bool) {
-	pid := os.Getpid()
+func Self() (id string, ok bool) { return Of(os.Getpid()) }
+
+// Of identifies the process with this pid. ok is false when it does not run or
+// the system does not tell.
+func Of(pid int) (id string, ok bool) {
 	p, found := lookup(pid)
 	if !found {
 		return "", false

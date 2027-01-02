@@ -144,7 +144,7 @@ func prune(ctx context.Context, c herdr.Client, w *Workers) error {
 // B run 6: "at cap" is its own outcome).
 func checkCap(w *Workers) error {
 	if n := len(w.Panes); n >= herdr.MaxWorkers {
-		return fmt.Errorf("%w: %d live workers in this project's workers tab (cap %d); stop one first", ErrAtCap, n, herdr.MaxWorkers)
+		return fmt.Errorf("%w: %d live workers in this project's workers tab (cap %d); stop one first or use --cloud to send the brief to the vendor", ErrAtCap, n, herdr.MaxWorkers)
 	}
 	return nil
 }

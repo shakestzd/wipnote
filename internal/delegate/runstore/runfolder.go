@@ -78,11 +78,13 @@ const (
 const (
 	FileCloud     = "cloud.json"
 	FileCloudExit = "cloud-exit"
+	// FileCloudReports holds the reply of each turn of a cloud run.
+	FileCloudReports = "cloud-reports.json"
 )
 
 // RunnerFiles lists the files beside the contract that WriteFile accepts.
 var RunnerFiles = []string{FileOut, FileJob, FileSession, FileBrief, FileState, FileContainer, FileUpLog,
-	FileClaudeSettings, FileStatus, FileCloud, FileCloudExit}
+	FileClaudeSettings, FileStatus, FileCloud, FileCloudExit, FileCloudReports}
 
 // Hosts a run can name in its host file.
 const (
