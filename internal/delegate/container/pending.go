@@ -55,7 +55,7 @@ func ownFiles(runDir string) []string {
 	}
 	shards, _ := os.ReadDir(filepath.Join(runDir, "claims"))
 	for _, e := range shards {
-		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".html") {
+		if e.Type().IsRegular() && (strings.HasSuffix(e.Name(), ".html") || strings.HasPrefix(e.Name(), "holder-") && strings.HasSuffix(e.Name(), ".json")) {
 			out = append(out, filepath.Join(runDir, "claims", e.Name()))
 		}
 	}

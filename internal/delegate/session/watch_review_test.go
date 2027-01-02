@@ -154,3 +154,22 @@ func TestStableTaskOnRetryAfterOutput(t *testing.T) {
 		t.Fatal(lines)
 	}
 }
+
+func TestReviewUnacked(t *testing.T) {
+	e := newEnv(t)
+	watchAs(t, "sess-caller")
+	s := e.worker("w1", "brief")
+	e.startTurn(s, "sid-1")
+	e.writeResult("w1", e.task("w1"), "done")
+	_, err := WatchTo(context.Background(), e.deps, "", WaitOptions{Timeout: time.Second}, func(string) error { return context.Canceled })
+	if err != context.Canceled {
+		t.Fatal(err)
+	}
+	e.closeRun(s.Run)
+	if n := countWatch(t, e, "sess-caller", false); n != 1 {
+		t.Fatal("retry count", n)
+	}
+	if n := countWatch(t, e, "sess-caller", false); n != 0 {
+		t.Fatal("repeat count", n)
+	}
+}

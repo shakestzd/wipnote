@@ -8,15 +8,36 @@ import (
 
 // ReadAll returns every episode across shards and the archive.
 func (s *Store) ReadAll() ([]Episode, error) {
+	rows, _, _, err := s.Projection()
+	return rows, err
+}
+
+// Projection supplies history and the current holder snapshot with audit paths.
+// A newly published holder can precede creation of its session shard.
+func (s *Store) Projection() ([]Episode, map[string]string, int, error) {
 	files, err := s.Files()
 	if err != nil {
-		return nil, err
+		return nil, nil, 0, err
 	}
-	rows, err := readFiles(files)
-	if err != nil {
-		return nil, err
+	var rows []Episode
+	sources := map[string]string{}
+	for _, path := range files {
+		eps, err := readShard(path)
+		if err != nil {
+			return nil, nil, len(files), err
+		}
+		for _, e := range eps {
+			sources[e.ID] = path
+		}
+		rows = append(rows, eps...)
 	}
-	return s.history(rows, "")
+	rows, err = s.history(rows, "")
+	for _, e := range rows {
+		if e.IsOpen() {
+			sources[e.ID] = filepath.Join(s.dir, shardPrefix+slugify(e.RootSessionID)+".html")
+		}
+	}
+	return rows, sources, len(files), err
 }
 
 // ForSession returns current claims across all roots plus this session's
@@ -40,16 +61,8 @@ func (s *Store) ForSession(session string) ([]Episode, error) {
 
 // ReadActiveShards returns current claims from item holders only.
 func (s *Store) ReadActiveShards() ([]Episode, error) {
-	hs, err := s.holders()
-	if err != nil {
-		return nil, err
-	}
-	var out []Episode
-	for _, h := range hs {
-		out = append(out, h.Active...)
-	}
-	sortEpisodes(out)
-	return out, nil
+	rows, err := s.history(nil, "")
+	return slices.DeleteFunc(rows, func(e Episode) bool { return !e.IsOpen() }), err
 }
 
 // history overlays the last atomic decision, including a missing audit write.

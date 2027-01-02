@@ -83,7 +83,8 @@ func (tx ownershipSwitch) run() (string, string, error) {
 	}
 	h := prepareHandover(tx.dir, tx.to, rec, tx.named)
 	var moved []string
-	reader := rec.Session
+	var body, notices string
+	h.takeover = func(root string) { notices += " Took over from ended session " + root + "." }
 	if h.store != nil {
 		h.transfer, err = tx.reserve(used[rec.Session])
 		if err != nil {
@@ -94,24 +95,42 @@ func (tx ownershipSwitch) run() (string, string, error) {
 		}
 		h.after = tx.after
 		h = h.collect()
+		h.finish = func(items []string, validate func() error) error {
+			var finishErr error
+			body, finishErr = tx.finish(tx.to, items, h.transfer.ID, validate)
+			return finishErr
+		}
 		moved, err = tx.moveOwnership(h)
 		if err != nil {
 			return "", "", err
 		}
-		reader = tx.to
+	} else {
+		body, err = tx.finish(rec.Session, nil, "", nil)
+	}
+	return h.announce(moved) + notices, body, err
+}
+
+func (tx ownershipSwitch) finish(reader string, moved []string, id string, validate func() error) (string, error) {
+	rec := tx.rec
+	if validate != nil {
+		if err := validate(); err != nil {
+			return "", err
+		}
 	}
 	st := tx.assignment(reader, moved)
 	if reader != rec.Session {
 		st.includeHistory(usageStoreDir(tx.dir), rec.Session)
 	}
 	body := renderUsageHandoff(tx.dir, rec.Session, st.ID, renderResumeBrief(st), rec.Context)
-	if err = tx.wrote("brief", writeSessionFile(tx.dir, rec.Session, usageHandoffFile, []byte(body))); err != nil {
-		return "", "", err
+	if err := tx.wrote("brief", writeSessionFile(tx.dir, rec.Session, usageHandoffFile, []byte(body))); err != nil {
+		return "", err
 	}
-	if err := tx.consume(h.transfer.ID); err != nil {
-		return "", "", err
+	if validate != nil {
+		if err := validate(); err != nil {
+			return "", err
+		}
 	}
-	return h.announce(moved), body, nil
+	return body, tx.consume(id)
 }
 
 func (tx ownershipSwitch) assignment(reader string, moved []string) *resumeState {

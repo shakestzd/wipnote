@@ -17,6 +17,7 @@ type Sharing struct {
 	Forced, Restore, TakeoverDead bool
 	Restart                       Outcome
 	After                         func(string) error
+	OnTakeover                    func(string)
 }
 
 func (p Sharing) reason(root string, e Episode) string {

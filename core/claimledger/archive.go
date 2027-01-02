@@ -57,7 +57,7 @@ func (s *Store) Reconcile(live LivePredicate, endedAt time.Time) (ReconcileResul
 				end = fi.ModTime().UTC()
 			}
 		}
-		n, err := s.closeMatching(h.Item, h.Version, func(e Episode) bool { return dead[e.RootSessionID] }, OutcomeExpired, end)
+		n, err := s.closeMatching(h.Item, h.Version, func(e Episode) bool { return dead[e.RootSessionID] }, OutcomeExpired, end, nil)
 		if err != nil {
 			return res, err
 		}
@@ -104,6 +104,8 @@ func (s *Store) CollectArchiveCandidates(cutoff time.Time, live LivePredicate) (
 	}
 	var out []ArchiveCandidate
 	for _, shard := range shards {
+		// Compaction moves only closed rows physically present in this shard.
+		// A holder overlay could insert a repair row from another file.
 		episodes, readErr := readShard(shard)
 		if readErr != nil {
 			return nil, readErr

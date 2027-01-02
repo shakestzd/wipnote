@@ -9,6 +9,8 @@ The file also records the switch ID, version and active episodes for each root a
 An empty holder means the item is free. Keep the empty file so old history cannot revive a released claim.
 
 Read holder files to find current claims. A reader sees one decision per item.
+The CLI and the database use the same view. It ignores open audit rows and overlays the host decision.
+This view supplies active work items, session assignments, resumable sessions and claim reports.
 A batch can cover several items. Readers can see different items at different stages of that batch.
 
 ## Writes and recovery
@@ -28,15 +30,24 @@ An explicit dead-session takeover checks the session ledger, expires that episod
 Each session file stores HTML rows for attribution. Each episode has a stable ID.
 The holder keeps the current episodes and the last set of closures so a retry can repair either audit write.
 A retry reuses a live successor. If the successor already ended, a pending handoff opens a new episode.
-The hook renders the brief after moving ownership and records consumption last.
+The hook keeps the item locks while it verifies the successor, writes the brief and records consumption.
+It checks each successor episode and holder version again before writing the receipt.
+A later intentional clear leaves inherited items with that successor. The next session takes them through a new switch.
+A start or handoff that takes over an ended session names that session in the output.
 
 The first access to a legacy store reads the old session files under a migration lock.
 Migration creates each missing holder under its item lock and preserves existing holder versions.
 Legacy co-owners have no recorded reason. Migration labels those additional roots as forced sharing.
 The migration marker records that discovery finished. A crash before the marker leaves migration safe to repeat.
 
-Container workers write local holders and history in their run folder.
-The host checks each incoming claim against its own holder under the shared item lock.
+## Container proposals
+
+Workers read host holders. Before migration they read legacy host rows without writing to the host.
+Workers save proposals in their run folder. Each proposal names the host version the worker read.
+The host compares that version under the item lock and reports stale proposals.
+It checks sharing permissions and applies closures and replacements in one write per item.
+The same write records the proposal ID so a retry can repair history without repeating the change.
+Independent items can still move when one proposal fails.
 
 ## Worker notices and damaged routes
 
@@ -44,6 +55,7 @@ Worker notices use at-least-once delivery. A watch checks the route and prints w
 The receiver uses the stable `task=` value to drop a repeated terminal result.
 The run or queue ID identifies work that has no mailbox task yet.
 The ledger records the last acknowledged task after output succeeds.
+A watch revisits a closed worker until the latest task has a receipt.
 A crash between output and acknowledgement can repeat a line. An in-flight line can finish after a route changes.
 
 A missing ID, missing time or malformed switch index blocks new switches.

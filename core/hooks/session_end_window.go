@@ -20,7 +20,7 @@ import (
 func closeSessionClaimsAndLedger(projectDir string, note SessionEndNote) bool {
 	end := note.EndTime()
 	recordSessionLedgerClose(projectDir, note.SessionID, end)
-	return closeClaimEpisodesCheap(projectDir, note.SessionID, note.ClaimOutcome(), end)
+	return closeClaimEpisodesCheap(projectDir, note.SessionID, note.ClaimOutcome(), end, note.Reason == "clear")
 }
 
 // cheapClaimRoots lists the root sessions whose shard may hold sessionID's
@@ -47,12 +47,13 @@ func cheapClaimRoots(projectDir, sessionID string) []string {
 
 // Close from holder records even when a crash prevented the first audit write.
 // An unmatched live root still needs the deep catch-up pass.
-func closeClaimEpisodesCheap(projectDir, sessionID string, outcome claimledger.Outcome, endedAt time.Time) bool {
+func closeClaimEpisodesCheap(projectDir, sessionID string, outcome claimledger.Outcome, endedAt time.Time, intentional ...bool) bool {
+	clear := len(intentional) > 0 && intentional[0]
 	wipnoteDir := filepath.Join(projectDir, ".wipnote")
 	store := claimledger.NewStore(wipnoteDir)
 	for _, root := range cheapClaimRoots(projectDir, sessionID) {
 
-		n, err := store.CloseAllForSession(root, sessionID, outcome, endedAt)
+		n, err := store.CloseSession(root, sessionID, outcome, endedAt, clear)
 		if err != nil {
 			debugLog(projectDir, "[claim-ledger] close episodes for %s: %v", sessionID[:minLen(sessionID, 8)], err)
 			continue
@@ -63,7 +64,7 @@ func closeClaimEpisodesCheap(projectDir, sessionID string, outcome claimledger.O
 	}
 	rows, err := store.ReadActiveShards()
 	for _, e := range rows {
-		if e.SessionID == sessionID {
+		if e.SessionID == sessionID && (!clear || e.SwitchID == "") {
 			return false
 		}
 	}

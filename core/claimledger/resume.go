@@ -47,7 +47,25 @@ type OpenFunc func(string, Episode, ...Sharing) (Episode, bool, error)
 // WithItems holds the same locks through ownership checks, writes and rollback.
 // Sort and deduplicate lock paths so overlapping batches cannot deadlock.
 func (s *Store) WithItems(items []string, fn func(OpenFunc) error) error {
+	return s.WithVerifiedItems(items, func(open OpenFunc, _ func() error) error { return fn(open) })
+}
+
+// WithVerifiedItems keeps acquired episodes locked through the caller's receipt.
+func (s *Store) WithVerifiedItems(items []string, fn func(OpenFunc, func() error) error) error {
 	return s.lockHolders(items, func(records map[string]*holder) error {
+		expected := map[string]Episode{}
+		validate := func() error {
+			for item, e := range expected {
+				h, err := s.loadHolder(item)
+				if err != nil {
+					return err
+				}
+				if h.Version != records[item].Version || !h.contains(e) {
+					return fmt.Errorf("successor changed for %s", item)
+				}
+			}
+			return nil
+		}
 		active := true
 		defer func() { active = false }()
 		return fn(func(root string, e Episode, sharing ...Sharing) (Episode, bool, error) {
@@ -63,19 +81,15 @@ func (s *Store) WithItems(items []string, fn func(OpenFunc) error) error {
 			if len(sharing) > 0 {
 				p = sharing[0]
 			}
-			if own, ok := ownDir(s.wipnoteDir); ok && own != s.dir {
-				shared, err := holdersIn(s.dir)
-				if err != nil {
-					return Episode{}, false, err
-				}
-				for _, other := range shared {
-					if other.Item == h.Item && !s.Available(other.Active, h.Item, root, p) {
-						return Episode{}, false, ErrHeld
-					}
-				}
+			if h.host != nil && !s.Available(h.host.Active, h.Item, root, p) {
+				return Episode{}, false, ErrHeld
 			}
-			return s.openLocked(h, e, p)
-		})
+			row, changed, err := s.openLocked(h, e, p)
+			if err == nil && row.IsOpen() {
+				expected[h.Item] = row
+			}
+			return row, changed, err
+		}, validate)
 	})
 }
 
@@ -89,6 +103,11 @@ func (s *Store) lockHolders(items []string, fn func(map[string]*holder) error) e
 			h, err := s.loadHolder(item)
 			if err != nil {
 				return err
+			}
+			if s.shardDir() != s.dir {
+				if err := s.baseProposal(&h); err != nil {
+					return err
+				}
 			}
 			records[item] = &h
 		}

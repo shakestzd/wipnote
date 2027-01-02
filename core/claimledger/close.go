@@ -3,8 +3,6 @@ package claimledger
 import (
 	"fmt"
 	"time"
-
-	"github.com/shakestzd/wipnote/core/containerwrite"
 )
 
 func (s *Store) CloseForSwitch(root, session, agent, item string, outcome Outcome, at time.Time, id string) (Episode, error) {
@@ -29,6 +27,11 @@ func (s *Store) CloseForSwitch(root, session, agent, item string, outcome Outcom
 
 // CloseAllForSession cannot release a successor installed after this snapshot.
 func (s *Store) CloseAllForSession(root, session string, outcome Outcome, at time.Time) (int, error) {
+	return s.CloseSession(root, session, outcome, at, false)
+}
+
+// CloseSession retains inherited work across an intentional clear.
+func (s *Store) CloseSession(root, session string, outcome Outcome, at time.Time, clear bool) (int, error) {
 	if !outcome.valid() {
 		return 0, fmt.Errorf("invalid outcome %q", outcome)
 	}
@@ -43,7 +46,7 @@ func (s *Store) CloseAllForSession(root, session string, outcome Outcome, at tim
 		return 0, err
 	}
 	match := func(e Episode) bool {
-		return e.RootSessionID == root && (session == "" || e.SessionID == session) && (outcome != OutcomeAbandoned || !e.StartedAt.After(at))
+		return (!clear || e.SwitchID == "") && e.RootSessionID == root && (session == "" || e.SessionID == session) && (outcome != OutcomeAbandoned || !e.StartedAt.After(at))
 	}
 	n := 0
 	for _, h := range hs {
@@ -51,7 +54,7 @@ func (s *Store) CloseAllForSession(root, session string, outcome Outcome, at tim
 			if !match(e) {
 				continue
 			}
-			count, err := s.closeMatching(h.Item, h.Version, match, outcome, at)
+			count, err := s.closeMatching(h.Item, h.Version, match, outcome, at, nil)
 			n += count
 			if err != nil {
 				return n, err
@@ -62,7 +65,7 @@ func (s *Store) CloseAllForSession(root, session string, outcome Outcome, at tim
 	return n, nil
 }
 
-func (s *Store) closeMatching(item string, version uint64, match func(Episode) bool, outcome Outcome, at time.Time) (int, error) {
+func (s *Store) closeMatching(item string, version uint64, match func(Episode) bool, outcome Outcome, at time.Time, completion *PendingClose) (int, error) {
 	n := 0
 	err := s.lockHolders([]string{item}, func(records map[string]*holder) error {
 		h := records[item]
@@ -76,6 +79,14 @@ func (s *Store) closeMatching(item string, version uint64, match func(Episode) b
 			if match(h.Active[i]) {
 				h.finish(i, outcome, at, "")
 				n++
+			}
+		}
+		if completion != nil && h.host != nil {
+			for _, e := range h.host.Active {
+				if match(e) {
+					h.Proposal.Closes = append(h.Proposal.Closes, *completion)
+					return s.commitHolder(h, nil)
+				}
 			}
 		}
 		if n == 0 {
@@ -94,25 +105,6 @@ func (s *Store) CloseWorkItem(item string, outcome Outcome, at, by time.Time) (i
 		at = time.Now().UTC()
 	}
 	match := func(e Episode) bool { return by.IsZero() || !e.StartedAt.After(by) }
-	n, err := s.closeMatching(item, 0, match, outcome, at)
-	if err != nil || !containerwrite.Active() {
-		return n, err
-	}
-	shared, err := holdersIn(s.dir)
-	if err != nil {
-		return n, err
-	}
-	for _, h := range shared {
-		if h.Item != item {
-			continue
-		}
-		for _, e := range h.Active {
-			if !match(e) {
-				continue
-			}
-			op := PendingClose{ID: NewEpisodeID(), WorkItemID: item, Outcome: outcome, EndedAt: at.UTC(), StartedBy: by.UTC()}
-			return n, containerwrite.WriteJSON(s.wipnoteDir, pendingPrefix+op.ID+".json", op)
-		}
-	}
-	return n, nil
+	op := PendingClose{WorkItemID: item, Outcome: outcome, EndedAt: at.UTC(), StartedBy: by.UTC()}
+	return s.closeMatching(item, 0, match, outcome, at, &op)
 }

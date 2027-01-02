@@ -43,8 +43,6 @@ type foldedSession struct {
 
 type foldedState struct {
 	Sessions map[string]foldedSession `json:"sessions"`
-	// ClaimCloses are the worker's pending claim closes already applied.
-	ClaimCloses map[string]bool `json:"claim_closes,omitempty"`
 	// FoldedAt is when the last fold that found anything to fold began: an
 	// own file written after it is unfolded (Unfolded).
 	FoldedAt time.Time `json:"folded_at,omitzero"`
@@ -87,7 +85,7 @@ func foldLocked(wipnoteDir, runDir string, f *Folded) error {
 	before := fmt.Sprint(st)
 	ferr := foldSessionFiles(wipnoteDir, runDir, &st, f)
 	if ferr == nil {
-		ferr = foldClaims(wipnoteDir, runDir, &st, f)
+		ferr = foldClaims(wipnoteDir, runDir, f)
 	}
 	if ferr == nil {
 		ferr = foldGates(wipnoteDir, runDir, f)
@@ -112,9 +110,6 @@ func readFolded(path string) foldedState {
 	if st.Sessions == nil {
 		st.Sessions = map[string]foldedSession{}
 	}
-	if st.ClaimCloses == nil {
-		st.ClaimCloses = map[string]bool{}
-	}
 	return st
 }
 
@@ -134,44 +129,15 @@ func foldSessionFiles(wipnoteDir, runDir string, st *foldedState, f *Folded) err
 	return nil
 }
 
-// foldClaims merges the worker's own claim shards into the shared ones and
-// applies each of its pending closes once (folded.json records them), each
-// under the shard's lock in the claim store.
-func foldClaims(wipnoteDir, runDir string, st *foldedState, f *Folded) error {
+// The host ledger verifies each proposal against the current item version.
+func foldClaims(wipnoteDir, runDir string, f *Folded) error {
 	store := claimledger.NewStore(wipnoteDir)
 	open, _ := delegationledger.NewStore(wipnoteDir).ReadOpen()
 	families, _ := agent.ReadSessionFamilyIndex(filepath.Dir(wipnoteDir))
 	sharing := claimledger.Sharing{Families: families, Delegates: open.Family("", filepath.Base(runDir))}
-	shards, err := claimledger.OwnShards(runDir)
-	if err != nil {
-		return err
-	}
-	for _, path := range shards {
-		eps, err := claimledger.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		n, err := store.MergeOwnShard(filepath.Base(path), eps, sharing)
-		if err != nil {
-			return err
-		}
-		f.Claims += n
-	}
-	ops, err := claimledger.ReadPendingCloses(runDir)
-	if err != nil {
-		return err
-	}
-	for _, op := range ops {
-		if st.ClaimCloses[op.ID] {
-			continue
-		}
-		if _, err := store.CloseWorkItem(op.WorkItemID, op.Outcome, op.EndedAt, op.StartedBy); err != nil {
-			return err
-		}
-		st.ClaimCloses[op.ID] = true
-		f.ClaimCloses++
-	}
-	return nil
+	var err error
+	f.Claims, f.ClaimCloses, err = store.FoldProposals(runDir, sharing)
+	return err
 }
 
 // foldSession opens, in order, each of the session's runs this folder has

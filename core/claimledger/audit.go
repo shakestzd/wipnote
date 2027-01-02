@@ -76,7 +76,9 @@ func (s *Store) prepare(h *holder) error {
 	if err := s.repair(*h, nil); err != nil {
 		return err
 	}
-	h.Closed = nil
+	if h.Proposal == nil {
+		h.Closed = nil
+	}
 	return nil
 }
 
@@ -103,7 +105,7 @@ func (s *Store) openLocked(h *holder, e Episode, p Sharing) (Episode, bool, erro
 			h.SwitchID = e.SwitchID
 			prev = h.Active[i]
 			h.replaceOwners(e, p, reasons)
-			return prev, true, s.commitHolder(h, p.After)
+			return prev, true, s.commitOpen(h, p)
 		}
 		latest, err := s.latest(e)
 		if err != nil {
@@ -122,10 +124,24 @@ func (s *Store) openLocked(h *holder, e Episode, p Sharing) (Episode, bool, erro
 	}
 	reason := h.replaceOwners(e, p, reasons)
 	h.add(e, reason)
-	if err := s.commitHolder(h, p.After); err != nil {
+	if err := s.commitOpen(h, p); err != nil {
 		return Episode{}, false, err
 	}
 	return e, true, nil
+}
+
+func (s *Store) commitOpen(h *holder, p Sharing) error {
+	if err := s.commitHolder(h, p.After); err != nil {
+		return err
+	}
+	if p.OnTakeover != nil && p.TakeoverDead {
+		for _, e := range h.Closed {
+			if e.Outcome == OutcomeExpired && e.RootSessionID != h.Root {
+				p.OnTakeover(e.RootSessionID)
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Store) latest(e Episode) (Episode, error) {

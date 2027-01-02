@@ -10,12 +10,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/filelock"
 )
 
 // Active contains the identities and start times needed to reconstruct missing
 // audit rows. Closed is the previous write's bounded repair journal.
 type holder struct {
+	Proposal                     *proposal `json:",omitempty"`
+	Applied                      string    `json:",omitempty"`
+	host                         *holder
 	Item, Root, SwitchID, Reason string
 	Version                      uint64
 	Sharers                      map[string]string
@@ -55,6 +59,9 @@ func (s *Store) publish(h *holder) error {
 	if prior.Version != h.Version {
 		return fmt.Errorf("claim holder changed for %s", h.Item)
 	}
+	if h.Proposal != nil {
+		h.Proposal.ID = NewEpisodeID()
+	}
 	h.Version++
 	data, err := json.Marshal(h)
 	if err != nil {
@@ -66,6 +73,15 @@ func (s *Store) publish(h *holder) error {
 	}
 	s.notify(path, "claim")
 	return nil
+}
+
+func (h holder) contains(e Episode) bool {
+	for _, a := range h.Active {
+		if a.ID == e.ID && a.RootSessionID == e.RootSessionID && a.SessionID == e.SessionID && a.SwitchID == e.SwitchID {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *holder) add(e Episode, reason string) {
@@ -134,21 +150,42 @@ func holdersIn(dir string) ([]holder, error) {
 }
 
 func (s *Store) holders() ([]holder, error) {
-	if err := s.migrate(false); err != nil {
+	if !containerwrite.Active() {
+		if err := s.migrate(false); err != nil {
+			return nil, err
+		}
+		return holdersIn(s.dir)
+	}
+	// Workers cannot migrate a read-only mount. Read legacy rows first so a
+	// concurrent host migration always wins over this temporary view.
+	if _, err := os.Stat(filepath.Join(s.dir, ".holders-ready")); err == nil {
+		return holdersIn(s.dir)
+	}
+	legacy, err := legacyHolders(s.dir)
+	if err != nil {
 		return nil, err
 	}
-	local, err := holdersIn(s.shardDir())
-	if err != nil || s.shardDir() == s.dir {
-		return local, err
+	host, err := holdersIn(s.dir)
+	for _, h := range host {
+		delete(legacy, h.Item)
 	}
-	shared, err := holdersIn(s.dir)
-	return append(local, shared...), err
+	for _, h := range legacy {
+		h.Version = 1
+		host = append(host, h)
+	}
+	return host, err
 }
 
 // migrate serializes discovery before any new writer takes its item lock.
 // An interrupted migration repeats only the items that lack a holder.
 func (s *Store) migrate(writing bool) error {
 	dir := s.shardDir()
+	if containerwrite.Active() {
+		if dir == s.dir {
+			return ErrContainerWorker
+		}
+		return nil
+	}
 	marker := filepath.Join(dir, ".holders-ready")
 	if _, err := os.Stat(marker); err == nil {
 		return nil
@@ -167,22 +204,18 @@ func (s *Store) migrate(writing bool) error {
 	if _, err := os.Stat(marker); err == nil {
 		return nil
 	}
-	files, err := shardsIn(dir)
+	legacy, err := legacyHolders(dir)
 	if err != nil {
 		return err
 	}
-	rows, err := readFiles(files)
-	if err != nil {
-		return err
-	}
-	byItem := map[string][]Episode{}
-	for _, e := range rows {
-		if e.IsOpen() {
-			byItem[e.WorkItemID] = append(byItem[e.WorkItemID], e)
-		}
-	}
-	for item, claims := range byItem {
-		err := s.migrateItem(item, claims)
+	for item, initial := range legacy {
+		err := s.lockItems([]string{item}, func() error {
+			h, err := s.loadHolder(item)
+			if err != nil || h.Version != 0 {
+				return err
+			}
+			return s.publish(&initial)
+		})
 		if err != nil {
 			return err
 		}
@@ -190,18 +223,29 @@ func (s *Store) migrate(writing bool) error {
 	return filelock.WriteFileAtomic(marker, []byte("1\n"), 0600)
 }
 
-func (s *Store) migrateItem(item string, claims []Episode) error {
-	return s.lockItems([]string{item}, func() error {
-		h, err := s.loadHolder(item)
-		if err != nil || h.Version != 0 {
-			return err
+func legacyHolders(dir string) (map[string]holder, error) {
+	files, err := shardsIn(dir)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := readFiles(files)
+	if err != nil {
+		return nil, err
+	}
+	byItem := map[string]holder{}
+	for _, e := range rows {
+		if !e.IsOpen() {
+			continue
 		}
-		for _, e := range claims {
-			if e.RootSessionID == "" {
-				e.RootSessionID = e.SessionID
-			}
-			h.add(e, "forced")
+		h := byItem[e.WorkItemID]
+		if h.Item == "" {
+			h = holder{Item: e.WorkItemID, Sharers: map[string]string{}}
 		}
-		return s.publish(&h)
-	})
+		if e.RootSessionID == "" {
+			e.RootSessionID = e.SessionID
+		}
+		h.add(e, "forced")
+		byItem[h.Item] = h
+	}
+	return byItem, nil
 }

@@ -138,7 +138,7 @@ func closeClaimEpisodesByLedgerScan(projectDir string, note SessionEndNote) {
 	if root == "" {
 		return
 	}
-	_, err := claimledger.NewStore(wipnoteDir).CloseAllForSession(root, note.SessionID, note.ClaimOutcome(), note.EndTime())
+	_, err := claimledger.NewStore(wipnoteDir).CloseSession(root, note.SessionID, note.ClaimOutcome(), note.EndTime(), note.Reason == "clear")
 	if err != nil {
 		debugLog(projectDir, "[claim-ledger] catch-up close for %s: %v", note.SessionID[:minLen(note.SessionID, 8)], err)
 	}

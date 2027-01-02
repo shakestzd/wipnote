@@ -36,6 +36,8 @@ type claimHandover struct {
 	rootAgent                     string
 	transfer                      sessionmove.Move
 	after                         func(string) error
+	finish                        func([]string, func() error) error
+	takeover                      func(string)
 	err                           error
 	ended                         time.Time // when source ended; zero while it runs
 	store                         *claimledger.Store
@@ -143,7 +145,7 @@ func (h claimHandover) sharing() claimledger.Sharing {
 	for id := range open.WorkersOf(h.sessionID) {
 		workers[id] = true
 	}
-	return claimledger.Sharing{Family: h.source, Delegates: workers, TakeoverDead: true, After: h.after}
+	return claimledger.Sharing{Family: h.source, Delegates: workers, TakeoverDead: true, After: h.after, OnTakeover: h.takeover}
 }
 
 func (h claimHandover) announce(moved []string) string {
@@ -159,6 +161,9 @@ func (h claimHandover) moveClaims() ([]string, error) {
 		return nil, h.err
 	}
 	if len(h.claims) == 0 {
+		if h.finish != nil {
+			return nil, h.finish(nil, nil)
+		}
 		return nil, nil
 	}
 	ids := make([]string, len(h.claims))
@@ -166,7 +171,7 @@ func (h claimHandover) moveClaims() ([]string, error) {
 		ids[i] = e.WorkItemID
 	}
 	var moved []string
-	err := h.store.WithItems(ids, func(open claimledger.OpenFunc) error {
+	err := h.store.WithVerifiedItems(ids, func(open claimledger.OpenFunc, validate func() error) error {
 		sharing := h.sharing()
 		base := h.transfer.At
 		if base.IsZero() {
@@ -184,6 +189,9 @@ func (h claimHandover) moveClaims() ([]string, error) {
 			if took {
 				moved = append(moved, e.WorkItemID)
 			}
+		}
+		if h.finish != nil {
+			return h.finish(moved, validate)
 		}
 		return nil
 	})

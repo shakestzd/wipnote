@@ -89,6 +89,9 @@ func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, 
 		return false
 	}
 	root := rootSessionFor(database, sessionID)
+	if len(sharing) > 0 && sharing[0].TakeoverDead {
+		sharing[0].OnTakeover = func(owner string) { fmt.Fprintf(stderr, "Took over %s from ended session %s.\n", workItemID, owner) }
+	}
 	if _, _, err := open(root, claimledger.Episode{
 		WorkItemID:    workItemID,
 		SessionID:     sessionID,
