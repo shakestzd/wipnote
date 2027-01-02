@@ -11,7 +11,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/db"
-	"github.com/shakestzd/wipnote/core/sessionledger"
+
 	"github.com/shakestzd/wipnote/core/usage"
 )
 
@@ -41,7 +41,7 @@ func holdClaim(t *testing.T, dir, root, session, agentID, item string, age time.
 	t.Helper()
 	if _, _, err := claimledger.NewStore(filepath.Join(dir, ".wipnote")).Open(root, claimledger.Episode{
 		WorkItemID: item, SessionID: session, RootSessionID: root, AgentID: agentID, StartedAt: time.Now().UTC().Add(-age),
-	}); err != nil {
+	}, claimledger.Sharing{Forced: true}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -313,17 +313,12 @@ func TestHandoffClaim_NeverAnItemAnotherLiveSessionHolds(t *testing.T) {
 			holdRoot(t, dir, "old", "feat-aaaa0001", time.Hour)
 			holdRoot(t, dir, other, "feat-aaaa0001", time.Minute)
 			writeUsageHandoff(dir, "old", 300_000)
-			ledger := sessionledger.NewStore(filepath.Join(dir, ".wipnote"))
-			if _, err := ledger.Open(sessionledger.Record{SessionID: other, Harness: "claude_code", ProjectDir: ".", StartedAt: time.Now().Add(-time.Hour)}); err != nil {
-				t.Fatal(err)
-			}
+			recordOtherSession(t, dir, other, ended)
+			got := startupFrom(t, dir, "new", "old")
 			if ended {
-				if err := ledger.Close(other, time.Now()); err != nil {
-					t.Fatal(err)
+				if !strings.Contains(got, "ended session "+other) {
+					t.Error(got)
 				}
-			}
-			startupFrom(t, dir, "new", "old")
-			if ended {
 				wantHeld(t, dir, "new", "feat-aaaa0001")
 				return
 			}

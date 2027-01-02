@@ -19,15 +19,15 @@ func delegateWatchCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "watch [NAME] [--timeout D]",
 		Short: "Stream worker state changes, one line each (for Claude Code's Monitor tool)",
-		Long: `With no NAME, one watch covers every live worker of the project, and workers
-spawned later join it; each line names its worker, and the watch ends when no
+		Long: `With no NAME, one watch covers your live workers. New workers join it.
+Each line names its worker, and the watch ends when no
 worker is left to watch or at the timeout. With a NAME it watches that worker.
 Meant for Claude Code's Monitor tool, or "| while read". Prints one key=value
 line each time the worker's state changes, flushed at once, and nothing while
-it holds: run=R name=N state=working | asks | blocked | done | ...
+it holds: task=T run=R name=N state=working | asks | blocked | done | ...
 A pending question prints as state=asks asks=N q="<first question, bounded>".
 
-A start that is queued (spawn --queue) prints queue=Q name=N state=queued, then
+A start that is queued (spawn --queue) prints task=Q queue=Q name=N state=queued, then
 its worker's lines once it started; one that stopped or was cancelled prints
 state=not_started reason="...". Like wait, watch drains the spawn queue about
 every 20 seconds while it runs.
@@ -36,7 +36,7 @@ Unlike wait, asks does not end the watch: answer it with delegate send and
 keep watching. The watch ends on done, idle_no_result, idle_shell, ready,
 blocked, gone, stopped, not_started or the timeout. --timeout defaults to 25
 minutes, under Monitor's 30-minute cap; on a timeout the last line says to run
-watch again. Polls at most twice a second and writes no run state. Exit status
+watch again. Polls at most twice a second and records final delivery receipts. Exit status
 is wait's: 124 for a timeout, 3 for gone, 4 for blocked, 5 for not_started, 0
 for every other outcome, 1 for an error.`,
 		Args: cobra.MaximumNArgs(1),
@@ -66,20 +66,16 @@ func runDelegateWatch(cmd *cobra.Command, name string, timeout time.Duration) (i
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	out := bufio.NewWriter(cmd.OutOrStdout())
-	emit := func(line string) {
-		_, _ = io.WriteString(out, line+"\n")
-		_ = out.Flush()
+	emit := func(line string) error {
+		if _, err := io.WriteString(out, line+"\n"); err != nil {
+			return err
+		}
+		return out.Flush()
 	}
 	code, drainer, deadline := 0, newQueueDrainer(cmd), time.Now().Add(timeout)
 	err := delegateSessionVerb(func(d session.Deps) error {
 		opts := drainer.waitOptions(timeout)
-		var res session.WaitResult
-		var err error
-		if name == "" {
-			res, err = session.WatchAll(ctx, d, opts, emit)
-		} else {
-			res, err = session.Watch(ctx, d, name, opts, emit)
-		}
+		res, err := session.WatchTo(ctx, d, name, opts, emit)
 		code = res.ExitCode()
 		return err
 	})

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,9 +13,8 @@ import (
 	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/delegationledger"
-	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/models"
-	"github.com/shakestzd/wipnote/core/sessionledger"
+	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
 // A fresh start continues the old session's work, so the new session takes
@@ -30,33 +30,23 @@ const freshStartWindow = 10 * time.Minute
 // errHandoffTaken means another session consumed the handoff first.
 var errHandoffTaken = errors.New("handoff already taken")
 
-// consumeOnce marks rec consumed by sessionID. The check and the mark happen
-// under one lock, so of two launches that race for a handoff one gets nil and
-// the other errHandoffTaken.
-func consumeOnce(projectDir, sessionID string, rec handoffRecord, now time.Time) error {
-	release := filelock.Guard(handoffsLog(projectDir))
-	defer release()
-	if _, consumed := readHandoffLog(projectDir); !consumed[rec.Session].Before(rec.Time) {
-		return errHandoffTaken
-	}
-	return appendHandoffRecord(projectDir, handoffRecord{Time: now.UTC(), Session: rec.Session, Path: rec.Path, Consumed: sessionID})
-}
-
 // claimHandover is the set of claims sessionID takes over from source, oldest
 // first. The zero value moves nothing.
 type claimHandover struct {
 	projectDir, source, sessionID string
 	rootAgent                     string
+	transfer                      sessionmove.Move
+	after                         func(string) error
+	finish                        func([]string, func() error) error
+	takeover                      func(string)
+	err                           error
 	ended                         time.Time // when source ended; zero while it runs
 	store                         *claimledger.Store
 	claims                        []claimledger.Episode
 }
 
-// planClaimHandover finds the claims that move with rec. sessionID must have
-// consumed rec. named is true when the launcher named the source session. Then
-// its open claims move. After a /clear they move only when the source asked
-// for a fresh start, and SessionEnd may have closed them already.
-func planClaimHandover(projectDir, sessionID string, rec handoffRecord, named bool) claimHandover {
+// A named launch takes open claims. A clear requires a recent fresh start.
+func prepareHandover(projectDir, sessionID string, rec handoffRecord, named bool) claimHandover {
 	h := claimHandover{projectDir: projectDir, source: rec.Session, sessionID: sessionID}
 	if !canTakeClaims() {
 		return h // a delegate worker holds the claim its caller gave it
@@ -68,7 +58,8 @@ func planClaimHandover(projectDir, sessionID string, rec handoffRecord, named bo
 		}
 	}
 	h.rootAgent = sessionRootAgent(projectDir, h.source)
-	return h.collect()
+	h.store = claimledger.NewStore(usageStoreDir(projectDir))
+	return h
 }
 
 func canTakeClaims() bool {
@@ -96,18 +87,20 @@ func resumeClaims(projectDir, sessionID string) {
 			h.claims = append(h.claims, e)
 		}
 	}
-	h.moveClaims()
+	if _, err := h.moveClaims(); err != nil {
+		LogError("resume-claim", sessionID, err.Error())
+	}
 }
 
 func (h claimHandover) collect() claimHandover {
-	h.store = claimledger.NewStore(filepath.Join(h.projectDir, ".wipnote"))
-	all, err := h.store.ReadAll()
+	all, err := h.store.ForSession(h.source)
 	if err != nil {
-		LogError("handoff-claim", h.sessionID, fmt.Sprintf("read claims: %v", err))
+		h.err = err
 		return h
 	}
+	sharing := h.sharing()
 	for _, e := range all {
-		if h.heldBySource(e) && h.inProgress(e.WorkItemID) && !h.heldElsewhere(e.WorkItemID, all) {
+		if h.heldBySource(e) && h.inProgress(e.WorkItemID) && h.store.Available(all, e.WorkItemID, h.sessionID, sharing) {
 			h.claims = append(h.claims, e)
 		}
 	}
@@ -124,10 +117,23 @@ func (h claimHandover) heldBySource(e claimledger.Episode) bool {
 	if e.SessionID != h.source || !h.rootClaim(e) {
 		return false
 	}
+	if h.transfer.ID != "" && e.SwitchID == h.transfer.ID && e.Outcome == claimledger.OutcomeReleased {
+		return true
+	}
 	if e.IsOpen() {
 		return true
 	}
-	return !h.ended.IsZero() && e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.Equal(h.ended)
+	return h.abandonedDuringMove(e)
+}
+
+func (h claimHandover) abandonedDuringMove(e claimledger.Episode) bool {
+	if e.Outcome != claimledger.OutcomeAbandoned {
+		return false
+	}
+	if h.transfer.Named {
+		return !e.EndedAt.Before(h.transfer.At)
+	}
+	return !h.ended.IsZero() && e.EndedAt.Equal(h.ended)
 }
 
 func (h claimHandover) inProgress(item string) bool {
@@ -135,57 +141,20 @@ func (h claimHandover) inProgress(item string) bool {
 	return node != nil && node.Status == models.StatusInProgress
 }
 
-// heldElsewhere reports whether an unrelated live session holds item. It
-// applies the rule of the `feature start` collision gate: an open claim counts
-// until the sessions ledger records the end of its root session. A claim of
-// the source's own live delegate worker does not count, since the two already
-// share the item. A ledger that cannot be read leaves the claim counting: a
-// claim not taken costs one command, one taken twice splits the attribution.
-func (h claimHandover) heldElsewhere(item string, all []claimledger.Episode) bool {
-	wipnoteDir := filepath.Join(h.projectDir, ".wipnote")
-	var workers map[string]bool
-	for _, e := range claimledger.Foreign(all, item, h.source) {
-		if e.SessionID == h.sessionID {
-			continue
-		}
-		if workers == nil { // read only when another session holds the item
-			open, _ := delegationledger.NewStore(wipnoteDir).ReadOpen()
-			workers = open.WorkersOf(h.source)
-		}
-		root := e.RootSessionID
-		if root == "" {
-			root = e.SessionID
-		}
-		if workers[e.SessionID] || workers[root] {
-			continue
-		}
-		rec, found, err := sessionledger.NewStore(wipnoteDir).Get(root)
-		if err != nil || !found || rec.IsOpen() {
-			return true
-		}
+// Resume only fills a vacancy. A handoff can transfer related or stale claims.
+func (h claimHandover) sharing() claimledger.Sharing {
+	if h.source == h.sessionID {
+		return claimledger.Sharing{Restore: true}
 	}
-	return false
+	open, _ := delegationledger.NewStore(filepath.Join(h.projectDir, ".wipnote")).ReadOpen()
+	workers := open.WorkersOf(h.source)
+	for id := range open.WorkersOf(h.sessionID) {
+		workers[id] = true
+	}
+	return claimledger.Sharing{Family: h.source, Delegates: workers, TakeoverDead: true, After: h.after, OnTakeover: h.takeover}
 }
 
-// activeItem is the item the new session works on: the newest claim.
-func (h claimHandover) activeItem() string {
-	if len(h.claims) == 0 {
-		return ""
-	}
-	return h.claims[len(h.claims)-1].WorkItemID
-}
-
-// move takes over the source's workers, then closes each claim of the source
-// and opens it for the new session, and returns the sentence that says so, or
-// "". It goes from newest to oldest and stops at the first failure, so a claim
-// given back is still the source's newest. The new start times keep the order
-// of the old ones, because the newest open claim is the active item.
-func (h claimHandover) move() string {
-	if h.store == nil {
-		return "" // nothing was due to move
-	}
-	h.adoptWorkers()
-	moved := h.moveClaims()
+func (h claimHandover) announce(moved []string) string {
 	if len(moved) == 0 {
 		return ""
 	}
@@ -193,97 +162,132 @@ func (h claimHandover) move() string {
 	return handoverSentence(h.source, moved)
 }
 
-func (h claimHandover) moveClaims() []string {
+func (h claimHandover) moveClaims() ([]string, error) {
+	if h.err != nil {
+		return nil, h.err
+	}
 	if len(h.claims) == 0 {
-		return nil
+		if h.finish != nil {
+			return nil, h.finish(nil, nil)
+		}
+		return nil, nil
 	}
 	ids := make([]string, len(h.claims))
 	for i, e := range h.claims {
 		ids[i] = e.WorkItemID
 	}
 	var moved []string
-	err := h.store.WithItems(ids, func(open claimledger.OpenFunc) error {
-		rows, err := h.store.ReadActiveShards()
-		if err != nil {
-			return err
+	err := h.store.WithVerifiedItems(ids, func(open claimledger.OpenFunc, validate func() error) error {
+		sharing := h.sharing()
+		base := h.transfer.At
+		if base.IsZero() {
+			base = time.Now().UTC()
 		}
-		held := claimledger.OpenOwners(rows)
-		base := time.Now().UTC()
 		for i := len(h.claims) - 1; i >= 0; i-- {
 			e := h.claims[i]
-			if h.source == h.sessionID {
-				// Resume only fills a vacancy. A handoff can transfer related or stale claims.
-				if held[e.WorkItemID] != "" {
-					continue
-				}
-			} else if h.heldElsewhere(e.WorkItemID, rows) {
+			took, err := h.moveOne(e, base.Add(time.Duration(i)), open, sharing)
+			if errors.Is(err, claimledger.ErrHeld) {
 				continue
 			}
-			took, err := h.moveOne(e, base.Add(time.Duration(i)), open)
 			if err != nil {
 				return fmt.Errorf("take %s from %s: %w", e.WorkItemID, h.source, err)
 			}
 			if took {
-				held[e.WorkItemID] = h.sessionID
 				moved = append(moved, e.WorkItemID)
 			}
 		}
+		if h.finish != nil {
+			return h.finish(moved, validate)
+		}
 		return nil
 	})
+	return moved, err
+}
+
+// unowned names the work a named source dropped when it ended before the
+// switch. That end released it, so the switch moves nothing and the new
+// session must take it on purpose.
+func (h claimHandover) unowned() string {
+	if h.store == nil || !h.transfer.Named {
+		return ""
+	}
+	rows, err := h.droppedAtEnd()
 	if err != nil {
 		LogError("handoff-claim", h.sessionID, err.Error())
+		return ""
 	}
-	return moved
+	note := ""
+	for _, e := range rows {
+		prefix, _, _ := strings.Cut(e.WorkItemID, "-")
+		note += fmt.Sprintf(" Session %s ended before this handoff, so %s has no owner. Run `wipnote %s start %s` to take it.",
+			h.source, e.WorkItemID, workItemKinds[prefix].kind, e.WorkItemID)
+	}
+	return note
 }
 
-// adoptWorkers makes the new session a caller of the source's open runs, so
-// the source's workers and the new session are family at the `feature start`
-// gate. It runs before the claims move, so a worker never meets a claim of a
-// stranger, and also when no claim moves: the workers still change hands.
-func (h claimHandover) adoptWorkers() {
-	if err := delegationledger.NewStore(filepath.Join(h.projectDir, ".wipnote")).AddCaller(h.source, h.sessionID); err != nil {
-		LogError("handoff-claim", h.sessionID, fmt.Sprintf("take the workers of %s: %v", h.source, err))
+// droppedAtEnd is the source's own work that its last end released and that is
+// still in progress with no owner.
+func (h claimHandover) droppedAtEnd() ([]claimledger.Episode, error) {
+	past, err := h.store.ForSession(h.source)
+	if err != nil {
+		return nil, err
 	}
-}
-
-// moveOne moves one claim and reports whether the new session now holds it.
-func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open claimledger.OpenFunc) (bool, error) {
-	root := e.RootSessionID
-	if root == "" {
-		root = e.SessionID
-	}
-	closed := false
-	if e.IsOpen() {
-		_, err := h.store.Close(root, e.SessionID, e.AgentID, e.WorkItemID, claimledger.OutcomeReleased, time.Time{})
-		switch {
-		case err == nil:
-			closed = true
-		case !errors.Is(err, claimledger.ErrNoOpenEpisode):
-			return false, err
-		case h.ended.IsZero():
-			return false, nil // the source released or completed it just now
+	var last time.Time
+	for _, e := range past {
+		if e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.After(last) {
+			last = e.EndedAt
 		}
-		// Else the source's own SessionEnd closed it just now, as abandoned.
 	}
-	next := claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
+	current, err := h.store.CurrentClaims()
+	if err != nil {
+		return nil, err
+	}
+	owners := claimledger.OpenOwners(current)
+	return slices.DeleteFunc(past, func(e claimledger.Episode) bool {
+		ours := e.SessionID == h.source && (e.AgentID == db.AgentRootSentinel || e.AgentID == h.rootAgent)
+		dropped := e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.Equal(last)
+		return !ours || !dropped || owners[e.WorkItemID] != "" || !h.inProgress(e.WorkItemID)
+	}), nil
+}
+
+// The holder changes once. The ledger repairs either audit row on retry.
+func (h claimHandover) moveOne(e claimledger.Episode, startedAt time.Time, open claimledger.OpenFunc, sharing claimledger.Sharing) (bool, error) {
+	next := claimledger.Episode{SwitchID: h.transfer.ID, WorkItemID: e.WorkItemID, SessionID: h.sessionID, AgentID: db.AgentRootSentinel, StartedAt: startedAt}
 	if h.sessionID == h.source {
 		next.AgentID = e.AgentID
 	}
-	_, _, err := open(h.sessionID, next)
-	if err != nil {
-		if closed {
-			_, _, back := open(root, claimledger.Episode{WorkItemID: e.WorkItemID, SessionID: e.SessionID, RootSessionID: root, AgentID: e.AgentID})
-			err = errors.Join(err, back)
+	if !h.inProgress(e.WorkItemID) {
+		return false, nil
+	}
+	if e.IsOpen() {
+		root := e.RootSessionID
+		if root == "" {
+			root = e.SessionID
 		}
-		return false, err
+		row, err := h.currentEpisode(root, e)
+		if err != nil || row.ID == "" {
+			return false, err
+		}
+		if row.IsOpen() {
+			sharing.Transfer = e.ID
+		}
 	}
-	if h.inProgress(e.WorkItemID) {
-		return true, nil
+	result, _, err := open(h.sessionID, next, sharing)
+	return err == nil && result.IsOpen() && result.SessionID == h.sessionID, err
+}
+
+// Recheck the exact episode, since SessionEnd may have won the race after selection.
+func (h claimHandover) currentEpisode(root string, e claimledger.Episode) (claimledger.Episode, error) {
+	rows, err := h.store.ReadShard(root)
+	for _, row := range rows {
+		if row.ID != e.ID {
+			continue
+		}
+		if row.IsOpen() || row.Outcome == claimledger.OutcomeAbandoned && (h.transfer.Named || !h.ended.IsZero()) {
+			return row, nil
+		}
 	}
-	// Completed while the claim moved: the completion closes only claims that
-	// began before it, so this one would stay open on a finished item.
-	_, err = h.store.Close(h.sessionID, h.sessionID, next.AgentID, e.WorkItemID, claimledger.OutcomeCompleted, time.Time{})
-	return false, err
+	return claimledger.Episode{}, err
 }
 
 // handoverSentence tells the new session what it holds. items is newest first.

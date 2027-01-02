@@ -82,7 +82,16 @@ func TestHandoffClaim_WorkersThatShareTheItem(t *testing.T) {
 			}
 			wantHeld(t, dir, handoffWorker, item)
 			// Only the source's open runs gain the new session as a caller.
-			if got, _ := ledger.ReadAll(); !reflect.DeepEqual(got, want) {
+			got, _ := ledger.ReadAll()
+			for i := range got {
+				if len(want[i].LaterCallers) > 0 {
+					if got[i].SwitchID == "" {
+						t.Error("missing transfer receipt")
+					}
+					want[i].SwitchID = got[i].SwitchID
+				}
+			}
+			if !reflect.DeepEqual(got, want) {
 				t.Errorf("delegation rows:\n got %+v\nwant %+v", got, want)
 			}
 		})

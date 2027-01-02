@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/shakestzd/wipnote/core/filelock"
 )
 
 // Keep summary instructions below the harness output limit.
@@ -45,15 +47,11 @@ func sessionFilePath(projectDir, sessionID, name string) (string, error) {
 }
 
 // writeSessionFile replaces a file in the session folder, so a reader never
-// sees a half-written snapshot.
+// sees a half-written snapshot and a power cut cannot undo it.
 func writeSessionFile(projectDir, sessionID, name string, data []byte) error {
 	path, err := sessionFilePath(projectDir, sessionID, name)
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return filelock.WriteFileAtomic(path, data, 0o644)
 }

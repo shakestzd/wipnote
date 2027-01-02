@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/shakestzd/wipnote/core/agent"
+	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
 // isYoloFromEvent checks the CloudEvent permission_mode field first (live
@@ -166,6 +167,11 @@ func yoloFamilyRoot(wipnoteDir, sessionID string) string {
 	}
 	root := agent.SessionFamilyFor(filepath.Dir(wipnoteDir), sessionID)
 	if root == "" || root == sessionID {
+		return ""
+	}
+	// A successor shares family tasks, but is not a child of the old root.
+	routes, _ := sessionmove.Read(wipnoteDir)
+	if routes[root].To != "" {
 		return ""
 	}
 	return root

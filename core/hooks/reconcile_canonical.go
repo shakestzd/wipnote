@@ -182,7 +182,7 @@ func reconcileStartedButOrphanedCanonical(projectDir string) []string {
 	}
 	wipnoteDir := filepath.Join(repoRoot, ".wipnote")
 
-	episodes, err := claimledger.NewStore(wipnoteDir).ReadAll()
+	episodes, err := claimledger.NewStore(wipnoteDir).CurrentClaims()
 	if err != nil {
 		return nil
 	}

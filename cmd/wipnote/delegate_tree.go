@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"path/filepath"
 	"text/tabwriter"
 
@@ -70,7 +71,9 @@ func runDelegateList(cmd *cobra.Command, all, asJSON bool) error {
 	d.PRStates = delegatePRStates(delegateGHRunner(paths.CodeRoot(filepath.Dir(wipnoteDir))), cmd.ErrOrStderr())
 	// Container workers' files written after their run's last
 	// fold (a late SessionEnd) reach the host's ledgers here.
-	_, _ = container.FoldPending(wipnoteDir)
+	d.Errors = &onceWriter{w: cmd.ErrOrStderr(), seen: map[string]bool{}}
+	_, foldErr := container.FoldPending(wipnoteDir)
+	container.Report(d.Errors, foldErr)
 	rows, err := session.List(cmd.Context(), d, all)
 	if err != nil {
 		return err
@@ -82,6 +85,21 @@ func runDelegateList(cmd *cobra.Command, all, asJSON bool) error {
 		return writeJSON(cmd.OutOrStdout(), rows)
 	}
 	return printRows(cmd, rows)
+}
+
+// onceWriter drops a repeated write: listing folds an open worker's run a
+// second time, and that fold repeats the refusals that still stand.
+type onceWriter struct {
+	w    io.Writer
+	seen map[string]bool
+}
+
+func (o *onceWriter) Write(p []byte) (int, error) {
+	if o.seen[string(p)] {
+		return len(p), nil
+	}
+	o.seen[string(p)] = true
+	return o.w.Write(p)
 }
 
 func printRows(cmd *cobra.Command, rows []session.Row) error {

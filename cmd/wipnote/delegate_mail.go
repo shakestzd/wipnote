@@ -130,7 +130,13 @@ func runDelegateWait(cmd *cobra.Command, name string, timeout time.Duration) (in
 			return err
 		}
 		code = res.ExitCode()
-		return writeJSON(cmd.OutOrStdout(), res)
+		if err := writeJSON(cmd.OutOrStdout(), res); err != nil {
+			return err
+		}
+		if err := session.AckWait(d, res); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: a later watch can repeat this result: %v\n", err)
+		}
+		return nil
 	})
 	drainer.drainBefore(ctx, deadline)
 	return code, err

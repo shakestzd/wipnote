@@ -245,7 +245,7 @@ func (f dlgFixture) claim(t *testing.T, session, item string, start, end time.Ti
 	t.Helper()
 	s := claimledger.NewStore(f.wipnoteDir)
 	if _, _, err := s.Open(session, claimledger.Episode{WorkItemID: item, SessionID: session,
-		AgentID: "__root__", StartedAt: start}); err != nil {
+		AgentID: "__root__", StartedAt: start}, claimledger.Sharing{Forced: true}); err != nil {
 		t.Fatal(err)
 	}
 	if !end.IsZero() {

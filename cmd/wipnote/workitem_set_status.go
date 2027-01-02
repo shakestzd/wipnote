@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"github.com/shakestzd/wipnote/core/paths"
 	"os"
@@ -324,8 +325,9 @@ func (t *statusTransition) startInLane() (*models.Node, error) {
 		return err
 	})
 	// A read-only ledger still permits a status change. Never open an
-	// unlocked claim or move family tasks when the lock was unavailable.
-	if !locked && err != nil {
+	// unlocked claim or move family tasks when the lock was unavailable. A
+	// damaged holder hides who has the item, so nobody may start it.
+	if !locked && err != nil && !errors.Is(err, claimledger.ErrDamagedHolder) {
 		fmt.Fprintf(os.Stderr, "Warning: cannot record claim for %s: %v\n", t.id, err)
 		node, err = t.col.Start(t.id)
 	}

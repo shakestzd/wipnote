@@ -12,6 +12,7 @@ import (
 	"github.com/shakestzd/wipnote/core/gitlink"
 	"github.com/shakestzd/wipnote/core/models"
 	"github.com/shakestzd/wipnote/core/paths"
+
 	"github.com/shakestzd/wipnote/core/worktree"
 )
 
@@ -51,6 +52,11 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 		sessionID = uuid.New().String()
 	}
 
+	pending, redirect := sessionSwitchFor(projectDir, sessionID)
+	if redirect != "" {
+		return &HookResult{AdditionalContext: "Work handed off to session " + redirect + "."}, nil
+	}
+
 	// A delegate worker's bind event (plan-28b4a7f6 slice 10): one small
 	// append, fail-open, before anything slow.
 	recordDelegateHook(event, projectDir, sessionID, "session_start")
@@ -74,7 +80,8 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 	if rules := gitlink.RulesFor(projectDir); rules != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, rules)
 	}
-	if extra := usageSessionStart(event, projectDir, sessionID); extra != "" {
+	extra := startOrRecover(event, projectDir, sessionID, pending)
+	if extra != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, extra)
 	}
 	return res, nil
@@ -195,6 +202,9 @@ func persistStartedSession(projectDir, sessionID string, s *models.Session) {
 
 // Keep the recorded family on a bare resume or resume-last.
 func wireSessionFamily(projectDir, sessionID, agentID string) {
+	if state, err := agent.ReadSessionState(projectDir, sessionID); err == nil && state != nil && state.SwitchID != "" {
+		return // A switched session already joined its source family.
+	}
 	familyID := os.Getenv("WIPNOTE_SESSION_FAMILY_ID")
 	if familyID == "" {
 		familyID = agent.SessionFamilyFor(projectDir, sessionID)

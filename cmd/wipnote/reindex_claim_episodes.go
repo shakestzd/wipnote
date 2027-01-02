@@ -3,8 +3,6 @@ package main
 import (
 	"database/sql"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/shakestzd/wipnote/core/claimledger"
@@ -27,7 +25,7 @@ import (
 // would carry the episode twice under the old and new source_file.
 func reindexClaimEpisodes(database *sql.DB, wipnoteDir string, verbose bool) (int, int, int) {
 	store := claimledger.NewStore(wipnoteDir)
-	files, err := store.Files()
+	episodes, sources, files, err := store.Projection()
 	if err != nil {
 		if verbose {
 			fmt.Printf("reindex claims: list ledger files: %v\n", err)
@@ -39,45 +37,36 @@ func reindexClaimEpisodes(database *sql.DB, wipnoteDir string, verbose bool) (in
 		if verbose {
 			fmt.Printf("reindex claims: purge: %v\n", err)
 		}
-		return len(files), 0, 1
+		return files, 0, 1
 	}
 
 	upserted, errCount := 0, 0
-	for _, path := range files {
-		episodes, readErr := claimledger.ReadFile(path)
-		if readErr != nil {
-			if os.IsNotExist(readErr) {
-				continue
-			}
+	for _, e := range episodes {
+		// A repair journal can outlive deliberately deleted historical data.
+		if sources[e.ID] == "" {
+			continue
+		}
+		source := store.RelPath(sources[e.ID])
+		if upsertErr := dbpkg.UpsertClaimEpisode(database, dbpkg.ClaimEpisode{
+			EpisodeID:     e.ID,
+			WorkItemID:    e.WorkItemID,
+			SessionID:     e.SessionID,
+			RootSessionID: e.RootSessionID,
+			AgentID:       e.AgentID,
+			StartedAt:     e.StartedAt,
+			EndedAt:       e.EndedAt,
+			Outcome:       string(e.Outcome),
+			SourceFile:    source,
+		}); upsertErr != nil {
 			errCount++
 			if verbose {
-				fmt.Printf("reindex claims: parse %s: %v\n", filepath.Base(path), readErr)
+				fmt.Printf("reindex claims: upsert %s: %v\n", e.ID, upsertErr)
 			}
 			continue
 		}
-		source := store.RelPath(path)
-		for _, e := range episodes {
-			if upsertErr := dbpkg.UpsertClaimEpisode(database, dbpkg.ClaimEpisode{
-				EpisodeID:     e.ID,
-				WorkItemID:    e.WorkItemID,
-				SessionID:     e.SessionID,
-				RootSessionID: e.RootSessionID,
-				AgentID:       e.AgentID,
-				StartedAt:     e.StartedAt,
-				EndedAt:       e.EndedAt,
-				Outcome:       string(e.Outcome),
-				SourceFile:    source,
-			}); upsertErr != nil {
-				errCount++
-				if verbose {
-					fmt.Printf("reindex claims: upsert %s: %v\n", e.ID, upsertErr)
-				}
-				continue
-			}
-			upserted++
-		}
+		upserted++
 	}
-	return len(files), upserted, errCount
+	return files, upserted, errCount
 }
 
 // reindexActiveWorkItems projects the OPEN claim episodes into the
