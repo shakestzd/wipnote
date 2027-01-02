@@ -104,7 +104,13 @@ A prompt does not expire while the turn it was sent in still runs. The turn has 
 A prompt or a report that arrives while the turn runs is an attachment in that turn. It opens no turn, so the turn goes on.
 
 The source reads the transcript of the fresh session for this. If that shows no start of the turn, the prompt expires as usual.
-Without ids one gap is left. A prompt typed while the turn runs moves the time that the start is looked for, so the source can then find no start and take the prompt back too early. It names the session to check first.
+Without ids two gaps are left. In both the source can find no start of the turn, and take the prompt back after ten minutes while its turn still runs:
+
+- A prompt typed while the turn runs moves the time from which the start is looked for.
+- A held prompt that starts with the tag of a local command, such as `<bash-stdout>`, looks like the output of that command and not like a prompt.
+
+In both gaps the source names the session to check first. The model in the fresh session is told that the prompt was taken back, so it is told to stop work that the person still wants.
+
 A turn that ended without a proof returns the prompt to the person only. The model did the work, so it is not told that the prompt was taken back.
 `wipnote usage keep` always returns the prompt, also while its turn runs.
 
