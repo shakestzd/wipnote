@@ -127,7 +127,7 @@ func (a *Aggregate) session(m fileMeta) *sessionAgg {
 func (a *Aggregate) head(m fileMeta) *sessionHead {
 	h, ok := a.heads[m.session]
 	if !ok {
-		h = &sessionHead{files: map[string]bool{}}
+		h = &sessionHead{files: map[string]time.Time{}}
 		a.heads[m.session] = h
 	}
 	return h

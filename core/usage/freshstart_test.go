@@ -2,6 +2,7 @@ package usage
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -126,5 +127,44 @@ func TestFreshSessions_FirstCallAndRepeatedReads(t *testing.T) {
 	want := FreshReads{Sessions: 2, Reads: 5, Median: 4, Compared: 4, Repeats: 2, SourceMissing: 1}
 	if got.Reads != want {
 		t.Errorf("reads = %+v, want %+v", got.Reads, want)
+	}
+}
+
+// A file is the same file under each path that leads to it, and only what the
+// source read before the fresh session took over can be read again.
+func TestFreshReads_RepeatIsTheSameFileReadBefore(t *testing.T) {
+	repo := t.TempDir()
+	file := filepath.Join(repo, "real", "a.go")
+	writeLines(t, file, "package a")
+	writeLines(t, filepath.Join(repo, "worktree", "a.go"), "package a")
+	if err := os.Symlink(filepath.Join(repo, "real"), filepath.Join(repo, "link")); err != nil {
+		t.Fatal(err)
+	}
+	at := eventT0
+	before, later := at.Add(-time.Hour), at.Add(3*time.Hour)
+	for name, c := range map[string]struct {
+		source  []string
+		fresh   string
+		repeats int
+	}{
+		"through a symlink":            {[]string{readCall("o", before, file)}, filepath.Join(repo, "link", "a.go"), 1},
+		"a copy in a worktree":         {[]string{readCall("o", before, file)}, filepath.Join(repo, "worktree", "a.go"), 0},
+		"gone since":                   {[]string{readCall("o", before, "/gone.go")}, "/x/../gone.go", 1},
+		"read after the hand-over":     {[]string{readCall("o", later, file)}, file, 0},
+		"read before and after it":     {[]string{readCall("o", before, file), readCall("o2", later, file)}, file, 1},
+		"first through the other path": {[]string{readCall("o", before, filepath.Join(repo, "link", "a.go")), readCall("o2", later, file)}, file, 1},
+	} {
+		root := t.TempDir()
+		writeLines(t, filepath.Join(root, "-p", "old.jsonl"), c.source...)
+		writeLines(t, filepath.Join(root, "-p", "fresh.jsonl"), readCall("f", at.Add(4*time.Hour), c.fresh))
+		log := FreshLog{Handoffs: []HandoffRecord{{Session: "old", Consumed: "fresh", Time: at}}}
+		since, now := at.Add(-24*time.Hour), at.Add(24*time.Hour)
+		agg, err := Scan(ScanOptions{Root: root, Since: since})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := agg.FreshStart(log, since, now).Reads; got.Compared != 1 || got.Repeats != c.repeats {
+			t.Errorf("%s: %+v, want %d repeat(s)", name, got, c.repeats)
+		}
 	}
 }

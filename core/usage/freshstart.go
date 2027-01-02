@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"path/filepath"
 	"slices"
 	"time"
 )
@@ -96,7 +97,8 @@ type FirstCallCost struct {
 }
 
 // FreshReads counts the Read calls among the first FreshReadCalls calls of the
-// fresh sessions. A repeat names a file that the source session read itself.
+// fresh sessions. A repeat is a file that the source session itself read before
+// the fresh session took over.
 type FreshReads struct {
 	Sessions int `json:"sessions"`
 	Reads    int `json:"reads"`
@@ -149,7 +151,7 @@ func (a *Aggregate) FreshStart(log FreshLog, since, now time.Time) FreshReport {
 	sources := log.freshSessions(since, now)
 	var firsts []Call
 	var reads []int64
-	for id, source := range sources {
+	for id, from := range sources {
 		head := a.heads[id]
 		if head == nil || !head.found {
 			r.NoTranscript++
@@ -157,7 +159,7 @@ func (a *Aggregate) FreshStart(log FreshLog, since, now time.Time) FreshReport {
 		}
 		firsts = append(firsts, head.first)
 		reads = append(reads, int64(len(head.early)))
-		r.Reads.add(head, a.heads[source])
+		r.Reads.add(head, a.heads[from.session], from.at)
 	}
 	r.FirstCall = firstCallCost(firsts)
 	r.Reads.Median = int(percentile(reads, 50))
@@ -193,17 +195,24 @@ func (r *FreshReport) countEvents(events []ThresholdEvent, known delegates) {
 	}
 }
 
-// freshSessions maps each root session that took a handoff in the window to the
-// session it came from. A handoff taken again by the same session counts once.
-func (l FreshLog) freshSessions(since, now time.Time) map[string]string {
-	out := map[string]string{}
+// handOver is the session that a fresh one came from, and when that one took
+// over.
+type handOver struct {
+	session string
+	at      time.Time
+}
+
+// freshSessions maps each root session that took a handoff in the window to its
+// source. A handoff taken again by the same session counts once.
+func (l FreshLog) freshSessions(since, now time.Time) map[string]handOver {
+	out := map[string]handOver{}
 	known := l.delegates()
 	for _, h := range l.Handoffs {
 		if h.Consumed == "" || !known.isRoot(h.Consumed) || h.Time.Before(since) || h.Time.After(now) {
 			continue
 		}
 		if _, ok := out[h.Consumed]; !ok {
-			out[h.Consumed] = h.Session
+			out[h.Consumed] = handOver{h.Session, h.Time}
 		}
 	}
 	return out
@@ -217,7 +226,7 @@ func firstCallCost(firsts []Call) FirstCallCost {
 	return FirstCallCost{Median: float64(percentile(units, 50)), Sessions: len(firsts), Enough: len(firsts) >= MinSample}
 }
 
-func (f *FreshReads) add(head, source *sessionHead) {
+func (f *FreshReads) add(head, source *sessionHead, tookOver time.Time) {
 	f.Sessions++
 	f.Reads += len(head.early)
 	if source == nil {
@@ -225,11 +234,26 @@ func (f *FreshReads) add(head, source *sessionHead) {
 		return
 	}
 	f.Compared += len(head.early)
+	known := map[string]bool{}
+	for file, first := range source.files {
+		if first.Before(tookOver) {
+			known[realPath(file)] = true
+		}
+	}
 	for _, file := range head.early {
-		if source.files[file] {
+		if known[realPath(file)] {
 			f.Repeats++
 		}
 	}
+}
+
+// realPath is the file that path leads to. A file that is gone keeps the path
+// it was read by.
+func realPath(path string) string {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		return real
+	}
+	return path
 }
 
 // switchCost compares the calls of root sessions on both sides of the switch,
@@ -274,8 +298,8 @@ type sessionHead struct {
 	first Call
 	found bool
 	calls int
-	early []string        // the files of its Reads in the first FreshReadCalls calls
-	files map[string]bool // every file it read
+	early []string             // the files of its Reads in the first FreshReadCalls calls
+	files map[string]time.Time // every file it read, and when first
 }
 
 // sessionCall is one API call that a session made itself.
@@ -304,7 +328,9 @@ func (h *sessionHead) add(c Call, again bool, files []string) {
 		h.first, h.found = c, true
 	}
 	for _, f := range files {
-		h.files[f] = true
+		if first, ok := h.files[f]; !ok || c.Time.Before(first) {
+			h.files[f] = c.Time
+		}
 		if h.calls <= FreshReadCalls {
 			h.early = append(h.early, f)
 		}
