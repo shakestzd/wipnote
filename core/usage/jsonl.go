@@ -73,7 +73,7 @@ func readRecords[T any](path string, valid func(T) error) ([]T, []Unreadable) {
 
 // eachLine calls fn with every line of r, numbered from 1, whatever its length.
 func eachLine(r io.Reader, fn func(n int, line []byte)) error {
-	br := bufio.NewReaderSize(r, 1<<20)
+	br := bufio.NewReaderSize(r, 256<<10)
 	for n := 1; ; n++ {
 		line, err := br.ReadBytes('\n')
 		if len(line) > 0 {

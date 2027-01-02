@@ -31,7 +31,11 @@ func keptSession(dir, sid string) bool {
 }
 
 func KeepSession(dir, sid string) error {
-	return writeSessionFile(dir, sid, "fresh-keep", nil)
+	if err := writeSessionFile(dir, sid, "fresh-keep", nil); err != nil {
+		return err
+	}
+	noteOutcome(dir, sid, openEvent(dir, sid), usage.OutcomeKept, keptReason, time.Now())
+	return nil
 }
 
 func CancelSwitch(dir, source, id string) error {
@@ -81,6 +85,7 @@ func decideSwitch(dir string, e *CloudEvent, sid string, now time.Time) (SwitchD
 		return leave(""), check
 	}
 	check = checkThreshold(e, dir, sid)
+	noteThreshold(dir, sid, check, now)
 	if check.threshold == 0 || check.missing != "" {
 		return leave(check.missing), check
 	}
