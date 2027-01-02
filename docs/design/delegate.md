@@ -582,12 +582,10 @@ no herdr pane or hc terminal. `wipnote status` and `delegate queue` list the wai
 so. A drain that fails prints a warning, once per command for the same message, and never fails its
 verb or ends a wait.
 
-**Waiting for a queued worker.** `delegate wait NAME` and `delegate watch NAME` take the name of a
-queued start. They wait for the start and then for the worker, in one call and within the one
-`--timeout`. Until the worker starts, wait's payload has `queue` (the request's id) and an empty
-`run`, also when it ends as `timeout`, and watch prints `queue=Q name=N state=queued`. A start that
-stopped or was cancelled ends both as `not_started`, with the reason, and exit status 5. `delegate
-watch` with no name also lists the queued starts and keeps watching while one waits. A started
+**Waiting for a queued worker.** Run `delegate wait NAME` or `delegate watch NAME` to follow a queued start and its worker within one `--timeout`.
+Until launch, wait returns the request id in `queue` and leaves `run` empty, even on timeout.
+Watch prints `task=Q queue=Q name=N state=queued`. Stopping or cancelling the request ends both commands with `not_started`, a reason and exit status 5.
+Without a name, watch follows the caller's queued starts too. A started
 request counts as waiting only while its run has no boot claim.
 
 The name is resolved once: the active request of that name; else, when a worker of that name is
@@ -725,9 +723,9 @@ turn state belongs to an older turn and never settles the wait; the ack is read 
 Every herdr call is bounded by the wait's deadline, which still ends in `timeout` and exit 124.
 `gone` exits 3 and `blocked` exits 4, so `wait && result` never reads a lost or held worker as
 finished; every other outcome exits 0 (bug-da9bde6f).
-It polls at most twice a second, never reads the input line (D8) and writes no run state; its only
-writes are the two ledger ones under the ledger lock on a still-open row (a `/clear` session joins
-`worker_sessions`; the worker-loss close). Prints `{run, name, turn, outcome, task, detail, asks}`.
+Wait polls at most twice a second and never reads the input line (D8).
+It adds new worker sessions after `/clear` and closes lost workers under the ledger lock.
+Wait and watch record receipts for final results even on closed runs. Wait prints `{run, name, turn, outcome, task, detail, asks}`.
 
 **Run scoping.** A mailbox is keyed by worker name, so a later worker with the same name shares
 it. Every message carries `run`, and send, wait, list, result, questions, inbox and the worker's ack
@@ -820,10 +818,7 @@ override or a docker command. There is no second-account gate.
   `folded.json`, so nothing is folded twice. A file the worker writes after its row's last fold (a
   late SessionEnd) is folded by the next `delegate list` or before a sweep, and a sweep keeps a run
   folder until its files are folded.
-- **Claims inside:** a container worker's claim shards are its own, in `<run>/claims/`; a
-  completion that would close another session's shard leaves a pending close
-  (`claim-close-<id>.json`). The fold merges the shards and applies each pending close once, under
-  each shard's lock.
+- **Claims inside:** Workers propose changes in `holder-<item>.json`. The host applies [claim proposals](claim-ledger.md#container-proposals), including closes.
 - **Paths:** every task sent to a container worker (the brief and each `delegate send`) names its
   result and question files in the container's workspace folder; a send before the boot recorded
   that folder is refused.
