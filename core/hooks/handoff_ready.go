@@ -11,6 +11,7 @@ import (
 )
 
 type thresholdCheck struct {
+	mode                usage.FreshMode
 	level, threshold    int
 	context             int64
 	item, body, missing string
@@ -22,7 +23,7 @@ func checkThreshold(event *CloudEvent, dir, session string) thresholdCheck {
 		return thresholdCheck{}
 	}
 	cfg := usage.LoadConfig(dir)
-	if !cfg.Handoff {
+	if !switchAllowed(dir, session, cfg) {
 		return thresholdCheck{}
 	}
 	tail, err := usage.Tail(event.TranscriptPath, usage.DefaultTailBudget)
@@ -34,6 +35,7 @@ func checkThreshold(event *CloudEvent, dir, session string) thresholdCheck {
 		return thresholdCheck{}
 	}
 	check := checkHandoff(dir, session, tail.Context())
+	check.mode = cfg.FreshStart
 	check.level, check.threshold = level, cfg.HandoffThresholds[level]
 	return check
 }

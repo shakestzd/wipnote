@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 )
@@ -107,8 +108,8 @@ func TestUsageCold_FallbackKeepsAPromptItCannotReturn(t *testing.T) {
 	}
 }
 
-// The tab may exist, and its launch may be about to take the prompt.
-func TestUsageCold_UncertainOpenLeavesThePrompt(t *testing.T) {
+// A late tab must lose to a fallback that already received the text.
+func TestUsageCold_UncertainOpenClaimsBeforeReturn(t *testing.T) {
 	dir, transcript := handoffProject(t, "keep going")
 	r, n := newSessionStart(t, dir, transcript, func(herdr.TabSpec) (string, error) {
 		return "", fmt.Errorf("%w: herdr-app tab.new", herdr.ErrTabUncertain)
@@ -116,8 +117,8 @@ func TestUsageCold_UncertainOpenLeavesThePrompt(t *testing.T) {
 	if *r.Opened != "" || !r.Uncertain || r.OpenError == "" || r.Handoff == "" || n != 1 {
 		t.Errorf("reply = %+v after %d opens", r, n)
 	}
-	if data, err := os.ReadFile(heldFile(dir)); err != nil || string(data) != "keep going" {
-		t.Errorf("held prompt = %q, %v, want it left on disk", data, err)
+	if _, err := os.Stat(heldFile(dir)); !os.IsNotExist(err) || r.Prompt != "keep going" {
+		t.Errorf("uncertain fallback = %q, %v", r.Prompt, err)
 	}
 }
 
@@ -365,5 +366,52 @@ func TestHandoffTabDir_SessionInASubmodule(t *testing.T) {
 				t.Errorf("tab folder = %q, want %q", got, checkout)
 			}
 		})
+	}
+}
+
+func TestSwitchTabAcknowledgment(t *testing.T) {
+	for _, outcome := range []string{"uncertain", "opened", "claimed before error"} {
+		t.Run(outcome, func(t *testing.T) {
+			dir, transcript := handoffProject(t, "keep going")
+			r, _ := newSessionStart(t, dir, transcript, func(herdr.TabSpec) (string, error) {
+				switch outcome {
+				case "opened":
+					return "t9", nil
+				case "uncertain":
+					return "", herdr.ErrTabUncertain
+				default:
+					if c := hooks.ClaimHeldPrompt(dir, handoffSID, transcript); c.Text != "keep going" {
+						t.Fatal(c)
+					}
+					return "", errors.New("late failure")
+				}
+			})
+			want := ""
+			if outcome == "uncertain" {
+				want = "keep going"
+			}
+			if r.Prompt != want {
+				t.Fatalf("old session got %q", r.Prompt)
+			}
+		})
+	}
+}
+
+func TestUncertainTabHasOneWinner(t *testing.T) {
+	for _, early := range []bool{true, false} {
+		dir, transcript := handoffProject(t, "keep going")
+		var tab string
+		r, _ := newSessionStart(t, dir, transcript, func(herdr.TabSpec) (string, error) {
+			if early {
+				tab = hooks.ClaimHeldPrompt(dir, handoffSID, transcript).Text
+			}
+			return "", herdr.ErrTabUncertain
+		})
+		if !early {
+			tab = hooks.ClaimHeldPrompt(dir, handoffSID, transcript).Text
+		}
+		if r.Prompt+tab != "keep going" || early != (tab != "") {
+			t.Errorf("early=%t tab=%q fallback=%q", early, tab, r.Prompt)
+		}
 	}
 }

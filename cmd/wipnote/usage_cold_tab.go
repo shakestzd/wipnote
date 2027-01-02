@@ -37,9 +37,8 @@ type newSessionStatus struct {
 }
 
 // startNewSession writes the handoff and opens a tab running `wipnote claude
-// --handoff-from`. The held prompt stays on disk for that launch, also when it
-// is uncertain whether the tab opened. When none did, the result is what
-// --fresh-start gives: the prompt, taken. draft, the unsent text of the prompt
+// --handoff-from`. The tab and manual fallback compete to take the held prompt.
+// draft, the unsent text of the prompt
 // box, waits on disk the same way. When no tab opened it is deleted: the
 // caller's box still holds it.
 func startNewSession(projectDir, sid, transcript, draft string, now time.Time) newSessionStatus {
@@ -53,14 +52,18 @@ func startNewSession(projectDir, sid, transcript, draft string, now time.Time) n
 		st.OpenError = "no handoff was written"
 	} else if opened, err := openHandoffTab(projectDir, sid, transcript, st.DraftFile); err != nil {
 		st.OpenError = err.Error()
-		if st.Uncertain = errors.Is(err, herdr.ErrTabUncertain); st.Uncertain {
-			return st
-		}
+		st.Uncertain = errors.Is(err, herdr.ErrTabUncertain)
 	} else {
+		st.Prompt = ""
 		st.Opened = opened
 		return st
 	}
-	hooks.DropReturnedPrompt(projectDir, st.ColdStatus)
+	if st.Prompt != "" {
+		st.Prompt = hooks.TakeHeldPrompt(projectDir, sid, transcript)
+	}
+	if st.Uncertain {
+		return st
+	}
 	if st.DraftFile != "" {
 		_ = hooks.DropDraft(projectDir, sid, st.DraftFile, false)
 	}
