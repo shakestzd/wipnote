@@ -1,9 +1,15 @@
 package filelock
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sync/atomic"
+	"syscall"
+
+	"github.com/shakestzd/wipnote/core/fsprobe"
 )
 
 // atomicWriteSeq makes each temp name unique within one process, so two
@@ -12,8 +18,8 @@ var atomicWriteSeq atomic.Int64
 
 // WriteFileAtomic replaces path with data so readers see either the old or
 // the new content, never a partial file. It writes "<path>.tmp.<pid>.<seq>"
-// in the same directory with perm, fsyncs it, and renames it over path; the
-// temp file is removed on any failure. It takes no lock: callers that need
+// in the same directory with perm, fsyncs it, renames it over path and syncs
+// the directory; the temp file is removed on any failure. It takes no lock: callers that need
 // writers serialised hold a Guard. The parent directory must exist.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	tmp := fmt.Sprintf("%s.tmp.%d.%d", path, os.Getpid(), atomicWriteSeq.Add(1))
@@ -35,9 +41,36 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		os.Remove(tmp)
 		return fmt.Errorf("close temp file: %w", err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := Replace(tmp, path); err != nil {
 		os.Remove(tmp)
 		return fmt.Errorf("rename temp to target: %w", err)
+	}
+	return nil
+}
+
+// Replace renames tmp, whose content is already synced, over path and syncs
+// the folder, so a power cut cannot bring the old file back.
+func Replace(tmp, path string) error {
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return SyncDir(filepath.Dir(path))
+}
+
+// SyncDir puts the names in dir on disk. Windows and some mounted file systems
+// cannot sync a folder; there it does nothing.
+func SyncDir(dir string) error {
+	fsprobe.Touch(fsprobe.OpSync, dir)
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err := d.Sync(); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, errors.ErrUnsupported) {
+		return fmt.Errorf("sync folder %s: %w", dir, err)
 	}
 	return nil
 }
