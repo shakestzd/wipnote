@@ -283,6 +283,17 @@ The comparison shows what changed, not why. It cannot tell the switch from other
 
 A store with `fresh_start: "ask"` records events too, but it never switches by default. The report then says next to the figure that this store asks. It goes by the setting at the time of the report. With `fresh_start: "off"` it says that the switch is off now. The calls after the switch time can then come from both settings.
 
+#### A wrong clock after the floor
+
+A time before v0.109.0 is ignored, but a wrong time after it is not. Take a store that really began on 2027-02-10 and has one event from 2027-01-05. That event is the switch time for good. The default report then says that `--days` does not reach back. With a larger `--days` it compares the wrong two weeks. To repair it, remove the lines of that event from `.wipnote/usage/thresholds.jsonl`.
+
+No rule finds such an event from the records:
+
+- **The session's own calls.** They carry the time of the same clock. When the clock was wrong for the whole session, calls and event agree.
+- **An event no later than the first call of its session.** A right event always comes after that call, because a session needs many calls to reach a threshold. This rule would drop almost every right event.
+- **An event before the first call of its session.** That shows that the clock moved, not which of the two times is wrong. A clock that ran ahead at the first call and was then set right gives the same picture, and there the event is the right one.
+- **The order of the log.** A time that goes back between two lines shows the same, with the same doubt. A wrong first event, the usual case, has no line before it. After it, the log looks like that of a store that was quiet for five weeks.
+
 ### Limits
 
 - Events are recorded from this version on. Earlier handoffs have no event id, so they count for the first-call cost and the Reads, but not for the pick-up rate.
