@@ -83,9 +83,31 @@ export type ColdState = {
   gap: string
 }
 
+export type Move = {
+  id: string
+  source: string
+  text: string
+  phase: 'timer' | 'clear' | 'waiting' | 'sending' | 'retry'
+  cancelled: boolean
+  since: number
+  destination?: string
+}
+
+export type Edit = { text: string; cursor: number; start: number; end: number; inputText: string }
+export type RestoredCopy = { phase: 'untouched' | 'emptied'; box: string; text: string; accepted: boolean }
+export type CopyEvent =
+  | { kind: 'restore'; box: string; text: string }
+  | { kind: 'edit'; edit: Edit }
+  | { kind: 'change'; box: string }
+  | { kind: 'submit'; composer: boolean; text: string }
+  | { kind: 'accepted' | 'end' | 'clear' }
+export type CopyResult = { copy: RestoredCopy | null; edit?: { text: string; cursor: number }; drop?: string; draft?: string }
+
 declare module 'claude-code' {
   interface PluginState {
     'wipnote-orchestra': {
+      move: Move | null
+      restored: RestoredCopy | null
       prompt: PromptInfo | null
       agents: AgentRow[]
       items: string[]
