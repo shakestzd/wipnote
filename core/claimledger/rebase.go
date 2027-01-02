@@ -139,6 +139,16 @@ func (f *itemFold) start(rows []Episode) (refusal string) {
 		if reasons == nil {
 			return fmt.Sprintf("held by session %s, with no sharing reason for session %s", h.Root, e.SessionID)
 		}
+		// A session resumed in a new run folder can start an item it still
+		// holds through its old one. Its newest claim replaces the other.
+		if i := latestOpen(h.Active, e.SessionID, e.AgentID, &h.Item); i >= 0 {
+			if at := h.Active[i].StartedAt; at.After(e.StartedAt) {
+				e.EndedAt, e.Outcome = at, OutcomeReleased
+				h.Closed = append(h.Closed, e)
+				continue
+			}
+			h.finish(i, OutcomeReleased, e.StartedAt, "")
+		}
 		h.add(e, h.replaceOwners(e, f.p, reasons))
 	}
 	*f.h = h

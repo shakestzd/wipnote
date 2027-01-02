@@ -238,3 +238,24 @@ func TestFoldBothWorkingSiblings(t *testing.T) {
 	p.fold(p.runB)
 	p.wantOwners("host", "wa", "wb")
 }
+
+// A session resumed in a new run folder holds its item once, whichever folder
+// the host folds last.
+func TestResumedRunHoldsItemOnce(t *testing.T) {
+	for _, newestFirst := range []bool{false, true} {
+		p := newRebaseProject(t)
+		p.in(p.runA, func() { p.open("wa") })
+		if !newestFirst {
+			p.fold(p.runA)
+		}
+		p.in(p.runB, func() { p.open("wa") })
+		p.fold(p.runB)
+		if newestFirst {
+			p.fold(p.runA)
+		}
+		p.wantOwners("wa")
+		p.in(p.runB, func() { p.release("wa") })
+		p.fold(p.runB)
+		p.wantOwners()
+	}
+}

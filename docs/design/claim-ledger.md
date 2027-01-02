@@ -72,6 +72,7 @@ Ends apply at any version, by episode ID: they are history and cannot make an ow
 A completion ends the claims that began before it, and never a later one.
 A start needs a sharing reason against the current holder. At a newer version it also needs a current holder:
 if the item is free again, someone may have finished it, so the start is stale.
+A session has one claim per item and agent. A start from a resumed session's new run folder replaces its old claim.
 
 The host refuses the starts of a proposal, all of them, when one has no such reason.
 It also refuses a completion that found only later claims. The ends in a refused proposal still reach the host.
