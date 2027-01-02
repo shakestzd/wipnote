@@ -1,10 +1,13 @@
 package filelock
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/fsprobe"
 )
@@ -108,5 +111,40 @@ func TestWriteFileAtomic_SyncsTheFolder(t *testing.T) {
 	}
 	if len(synced) != 1 || synced[0] != dir {
 		t.Fatalf("synced %q, want the folder", synced)
+	}
+}
+
+// Only an old temp file of this path goes: a young one can belong to a writer
+// that is still at work.
+func TestRemoveStaleTemps(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a[b]") // a name that a glob would misread
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	limit := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	for name, at := range map[string]time.Time{
+		"f":             limit.Add(-time.Hour),
+		"f.tmp.123.1":   limit.Add(-time.Second),
+		"f.tmp.123.2":   limit,
+		"other.tmp.1.1": limit.Add(-time.Hour),
+	} {
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.WriteFile(path, nil, 0o600), os.Chtimes(path, at, at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := RemoveStaleTemps(filepath.Join(dir, "f"), limit); err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		left = append(left, e.Name())
+	}
+	if want := []string{"f", "f.tmp.123.2", "other.tmp.1.1"}; !slices.Equal(left, want) {
+		t.Errorf("left %v, want %v", left, want)
+	}
+	if err := RemoveStaleTemps(filepath.Join(dir, "missing", "f"), limit); err == nil {
+		t.Error("a folder that cannot be listed gave no error")
 	}
 }

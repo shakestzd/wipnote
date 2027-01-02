@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/shakestzd/wipnote/core/usage"
 )
 
 // largeResumeTranscriptBytes is the transcript size above which a resume
@@ -53,14 +55,14 @@ func plainSessionStem(id string) bool {
 // miss, under the folder of dir with symlinks resolved: Claude names the folder
 // from the directory it really runs in, which a symlinked launch path hides.
 func resumeTranscriptSize(projectsDir, dir, name string) (int64, bool) {
-	if fi, err := os.Stat(filepath.Join(projectsDir, claudeProjectDirName(dir), name)); err == nil {
+	if fi, err := os.Stat(filepath.Join(projectsDir, usage.ProjectFolderName(dir), name)); err == nil {
 		return fi.Size(), true
 	}
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil || resolved == dir {
 		return 0, false
 	}
-	fi, err := os.Stat(filepath.Join(projectsDir, claudeProjectDirName(resolved), name))
+	fi, err := os.Stat(filepath.Join(projectsDir, usage.ProjectFolderName(resolved), name))
 	if err != nil {
 		return 0, false
 	}

@@ -75,7 +75,7 @@ export type Placement = 'above' | 'below'
 
 /** A session whose prompt cache expired, as `wipnote usage cold --json` reports it: drawn only when a fresh start pays. */
 export type ColdState = {
-  /** "cache cold · resuming ~300k units · fresh start ~38k". */
+  /** "cache cold · resuming ~300k units · fresh start ~61k (measured)". */
   label: string
   /** The prompt the cold-resume guard held, if any. */
   prompt: string
