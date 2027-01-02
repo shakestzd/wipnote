@@ -143,6 +143,112 @@ func TestRefusedResendKeepsTheNotice(t *testing.T) {
 	}
 }
 
+// stamped gives a line the time that Claude Code writes on it.
+func stamped(l line, at time.Time) line {
+	l["timestamp"] = at.UTC().Format(time.RFC3339Nano)
+	return l
+}
+
+// older acts like a Claude Code version that sends no prompt_id.
+func (a *audience) older(t *testing.T, dir, text string) *HookResult {
+	t.Helper()
+	r := switchPrompt(t, claudePrompt(dir, recoveryID, text))
+	a.write(t, "UserPromptSubmit", r)
+	a.turn = ""
+	return r
+}
+
+// After ten minutes the turn that works on the prompt can still be running, or
+// has just ended without a proof. Neither may be told to stop.
+func TestLongTurnIsNotTakenBack(t *testing.T) {
+	for _, c := range []string{"its file was read by a subagent", "no prompt id"} {
+		t.Run(c, func(t *testing.T) {
+			dir, e := switchEvent(t, "ask")
+			if c != "no prompt id" {
+				e.Prompt = longPrompt(9000)
+			}
+			PrepareSwitch(dir, e)
+			d := activeDelivery(dir, e.SessionID)
+			endByClear(t, dir, d.Source, false)
+			fresh := &audience{}
+			fresh.start(t, dir, recoveryID, "clear")
+			if c == "no prompt id" {
+				fresh.older(t, dir, "continue")
+			} else {
+				fresh.prompt(t, dir, recoveryID, "continue")
+			}
+			age(t, dir, d, 11*time.Minute)
+			fresh.stop(t, dir, recoveryID)
+			if !strings.Contains(fresh.person, "Check there before") {
+				t.Errorf("the person was told %q", fresh.person)
+			}
+			fresh.model = ""
+			fresh.prompt(t, dir, recoveryID, "now the tests")
+			if strings.Contains(fresh.model, "taken back") {
+				t.Fatal("work that was done is called taken back")
+			}
+		})
+	}
+}
+
+// Another event, in either session, comes while the prompt's turn still runs.
+func TestRunningTurnDoesNotExpire(t *testing.T) {
+	for _, ids := range []bool{true, false} {
+		for _, from := range []string{"source", "fresh"} {
+			name := from + map[bool]string{true: "", false: " without ids"}[ids]
+			t.Run(name, func(t *testing.T) { checkRunning(t, ids, from) })
+		}
+	}
+}
+
+func checkRunning(t *testing.T, ids bool, from string) {
+	dir, d, fresh := freshWith(t, "auto")
+	fresh.start(t, dir, recoveryID, "clear")
+	begin := stamped(userLine("", d.Text), time.Now().Add(time.Second))
+	if ids {
+		fresh.prompt(t, dir, recoveryID, d.Text)
+		begin["promptId"] = fresh.turn
+	} else {
+		fresh.older(t, dir, d.Text)
+		delete(begin, "promptId")
+	}
+	record(t, fresh.transcript, begin)
+	age(t, dir, d, 11*time.Minute)
+	if from == "source" {
+		source := &audience{transcript: d.Transcript}
+		source.start(t, dir, d.Source, "resume")
+		if r := source.prompt(t, dir, d.Source, "go on"); r.Decision == "block" {
+			t.Fatal("a refusal without an end", r)
+		}
+	} else if ids {
+		e := claudePrompt(dir, recoveryID, taskReport)
+		e.PromptID, e.TranscriptPath = uuid.NewString(), fresh.transcript
+		fresh.write(t, "UserPromptSubmit", switchPrompt(t, e))
+	} else {
+		fresh.older(t, dir, "and the tests")
+	}
+	if got := loadDelivery(dir, d.Source, d.ID); got.State != owned {
+		t.Fatalf("returned while its turn runs: %+v", got)
+	}
+	if from == "fresh" {
+		fresh.stop(t, dir, recoveryID)
+		if got := loadDelivery(dir, d.Source, d.ID); !got.terminal() || strings.Contains(fresh.model, "taken back") {
+			t.Fatalf("%+v %q", got, fresh.model)
+		}
+		return
+	}
+	// A session that was killed leaves its turn open for ever.
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(fresh.transcript, old, old); err != nil {
+		t.Fatal(err)
+	}
+	source := &audience{transcript: d.Transcript}
+	source.prompt(t, dir, d.Source, "go on")
+	if !strings.Contains(source.person, d.Text) {
+		t.Fatal("the text stays with a dead session")
+	}
+}
+
 // A crash between the save and the removal leaves a copy. The next hook in
 // either session removes it.
 func TestLeftoverCopyIsRemoved(t *testing.T) {

@@ -70,7 +70,7 @@ func (r *recovery) asSource(d delivery) {
 	if d.ID == "" {
 		return
 	}
-	next, err := advance(r.dir, d, deliveryFacts{Now: r.now, Resume: r.resume && d.Destination == "", Cancel: r.kept(d)})
+	next, err := advance(r.dir, d, r.facts(d, deliveryFacts{Resume: r.resume && d.Destination == "", Cancel: r.kept(d)}))
 	switch {
 	case err != nil:
 		LogError("recover-source", r.sid, err.Error())
@@ -306,7 +306,7 @@ func (r *recovery) hand(before, d delivery, follow bool) error {
 		}
 		return nil
 	case d.Automatic && !d.Sent.IsZero() && d.is(r.prompt):
-		if _, err := advance(r.dir, d, deliveryFacts{Now: r.now, Manual: true}); err != nil {
+		if _, err := advance(r.dir, d, r.facts(d, deliveryFacts{Manual: true})); err != nil {
 			return err
 		}
 		r.fx.block = "This prompt was just sent here and its turn is not confirmed. Send it once more to run it again."
@@ -315,7 +315,7 @@ func (r *recovery) hand(before, d delivery, follow bool) error {
 		if follow {
 			return nil
 		}
-		_, err := advance(r.dir, d, deliveryFacts{Now: r.now, Submit: true, Turn: r.turn})
+		_, err := advance(r.dir, d, r.facts(d, deliveryFacts{Submit: true, Turn: r.turn}))
 		return err
 	}
 	return r.attach(d, deliveryFacts{Attach: true, Submit: true})
@@ -333,8 +333,8 @@ func (r *recovery) attach(d delivery, f deliveryFacts) error {
 			return err
 		}
 	}
-	f.Now, f.Turn, f.Cut = r.now, r.turn, text.cut
-	next, err := advance(r.dir, d, f)
+	f.Turn, f.Cut = r.turn, text.cut
+	next, err := advance(r.dir, d, r.facts(d, f))
 	if err != nil {
 		return err
 	}

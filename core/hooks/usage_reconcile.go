@@ -48,6 +48,7 @@ type deliveryFacts struct {
 	// Answered and Read come from the transcript, see turnProof.
 	Turn                             string
 	Stopped, Started, Answered, Read bool
+	Running                          bool // the turn it was sent in goes on
 	// Recall: Turn was told that the prompt was taken back. With Resent it was
 	// not told, because it is the same text sent again.
 	Recall, Resent bool
@@ -78,7 +79,7 @@ func (d delivery) returnReason(f deliveryFacts) string {
 	case f.Submit && (d.Written || d.Cut) && !d.Automatic && (d.Turn != "" || d.Sent.IsZero()):
 		// The fresh session already has the text, and this is its follow-up.
 		// Without turn ids nothing can confirm it, so then it does expire.
-	case d.expired(f.Now):
+	case d.expired(f.Now) && !f.Running:
 		reason = "The held prompt expired. Prompt returned."
 	}
 	switch {
@@ -111,6 +112,9 @@ func reconcile(d delivery, f deliveryFacts) delivery {
 	case reason != "":
 		next.State = returned
 		next.Reason = reason
+		// When a turn ended and only the proof is missing, the model did the
+		// work. Nothing was taken back from it, unless the person says so.
+		next.Recalled = !f.Cancel && d.turnOver(f)
 	case (d.State == held || d.State == approved) && f.ClearTo != "" && f.ClearTo != d.Source:
 		next.State = cleared
 		next.Destination = f.ClearTo
@@ -152,7 +156,7 @@ func (d delivery) afterReturn(f deliveryFacts) delivery {
 func (d delivery) inHand(f deliveryFacts) delivery {
 	if f.ClearTo != "" && f.ClearTo != d.Destination {
 		d.State, d.From, d.Destination = cleared, d.Destination, f.ClearTo
-		d.Automatic, d.Written, d.Cut, d.Sent, d.Turn = false, false, false, time.Time{}, ""
+		d.Automatic, d.Written, d.Cut, d.Sent, d.Turn, d.Ended = false, false, false, time.Time{}, "", false
 		return d
 	}
 	if f.Resume || f.Manual {
@@ -162,8 +166,9 @@ func (d delivery) inHand(f deliveryFacts) delivery {
 		// An automatic prompt is first shown by its own submission.
 		d.Attached, d.Written, d.Cut = d.Attached || !d.Automatic || f.Submit, false, f.Cut
 	}
+	d.Ended = d.turnOver(f)
 	if f.Submit {
-		d.Sent, d.Turn = f.Now, f.Turn
+		d.Sent, d.Turn, d.Ended = f.Now, f.Turn, false
 	}
 	return d
 }

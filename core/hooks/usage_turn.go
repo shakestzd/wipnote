@@ -147,9 +147,9 @@ func (d delivery) textPath(dir string) string {
 // withEvidence adds to f what this hook and the transcript prove about d.
 func (r *recovery) withEvidence(d delivery, transcript string, f deliveryFacts) deliveryFacts {
 	proof := d.evidence(transcript, r.dir)
-	f.Now, f.Turn, f.Stopped = r.now, r.turn, r.at == atStop
+	f.Turn, f.Stopped = r.turn, r.at == atStop
 	f.Started, f.Answered, f.Read = proof.started, proof.answered, proof.read
-	return f
+	return r.facts(d, f)
 }
 
 // kept reports that the person took the prompt back, in either session.
