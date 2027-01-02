@@ -195,6 +195,22 @@ func TestUnitsPerCall_LeavesEveryOtherProjectOut(t *testing.T) {
 	})
 }
 
+// The floor is a fact about a release, so its value stands here once more.
+func TestFirstEventPossible_IsTheReleaseBeforeTheLog(t *testing.T) {
+	e := func(at string) ThresholdRecord {
+		when, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return opened("s", 250_000, 1, when)
+	}
+	for at, counts := range map[string]bool{"2026-12-31T23:59:59Z": false, "2027-01-01T05:11:14Z": false, "2027-01-01T05:11:15Z": true} {
+		if _, ok := (FreshLog{Thresholds: []ThresholdRecord{e(at)}}).SwitchedAt(); ok != counts {
+			t.Errorf("an event at %s counts: %v, want %v", at, ok, counts)
+		}
+	}
+}
+
 // The comparison says that the store does not switch now.
 func TestSwitchCost_SaysWhetherTheStoreIsOff(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // no user config
