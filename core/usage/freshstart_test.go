@@ -58,7 +58,7 @@ func TestPickUp_RootReadyEventsAboveTheMinimum(t *testing.T) {
 func TestSwitchCost_SevenDaysEachSide(t *testing.T) {
 	day := 24 * time.Hour
 	root := t.TempDir()
-	s := eventT0.Add(90 * time.Minute)
+	s := storeSwitch
 	writeLines(t, filepath.Join(root, "-p", "a.jsonl"),
 		assistantLine("x0", s.Add(-8*day), 9_000_000, 0, 0, 0, 0, false), // too early
 		assistantLine("x1", s.Add(-7*day), 40_000, 0, 0, 0, 0, false),

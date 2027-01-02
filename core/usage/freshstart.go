@@ -25,6 +25,11 @@ const (
 	CompareSpan = CompareDays * 24 * time.Hour
 )
 
+// firstEventPossible is the earliest time that a threshold event can have: the
+// publication of v0.109.0, the last release without the threshold log. Every
+// build that writes the log is newer, so an older time comes from a wrong clock.
+var firstEventPossible = time.Date(2027, 1, 1, 5, 11, 15, 0, time.UTC)
+
 // FreshLog is what the store recorded about thresholds, handoffs and workers,
 // with the project and the setting that these records belong to.
 type FreshLog struct {
@@ -49,11 +54,12 @@ func ReadFreshLog(storeDir string) FreshLog {
 }
 
 // SwitchedAt is when this store got the version that switches by default: the
-// time of its first threshold event, which only that version records. ok is
-// false while the store has none.
+// time of its first threshold event, which only that version records. A worker's
+// event counts too, since it shows the version as well. A missing time and one
+// before firstEventPossible say nothing. ok is false while the store has none.
 func (l FreshLog) SwitchedAt() (at time.Time, ok bool) {
 	for _, r := range l.Thresholds {
-		if !r.Time.IsZero() && (!ok || r.Time.Before(at)) {
+		if !r.Time.Before(firstEventPossible) && (!ok || r.Time.Before(at)) {
 			at, ok = r.Time.UTC(), true
 		}
 	}

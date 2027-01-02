@@ -52,3 +52,33 @@ func TestSwitchCost_SaysWhetherTheStoreAsks(t *testing.T) {
 		}
 	}
 }
+
+// The earliest event is the switch, unless its time cannot be right: no time
+// at all, or one from before any release could record an event.
+func TestSwitchedAt_IsTheFirstPossibleEventTime(t *testing.T) {
+	event := func(at time.Time, root bool) ThresholdRecord {
+		r := opened("s", 250_000, 1, at)
+		r.Root = root
+		return r
+	}
+	wrongClock := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	later := storeSwitch.Add(time.Hour)
+	for name, c := range map[string]struct {
+		log  []ThresholdRecord
+		want time.Time // zero: no switch was seen
+	}{
+		"the earliest wins in any order":   {[]ThresholdRecord{event(later, true), event(storeSwitch, true)}, storeSwitch},
+		"a worker's event counts":          {[]ThresholdRecord{event(later, true), event(storeSwitch, false)}, storeSwitch},
+		"without a time":                   {[]ThresholdRecord{event(time.Time{}, true), event(storeSwitch, true)}, storeSwitch},
+		"only one without a time":          {[]ThresholdRecord{event(time.Time{}, true)}, time.Time{}},
+		"a clock that was wrong":           {[]ThresholdRecord{event(wrongClock, true), event(storeSwitch, true)}, storeSwitch},
+		"only a clock that was wrong":      {[]ThresholdRecord{event(wrongClock, true)}, time.Time{}},
+		"just before the floor":            {[]ThresholdRecord{event(firstEventPossible.Add(-time.Second), true)}, time.Time{}},
+		"at the floor, in some other zone": {[]ThresholdRecord{event(firstEventPossible.In(time.FixedZone("", -5*3600)), true)}, firstEventPossible},
+	} {
+		at, ok := FreshLog{Thresholds: c.log}.SwitchedAt()
+		if !at.Equal(c.want) || ok == c.want.IsZero() {
+			t.Errorf("%s: %v %v, want %v", name, at, ok, c.want)
+		}
+	}
+}
