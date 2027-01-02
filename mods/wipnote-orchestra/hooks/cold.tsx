@@ -31,7 +31,16 @@ export function parseCold(stdout: string): ColdState | null {
  * terminal and the idle gap. uncertain: the new tab may exist, so this conversation must not be cleared.
  * draftSaved: the new session gets the draft. draftFile: the copy wipnote keeps for it.
  */
-export type FreshStart = { notReady: string; handoff: string; prompt: string; opened: string; uncertain: boolean; gap: string; draftSaved: boolean; draftFile: string }
+export type FreshStart = {
+  notReady: string
+  handoff: string
+  prompt: string
+  opened: string
+  uncertain: boolean
+  gap: string
+  draftSaved: boolean
+  draftFile: string
+}
 
 export function parseFresh(stdout: string): FreshStart {
   let st: Record<string, unknown> = { uncertain: true } // a reply that cannot be read does not say that no tab opened
@@ -83,6 +92,25 @@ export function putBack(box: string, kept: string[]): { text: string; mode: 'rep
   return own === '' || `\n\n${missing}\n\n`.includes(`\n\n${own}\n\n`) ? { text: missing, mode: 'replace' } : { text: `\n\n${missing}`, mode: 'append' }
 }
 
+/**
+ * The length from which a sent text is no start of a draft. From Enter until the mod reads the box took about 0.5 s with
+ * Claude Code 2.1.358: 0.4 s is the wait before the clear, the rest two wipnote calls. At 50 ms a key, which is faster than
+ * people type for long, that is 10 characters.
+ */
+const TOO_LONG_TO_RETYPE = 12
+
+/**
+ * What the person typed around a held prompt, or null when no line of the box starts with that prompt. Claude Code 2.1.358
+ * puts a dropped prompt back on a new line after the typing so far, and later typing goes on right behind it. So the line
+ * break before it goes too. "good idea" can be "go" and a draft, or only a draft: a short prompt has to be a whole line.
+ */
+export function withoutHeld(box: string, held: string): string | null {
+  const lines = `\n${box}`
+  const sent = `\n${held}`
+  const at = held.length < TOO_LONG_TO_RETYPE ? `${lines}\n`.lastIndexOf(`${sent}\n`) : lines.lastIndexOf(sent)
+  return at < 0 ? null : (lines.slice(0, at) + lines.slice(at + sent.length)).replace(/^\n/, '')
+}
+
 /** The command for one launch's draft file, typed in session `from`. With no flag it hands the draft over, once. */
 export const draftArgv = (from: string, file: string, ...flag: ('--filled' | '--unclaimed')[]) => [
   'wipnote',
@@ -117,4 +145,14 @@ export function drawCold({ Box, Button, Text }: Elements, c: ColdState, onPress:
       </Button>
     </Box>
   )
+}
+
+/** Skip the prompt CLI only when Go has supplied a threshold for this session. */
+export function switchThreshold(text: string | undefined): number {
+  try {
+    const n = JSON.parse(text || '{}').switch_at
+    return typeof n === 'number' ? n : 0
+  } catch {
+    return 0
+  }
 }

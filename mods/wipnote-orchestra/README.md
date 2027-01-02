@@ -89,9 +89,9 @@ Text you typed and did not send (the draft) goes along. It is never sent for you
   and the held prompt and the draft are put back in the prompt. Where a mod cannot run `/clear`, the
   button puts `/clear` in the prompt for one Enter instead, and the draft comes back after it.
 - **When it is unclear whether the tab opened** (Herdr did not answer, or the call failed): nothing is
-  cleared. A toast asks you to look for the new tab, the held prompt stays saved and the draft stays in
-  the box. The row stays, so you can press again. When the handoff was written you can also type `/clear`,
-  which puts the draft back in the prompt, and the held prompt too within two minutes.
+  cleared. A toast asks you to look for the new tab. The draft stays in the box. If the new tab cannot
+  get the held prompt any more, the toast shows it, and it comes back to the box when that is empty. The row stays, so you can press again. When the handoff was written you can also type `/clear`,
+  which puts the draft and the held prompt back in the prompt, however late.
 - **When the draft holds an image or folded pasted text** (`[Image #1]`, `[Pasted text #1]`): it cannot
   be carried as text, so it stays in this box and the toast says so. If no tab opened either, nothing is
   cleared.
@@ -147,7 +147,7 @@ does not show there.
 
 ```bash
 claude plugin validate mods/wipnote-orchestra
-claude plugin test mods/wipnote-orchestra     # 157 tests
+claude plugin test mods/wipnote-orchestra     # runs tests/*.test.ts and *.test.tsx
 tsc -p mods/wipnote-orchestra                 # after a load lays .claude-plugin/types/
 ```
 
