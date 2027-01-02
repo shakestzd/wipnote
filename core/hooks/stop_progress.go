@@ -46,7 +46,7 @@ func stopProgressNudge(event *CloudEvent, projectDir, sessionID string) *HookRes
 	if len(sessionFilesTouched(projectDir, sessionID, 1)) == 0 || !claimSessionOnce(store, sessionID, "progress-note") {
 		return nil
 	}
-	return &HookResult{Decision: "block", Reason: fmt.Sprintf("Before stopping, record your progress with `wipnote note %s --kind state \"what you verified, what failed, decisions and next action\"`.", id)}
+	return &HookResult{Decision: "block", Reason: fmt.Sprintf("Before stopping, record your progress with `wipnote note %s --kind state \"what you verified, what failed and what you decided\"`.", id)}
 }
 
 // Read only the session header, regardless of the size of the activity log.

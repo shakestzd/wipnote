@@ -31,7 +31,7 @@ export function parseCold(stdout: string): ColdState | null {
  * terminal and the idle gap. uncertain: the new tab may exist, so this conversation must not be cleared.
  * draftSaved: the new session gets the draft. draftFile: the copy wipnote keeps for it.
  */
-export type FreshStart = { handoff: string; prompt: string; opened: string; uncertain: boolean; gap: string; draftSaved: boolean; draftFile: string }
+export type FreshStart = { reason: string; handoff: string; prompt: string; opened: string; uncertain: boolean; gap: string; draftSaved: boolean; draftFile: string }
 
 export function parseFresh(stdout: string): FreshStart {
   let st: Record<string, unknown> = { uncertain: true } // a reply that cannot be read does not say that no tab opened
@@ -43,6 +43,7 @@ export function parseFresh(stdout: string): FreshStart {
   }
   const text = (key: string) => (typeof st[key] === 'string' ? (st[key] as string) : '')
   return {
+    reason: text('not_ready') || text('open_error'),
     handoff: text('handoff'),
     prompt: text('prompt'),
     opened: text('opened'),

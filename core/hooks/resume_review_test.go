@@ -26,16 +26,16 @@ func TestResumeClaimInterleavedStart(t *testing.T) {
 	exit := time.Now().UTC()
 	closeClaimEpisodesCheap(dir, ledgerTestSessionID, claimledger.OutcomeAbandoned, exit)
 	store := claimledger.NewStore(filepath.Join(dir, ".wipnote"))
-	rows, err := store.Restorable(ledgerTestSessionID, exit)
+	rows, err := store.Abandoned(ledgerTestSessionID, exit)
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("expected a candidate, got %v %v", rows, err)
 	}
 	// The other session wins after selection and before the resume writes.
 	holdRoot(t, dir, "new-owner", briefItemID, 0)
 	h := claimHandover{projectDir: dir, source: ledgerTestSessionID, sessionID: ledgerTestSessionID, ended: exit, store: store}
-	took, err := h.moveOne(rows[0], time.Now().UTC())
-	if err != nil || took {
-		t.Errorf("restored occupied item: took=%v err=%v", took, err)
+	h.claims = rows
+	if took := h.moveClaims(); len(took) != 0 {
+		t.Errorf("restored occupied items: %v", took)
 	}
 	wantHeld(t, dir, ledgerTestSessionID, "")
 	wantHeld(t, dir, "new-owner", briefItemID)

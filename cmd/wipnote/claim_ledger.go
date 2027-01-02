@@ -76,16 +76,13 @@ func rootSessionFor(database *sql.DB, sessionID string) string {
 	return root
 }
 
-// recordClaimEpisodeOpen records the start of a claim episode when a work item
-// is started. It is deliberately non-fatal: the claim ledger is observability,
-// and a work item must never fail to start because history could not be written.
-func recordClaimEpisodeOpen(database *sql.DB, wipnoteDir, sessionID, agentID, workItemID string, startedAt time.Time) bool {
+// recordOpen treats a failure to write claim history as non-fatal.
+func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, workItemID string, startedAt time.Time, open claimledger.OpenFunc) bool {
 	if sessionID == "" || workItemID == "" {
 		return false
 	}
 	root := rootSessionFor(database, sessionID)
-	store := claimLedgerStore(wipnoteDir)
-	if _, _, err := store.Open(root, claimledger.Episode{
+	if _, _, err := open(root, claimledger.Episode{
 		WorkItemID:    workItemID,
 		SessionID:     sessionID,
 		RootSessionID: root,
@@ -119,7 +116,7 @@ func recordClaimEpisodeOpen(database *sql.DB, wipnoteDir, sessionID, agentID, wo
 // in-progress item with no live claim. A restart therefore ends that stale
 // episode and opens a fresh one stamped with this transition's UpdatedAt,
 // which Start makes strictly later than the completion's.
-func (t *statusTransition) claimEpisodeOnStart() workitem.LockedHook {
+func (t *statusTransition) claimEpisodeOnStart(open claimledger.OpenFunc) workitem.LockedHook {
 	return func(prev models.NodeStatus, node *models.Node) {
 		if prev != models.StatusInProgress {
 			outcome := claimledger.OutcomeReleased
@@ -128,7 +125,7 @@ func (t *statusTransition) claimEpisodeOnStart() workitem.LockedHook {
 			}
 			recordClaimEpisodeClose(nil, t.dir, t.sessionID, t.agentID, t.id, outcome)
 		}
-		t.claimRecorded = recordClaimEpisodeOpen(nil, t.dir, t.sessionID, t.agentID, t.id, node.UpdatedAt)
+		t.claimRecorded = recordOpen(nil, claimLedgerStore(t.dir), t.sessionID, t.agentID, t.id, node.UpdatedAt, open)
 	}
 }
 
@@ -279,17 +276,7 @@ func openForeignEpisodes(wipnoteDir, workItemID, callerSessionID string) ([]clai
 	if err != nil {
 		return nil, false
 	}
-	var candidates []claimledger.Episode
-	for _, e := range episodes {
-		if !e.IsOpen() || e.WorkItemID != workItemID {
-			continue
-		}
-		if callerSessionID != "" && (e.SessionID == callerSessionID || e.RootSessionID == callerSessionID) {
-			continue // the caller's own family reclaiming is not a collision
-		}
-		candidates = append(candidates, e)
-	}
-	return candidates, true
+	return claimledger.Foreign(episodes, workItemID, callerSessionID), true
 }
 
 // checkLiveCollisionGate refuses to start workItemID while another live
