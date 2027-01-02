@@ -26,12 +26,12 @@ func HandoffBlockKey(threshold int) string { return HandoffKey(threshold) + "-bl
 // HandoffMessage is the user-facing note after a handoff was written. The
 // first threshold says what to do; later ones add the cost of not doing it.
 func HandoffMessage(level int, ctx int64, path string) string {
-	msg := fmt.Sprintf("wipnote: context is %s tokens. Handoff saved to %s. /clear and the next session picks it up.",
+	msg := fmt.Sprintf("wipnote: context is %s tokens. Handoff saved to %s. The next prompt starts fresh. Use /clear when asked or run wipnote usage keep to stay here.",
 		HumanTokens(float64(ctx)), path)
 	if level > 0 {
 		msg += fmt.Sprintf(" Each call now costs at least ~%s units.", HumanTokens(WarmCallUnits(ctx)))
 	}
-	return msg + " (switch off: usage.handoff=false)"
+	return msg
 }
 
 // ColdResumeMessage compares resuming a cold session with starting fresh

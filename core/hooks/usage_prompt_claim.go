@@ -94,3 +94,14 @@ func settleLaunchPrompt(projectDir, source string) string {
 	}
 	return ""
 }
+
+// TakeHeldPrompt acknowledges delivery inline, without a launcher to settle it.
+func TakeHeldPrompt(dir, source, transcript string) string {
+	c := ClaimHeldPrompt(dir, source, transcript)
+	if c.Text != "" {
+		if err := os.Remove(c.path); err != nil {
+			LogError("switch-claim", source, err.Error())
+		}
+	}
+	return c.Text
+}
