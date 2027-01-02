@@ -93,14 +93,22 @@ export function putBack(box: string, kept: string[]): { text: string; mode: 'rep
 }
 
 /**
- * What the person typed around a held prompt, or null when the box does not hold that prompt as lines of its own. Claude
- * Code 2.1.358 puts a dropped prompt back on a new line after the typing so far, but typing can go on right behind it.
- * "good idea" can then be "go" and a draft, or only a draft. Nothing can tell, so the box stays as it is.
+ * The length from which a sent text is no start of a draft. From Enter until the mod reads the box took about 0.5 s with
+ * Claude Code 2.1.358: 0.4 s is the wait before the clear, the rest two wipnote calls. At 50 ms a key, which is faster than
+ * people type for long, that is 10 characters.
+ */
+const TOO_LONG_TO_RETYPE = 12
+
+/**
+ * What the person typed around a held prompt, or null when no line of the box starts with that prompt. Claude Code 2.1.358
+ * puts a dropped prompt back on a new line after the typing so far, and later typing goes on right behind it. So the line
+ * break before it goes too. "good idea" can be "go" and a draft, or only a draft: a short prompt has to be a whole line.
  */
 export function withoutHeld(box: string, held: string): string | null {
-  const lines = `\n${box}\n`
-  const at = lines.lastIndexOf(`\n${held}\n`)
-  return at < 0 ? null : (lines.slice(0, at) + lines.slice(at + 1 + held.length)).slice(1, -1)
+  const lines = `\n${box}`
+  const sent = `\n${held}`
+  const at = held.length < TOO_LONG_TO_RETYPE ? `${lines}\n`.lastIndexOf(`${sent}\n`) : lines.lastIndexOf(sent)
+  return at < 0 ? null : (lines.slice(0, at) + lines.slice(at + sent.length)).replace(/^\n/, '')
 }
 
 /** The command for one launch's draft file, typed in session `from`. With no flag it hands the draft over, once. */

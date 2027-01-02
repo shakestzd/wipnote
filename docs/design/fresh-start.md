@@ -24,7 +24,8 @@ The test used a throwaway mod and a session started with `claude --plugin-dir`. 
 1. Call `$.command.run({ command: 'clear' })` inside a `prompt.submit` hook. The engine refuses it. The message says the call would wait on the turn the hook holds. It names `turn.complete` as the place to run it.
 2. Return `{ drop }` from the `prompt.submit` hook and run `/clear` 400 ms later with `$.clock.after`. The clear succeeds.
 3. Read the prompt box after the clear. It still holds the dropped text, so the mod must take it out with `$.prompt.fill`.
-   Typing during the switch surrounds it. What was typed before the drop comes first, then the dropped text on a new line, and later typing follows right behind it. The mod takes out the dropped text only when line breaks or the ends of the box separate it from the rest. Otherwise the box stays as it is, because a draft can begin with the same letters.
+   Typing during the switch surrounds it. What was typed before the drop comes first, then the dropped text on a new line, and later typing follows right behind it. The mod takes out the dropped text where it starts a line, together with the line break before it. So "n", a new line and "hold this workewdraft" become "newdraft".
+   A draft can begin with the same letters as a short prompt. A prompt of fewer than 12 characters is therefore taken out only when it is a whole line. Otherwise the box stays as it is.
 4. Call `$.prompt.submit({ text, asUser: true })`. The fresh session receives the prompt and answers it. The answer showed no memory of the code word.
 5. Read the settings hooks. `SessionEnd` fired for the old session with reason `clear`. `SessionStart` fired for a new session id with source `clear`, before the prompt was submitted.
 

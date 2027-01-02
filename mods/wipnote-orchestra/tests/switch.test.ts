@@ -100,12 +100,13 @@ for (const success of [true, false]) {
 }
 
 // What Claude Code 2.1.358 was seen to do with a dropped prompt, before and after the person typed.
-for (const [when, box, draft] of [
+for (const [when, box, draft, prompt = 'move me'] of [
   ['before the prompt came back', 'new draft\nmove me', 'new draft'],
   ['on two lines', 'one\ntwo\nmove me', 'one\ntwo'],
   ['on the line after it', 'move me\nnew draft', 'new draft'],
-  ['right behind it, so that nothing separates the two', 'move menew draft', 'move menew draft'],
-  ['around it, with no break behind it', 'new dr\nmove meaft', 'new dr\nmove meaft'],
+  ['right behind it', 'hold this worknew draft', 'new draft', 'hold this work'],
+  ['around it, with no break behind it', 'n\nhold this workewdraftxyz', 'newdraftxyz', 'hold this work'],
+  ['right behind a short prompt, which could be the start of a draft', 'move menew draft', 'move menew draft'],
 ]) {
   test(`a draft typed ${when}: the prompt is sent once, and no typing is lost`, async ($, on) => {
     const { seen, clock } = engine(on, GO_SWITCH.switch)
@@ -118,7 +119,7 @@ for (const [when, box, draft] of [
       return { text: e.text }
     })
     await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
-    await $.prompt.submit(typed('move me'))
+    await $.prompt.submit(typed(prompt))
     seen.box = box
     await clock.advance(500)
     await settle()
@@ -128,23 +129,34 @@ for (const [when, box, draft] of [
   })
 }
 
-test('only the held prompt itself is taken out of the box', () => {
-  expect(withoutHeld('move me', 'move me')).toBe('')
-  expect(withoutHeld('', 'move me')).toBe(null)
-  expect(withoutHeld('please move me', 'move me')).toBe(null)
-  expect(withoutHeld('a\nb\nc', 'b\nc')).toBe('a')
-})
-
-test('a draft that only begins with the held prompt is not cut', () => {
-  expect(withoutHeld('good idea', 'go')).toBe(null)
-  expect(withoutHeld('note\ngood idea', 'go')).toBe(null)
-  expect(withoutHeld('good idea\ngo', 'go')).toBe('good idea')
-})
-
-test('the held prompt leaves the box when line breaks separate it from the rest', () => {
-  expect(withoutHeld('move me\nmore', 'move me')).toBe('more')
-  expect(withoutHeld('one\nmove me\ntwo', 'move me')).toBe('one\ntwo')
-})
+// A sent text that is long enough leaves the box from the start of any line. A short one has to be a whole line.
+for (const [name, box, held, left] of [
+  ['the whole box', 'hold this work', 'hold this work', ''],
+  ['a draft before it', 'my draft\nhold this work', 'hold this work', 'my draft'],
+  ['a draft after it on its own line', 'hold this work\nmy draft', 'hold this work', 'my draft'],
+  ['a draft on both sides, on lines of their own', 'one\nhold this work\ntwo', 'hold this work', 'one\ntwo'],
+  ['a draft right behind it', 'hold this worknewdraftxyz', 'hold this work', 'newdraftxyz'],
+  ['a draft around it, as seen live', 'n\nhold this workewdraftxyz', 'hold this work', 'newdraftxyz'],
+  ['a draft of two lines around it', 'one\ntw\nhold this worko\nthree', 'hold this work', 'one\ntwo\nthree'],
+  ['several lines', 'a\nhold this\nwork now\nb', 'hold this\nwork now', 'a\nb'],
+  ['several lines with a draft around them', 'n\nhold this\nwork nowew', 'hold this\nwork now', 'new'],
+  ['several short lines', 'x\na\nb\ny', 'a\nb', 'x\ny'],
+  ['the same text twice: only the one that came back', 'hold this work\nhold this work too', 'hold this work', 'hold this work too'],
+  ['12 characters with a draft behind them', 'abcdefghijklmore', 'abcdefghijkl', 'more'],
+  ['11 characters with a draft behind them', 'abcdefghijkmore', 'abcdefghijk', null],
+  ['a short text as the whole box', 'go', 'go', ''],
+  ['a short text on its own line', 'good idea\ngo', 'go', 'good idea'],
+  ['a short text on its own line before a draft that begins with it', 'go\ngood idea', 'go', 'good idea'],
+  ['a draft that begins with a short text', 'good idea', 'go', null],
+  ['a line of a draft that begins with a short text', 'note\ngood idea', 'go', null],
+  ['an empty box', '', 'hold this work', null],
+  ['another text', 'my draft', 'hold this work', null],
+  ['the text in the middle of a line', 'please hold this work', 'hold this work', null],
+] as const) {
+  test(`the sent text and the box: ${name}`, () => {
+    expect(withoutHeld(box, held)).toBe(left)
+  })
+}
 
 test('attachments and commands pass through', async ($, on) => {
   const { seen } = engine(on, GO_SWITCH.switch)
