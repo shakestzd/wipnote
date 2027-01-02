@@ -34,7 +34,7 @@ func restartWriterDaemon(ctx context.Context, root string) error {
 	if err != nil {
 		return err
 	}
-	_, err = ensureDaemonFn(ctx, root, exe, 0)
+	_, err = ensureDaemonFn(ctx, root, exe, 0, nil)
 	return err
 }
 

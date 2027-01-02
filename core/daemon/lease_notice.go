@@ -6,25 +6,41 @@ import (
 	"strings"
 )
 
-// OlderOwnerNotice returns one line for the launcher to print when the
-// project's writer lease is held by an older wipnote, or "" (bug-5ca53f70).
+// OlderOwnerNotice returns one line for the launcher to print about an older
+// wipnote writer for this project, or "" (bug-5ca53f70, bug-a033f695). res is
+// what the launcher's ensure did.
 //
-// A new binary cannot stop an older writer safely: it may serve another
-// session, and older writers do not check whether they still own the lease.
-// So the launcher leaves it running and says so. Two cases are detected: a
-// live legacy owner of writer.pid (from before the heartbeat lease), and a
-// heartbeat owner whose record carries an older version than selfVersion.
-func OlderOwnerNotice(projectRoot, selfVersion string) string {
+// A replaced daemon gets one line that says so. A legacy owner of writer.pid
+// is never stopped: it predates the heartbeat lease and cannot verify that it
+// still owns it. A heartbeat owner of an older version does verify its lease
+// (Lease.Verify in exitReason). The launcher replaces it when no session holds
+// it, so a notice here names the sessions that kept it running.
+func OlderOwnerNotice(projectRoot, selfVersion string, res EnsureResult) string {
+	if old := res.Replaced; old != nil {
+		return fmt.Sprintf("wipnote: replaced this project's older writer daemon (%s, pid %d) with this version.",
+			old.Version, old.PID)
+	}
 	state := InspectLease(projectRoot)
 	switch {
 	case state.Status == LeaseLegacyHeld:
 		return fmt.Sprintf("wipnote: an older wipnote writer (pid %d) holds this project's legacy lease; "+
 			"it is left running. Stop it to let this version start its own.", state.LegacyPID)
 	case state.Record != nil && versionOlder(state.Record.Version, selfVersion):
-		return fmt.Sprintf("wipnote: this project's writer daemon runs an older wipnote (%s, pid %d); "+
-			"it is left running until it idles out.", state.Record.Version, state.Record.PID)
+		return fmt.Sprintf("wipnote: this project's writer daemon runs an older wipnote (%s, pid %d); %s",
+			state.Record.Version, state.Record.PID, heldByPhrase(res.OlderHeldBy))
 	}
 	return ""
+}
+
+// heldByPhrase says why an older daemon was left running.
+func heldByPhrase(n int) string {
+	switch {
+	case n == 1:
+		return "1 session uses it, so it is left running."
+	case n > 1:
+		return fmt.Sprintf("%d sessions use it, so it is left running.", n)
+	}
+	return "it is left running."
 }
 
 // versionOlder reports whether release version a is older than b. A version

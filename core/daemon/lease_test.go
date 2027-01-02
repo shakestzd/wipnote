@@ -271,10 +271,10 @@ func TestVersionOlder(t *testing.T) {
 func TestOlderOwnerNotice_Version(t *testing.T) {
 	root := t.TempDir()
 	writeRecordForTest(t, root, func(r *LeaseRecord) { r.Version = "0.80.3" })
-	if n := OlderOwnerNotice(root, "0.81.0"); n == "" {
+	if n := OlderOwnerNotice(root, "0.81.0", EnsureResult{}); n == "" {
 		t.Fatal("no notice for an older-version owner")
 	}
-	if n := OlderOwnerNotice(root, "0.80.3"); n != "" {
+	if n := OlderOwnerNotice(root, "0.80.3", EnsureResult{}); n != "" {
 		t.Fatalf("notice for a same-version owner: %q", n)
 	}
 }
