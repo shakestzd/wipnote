@@ -2,6 +2,7 @@ package usage
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -57,5 +58,84 @@ func TestEstimateFresh_ConfiguredBelowTheMinimum(t *testing.T) {
 	}
 	if hour, _ := EstimateFresh(store, root, cfg, true, eventT0.Add(time.Hour)); hour.Units != 80_000 {
 		t.Errorf("a 1-hour cache costs 2 units a token: %+v", hour)
+	}
+}
+
+// estimateFile is where the store keeps the measured value.
+func estimateFile(store string) string { return filepath.Join(store, "usage", "fresh-estimate.jsonl") }
+
+func TestEstimateFresh_ReusesTheMeasuredValueForAWhile(t *testing.T) {
+	cfg := DefaultConfig()
+	store, root := freshStore(t, MinSample, 90_000, eventT0)
+	now := eventT0.Add(time.Hour)
+	EstimateFresh(store, root, cfg, false, now)
+	if err := os.RemoveAll(filepath.Join(root, "-p")); err != nil {
+		t.Fatal(err)
+	}
+	for _, oneHour := range []bool{false, true} { // the value does not depend on the caller's cache
+		if got, bad := EstimateFresh(store, root, cfg, oneHour, now.Add(time.Minute)); got.Sessions != MinSample || got.Units != 90_000 || len(bad) != 0 {
+			t.Errorf("a minute later: %+v %v, want the measured value again", got, bad)
+		}
+	}
+	for name, at := range map[string]time.Time{"a day later": now.Add(24 * time.Hour), "before it was measured": now.Add(-time.Minute)} {
+		if got, _ := EstimateFresh(store, root, cfg, false, at); got.Sessions != 0 {
+			t.Errorf("%s the saved value still counts: %+v", name, got)
+		}
+		_, _ = EstimateFresh(store, root, cfg, false, now)
+	}
+}
+
+// Another transcript folder has its own fresh sessions.
+func TestEstimateFresh_SavedValueBelongsToItsTranscripts(t *testing.T) {
+	store, root := freshStore(t, MinSample, 90_000, eventT0)
+	now := eventT0.Add(time.Hour)
+	EstimateFresh(store, root, DefaultConfig(), false, now)
+	if _, err := os.Stat(estimateFile(store)); err != nil {
+		t.Fatal("no value was saved:", err)
+	}
+	if got, _ := EstimateFresh(store, t.TempDir(), DefaultConfig(), false, now); got.Sessions != 0 {
+		t.Errorf("an empty folder gives %+v", got)
+	}
+}
+
+func TestEstimateFresh_BrokenSavedValueIsReportedAndMeasuredAgain(t *testing.T) {
+	now := eventT0.Add(time.Hour)
+	for name, text := range map[string]string{"torn": `{"measured":`, "empty": "", "impossible": `{"measured":"2027-01-01T12:59:00Z","sessions":-4,"median_units":-1}`} {
+		store, root := freshStore(t, MinSample, 90_000, eventT0)
+		if err := os.WriteFile(estimateFile(store), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		got, bad := EstimateFresh(store, root, DefaultConfig(), false, now)
+		if got.Units != 90_000 || len(bad) != 1 || bad[0].Path != estimateFile(store) {
+			t.Errorf("%s: %+v, reported %v", name, got, bad)
+		}
+		if got, bad = EstimateFresh(store, root, DefaultConfig(), false, now); got.Units != 90_000 || len(bad) != 0 {
+			t.Errorf("%s: not repaired: %+v %v", name, got, bad)
+		}
+	}
+	store, root := freshStore(t, MinSample, 90_000, eventT0)
+	if err := os.MkdirAll(filepath.Join(estimateFile(store), "x"), 0o755); err != nil { // neither read nor written
+		t.Fatal(err)
+	}
+	got, bad := EstimateFresh(store, root, DefaultConfig(), false, now)
+	if got.Units != 90_000 || len(bad) != 2 || bad[0].Path != estimateFile(store) || bad[1].Path != estimateFile(store) {
+		t.Errorf("a folder in its place: %+v, reported %v", got, bad)
+	}
+	if left, _ := filepath.Glob(filepath.Join(store, "usage", "*.tmp*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestEstimateFresh_ReportsATranscriptFolderItCannotList(t *testing.T) {
+	store, root := freshStore(t, MinSample, 90_000, eventT0)
+	now := eventT0.Add(time.Hour)
+	file := filepath.Join(root, "file")
+	writeLines(t, file, "not a folder")
+	got, bad := EstimateFresh(store, file, DefaultConfig(), false, now)
+	if got.Sessions != 0 || len(bad) != 1 || bad[0].Path != file {
+		t.Errorf("estimate %+v, reported %v, want the configured value and %s", got, bad, file)
+	}
+	if _, err := os.Stat(estimateFile(store)); err == nil {
+		t.Error("the failure was saved as a measured value")
 	}
 }
