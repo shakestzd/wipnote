@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { withoutHeld } from '../hooks/cold'
 import { engine, GO_SWITCH, settle } from './freshkit'
 
 test('drop, clear once, empty the box and retry a dropped submission after the turn', async ($, on) => {
@@ -97,6 +98,41 @@ for (const success of [true, false]) {
     expect(seen.fills).toEqual([])
   })
 }
+
+// What Claude Code 2.1.358 was seen to do with a dropped prompt, before and after the person typed.
+for (const [when, box, draft] of [
+  ['before the prompt came back', 'new draft\nmove me', 'new draft'],
+  ['after it', 'move menew draft', 'new draft'],
+  ['before and after it', 'new dr\nmove meaft', 'new draft'],
+  ['on two lines', 'one\ntwo\nmove me', 'one\ntwo'],
+]) {
+  test(`a draft typed ${when} stays, and the sent prompt leaves the box`, async ($, on) => {
+    const { seen, clock } = engine(on, GO_SWITCH.switch)
+    seen.onClear = () => {
+      seen.id = 'fresh'
+    }
+    const sent: string[] = []
+    on('prompt.submit', async (_$, e) => {
+      sent.push(e.text)
+      return { text: e.text }
+    })
+    await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+    await $.prompt.submit(typed('move me'))
+    seen.box = box
+    await clock.advance(500)
+    await settle()
+    expect(seen.commands).toEqual(['clear'])
+    expect(sent).toEqual(['move me'])
+    expect(seen.box).toBe(draft)
+  })
+}
+
+test('only the held prompt itself is taken out of the box', () => {
+  expect(withoutHeld('move me', 'move me')).toBe('')
+  expect(withoutHeld('', 'move me')).toBe(null)
+  expect(withoutHeld('please move me', 'move me')).toBe(null)
+  expect(withoutHeld('a\nb\nc', 'b\nc')).toBe('a')
+})
 
 test('attachments and commands pass through', async ($, on) => {
   const { seen } = engine(on, GO_SWITCH.switch)

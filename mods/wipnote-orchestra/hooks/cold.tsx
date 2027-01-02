@@ -31,7 +31,16 @@ export function parseCold(stdout: string): ColdState | null {
  * terminal and the idle gap. uncertain: the new tab may exist, so this conversation must not be cleared.
  * draftSaved: the new session gets the draft. draftFile: the copy wipnote keeps for it.
  */
-export type FreshStart = { notReady: string; handoff: string; prompt: string; opened: string; uncertain: boolean; gap: string; draftSaved: boolean; draftFile: string }
+export type FreshStart = {
+  notReady: string
+  handoff: string
+  prompt: string
+  opened: string
+  uncertain: boolean
+  gap: string
+  draftSaved: boolean
+  draftFile: string
+}
 
 export function parseFresh(stdout: string): FreshStart {
   let st: Record<string, unknown> = { uncertain: true } // a reply that cannot be read does not say that no tab opened
@@ -81,6 +90,16 @@ export function putBack(box: string, kept: string[]): { text: string; mode: 'rep
   const missing = kept.filter((t, i) => t.trim() !== '' && all.indexOf(t.trim()) === i + 1).join('\n\n')
   if (missing === '') return null
   return own === '' || `\n\n${missing}\n\n`.includes(`\n\n${own}\n\n`) ? { text: missing, mode: 'replace' } : { text: `\n\n${missing}`, mode: 'append' }
+}
+
+/**
+ * What the person typed around a held prompt, or null when the box does not hold that prompt. Claude Code 2.1.358 puts
+ * a dropped prompt back on a line of its own after the typing so far, and the typing goes on right behind it.
+ */
+export function withoutHeld(box: string, held: string): string | null {
+  const line = box.lastIndexOf(`\n${held}`)
+  if (line >= 0) return box.slice(0, line) + box.slice(line + 1 + held.length)
+  return box.startsWith(held) ? box.slice(held.length) : null
 }
 
 /** The command for one launch's draft file, typed in session `from`. With no flag it hands the draft over, once. */
