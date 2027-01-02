@@ -187,7 +187,7 @@ type ownershipLoop struct {
 	stop chan struct{}
 	wg   sync.WaitGroup
 
-	reads, transfers, lost, refused, folded, stale, finished atomic.Int64
+	reads, transfers, superseded, refused, folded, stale, finished atomic.Int64
 }
 
 func (l *ownershipLoop) run(step func(i int)) {
@@ -219,11 +219,15 @@ func (l *ownershipLoop) owner() claimledger.Episode {
 // transfer moves the item to a new host session, unless a writer got there
 // first, and then ends the session that lost it.
 func (l *ownershipLoop) transfer(i int) {
-	from, sid := l.owner(), fmt.Sprintf("host-%d", i)
+	l.transferFrom(l.owner(), fmt.Sprintf("host-%d", i))
+	time.Sleep(time.Duration(5+i%25) * time.Millisecond)
+}
+
+func (l *ownershipLoop) transferFrom(from claimledger.Episode, sid string) {
 	_, _, err := l.s.Open(sid, claimledger.Episode{SessionID: sid, AgentID: "root", WorkItemID: loopItem}, claimledger.Sharing{Transfer: from.ID})
 	switch {
 	case errors.Is(err, claimledger.ErrHeld):
-		l.lost.Add(1)
+		l.superseded.Add(1)
 	case err != nil:
 		l.t.Error(err)
 	default:
@@ -232,7 +236,6 @@ func (l *ownershipLoop) transfer(i int) {
 			l.t.Error(err)
 		}
 	}
-	time.Sleep(time.Duration(5+i%25) * time.Millisecond)
 }
 
 func (l *ownershipLoop) foreignOpen(i int) {
@@ -245,19 +248,39 @@ func (l *ownershipLoop) foreignOpen(i int) {
 	time.Sleep(3 * time.Millisecond)
 }
 
+type workerSchedule int
+
+const (
+	raceHost workerSchedule = iota
+	retryRefused
+	finishRefused
+)
+
 // work is one container worker's run: start the item, write a file, fold. A
 // stale start blocks the next write, and starting again makes it current.
-func (l *ownershipLoop) work(w *claimWorker, i int) {
+func (l *ownershipLoop) work(w *claimWorker, i int, schedule workerSchedule) {
 	id, run := loopRun(l.t, l.dir, i)
-	for {
+	for attempt := 0; ; attempt++ {
 		for _, step := range []string{"start", "write"} {
 			if got := w.do(step, id); got != "<nil>" {
 				l.t.Errorf("worker %s: %s", step, got)
 				return
 			}
 		}
-		_, _, err := l.s.FoldProposals(run, claimledger.Sharing{Transfer: l.owner().ID})
+		from := l.owner()
+		forceRefusal := schedule != raceHost && attempt == 0
+		if forceRefusal {
+			// Move after selecting the transfer, before the host applies it.
+			l.transferFrom(from, "moved-"+id)
+		}
+		_, _, err := l.s.FoldProposals(run, claimledger.Sharing{Transfer: from.ID})
 		if err == nil {
+			if forceRefusal {
+				l.t.Fatal("fold accepted a superseded transfer")
+			}
+			if schedule == retryRefused {
+				l.movePastWorker(from, id)
+			}
 			break
 		}
 		if !claimledger.OnlyRefusals(err) {
@@ -265,7 +288,7 @@ func (l *ownershipLoop) work(w *claimWorker, i int) {
 			return
 		}
 		l.stale.Add(1)
-		if l.stale.Load()%2 == 0 {
+		if schedule == finishRefused || attempt > 0 {
 			l.endRefused(run)
 			return
 		}
@@ -274,6 +297,11 @@ func (l *ownershipLoop) work(w *claimWorker, i int) {
 			return
 		}
 	}
+	l.endFolded(w, id, run)
+}
+
+// Wait for the host to move on before ending the worker's session.
+func (l *ownershipLoop) endFolded(w *claimWorker, id, run string) {
 	l.folded.Add(1)
 	if _, err := os.Stat(filepath.Join(filepath.Dir(l.dir), id+".txt")); err != nil {
 		l.t.Error(err)
@@ -292,6 +320,16 @@ func (l *ownershipLoop) work(w *claimWorker, i int) {
 	if _, _, err := l.s.FoldProposals(run, claimledger.Sharing{}); err != nil {
 		l.t.Error(err)
 	}
+}
+
+// A late transfer using the previous owner must leave the worker in charge.
+func (l *ownershipLoop) movePastWorker(previous claimledger.Episode, id string) {
+	l.transferFrom(previous, "late-"+id)
+	worker := l.owner()
+	if worker.SessionID != "w-"+id {
+		l.t.Fatalf("expected worker %s, got %+v", id, worker)
+	}
+	l.transferFrom(worker, "next-"+id)
 }
 
 // endRefused ends a run whose last start the host refused. The host finishes
@@ -322,9 +360,18 @@ func TestOwnershipLoop(t *testing.T) {
 	}
 	defer db.Close()
 	w := startClaimWorker(t, dir)
+	// Drive both refusal paths before racing the writers. The first worker
+	// retries and folds. The second exits with its refusal still pending.
+	l.foreignOpen(0)
+	l.work(w, 0, retryRefused)
+	l.work(w, 1, finishRefused)
+	if l.folded.Load() != 1 || l.stale.Load() != 2 || l.finished.Load() != 1 ||
+		l.transfers.Load() != 3 || l.superseded.Load() != 1 {
+		t.Fatal("ordered transfers missed a case")
+	}
 	l.run(l.transfer)
 	l.run(l.foreignOpen)
-	l.run(func(i int) { l.work(w, i) })
+	l.run(func(i int) { l.work(w, i+2, raceHost) })
 	l.run(func(int) { l.owner() })
 	l.run(func(int) {
 		if _, err := currentProjection(db, dir); err != nil {
@@ -332,19 +379,8 @@ func TestOwnershipLoop(t *testing.T) {
 		}
 	})
 	time.Sleep(5 * time.Second)
-	for limit := time.Now().Add(25 * time.Second); !l.covered() && !t.Failed() && time.Now().Before(limit); {
-		time.Sleep(50 * time.Millisecond) // a slow machine
-	}
 	close(l.stop)
 	l.wg.Wait()
-	t.Logf("reads=%d transfers=%d lost=%d foreign refused=%d folded=%d stale=%d finished by the host=%d",
-		l.reads.Load(), l.transfers.Load(), l.lost.Load(), l.refused.Load(), l.folded.Load(), l.stale.Load(), l.finished.Load())
-	if !l.covered() {
-		t.Error("the loop missed a case it is meant to cover")
-	}
-}
-
-// covered reports whether every case happened at least once.
-func (l *ownershipLoop) covered() bool {
-	return l.folded.Load() > 0 && l.stale.Load() > l.finished.Load() && l.finished.Load() > 0 && l.transfers.Load() > 0
+	t.Logf("reads=%d transfers=%d superseded=%d foreign refused=%d folded=%d stale=%d finished by the host=%d",
+		l.reads.Load(), l.transfers.Load(), l.superseded.Load(), l.refused.Load(), l.folded.Load(), l.stale.Load(), l.finished.Load())
 }
