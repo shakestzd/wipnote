@@ -96,7 +96,7 @@ func delegateRunCmd() *cobra.Command {
 				if len(args) != 4 || write || inContainer || progress {
 					return fmt.Errorf("use delegate run -- codex exec --cloud PROMPT for a review")
 				}
-				return startCloud(cmd, "", "codex", workItem, args[3], "", true)
+				return reviewCloud(cmd, workItem, args[3])
 			}
 			f := runFlags{noPane: noPane, write: write, container: inContainer}
 			if progress {

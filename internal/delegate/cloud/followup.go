@@ -3,6 +3,7 @@ package cloud
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -25,59 +26,80 @@ func confirms(out, id string) bool {
 	return named != nil && strings.Contains(out, "Sent to cloud session.")
 }
 
-// FollowUp implements Adapter: claude -p posts the message and exits.
-func (c *Claude) FollowUp(ctx context.Context, runID, message string) error {
+// FollowUp implements Adapter: claude -p posts the message and exits. The turn is
+// saved as pending before that, and only claude's confirmation or the turn's
+// report (ReportReady) settles it.
+func (c *Claude) FollowUp(ctx context.Context, runID, message string) (Session, error) {
+	if err := CheckText(message); err != nil {
+		return Session{}, err
+	}
 	run, err := c.Store.Run(runID)
 	if err != nil {
-		return err
-	}
-	_, err = update(run, func(s Session) (Session, error) {
-		if s.ReportTurn > 0 {
-			s.ReportTurn++
-			heads, err := remoteHeads(ctx, projectOf(c.Store.Root()))
-			if err != nil {
-				return s, err
-			}
-			if heads[reportBranch(runID, s.ReportTurn)] != "" {
-				return s, fmt.Errorf("cloud: report branch already exists")
-			}
-			message += reportInstruction(runID, s.ReportTurn)
-		}
-		if err := c.send(ctx, run.Dir(), runID, message, s); err != nil {
-			return s, err
-		}
-		s.Body = ""
-		return s, nil
-	})
-	return err
-}
-
-func (c *Claude) send(ctx context.Context, dir, runID, message string, s Session) error {
-	if s.State != StateStarted {
-		return fmt.Errorf("%w: run %s is %s", ErrNotStarted, runID, s.State)
-	}
-	if err := CheckText(message); err != nil {
-		return err
+		return Session{}, err
 	}
 	bin, err := claudeBinary(ctx)
 	if err != nil {
-		return err
+		return Session{}, err
 	}
+	return update(run, func(before Session) (Session, error) {
+		if before.State != StateStarted {
+			return before, fmt.Errorf("%w: run %s is %s", ErrNotStarted, runID, before.State)
+		}
+		s := before
+		s.Pending, s.Body = ReasonSending, ""
+		if s.ReportTurn > 0 {
+			next, err := c.nextTurn(ctx, runID, s.ReportTurn)
+			if err != nil {
+				return before, err
+			}
+			s.ReportTurn = next
+			message += reportInstruction(runID, next)
+		}
+		if err := save(run, s); err != nil {
+			return before, err
+		}
+		if s.Pending, err = c.send(ctx, run.Dir(), bin, message, s.SessionID); err != nil {
+			return before, errors.Join(err, save(run, before))
+		}
+		return s, nil
+	})
+}
+
+// nextTurn is the first number after turn whose report branch is free.
+func (c *Claude) nextTurn(ctx context.Context, runID string, turn int) (int, error) {
+	heads, err := remoteHeads(ctx, projectOf(c.Store.Root()))
+	if err != nil {
+		return 0, err
+	}
+	for turn++; heads[reportBranch(runID, turn)] != ""; turn++ {
+	}
+	return turn, nil
+}
+
+// Halt implements Adapter. No local process follows a Claude turn.
+func (c *Claude) Halt(string) (bool, error) { return false, nil }
+
+// send posts the message. An error means that claude did not run. Otherwise the
+// reason is empty when claude confirmed the message, and says why it is unknown
+// whether the message was sent when it did not.
+func (c *Claude) send(ctx context.Context, dir, bin, message, sessionID string) (Reason, error) {
 	ctx, cancel := context.WithTimeout(ctx, orDefault(c.SendTimeout, DefaultSendTimeout))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-p", message, "--cloud", s.SessionID)
+	cmd := exec.CommandContext(ctx, bin, "-p", message, "--cloud", sessionID)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out // a nil Stdin is the null device, so claude does not wait for it
-	err = cmd.Run()
-	if ctx.Err() != nil {
-		return fmt.Errorf("cloud: the follow-up to %s did not end, and may have been sent: %w", s.SessionID, ctx.Err())
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("cloud: the follow-up to %s was not sent: %w", sessionID, err)
 	}
-	if err != nil {
-		return fmt.Errorf("cloud: the follow-up to %s failed: %w", s.SessionID, err)
+	err := cmd.Wait()
+	switch {
+	case ctx.Err() != nil:
+		return ReasonSendCut, nil
+	case err != nil:
+		return ReasonSendExit, nil
+	case !confirms(out.String(), sessionID):
+		return ReasonSendUnconfirmed, nil
 	}
-	if !confirms(out.String(), s.SessionID) {
-		return fmt.Errorf("cloud: claude ended with exit status 0 but did not confirm the follow-up to %s, and may have sent it", s.SessionID)
-	}
-	return nil
+	return "", nil
 }

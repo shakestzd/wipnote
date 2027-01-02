@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/procid"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"github.com/shakestzd/wipnote/internal/delegate/render"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
@@ -72,45 +75,58 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 	})
 }
 
+// startTurn starts the process that sends a turn and follows its stream. The turn
+// is saved as pending first, so a crash in between leaves a turn with an unknown
+// outcome and not the one before it. It runs inside update. An error means that
+// no process started.
+//
 // The shell publishes the exit status last. All variable arguments stay positional.
-func startTurn(run *runstore.RunFolder, s Session, dir, bin string, args []string) (Session, error) {
-	if err := run.WriteFile(runstore.FileCloudExit, nil); err != nil {
-		return s, err
-	}
+func startTurn(run *runstore.RunFolder, before Session, dir, bin string, args []string) (Session, error) {
+	s := before
+	s.State, s.Body, s.Process, s.Pending = StateRunning, "", "", ReasonSending
+	s.ReportTurn++
 	line := `umask 077; log=$1; status=$2; shift 2; "$@" >"$log"; echo "$?" >"$status"`
 	words := []string{"-c", line, "sh", filepath.Join(run.Dir(), runstore.FileRawLog), filepath.Join(run.Dir(), runstore.FileCloudExit), bin}
 	cmd := exec.Command("sh", append(words, args...)...)
 	cmd.Dir = dir
-	if err := cmd.Start(); err != nil {
-		return s, err
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Halt ends the whole group
+	err := errors.Join(run.WriteFile(runstore.FileCloudExit, nil), run.WriteFile(runstore.FileRawLog, nil), save(run, s))
+	if err == nil {
+		err = cmd.Start()
 	}
+	if err != nil {
+		if before.State == "" {
+			before.State, before.Reason = StateFailed, ReasonNoProcess
+		}
+		return before, errors.Join(err, save(run, before))
+	}
+	s.Process, _ = procid.Of(cmd.Process.Pid)
 	go func() { _ = cmd.Wait() }()
-	s.State, s.Body = StateRunning, ""
+	s.Pending = ""
 	return s, nil
 }
 
-func (c *Codex) FollowUp(ctx context.Context, id, message string) error {
+func (c *Codex) FollowUp(ctx context.Context, id, message string) (Session, error) {
 	if err := CheckText(message); err != nil {
-		return err
+		return Session{}, err
 	}
 	bin, err := codexBinary(ctx)
 	if err != nil {
-		return err
+		return Session{}, err
 	}
 	run, err := c.Store.Run(id)
 	if err != nil {
-		return err
+		return Session{}, err
 	}
-	_, err = update(run, func(s Session) (Session, error) {
+	return update(run, func(s Session) (Session, error) {
 		if s.State != StateStarted {
 			return s, ErrNotStarted
 		}
 		return startTurn(run, s, cloneFor(c.Store.Root()).dir+"-"+id, bin, []string{"exec", "resume", "--cloud", "--json", s.SessionID, message})
 	})
-	return err
 }
 
-func (c *Codex) Look(ctx context.Context, id string) (Session, error) {
+func (c *Codex) Look(_ context.Context, id string) (Session, error) {
 	run, err := c.Store.Run(id)
 	if err != nil {
 		return Session{}, err
@@ -119,12 +135,13 @@ func (c *Codex) Look(ctx context.Context, id string) (Session, error) {
 		if s.State != StateRunning {
 			return s, nil
 		}
+		gone := s.Process != "" && !procid.Alive(s.Process) // before the status, which the process writes last
 		status, ended, err := exitStatus(run)
 		if err != nil {
 			return s, err
 		}
 		raw, _, err := run.ReadFrom(runstore.FileRawLog, 0)
-		if err != nil && !ended {
+		if err != nil && !ended && !gone {
 			return s, nil
 		}
 		if err != nil {
@@ -135,17 +152,77 @@ func (c *Codex) Look(ctx context.Context, id string) (Session, error) {
 			s.SessionID = thread
 			s.URL = "https://chatgpt.com/codex"
 		}
-		if !ended {
-			return s, nil
+		if ended {
+			return endTurn(run, s, raw, status, thread)
 		}
-		var last struct{ Type string }
-		lines := bytes.Split(bytes.TrimSpace(raw), []byte("\n"))
-		body := render.CodexLast(raw)
-		if status != 0 || thread == "" || thread != s.SessionID || json.Unmarshal(lines[len(lines)-1], &last) != nil || last.Type != "turn.completed" || body == "" {
-			s.State, s.Reason = StateFailed, ReasonStream
-			return s, nil
+		if gone {
+			s.State, s.Reason, s.Pending = StateFailed, ReasonProcessGone, ""
 		}
-		s.State, s.Body = StateStarted, body
-		return s, errors.Join(run.WriteFile(runstore.FileLastMD, []byte(body)), run.Finish(0, time.Now()))
+		return s, nil
 	})
+}
+
+// endTurn reads the stream of a turn whose process ended.
+func endTurn(run *runstore.RunFolder, s Session, raw []byte, status int, thread string) (Session, error) {
+	var last struct{ Type string }
+	lines := bytes.Split(bytes.TrimSpace(raw), []byte("\n"))
+	body := render.CodexLast(raw)
+	s.Process, s.Pending = "", ""
+	if status != 0 || thread == "" || thread != s.SessionID || json.Unmarshal(lines[len(lines)-1], &last) != nil || last.Type != "turn.completed" || body == "" {
+		s.State, s.Reason = StateFailed, ReasonStream
+		return s, nil
+	}
+	s.State, s.Body = StateStarted, body
+	return s, errors.Join(saveReport(run, Report{s.turn(), body}), run.Finish(0, time.Now()))
+}
+
+// haltGrace is how long Halt waits before it kills.
+const haltGrace = 2 * time.Second
+
+// Halt implements Adapter: it ends the process group of a running turn, after it
+// checked that the process is still the one that was started.
+func (c *Codex) Halt(id string) (bool, error) {
+	run, err := c.Store.Run(id)
+	if err != nil {
+		return false, err
+	}
+	halted := false
+	_, err = update(run, func(s Session) (Session, error) {
+		if s.State != StateRunning {
+			return s, nil
+		}
+		if s.Process == "" {
+			return s, errors.New("cloud: the local Codex process of this turn is not known")
+		}
+		if procid.Alive(s.Process) {
+			if err := endGroup(s.Process); err != nil {
+				return s, err
+			}
+			halted = true
+		}
+		s.State, s.Reason, s.Process, s.Pending = StateFailed, ReasonHalted, "", ""
+		return s, nil
+	})
+	return halted, err
+}
+
+func endGroup(process string) error {
+	head, _, _ := strings.Cut(process, "@")
+	pid, err := strconv.Atoi(head)
+	if err != nil || pid <= 1 {
+		return fmt.Errorf("cloud: %q names no process", process)
+	}
+	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("cloud: the local Codex process %d: %w", pid, err)
+	}
+	for end := time.Now().Add(haltGrace); syscall.Kill(-pid, 0) == nil && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(-pid, syscall.SIGKILL) // what ignored the first signal
+	for end := time.Now().Add(haltGrace); procid.Alive(process); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			return fmt.Errorf("cloud: the local Codex process %d did not end", pid)
+		}
+	}
+	return nil
 }

@@ -51,7 +51,7 @@ echo '{"type":"turn.completed"}'`)
 	if s := awaitCodex(t, c, testRun); s.Body != "first" || s.SessionID != "thread-1" {
 		t.Fatal(s)
 	}
-	if err := c.FollowUp(ctx, testRun, "again"); err != nil {
+	if _, err := c.FollowUp(ctx, testRun, "again"); err != nil {
 		t.Fatal(err)
 	}
 	if s := awaitCodex(t, c, testRun); s.Body != "second" {
@@ -114,7 +114,7 @@ func TestCloudFollowupDropsOldReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = e.claude.FollowUp(context.Background(), testRun, "again"); err != nil {
+	if _, err = e.claude.FollowUp(context.Background(), testRun, "again"); err != nil {
 		t.Fatal(err)
 	}
 	s, err := load(run)
@@ -220,10 +220,10 @@ func TestCloudTurnReport(t *testing.T) {
 	writeTestFile(t, filepath.Join(e.project, "result.md"), "old")
 	e.commitAll()
 	e.push("main:refs/heads/" + old)
-	if err := e.claude.FollowUp(ctx, testRun, "again"); err != nil {
+	if _, err := e.claude.FollowUp(ctx, testRun, "again"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Receive(ctx, e.claude.Store, testRun); err != ErrPending {
+	if _, _, err := Gather(ctx, e.claude.Store, testRun, true); err != ErrPending {
 		t.Fatalf("accepted old report: %v", err)
 	}
 	if !strings.Contains(e.read("message"), old+"-2") {
@@ -232,7 +232,7 @@ func TestCloudTurnReport(t *testing.T) {
 	writeTestFile(t, filepath.Join(e.project, "result.md"), "new")
 	e.commitAll()
 	e.push("main:refs/heads/" + old + "-2")
-	if s, err := Receive(ctx, e.claude.Store, testRun); err != nil || s.Body != "new" {
+	if s, _, err := Gather(ctx, e.claude.Store, testRun, true); err != nil || s.Body != "new" {
 		t.Fatal(s, err)
 	}
 }

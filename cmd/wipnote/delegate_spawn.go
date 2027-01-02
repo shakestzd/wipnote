@@ -14,6 +14,7 @@ import (
 	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/workitem"
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
@@ -58,7 +59,7 @@ func delegateSpawnCmd() *cobra.Command {
 				if inContainer || inWorktree || queue || resumeFrom != "" || model != "" || effort != "" || cmd.Flags().Changed("profile") || len(args) > len(names) || len(tools)+len(mcp)+len(plugins) > 0 || userRules || projectRules || cmd.Flags().Changed("cache-ttl") {
 					return errors.New("--cloud accepts NAME, --base, --work-item, --brief, --brief-file and --harness")
 				}
-				return startCloud(cmd, name, harness, workItem, text, base, false)
+				return startCloud(cmd, cloud.WorkerRequest{Name: name, Harness: harness, WorkItem: workItem, Base: base}, text)
 			}
 			return runDelegateSpawn(cmd, spawnArgs{name: name, harness: harness, workItem: workItem, profileGiven: cmd.Flags().Changed("profile"),
 				brief: text, container: inContainer, resume: resumeFrom, model: model, effort: effort, profile: profile, tools: tools, mcp: mcp, plugins: plugins, userRules: userRules, projectRules: projectRules, cacheTTL: cacheTTL, extra: args[len(names):], worktree: inWorktree, base: base, queue: queue})
@@ -450,7 +451,7 @@ func delegateSessionDeps(wipnoteDir string) (session.Deps, herdr.Env, error) {
 	if env.InHerdr {
 		d.Herdr = herdr.NewClient(env, 0)
 	}
-	d.CloudLook = cloudService{d}.look
+	d.CloudLook = newCloudService(d).Look
 	return d, env, nil
 }
 

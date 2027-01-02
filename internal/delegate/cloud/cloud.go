@@ -27,8 +27,13 @@ type Adapter interface {
 	// Look looks again at a start that had not ended, or whose pane is still
 	// open, and returns the session.
 	Look(ctx context.Context, runID string) (Session, error)
-	// FollowUp sends a message to a started session. It does not read a reply.
-	FollowUp(ctx context.Context, runID, message string) error
+	// FollowUp sends a message to a started session as its next turn. It does
+	// not read a reply. An error means that nothing was sent. A send whose
+	// outcome is unknown is no error: the session then says why in Pending.
+	FollowUp(ctx context.Context, runID, message string) (Session, error)
+	// Halt ends the process on this computer that follows a running turn. It
+	// does not end the vendor's session.
+	Halt(runID string) (halted bool, err error)
 }
 
 // StartRequest is one start. RunID is the id of the run's ledger row, whose run
@@ -82,6 +87,14 @@ const (
 	ReasonNoSession   Reason = "no_session"
 	ReasonPaneClosed  Reason = "pane_closed"
 	ReasonPaneOpen    Reason = "pane_open"
+	ReasonNoProcess   Reason = "no_process"
+	ReasonProcessGone Reason = "process_gone"
+	ReasonHalted      Reason = "halted"
+	// These say why the outcome of a send is unknown (Session.Pending).
+	ReasonSending         Reason = "sending"
+	ReasonSendCut         Reason = "send_cut"
+	ReasonSendExit        Reason = "send_exit"
+	ReasonSendUnconfirmed Reason = "send_unconfirmed"
 )
 
 const seePane = ". The pane is still open and holds the details"
@@ -97,6 +110,14 @@ var reasonTexts = map[Reason]string{
 	ReasonNoSession:   "claude ended and named no session that wipnote can read" + seePane,
 	ReasonPaneClosed:  "the pane was closed before wipnote saw a session. If one was made, it is at https://claude.ai/code",
 	ReasonPaneOpen:    "the session started. Its pane is still open, because something runs in it or herdr did not close it. The next look tries again",
+	ReasonNoProcess:   "the local Codex process did not start",
+	ReasonProcessGone: "the local Codex process ended before its turn did. The cloud session may still run",
+	ReasonHalted:      "wipnote ended the local Codex process. The cloud session may still run",
+
+	ReasonSending:         "the message was saved, and its send was not seen to end. It may have been sent",
+	ReasonSendCut:         "the send did not end in time. The message may have been sent",
+	ReasonSendExit:        "claude ended with an error during the send. The message may have been sent",
+	ReasonSendUnconfirmed: "claude did not confirm the message. It may have been sent",
 }
 
 // String is the reason in words for a person.
@@ -106,23 +127,34 @@ func (r Reason) String() string { return reasonTexts[r] }
 type Session struct {
 	DefaultBranch string `json:"default_branch,omitempty"`
 	DefaultCommit string `json:"default_commit,omitempty"`
-	ReportTurn    int    `json:"report_turn,omitempty"`
-	Body          string `json:"body,omitempty"`
-	State         State  `json:"state"`
-	Reason        Reason `json:"reason,omitempty"`
-	SessionID     string `json:"session_id,omitempty"`
-	URL           string `json:"url,omitempty"`
-	Branch        string `json:"branch"`
-	Commit        string `json:"commit"` // the branch's commit on GitHub at the start
+	// ReportTurn numbers the newest turn. A number is never used twice, so each
+	// turn has a report of its own.
+	ReportTurn int `json:"report_turn,omitempty"`
+	// Pending says why it is unknown whether the newest turn was sent. It is
+	// empty once that is known.
+	Pending Reason `json:"pending,omitempty"`
+	// Body is the newest turn's reply. It is empty until that was read.
+	Body string `json:"body,omitempty"`
+	// Process is the local process that follows a Codex turn (core/procid).
+	Process   string `json:"process,omitempty"`
+	State     State  `json:"state"`
+	Reason    Reason `json:"reason,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	URL       string `json:"url,omitempty"`
+	Branch    string `json:"branch"`
+	Commit    string `json:"commit"` // the branch's commit on GitHub at the start
 	// Pane and TerminalID are the herdr pane of the start. A started session
 	// has none once its pane is closed.
 	Pane       string `json:"pane,omitempty"`
 	TerminalID string `json:"terminal_id,omitempty"`
 }
 
+// turn is the newest turn's number. A record without one is at its first.
+func (s Session) turn() int { return max(1, s.ReportTurn) }
+
 // valid reports whether the state is a known one and has the fields it needs.
 func (s Session) valid() bool {
-	if s.Branch == "" || s.Commit == "" || (s.Reason != "" && s.Reason.String() == "") {
+	if s.Branch == "" || s.Commit == "" || (s.Reason != "" && s.Reason.String() == "") || (s.Pending != "" && s.Pending.String() == "") {
 		return false
 	}
 	switch s.State {
@@ -181,7 +213,8 @@ func update(run *runstore.RunFolder, change func(Session) (Session, error)) (Ses
 	return next, save(run, next)
 }
 
-// save writes the record. Only update calls it. A failed start also ends the
+// save writes the record. Only update calls it, and a send inside update, which
+// saves its turn before the message goes out. A failed start also ends the
 // run; a started session goes on in the cloud, so its run stays open.
 func save(run *runstore.RunFolder, s Session) error {
 	if !s.valid() {
@@ -221,11 +254,11 @@ func (cl clone) begin(ctx context.Context, store *runstore.Store, r StartRequest
 		return nil, Session{}, err
 	}
 	s := Session{Branch: r.Branch, Commit: commit}
+	s.DefaultBranch, s.DefaultCommit, err = defaultHead(ctx, cl.dir)
+	if err != nil {
+		return nil, Session{}, err
+	}
 	if r.Managed {
-		s.DefaultBranch, s.DefaultCommit, err = defaultHead(ctx, cl.dir)
-		if err != nil {
-			return nil, Session{}, err
-		}
 		heads, err := remoteHeads(ctx, cl.dir)
 		if err != nil {
 			return nil, Session{}, err

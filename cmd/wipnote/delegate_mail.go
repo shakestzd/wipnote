@@ -41,7 +41,11 @@ then types it with herdr agent prompt as a hint. The inbox is authoritative: a
 hint that fails leaves the task there, and the worker's delegate inbox shows it.
 Refused, writing nothing, unless the worker accepts input and its input line
 holds no draft (a grey next-prompt suggestion reads as empty). Prints
-{run, name, task, turn, hinted, hint_error}.`,
+{run, name, task, turn, hinted, hint_error}.
+
+A cloud worker gets the text as its next turn, and the output is {run, name,
+turn, status, detail}. Status unknown means that the message may have been sent:
+the worker's next report settles it.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			text := ""
@@ -49,8 +53,7 @@ holds no draft (a grey next-prompt suggestion reads as empty). Prints
 				text = args[1]
 			}
 			return delegateSessionVerb(func(d session.Deps) error {
-				svc := cloudService{d}
-				row, remote, err := svc.find(args[0])
+				row, remote, err := newCloudService(d).Find(args[0])
 				if err != nil {
 					return err
 				}
@@ -62,10 +65,7 @@ holds no draft (a grey next-prompt suggestion reads as empty). Prints
 					return errors.New("delegate send: no task text (pass TEXT or --file)")
 				}
 				if remote {
-					if err = svc.send(cmd.Context(), row, text); err != nil {
-						return err
-					}
-					return writeJSON(cmd.OutOrStdout(), map[string]string{"name": row.Name, "run": row.ID, "status": "sent"})
+					return sendCloud(cmd, d, row, text)
 				}
 				sent, err := session.Send(cmd.Context(), d, args[0], text)
 				if err != nil {
@@ -156,7 +156,11 @@ the worker's state, or {"result": "none"}. Prints {run, name, result, task,
 body, created}, plus questions_filed (ids) when it filed the worker's
 delegate reply --ask and AskUserQuestion questions as question records on its
 work item (once each; permission prompts are not filed) and a warning when it
-could not.`,
+could not.
+
+For a cloud worker it prints the newest reply, those of earlier turns, commits,
+strays and CI, and leaves the worker open. A failed worker's commits are printed
+too, with exit status 1.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return delegateSessionVerb(func(d session.Deps) error {

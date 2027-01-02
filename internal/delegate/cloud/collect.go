@@ -2,8 +2,10 @@ package cloud
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -25,6 +27,14 @@ func (r StartRequest) prompt(commit string, report bool) string {
 
 var ErrPending = errors.New("cloud: waiting for result branch")
 
+// Report is the reply of one turn.
+type Report struct {
+	Turn int    `json:"turn"`
+	Body string `json:"body"`
+}
+
+// Collection is what a run left on GitHub. Body is the newest turn's reply and
+// Reports holds every turn's.
 type Collection struct {
 	Head    string   `json:"head"`
 	Missing bool     `json:"missing"`
@@ -32,9 +42,11 @@ type Collection struct {
 	Branch  string   `json:"branch"`
 	Commits []string `json:"commits"`
 	Strays  []string `json:"strays"`
+	Reports []Report `json:"reports"`
 }
 
-// Collect fetches remote refs without checking out or merging any work.
+// Collect fetches remote refs without checking out or merging any work. An error
+// comes with what was collected beside it.
 func Collect(ctx context.Context, dir, id string, s Session, report bool) (Collection, error) {
 	return collect(ctx, dir, id, s, report, nil)
 }
@@ -47,57 +59,114 @@ func collect(ctx context.Context, dir, id string, s Session, report bool, run *r
 	if _, _, err := originOf(ctx, dir); err != nil {
 		return out, err
 	}
-	result := reportBranch(id, s.ReportTurn)
 	heads, err := remoteHeads(ctx, dir)
 	if err != nil {
 		return out, err
-	}
-	if report && heads[result] == "" {
-		return out, ErrPending
 	}
 	const prefix = "refs/remotes/origin/"
 	if _, err := git(ctx, dir, "fetch", "-q", "--no-tags", "origin", "+refs/heads/*:"+prefix+"*"); err != nil {
 		return out, err
 	}
-	out, err = scanBranches(ctx, dir, id, heads, s, out)
-	if err != nil || !report {
+	fetchMissing(ctx, dir, s.Commit, s.DefaultCommit)
+	err = out.scanBranches(ctx, dir, id, heads, s)
+	if !report {
 		return out, err
 	}
-	ref := "refs/heads/" + result
-	sha := heads[result]
-	out.Body, err = git(ctx, dir, "show", sha+":result.md")
-	if err != nil {
-		return out, err
-	}
-	if out.Body == "" {
+	err = errors.Join(err, out.takeReports(ctx, dir, id, heads, s, run))
+	if err == nil && heads[reportBranch(id, s.turn())] == "" && s.Body == "" {
 		return out, ErrPending
 	}
-	if run != nil {
-		if err = run.WriteFile(runstore.FileLastMD, []byte(out.Body)); err != nil {
-			return out, err
-		}
-	}
-	_, err = git(ctx, dir, "push", "--force-with-lease="+ref+":"+sha, "origin", ":"+ref)
 	return out, err
 }
 
-// Receive caches a Claude report so later result calls need no temporary branch.
-func Receive(ctx context.Context, store *runstore.Store, id string) (Session, error) {
+// takeReports reads the report of every turn and removes its branch, which is
+// public in a public repository. The text is on disk before its branch goes.
+func (o *Collection) takeReports(ctx context.Context, dir, id string, heads map[string]string, s Session, run *runstore.RunFolder) error {
+	var errs []error
+	for turn := 1; turn <= s.turn(); turn++ {
+		ref := "refs/heads/" + reportBranch(id, turn)
+		sha := heads[reportBranch(id, turn)]
+		if sha == "" {
+			continue
+		}
+		body, err := git(ctx, dir, "show", sha+":result.md")
+		if err == nil && body == "" {
+			err = errors.New("result.md is empty")
+		}
+		if err == nil && run != nil {
+			err = saveReport(run, Report{turn, body})
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("cloud: the report of turn %d: %w", turn, err))
+			continue
+		}
+		o.Reports = append(o.Reports, Report{turn, body})
+		if turn == s.turn() {
+			o.Body = body
+		}
+		if _, err = git(ctx, dir, "push", "--force-with-lease="+ref+":"+sha, "origin", ":"+ref); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// saveReport keeps one turn's reply in the run folder. The caller holds the
+// run's lock.
+func saveReport(run *runstore.RunFolder, r Report) error {
+	reports, err := loadReports(run)
+	if err != nil {
+		return err
+	}
+	reports = slices.DeleteFunc(reports, func(old Report) bool { return old.Turn == r.Turn })
+	reports = append(reports, r)
+	slices.SortFunc(reports, func(a, b Report) int { return a.Turn - b.Turn })
+	data, err := json.Marshal(reports)
+	if err != nil {
+		return err
+	}
+	return errors.Join(run.WriteFile(runstore.FileCloudReports, data), run.WriteFile(runstore.FileLastMD, []byte(r.Body)))
+}
+
+func loadReports(run *runstore.RunFolder) ([]Report, error) {
+	data, _, err := run.ReadFrom(runstore.FileCloudReports, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var reports []Report
+	if err == nil {
+		err = json.Unmarshal(data, &reports)
+	}
+	return reports, err
+}
+
+// Gather collects a run and keeps the newest reply in its record, so a later call
+// needs no report branch. fromBranch reads replies from report branches, as Claude
+// writes them. It does not end the run. An error comes with what was collected.
+func Gather(ctx context.Context, store *runstore.Store, id string, fromBranch bool) (Session, Collection, error) {
 	run, err := store.Run(id)
 	if err != nil {
-		return Session{}, err
+		return Session{}, Collection{}, err
 	}
-	return update(run, func(s Session) (Session, error) {
-		if s.Body != "" {
-			return s, nil
-		}
-		out, err := collect(ctx, projectOf(store.Root()), id, s, true, run)
+	var out Collection
+	var collectErr error // returned beside the record, which is saved all the same
+	s, err := update(run, func(s Session) (Session, error) {
+		out, collectErr = collect(ctx, projectOf(store.Root()), id, s, fromBranch, run)
+		saved, err := loadReports(run)
 		if err != nil {
 			return s, err
 		}
-		s.Body = out.Body
+		out.Reports = saved
+		if n := len(saved); fromBranch && n > 0 && saved[n-1].Turn == s.turn() {
+			s.Body, s.Pending = saved[n-1].Body, ""
+			out.Body = s.Body
+		}
 		return s, nil
 	})
+	if err == nil {
+		return s, out, collectErr
+	}
+	return s, out, errors.Join(err, collectErr)
 }
 
 // Read the live refs. A remote tracking branch can outlive its GitHub branch.
@@ -116,26 +185,33 @@ func remoteHeads(ctx context.Context, dir string) (map[string]string, error) {
 	return heads, nil
 }
 
-func scanBranches(ctx context.Context, dir, id string, heads map[string]string, s Session, out Collection) (Collection, error) {
-	if err := out.checkDefault(ctx, dir, heads, s); err != nil {
-		return out, err
-	}
+// scanBranches finds the run's commits on its own branch, and strays on others.
+// An error on one branch does not hide what the others hold.
+func (o *Collection) scanBranches(ctx context.Context, dir, id string, heads map[string]string, s Session) error {
+	defaultErr := o.checkDefault(ctx, dir, heads, s)
 	marked := map[string]bool{}
-	if tip := heads[out.Branch]; tip != "" {
-		out.Head, out.Missing = tip, false
-		commits, err := git(ctx, dir, "rev-list", "--reverse", s.Commit+".."+tip)
-		if err != nil {
-			return out, err
-		}
-		out.Commits = strings.Fields(commits)
-		for _, sha := range out.Commits {
+	var workErr error
+	if tip := heads[o.Branch]; tip != "" {
+		o.Head, o.Missing = tip, false
+		var commits string
+		commits, workErr = git(ctx, dir, "rev-list", "--reverse", s.Commit+".."+tip)
+		o.Commits = strings.Fields(commits)
+		for _, sha := range o.Commits {
 			marked[sha] = true
 		}
 	}
+	markErr := markTrailers(ctx, dir, id, s, marked)
+	strayErr := o.findStrays(ctx, dir, id, heads, s, marked)
+	slices.Sort(o.Strays)
+	return errors.Join(defaultErr, workErr, markErr, strayErr)
+}
+
+// markTrailers adds the commits whose trailers name the run or its session.
+func markTrailers(ctx context.Context, dir, id string, s Session, marked map[string]bool) error {
 	const format = "--format=%H%x09%(trailers:key=Cloud-Run,valueonly,separator=%x2C)%x09%(trailers:key=Claude-Session,valueonly,separator=%x2C)"
 	log, err := git(ctx, dir, "log", format, "--remotes=origin", "--not", s.Commit)
 	if err != nil {
-		return out, err
+		return err
 	}
 	for _, line := range strings.Split(log, "\n") {
 		fields := strings.Fields(line)
@@ -148,19 +224,23 @@ func scanBranches(ctx context.Context, dir, id string, heads map[string]string, 
 			}
 		}
 	}
+	return nil
+}
+
+// findStrays reports the marked commits that are on a branch of someone else.
+func (o *Collection) findStrays(ctx context.Context, dir, id string, heads map[string]string, s Session, marked map[string]bool) error {
+	const prefix = "refs/remotes/origin/"
 	for sha := range marked {
-		const prefix = "refs/remotes/origin/"
 		refs, err := git(ctx, dir, "for-each-ref", "--contains="+sha, "--format=%(refname)", prefix)
 		if err != nil {
-			return out, err
+			return err
 		}
 		for _, ref := range strings.Fields(refs) {
 			branch := strings.TrimPrefix(ref, prefix)
-			if heads[branch] != "" && branch != out.Branch && !isReport(branch, id, s.ReportTurn) && branch != s.DefaultBranch {
-				out.Strays = append(out.Strays, branch+" "+sha)
+			if heads[branch] != "" && branch != o.Branch && !isReport(branch, id, s.turn()) && branch != s.DefaultBranch {
+				o.Strays = append(o.Strays, branch+" "+sha)
 			}
 		}
 	}
-	slices.Sort(out.Strays)
-	return out, nil
+	return nil
 }

@@ -17,10 +17,11 @@ import (
 	"github.com/shakestzd/wipnote/internal/cloudenv/definition"
 	"github.com/shakestzd/wipnote/internal/cloudenv/needs"
 	"github.com/shakestzd/wipnote/internal/cloudenv/target"
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 )
 
 // cloudEnvFile is the definition's name in the project's store.
-const cloudEnvFile = "cloud-environment.yaml"
+const cloudEnvFile = cloud.EnvironmentFile
 
 func cloudCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "cloud", Short: "Define the project's cloud environment (cloud env write, show, open, export)"}

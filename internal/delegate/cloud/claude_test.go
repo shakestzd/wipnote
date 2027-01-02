@@ -128,7 +128,7 @@ func TestStart_FailuresKeepThePaneAndSayWhy(t *testing.T) {
 			if info, _ := run.Read(); !info.Finished || e.herdr.openPanes() != 1 {
 				t.Errorf("finished = %v, open panes = %d", info.Finished, e.herdr.openPanes())
 			}
-			if err := e.claude.FollowUp(context.Background(), testRun, "go on"); !errors.Is(err, ErrNotStarted) {
+			if _, err := e.claude.FollowUp(context.Background(), testRun, "go on"); !errors.Is(err, ErrNotStarted) {
 				t.Errorf("a follow-up to a failed start = %v", err)
 			}
 		})
@@ -362,7 +362,7 @@ func TestStart_LeavesABusyPaneForALaterLook(t *testing.T) {
 	if s.SessionID != "session_abc" || s.Pane == "" || s.Reason != ReasonPaneOpen || e.herdr.openPanes() != 1 {
 		t.Fatalf("Start = %+v, %d open panes", s, e.herdr.openPanes())
 	}
-	if err := e.claude.FollowUp(context.Background(), testRun, "go"); err != nil {
+	if _, err := e.claude.FollowUp(context.Background(), testRun, "go"); err != nil {
 		t.Fatalf("a follow-up while the pane is open: %v", err)
 	}
 	e.herdr.panes["w1:p2"].person.Store(false)

@@ -72,6 +72,7 @@ func TestCloudWorkerCommands(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), sha) {
 		t.Fatal("missing commit link", err)
 	}
+	mustCLI(t, "delegate", "stop", "remote")
 	if _, err := runCLI(t, "delegate", "send", "remote", "again"); err == nil || !strings.Contains(err.Error(), "closed") {
 		t.Fatal(err)
 	}
@@ -82,21 +83,6 @@ func TestCloudWorkerCommands(t *testing.T) {
 	rows, err := delegationledger.NewStore(filepath.Join(root, ".wipnote")).ReadAll()
 	if err != nil || len(rows) != 2 {
 		t.Fatal(rows, err)
-	}
-}
-func TestCloudCap(t *testing.T) {
-	rows := make([]delegationledger.Record, 6)
-	for i := range rows {
-		rows[i].Mode = "interactive"
-	}
-	if err := cloudRoom(rows, "new"); err != nil {
-		t.Fatal(err)
-	}
-	for i := range rows {
-		rows[i].Mode = "cloud"
-	}
-	if err := cloudRoom(rows, "new"); err == nil {
-		t.Fatal("no cloud cap")
 	}
 }
 func proveFixture(t *testing.T, root string) string {
@@ -300,6 +286,7 @@ func TestCloudClosedSend(t *testing.T) {
 	mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id)
 	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
 	mustCLI(t, "delegate", "result", "remote")
+	mustCLI(t, "delegate", "stop", "remote")
 	if _, err := runCLI(t, "delegate", "send", "remote", "again"); err == nil || !strings.Contains(err.Error(), "closed") {
 		t.Fatal(err)
 	}

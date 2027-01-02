@@ -1,20 +1,17 @@
 package main
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"os"
-	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
 
-	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/shakestzd/wipnote/internal/delegate/cloud"
-	"github.com/shakestzd/wipnote/internal/delegate/session"
 	"github.com/spf13/cobra"
 )
 
@@ -49,89 +46,56 @@ func cloudBrief(dir, item, text string) (string, error) {
 	return brief + "\nFollow the repository rules. Write failing tests first. Report changes, checks and remaining risks. Do not access the local work store.", nil
 }
 
-func startCloud(cmd *cobra.Command, name, harness, item, text, base string, review bool) error {
-	dir, err := findWipnoteDir()
-	if err != nil {
-		return err
+// cloudRequest turns the flags into a request for the cloud service.
+func cloudRequest(svc *cloud.Service, dir string, q cloud.WorkerRequest, text string) (cloud.WorkerRequest, error) {
+	var err error
+	if q.Harness, err = svc.Choose(q.Harness); err != nil {
+		return q, err
 	}
-	d, _, err := delegateSessionDeps(dir)
-	if err != nil {
-		return err
+	q.CallerSession = hooks.EnvSessionID("")
+	if q.WorkItem, err = svc.Deps.ResolveWorkItem(callerWorkItem(q.WorkItem, filepath.Dir(dir), q.CallerSession)); err != nil {
+		return q, err
 	}
-	harness, err = chooseCloud(d, harness)
-	if err != nil {
-		return err
+	if q.Brief, err = cloudBrief(dir, q.WorkItem, text); err != nil {
+		return q, err
 	}
-	caller := hooks.EnvSessionID("")
-	item, err = d.ResolveWorkItem(callerWorkItem(item, filepath.Dir(dir), caller))
-	if err != nil {
-		return err
-	}
-	brief, err := cloudBrief(dir, item, text)
-	if err != nil {
-		return err
-	}
-	id := delegationledger.NewRunID()
-	if name == "" {
-		name = "cloud-" + id[4:]
-	}
-	if !session.ValidName(name) {
-		return session.ErrBadName
-	}
-	env, err := cloudEnvironment(dir, harness)
-	if err != nil {
-		return err
-	}
-	req, err := cloudRequest(cmd.Context(), base, id, brief, env, review)
-	if err != nil {
-		return err
-	}
-	row := delegationledger.Record{ID: id, Mode: delegationledger.ModeCloud, Name: name, Harness: harness, WorkItem: item, CallerSession: caller}
-	svc := cloudService{d}
-	started, err := svc.start(cmd.Context(), row, req)
-	if err != nil {
-		return err
-	}
-	if review {
-		return printReview(cmd, svc, row)
-	}
-	return writeJSON(cmd.OutOrStdout(), map[string]any{"name": name, "run": id, "harness": harness, "status": started.State, "url": started.URL, "branch": cloud.WorkBranch(id)})
+	q.ProjectDir, err = os.Getwd()
+	return q, err
 }
 
-func cloudRequest(ctx context.Context, base, id, brief, env string, review bool) (cloud.StartRequest, error) {
-	project, err := os.Getwd()
+func startCloud(cmd *cobra.Command, q cloud.WorkerRequest, text string) error {
+	svc, dir, err := openCloudService()
 	if err != nil {
-		return cloud.StartRequest{}, err
+		return err
 	}
-	if base == "" {
-		base, err = cloud.CurrentBranch(ctx, project)
-		if err != nil {
-			return cloud.StartRequest{}, err
-		}
+	if q, err = cloudRequest(svc, dir, q, text); err != nil {
+		return err
 	}
-	if err = cloud.CheckText(base); err != nil {
-		return cloud.StartRequest{}, err
+	row, started, err := svc.Start(cmd.Context(), q)
+	if err != nil {
+		return err
 	}
-	if review {
-		brief += "\nReview only. Do not change files or push commits."
-	}
-	return cloud.StartRequest{RunID: id, ProjectDir: project, Branch: base, Brief: brief, Environment: env, Managed: !review}, nil
+	return writeJSON(cmd.OutOrStdout(), map[string]any{"name": row.Name, "run": row.ID, "harness": row.Harness, "status": started.State, "url": started.URL, "branch": cloud.WorkBranch(row.ID)})
 }
 
-func chooseCloud(d session.Deps, harness string) (string, error) {
-	if harness == "" {
-		harness = "codex"
-		if _, err := exec.LookPath(harness); err != nil {
-			harness = "claude"
-		}
+// reviewCloud runs a one-shot review and prints its answer.
+func reviewCloud(cmd *cobra.Command, workItem, text string) error {
+	svc, dir, err := openCloudService()
+	if err != nil {
+		return err
 	}
-	if harness != "codex" && harness != "claude" {
-		return "", errors.New("cloud supports codex or claude")
+	q, err := cloudRequest(svc, dir, cloud.WorkerRequest{Harness: "codex", WorkItem: workItem}, text)
+	if err != nil {
+		return err
 	}
-	if harness == "claude" && d.Herdr == nil {
-		return "", errors.New("Claude cloud needs a terminal in Herdr. Use --harness codex outside Herdr")
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	out, err := svc.Review(ctx, q)
+	printLeftovers(cmd, "review", out)
+	if out.Body != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), out.Body)
 	}
-	return harness, nil
+	return err
 }
 
 // Resolve relative paths from the caller, then confine the open to the checkout.
@@ -161,13 +125,4 @@ func readWorkerBrief(cmd *cobra.Command, text, file string, remote bool) (string
 		return "", fmt.Errorf("cloud: use a readable file inside the repository: %w", err)
 	}
 	return string(data), nil
-}
-
-func printReview(cmd *cobra.Command, svc cloudService, row delegationledger.Record) error {
-	body, err := svc.await(cmd.Context(), row)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(cmd.OutOrStdout(), body)
-	return svc.end(row.ID, 0)
 }

@@ -74,6 +74,16 @@ func hasCommit(ctx context.Context, dir, sha string) bool {
 	return err == nil
 }
 
+// fetchMissing asks GitHub for commits that no branch holds any more. It serves
+// them for a while after a force-push. One it does not serve stays missing.
+func fetchMissing(ctx context.Context, dir string, commits ...string) {
+	for _, sha := range commits {
+		if sha != "" && !hasCommit(ctx, dir, sha) {
+			_, _ = git(ctx, dir, "fetch", "-q", "--no-tags", "origin", sha)
+		}
+	}
+}
+
 func reportBranch(id string, turn int) string {
 	branch := WorkBranch(id) + "-result"
 	if turn > 1 {
@@ -93,7 +103,34 @@ func reportInstruction(id string, turn int) string {
 	return "\nFinally commit your public summary as result.md on a separate branch " + reportBranch(id, turn) + " and push that branch. Include no private data."
 }
 
-// ReportReady checks only the advertised ref. Only result fetches the report.
+// ReportReady asks the remote for the newest turn's report, without fetching it.
+// A report also settles a pending send: the worker got the message.
 func ReportReady(ctx context.Context, store *runstore.Store, id string, s Session) (bool, error) {
-	return gitSays(ctx, projectOf(store.Root()), 2, "ls-remote", "--exit-code", "origin", "refs/heads/"+reportBranch(id, s.ReportTurn))
+	ready, err := gitSays(ctx, projectOf(store.Root()), 2, "ls-remote", "--exit-code", "origin", "refs/heads/"+reportBranch(id, s.turn()))
+	if !ready || err != nil || s.Pending == "" {
+		return ready, err
+	}
+	run, err := store.Run(id)
+	if err != nil {
+		return false, err
+	}
+	_, err = update(run, func(now Session) (Session, error) {
+		if now.ReportTurn == s.ReportTurn {
+			now.Pending = ""
+		}
+		return now, nil
+	})
+	return err == nil, err
+}
+
+// OpenReports names the run's report branches that are still on GitHub.
+func OpenReports(ctx context.Context, store *runstore.Store, id string, s Session) ([]string, error) {
+	heads, err := remoteHeads(ctx, projectOf(store.Root()))
+	var open []string
+	for i := 1; i <= s.turn(); i++ {
+		if branch := reportBranch(id, i); heads[branch] != "" {
+			open = append(open, branch)
+		}
+	}
+	return open, err
 }
