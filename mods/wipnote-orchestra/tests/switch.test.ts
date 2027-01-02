@@ -102,11 +102,12 @@ for (const success of [true, false]) {
 // What Claude Code 2.1.358 was seen to do with a dropped prompt, before and after the person typed.
 for (const [when, box, draft] of [
   ['before the prompt came back', 'new draft\nmove me', 'new draft'],
-  ['after it', 'move menew draft', 'new draft'],
-  ['before and after it', 'new dr\nmove meaft', 'new draft'],
   ['on two lines', 'one\ntwo\nmove me', 'one\ntwo'],
+  ['on the line after it', 'move me\nnew draft', 'new draft'],
+  ['right behind it, so that nothing separates the two', 'move menew draft', 'move menew draft'],
+  ['around it, with no break behind it', 'new dr\nmove meaft', 'new dr\nmove meaft'],
 ]) {
-  test(`a draft typed ${when} stays, and the sent prompt leaves the box`, async ($, on) => {
+  test(`a draft typed ${when}: the prompt is sent once, and no typing is lost`, async ($, on) => {
     const { seen, clock } = engine(on, GO_SWITCH.switch)
     seen.onClear = () => {
       seen.id = 'fresh'
@@ -132,6 +133,17 @@ test('only the held prompt itself is taken out of the box', () => {
   expect(withoutHeld('', 'move me')).toBe(null)
   expect(withoutHeld('please move me', 'move me')).toBe(null)
   expect(withoutHeld('a\nb\nc', 'b\nc')).toBe('a')
+})
+
+test('a draft that only begins with the held prompt is not cut', () => {
+  expect(withoutHeld('good idea', 'go')).toBe(null)
+  expect(withoutHeld('note\ngood idea', 'go')).toBe(null)
+  expect(withoutHeld('good idea\ngo', 'go')).toBe('good idea')
+})
+
+test('the held prompt leaves the box when line breaks separate it from the rest', () => {
+  expect(withoutHeld('move me\nmore', 'move me')).toBe('more')
+  expect(withoutHeld('one\nmove me\ntwo', 'move me')).toBe('one\ntwo')
 })
 
 test('attachments and commands pass through', async ($, on) => {

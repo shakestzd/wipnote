@@ -93,13 +93,14 @@ export function putBack(box: string, kept: string[]): { text: string; mode: 'rep
 }
 
 /**
- * What the person typed around a held prompt, or null when the box does not hold that prompt. Claude Code 2.1.358 puts
- * a dropped prompt back on a line of its own after the typing so far, and the typing goes on right behind it.
+ * What the person typed around a held prompt, or null when the box does not hold that prompt as lines of its own. Claude
+ * Code 2.1.358 puts a dropped prompt back on a new line after the typing so far, but typing can go on right behind it.
+ * "good idea" can then be "go" and a draft, or only a draft. Nothing can tell, so the box stays as it is.
  */
 export function withoutHeld(box: string, held: string): string | null {
-  const line = box.lastIndexOf(`\n${held}`)
-  if (line >= 0) return box.slice(0, line) + box.slice(line + 1 + held.length)
-  return box.startsWith(held) ? box.slice(held.length) : null
+  const lines = `\n${box}\n`
+  const at = lines.lastIndexOf(`\n${held}\n`)
+  return at < 0 ? null : (lines.slice(0, at) + lines.slice(at + 1 + held.length)).slice(1, -1)
 }
 
 /** The command for one launch's draft file, typed in session `from`. With no flag it hands the draft over, once. */
