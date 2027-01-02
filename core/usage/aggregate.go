@@ -9,17 +9,20 @@ import (
 // Aggregate accumulates a scan; Report turns it into what `wipnote usage`
 // prints.
 type Aggregate struct {
-	tokens     TokenUnits
-	subUnits   float64
-	contexts   []int64
-	sessions   map[string]*sessionAgg
-	tools      map[string]*ToolRow
-	biggest    []OutputRow
-	rebuilds   int
-	rebUnits   float64
-	calls      int
-	images     map[string]*ImageRow
-	unreadable []Unreadable
+	tokens   TokenUnits
+	subUnits float64
+	contexts []int64
+	sessions map[string]*sessionAgg
+	tools    map[string]*ToolRow
+	biggest  []OutputRow
+	rebuilds int
+	rebUnits float64
+	calls    int
+	images   map[string]*ImageRow
+	// The fresh-start figures, see freshstart.go.
+	heads         map[string]*sessionHead
+	before, after SpanCost
+	unreadable    []Unreadable
 }
 
 // TokenUnits is units by token type.
@@ -66,7 +69,7 @@ type OutputRow struct {
 
 func newAggregate() *Aggregate {
 	return &Aggregate{sessions: map[string]*sessionAgg{}, tools: map[string]*ToolRow{},
-		images: map[string]*ImageRow{}}
+		images: map[string]*ImageRow{}, heads: map[string]*sessionHead{}}
 }
 
 func (a *Aggregate) addCall(fs *fileScan, c Call) {
@@ -120,6 +123,16 @@ func (a *Aggregate) session(m fileMeta) *sessionAgg {
 	return s
 }
 
+// head returns the head of a root transcript.
+func (a *Aggregate) head(m fileMeta) *sessionHead {
+	h, ok := a.heads[m.session]
+	if !ok {
+		h = &sessionHead{files: map[string]bool{}}
+		a.heads[m.session] = h
+	}
+	return h
+}
+
 func (a *Aggregate) addImages(tool string, n int, encoded int64) {
 	r, ok := a.images[tool]
 	if !ok {
@@ -170,6 +183,7 @@ type Report struct {
 	Tools            []ToolRow    `json:"tool_output_by_tool"`
 	Images           []ImageRow   `json:"image_results_by_tool,omitempty"`
 	Biggest          []OutputRow  `json:"biggest_tool_outputs"`
+	FreshStart       *FreshReport `json:"fresh_start,omitempty"`
 	Unreadable       []Unreadable `json:"unreadable,omitempty"`
 }
 

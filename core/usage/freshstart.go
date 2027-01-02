@@ -1,0 +1,275 @@
+package usage
+
+import "time"
+
+// The fresh-start figures. Each one is defined here and nowhere else: the
+// report and the notices only format them. docs/design/fresh-start.md explains
+// them to the person.
+
+const (
+	// WindowDays is how far back the report looks by default, and how far back
+	// the estimate in a notice always looks.
+	WindowDays = 30
+	Window     = WindowDays * 24 * time.Hour
+	// MinSample is the fewest ready handoffs a pick-up rate needs, and the
+	// fewest fresh sessions a median needs before a notice uses it.
+	MinSample = 10
+	// FreshReadCalls is how many calls of a fresh session the Read count covers.
+	FreshReadCalls = 20
+	// CompareDays is how many days are compared on each side of SwitchDefaultAt.
+	CompareDays = 7
+	CompareSpan = CompareDays * 24 * time.Hour
+)
+
+// SwitchDefaultAt is when the switch at the threshold became the default: the
+// commit that set fresh_start to auto.
+var SwitchDefaultAt = time.Date(2027, 1, 1, 23, 37, 47, 0, time.UTC)
+
+// FreshLog is what the hooks recorded about thresholds and handoffs.
+type FreshLog struct {
+	Thresholds []ThresholdRecord
+	Handoffs   []HandoffRecord
+	Unreadable []Unreadable
+}
+
+// ReadFreshLog reads both logs of a store. Without a store both are empty.
+func ReadFreshLog(storeDir string) FreshLog {
+	if storeDir == "" {
+		return FreshLog{}
+	}
+	t, badT := ReadThresholds(storeDir)
+	h, badH := ReadHandoffs(storeDir)
+	return FreshLog{Thresholds: t, Handoffs: h, Unreadable: append(badT, badH...)}
+}
+
+// FreshReport holds the figures of one window.
+type FreshReport struct {
+	Since          time.Time      `json:"since"`
+	Until          time.Time      `json:"until"`
+	MinSample      int            `json:"min_sample"`
+	ReadCalls      int            `json:"read_calls"`
+	Events         int            `json:"threshold_events"`
+	DelegateEvents int            `json:"threshold_events_in_delegates"`
+	Outcomes       []OutcomeCount `json:"threshold_events_by_outcome"`
+	PickUp         PickUp         `json:"pick_up"`
+	Cost           SwitchCost     `json:"units_per_call"`
+	FirstCall      FirstCallCost  `json:"first_call"`
+	Reads          FreshReads     `json:"reads"`
+	// NoTranscript counts fresh sessions whose transcript the scan did not find.
+	NoTranscript int `json:"fresh_sessions_without_transcript"`
+}
+
+// OutcomeCount is how many events ended with one outcome.
+type OutcomeCount struct {
+	Outcome Outcome `json:"outcome"`
+	Events  int     `json:"events"`
+}
+
+// PickUp is taken handoffs over ready handoffs, one per threshold event, in
+// root sessions. Rate is set only when Ready reaches MinSample.
+type PickUp struct {
+	Taken  int     `json:"taken"`
+	Ready  int     `json:"ready"`
+	Enough bool    `json:"enough"`
+	Rate   float64 `json:"rate,omitempty"`
+}
+
+// FirstCallCost is the median cost in units of the first API call of a fresh
+// session. Enough: a notice may use it.
+type FirstCallCost struct {
+	Median   float64 `json:"median_units"`
+	Sessions int     `json:"sessions"`
+	Enough   bool    `json:"enough"`
+}
+
+// FreshReads counts the Read calls among the first FreshReadCalls calls of the
+// fresh sessions. A repeat names a file that the source session read itself.
+type FreshReads struct {
+	Sessions int `json:"sessions"`
+	Reads    int `json:"reads"`
+	Median   int `json:"median_per_session"`
+	// Compared are the reads of sessions whose source transcript was found.
+	Compared      int `json:"compared"`
+	Repeats       int `json:"repeats"`
+	SourceMissing int `json:"sessions_without_source_transcript"`
+}
+
+// How far the comparison around SwitchDefaultAt is.
+const (
+	CompareDone    = "done"
+	CompareRunning = "running" // the second span has not ended
+	CompareCut     = "cut"     // the report does not look back to the first span
+)
+
+// SwitchCost is units per call of root sessions on each side of the switch.
+// Compared says that Change is set: Status is CompareDone and both sides have
+// calls.
+type SwitchCost struct {
+	From     time.Time `json:"from"`
+	Switched time.Time `json:"switched"`
+	Due      time.Time `json:"due"`
+	Status   string    `json:"status"`
+	Before   SpanCost  `json:"before"`
+	After    SpanCost  `json:"after"`
+	Compared bool      `json:"compared"`
+	Change   float64   `json:"change"`
+}
+
+// SpanCost is what the calls of one span cost.
+type SpanCost struct {
+	Calls        int     `json:"calls"`
+	Units        float64 `json:"units"`
+	UnitsPerCall float64 `json:"units_per_call"`
+}
+
+func (s *SpanCost) add(c Call) {
+	s.Calls++
+	s.Units += c.Units()
+	s.UnitsPerCall = s.Units / float64(s.Calls)
+}
+
+// FreshStart computes the figures from log and the scanned transcripts.
+func (a *Aggregate) FreshStart(log FreshLog, since, now time.Time) FreshReport {
+	r := FreshReport{Since: since, Until: now, MinSample: MinSample, ReadCalls: FreshReadCalls, Cost: a.switchCost(since, now)}
+	r.countEvents(ThresholdEvents(log.Thresholds, log.Handoffs))
+	sources := FreshSessions(log.Handoffs, since, now)
+	var firsts []Call
+	var reads []int64
+	for id, source := range sources {
+		head := a.heads[id]
+		if head == nil || !head.found {
+			r.NoTranscript++
+			continue
+		}
+		firsts = append(firsts, head.first)
+		reads = append(reads, int64(len(head.early)))
+		r.Reads.add(head, a.heads[source])
+	}
+	r.FirstCall = firstCallCost(firsts)
+	r.Reads.Median = int(percentile(reads, 50))
+	return r
+}
+
+func (r *FreshReport) countEvents(events []ThresholdEvent) {
+	by := map[Outcome]int{}
+	for _, e := range events {
+		if e.Time.Before(r.Since) || e.Time.After(r.Until) {
+			continue
+		}
+		r.Events++
+		by[e.Outcome]++
+		if !e.Root {
+			r.DelegateEvents++
+			continue
+		}
+		if e.Ready {
+			r.PickUp.Ready++
+			if e.Taken {
+				r.PickUp.Taken++
+			}
+		}
+	}
+	for _, o := range Outcomes {
+		if by[o] > 0 {
+			r.Outcomes = append(r.Outcomes, OutcomeCount{o, by[o]})
+		}
+	}
+	if r.PickUp.Enough = r.PickUp.Ready >= MinSample; r.PickUp.Enough {
+		r.PickUp.Rate = share(float64(r.PickUp.Taken), float64(r.PickUp.Ready))
+	}
+}
+
+// FreshSessions maps each session that took a handoff in the window to the
+// session it came from. A handoff taken again by the same session counts once.
+func FreshSessions(handoffs []HandoffRecord, since, now time.Time) map[string]string {
+	out := map[string]string{}
+	for _, h := range handoffs {
+		if h.Consumed == "" || h.Time.Before(since) || h.Time.After(now) {
+			continue
+		}
+		if _, ok := out[h.Consumed]; !ok {
+			out[h.Consumed] = h.Session
+		}
+	}
+	return out
+}
+
+func firstCallCost(firsts []Call) FirstCallCost {
+	units := make([]int64, len(firsts))
+	for i, c := range firsts {
+		units[i] = int64(c.Units())
+	}
+	return FirstCallCost{Median: float64(percentile(units, 50)), Sessions: len(firsts), Enough: len(firsts) >= MinSample}
+}
+
+func (f *FreshReads) add(head, source *sessionHead) {
+	f.Sessions++
+	f.Reads += len(head.early)
+	if source == nil {
+		f.SourceMissing++
+		return
+	}
+	f.Compared += len(head.early)
+	for _, file := range head.early {
+		if source.files[file] {
+			f.Repeats++
+		}
+	}
+}
+
+// switchCost says what the comparison is worth in a report of [since, now].
+func (a *Aggregate) switchCost(since, now time.Time) SwitchCost {
+	c := SwitchCost{From: SwitchDefaultAt.Add(-CompareSpan), Switched: SwitchDefaultAt, Due: SwitchDefaultAt.Add(CompareSpan), Status: CompareDone, Before: a.before, After: a.after}
+	switch {
+	case since.After(c.From):
+		c.Status = CompareCut
+	case now.Before(c.Due):
+		c.Status = CompareRunning
+	case c.Before.Calls > 0 && c.After.Calls > 0:
+		c.Compared = true
+		c.Change = c.After.UnitsPerCall/c.Before.UnitsPerCall - 1
+	}
+	return c
+}
+
+// addSwitchSpan counts a root call towards its side of the switch.
+func (a *Aggregate) addSwitchSpan(c Call) {
+	switch gap := c.Time.Sub(SwitchDefaultAt); {
+	case gap >= -CompareSpan && gap < 0:
+		a.before.add(c)
+	case gap >= 0 && gap < CompareSpan:
+		a.after.add(c)
+	}
+}
+
+// sessionHead is what the figures need of one root transcript.
+type sessionHead struct {
+	first Call
+	found bool
+	calls int
+	early []string        // the files of its Reads in the first FreshReadCalls calls
+	files map[string]bool // every file it read
+}
+
+// isRootCall reports whether c is an API call of the session itself. Claude
+// Code writes an API error as an answer without tokens; that is no call.
+func isRootCall(c Call, subagent bool) bool {
+	return !subagent && !c.Sidechain && c.Context() > 0
+}
+
+// add folds in one transcript line of a root call. again: the line is another
+// block of a call that was counted already.
+func (h *sessionHead) add(c Call, again bool, files []string) {
+	if !again {
+		h.calls++
+	}
+	if !h.found {
+		h.first, h.found = c, true
+	}
+	for _, f := range files {
+		h.files[f] = true
+		if h.calls <= FreshReadCalls {
+			h.early = append(h.early, f)
+		}
+	}
+}

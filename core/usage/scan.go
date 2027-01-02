@@ -148,14 +148,21 @@ func (a *Aggregate) scanPath(path string, meta fileMeta, since time.Time) error 
 
 func (a *Aggregate) scanLine(fs *fileScan, line []byte, since time.Time) {
 	if c, ok := ParseCall(line); ok {
-		noteToolUses(fs, line)
+		files := noteToolUses(fs, line)
 		again := c.ID != "" && fs.seen[c.ID]
+		root := isRootCall(c, fs.meta.subagent)
+		if root {
+			a.head(fs.meta).add(c, again, files)
+		}
 		if again {
 			return
 		}
 		fs.seen[c.ID] = true
 		if !c.Time.Before(since) {
 			a.addCall(fs, c)
+			if root {
+				a.addSwitchSpan(c)
+			}
 		}
 		fs.prev, fs.hasPrev = c, true
 		fs.oneHour = fs.oneHour || c.Cache1h > 0
