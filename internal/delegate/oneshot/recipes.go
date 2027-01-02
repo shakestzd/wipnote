@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 )
 
@@ -44,10 +45,6 @@ var ErrChained = errors.New("delegate run: chained commands (pipes, ;, redirects
 // shellWords are argv words that only mean something to a shell. Arriving
 // as argv they were quoted on purpose or meant for a shell that never ran.
 var shellWords = []string{"|", "||", "&", "&&", ";", ";;", ">", ">>", "<", "<<", "2>", "2>&1", "&>", "1>", "|&"}
-
-// claudeSubcommands name claude subcommands, never a print run (the mod's
-// CLAUDE_SUBS).
-var claudeSubcommands = strings.Split("mcp|plugin|plugins|auth|agents|attach|auto-mode|daemon|doctor|gateway|import|install|logs|purge|remote-control|respawn|rm|self-hosted-runner|setup-token|stop|kill|ultrareview|update", "|")
 
 var infoFlags = []string{"--help", "-h", "--version", "-V"}
 
@@ -114,7 +111,7 @@ func ownWords(args []string) []string {
 }
 
 func claudeKind(args []string) Kind {
-	if len(args) > 0 && slices.Contains(claudeSubcommands, args[0]) {
+	if len(args) > 0 && slices.Contains(cloudgate.ClaudeCommands, args[0]) {
 		return ""
 	}
 	words := ownWords(args)

@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/shakestzd/wipnote/core/containerwrite"
@@ -130,5 +131,23 @@ func InDir(dir, remote string, argv []string) []string {
 	if dir == "" || filepath.Clean(dir) == filepath.Clean(remote) {
 		return argv
 	}
-	return append([]string{"sh", "-c", `cd "$1" && shift && exec "$@"`, "sh", dir}, argv...)
+	return append([]string{"sh", "-c", inDirScript, "sh", dir}, argv...)
+}
+
+const inDirScript = `cd "$1" && shift && exec "$@"`
+
+// Inner is the reverse of ExecArgv and InDir: the command that argv runs inside
+// the container. ok is false for any other command.
+func Inner(argv []string) (inner []string, ok bool) {
+	if len(argv) < 4 || argv[0] != CLI || argv[1] != "exec" || argv[2] != "--workspace-folder" {
+		return nil, false
+	}
+	inner = argv[4:]
+	for len(inner) > 1 && inner[0] == "--remote-env" {
+		inner = inner[2:]
+	}
+	if len(inner) > 4 && slices.Equal(inner[:4], []string{"sh", "-c", inDirScript, "sh"}) {
+		inner = inner[5:]
+	}
+	return inner, true
 }

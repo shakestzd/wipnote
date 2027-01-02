@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"os"
 	"slices"
@@ -131,6 +132,23 @@ func harnessFlags(ctx context.Context, o *SpawnOptions) error {
 	}
 	if o.Model == "" {
 		o.Model = inExtra
+	}
+	return nil
+}
+
+// CheckLocal refuses a spawn whose words for the harness may send the work to a
+// vendor cloud. A resume has no harness before its old run was read, and is
+// checked with the old run's flags then.
+func (o SpawnOptions) CheckLocal() error {
+	if !ValidHarness(o.Harness) {
+		return nil
+	}
+	words := o.Flags
+	if len(words) == 0 {
+		words = o.Extra
+	}
+	if err := cloudgate.Check(cloudgate.Worker(o.Harness, words)); err != nil {
+		return fmt.Errorf("delegate spawn: %w", err)
 	}
 	return nil
 }

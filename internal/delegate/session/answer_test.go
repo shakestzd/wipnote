@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
@@ -44,6 +45,24 @@ func TestAnswer_RecordsReplyClearsQuestionAndHints(t *testing.T) {
 	}
 	if after, _ := e.mailbox("w1").Read(runstore.Inbox); len(after) != len(msgs) {
 		t.Fatal("a refused answer wrote to the inbox")
+	}
+}
+
+// An answer is typed as it is, so it must not be a command of the worker's tool.
+func TestAnswer_RefusesACommand(t *testing.T) {
+	e := newEnv(t)
+	s := e.worker("w1", "brief")
+	e.startTurn(s, "sid-1")
+	qid := e.writeQFile("w1", e.task("w1"), 1, "Proceed?")
+	e.herdr.onPrompt = func(text string) { t.Errorf("typed %q", text) }
+	before, _ := e.mailbox("w1").Read(runstore.Inbox)
+	for _, text := range []string{"/ultrareview", "/teleport session_01abc", "/remote-control"} {
+		if _, err := Answer(context.Background(), e.deps, "w1", qid, text); !errors.Is(err, cloudgate.ErrRefused) {
+			t.Errorf("%q = %v", text, err)
+		}
+	}
+	if after, _ := e.mailbox("w1").Read(runstore.Inbox); len(after) != len(before) || len(e.questions("w1")) != 1 {
+		t.Error("a refused answer changed the inbox or the question")
 	}
 }
 

@@ -15,7 +15,7 @@ import (
 var everyState = []State{
 	StateStarting, StateReady, StateWorking, StateQuestion, StateDone,
 	StateIdleNoResult, StateIdleShell, StateBlocked, StateGone,
-	StateRunning, StateEnded, StateFailed,
+	StateRunning, StateEnded, StateFailed, StateUnknown,
 }
 
 func TestGroups_EveryStateMapped(t *testing.T) {

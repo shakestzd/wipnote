@@ -267,6 +267,9 @@ func prepareSpawn(ctx context.Context, d Deps, o *SpawnOptions) error {
 	if err := harnessFlags(ctx, o); err != nil {
 		return err
 	}
+	if err := o.CheckLocal(); err != nil {
+		return err
+	}
 	if err := checkSpawn(d, *o); err != nil {
 		return err
 	}

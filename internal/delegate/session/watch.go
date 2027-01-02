@@ -67,6 +67,9 @@ func WatchLine(res WaitResult, settled bool) string {
 	if settled && res.Outcome == OutcomeNotStarted {
 		line += fmt.Sprintf(" reason=%q", boundText(res.Detail))
 	}
+	if settled && res.Outcome == OutcomeDone && res.Detail != "" {
+		line += fmt.Sprintf(" result=%q", boundText(res.Detail))
+	}
 	return line
 }
 

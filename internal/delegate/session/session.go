@@ -90,9 +90,10 @@ func ValidName(name string) bool { return namePattern.MatchString(name) && runst
 // Deps are the stores and clients every verb uses. Herdr may be nil outside
 // herdr: List and Tree then read files only.
 type Deps struct {
-	Herdr  herdr.Client
-	Store  *runstore.Store
-	Ledger *delegationledger.Store
+	CloudLook func(context.Context, delegationledger.Record, bool) (WaitResult, bool)
+	Herdr     herdr.Client
+	Store     *runstore.Store
+	Ledger    *delegationledger.Store
 	// Claims is the claim ledger; nil skips the worker-loss expiry (wait).
 	Claims *claimledger.Store
 	// Now is the clock; time.Now when nil.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
 
@@ -41,21 +42,32 @@ then types it with herdr agent prompt as a hint. The inbox is authoritative: a
 hint that fails leaves the task there, and the worker's delegate inbox shows it.
 Refused, writing nothing, unless the worker accepts input and its input line
 holds no draft (a grey next-prompt suggestion reads as empty). Prints
-{run, name, task, turn, hinted, hint_error}.`,
+{run, name, task, turn, hinted, hint_error}.
+
+A cloud worker gets the text as its next turn, and the output is {run, name,
+turn, status, detail}. Status unknown means that the message may have been sent:
+the worker's next report settles it.`,
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			text := ""
 			if len(args) == 2 {
 				text = args[1]
 			}
-			text, err := readBrief(text, file, cmd.InOrStdin())
-			if err != nil {
-				return err
-			}
-			if text == "" {
-				return errors.New("delegate send: no task text (pass TEXT or --file)")
-			}
 			return delegateSessionVerb(func(d session.Deps) error {
+				row, remote, err := newCloudService(d).Find(args[0])
+				if err != nil {
+					return err
+				}
+				text, err := readWorkerBrief(cmd, text, file, remote)
+				if err != nil {
+					return err
+				}
+				if text == "" {
+					return errors.New("delegate send: no task text (pass TEXT or --file)")
+				}
+				if remote {
+					return sendCloud(cmd, d, row, text)
+				}
 				sent, err := session.Send(cmd.Context(), d, args[0], text)
 				if err != nil {
 					return err
@@ -72,6 +84,12 @@ holds no draft (a grey next-prompt suggestion reads as empty). Prints
 // replace it.
 var delegateWaitExit = os.Exit
 
+// waitExitHelp is the exit status of wait and watch, in the help of both.
+var waitExitHelp = fmt.Sprintf(`%d for a timeout (which changes no claim), %d for gone (the worker is lost),
+%d for blocked (the worker waits at a dialog in its pane), %d for not_started,
+%d for unknown, 0 for every other outcome, 1 for an error.`,
+	session.TimeoutExit, session.GoneExit, session.BlockedExit, session.NotStartedExit, session.UnknownExit)
+
 func delegateWaitCmd() *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
@@ -83,8 +101,9 @@ pending question (hook or outbox q-file), or the Stop hook's turn-ended signal
 for the current task (an older turn's never counts). herdr state and the input
 line are never read as done. Polls at most twice a second and writes no run
 state. Prints {run, name, turn, outcome, task, detail, asks}: outcome is ready,
-done, asks, idle_no_result, idle_shell, blocked, timeout, gone, stopped or
-not_started.
+done, asks, idle_no_result, idle_shell, blocked, timeout, gone, stopped,
+not_started or unknown (a cloud worker may have got its message or not, and no
+report came for ` + fmt.Sprintf("%.0f minutes", cloud.PendingAge.Minutes()) + `).
 
 A NAME whose start is queued (spawn --queue) waits for the start and then for
 the worker, within the one --timeout. Until the worker starts the payload has
@@ -95,10 +114,8 @@ ends the wait as not_started, with the reason in detail. While it runs, wait
 drains the spawn queue about every 20 seconds, so a queued start begins when
 the load falls.
 
---timeout is required. Exit status: 124 for a timeout (which changes no
-claim), 3 for gone (the worker is lost), 4 for blocked (the worker waits at a
-dialog in its pane), 5 for not_started, 0 for every other outcome, 1 for an
-error.`,
+--timeout is required. Exit status:
+` + waitExitHelp,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("timeout") {
@@ -145,10 +162,17 @@ the worker's state, or {"result": "none"}. Prints {run, name, result, task,
 body, created}, plus questions_filed (ids) when it filed the worker's
 delegate reply --ask and AskUserQuestion questions as question records on its
 work item (once each; permission prompts are not filed) and a warning when it
-could not.`,
+could not.
+
+For a cloud worker it prints the newest reply, those of earlier turns, commits,
+strays and CI, and leaves the worker open. A failed worker's commits are printed
+too, with exit status 1.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return delegateSessionVerb(func(d session.Deps) error {
+				if ok, err := cloudVerb(cmd, d, "result", args[0]); ok || err != nil {
+					return err
+				}
 				r, err := session.Result(d, args[0])
 				if err != nil {
 					return err

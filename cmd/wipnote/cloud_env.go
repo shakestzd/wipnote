@@ -17,10 +17,11 @@ import (
 	"github.com/shakestzd/wipnote/internal/cloudenv/definition"
 	"github.com/shakestzd/wipnote/internal/cloudenv/needs"
 	"github.com/shakestzd/wipnote/internal/cloudenv/target"
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 )
 
 // cloudEnvFile is the definition's name in the project's store.
-const cloudEnvFile = "cloud-environment.yaml"
+const cloudEnvFile = cloud.EnvironmentFile
 
 func cloudCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "cloud", Short: "Define the project's cloud environment (cloud env write, show, open, export)"}
@@ -42,7 +43,7 @@ the name, network level, extra hosts, variables, setup steps and checks.
 Create the environment yourself in the cloud app. Put no secrets in the definition. A value that looks like one is refused.`,
 	}
 	env.AddCommand(cloudEnvWriteCmd(), cloudEnvShowCmd(), cloudEnvOpenCmd(), cloudEnvExportCmd())
-	cmd.AddCommand(env)
+	cmd.AddCommand(env, cloudProbeCmd())
 	return cmd
 }
 
