@@ -37,6 +37,8 @@ export type Seen = {
   onClear: () => void
   drafts: string[]
   returned?: boolean
+  /** `usage switch` fails from now on, as when wipnote is gone. */
+  silent?: boolean
   may: boolean
   calls: string[][]
   id: string
@@ -109,6 +111,7 @@ export function engine(on: On, reply: object | string, clearRuns = true, box = '
     if (e.argv[1] !== 'usage') return done(1, '')
     if (e.argv[2] === 'switch') {
       seen.calls.push([...e.argv])
+      if (seen.silent) return done(1, '')
       return done(0, switchReply(seen, e.argv, typeof reply === 'string' ? reply : GO_SWITCH.leave))
     }
     if (e.argv[2] === 'draft') {

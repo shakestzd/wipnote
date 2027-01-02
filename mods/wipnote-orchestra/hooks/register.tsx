@@ -833,10 +833,14 @@ type Move = {
   text: string
   phase: 'timer' | 'clear' | 'waiting' | 'sending' | 'retry'
   cancelled: boolean
+  since: number
   destination?: string
   newer?: string
 }
 let move: Move | undefined
+/** Go gives a held prompt back after ten minutes. The mod does so itself when Go has not answered by then. */
+const MOVE_LIMIT_MS = 11 * 60_000
+const MOVING = 'Your held prompt is moving. Wait before submitting another, or run wipnote usage keep to take it back.'
 const switchArgv = ['wipnote', 'usage', 'switch']
 const moveArgs = (m: Move, flag: string) => [...switchArgv, flag, '--source', m.source, '--delivery', m.id]
 
@@ -868,6 +872,14 @@ async function deliver($: EngineInterface, m: Move) {
   const r = await wipnoteJSON($, moveArgs(m, '--pending'))
   if (move !== m) return
   const result = r.ok ? JSON.parse(r.stdout) : {}
+  if (!result.action && (await $.clock.now()) - m.since > MOVE_LIMIT_MS) {
+    await wipnoteJSON($, moveArgs(m, '--cancel'))
+    if (move !== m) return
+    move = undefined
+    restart.busy = false
+    await owe($, { kept: [m.newer ?? ''] })
+    return giveReturned($, `Move unconfirmed. Prompt returned. Check the last session before you send it again. ${m.text}`, m.text)
+  }
   if (result.action === 'returned' || result.action === 'manual' || result.action === 'done') {
     move = undefined
     restart.busy = false
@@ -882,7 +894,11 @@ async function deliver($: EngineInterface, m: Move) {
     return
   }
   const current = await sessionId($)
-  if (!current || current === m.source || (m.destination && m.destination !== current)) return
+  if (!current || current === m.source || (m.destination && m.destination !== current)) {
+    m.phase = 'retry' // ask again: the answer for this session ends the move
+    later($, m, 1000)
+    return
+  }
   m.destination = current
   const box = (await $.prompt.read()).text
   if (!box && m.newer !== '') {
@@ -950,7 +966,7 @@ function onThreshold(on: On) {
     if (active?.phase === 'timer') active.cancelled = true
     if (e.attachments?.length && e.text && !hasAttachment(e.text)) await wipnoteJSON($, [...switchArgv, '--attachment'], CLI_TIMEOUT_MS, e.text)
     if (!e.text || e.command || e.isMeta || e.text.trimStart().startsWith('/') || e.attachments?.length || hasAttachment(e.text)) return next(e)
-    if (active && active.phase !== 'timer') return { drop: 'Your held prompt is moving. Wait before submitting another.' }
+    if (active && active.phase !== 'timer') return { drop: MOVING }
     if (restart.busy && !active) return { drop: 'A fresh start is in progress.' }
     if (!active && activeThreshold() > 0) {
       const usage = await $.session.usage().catch(() => undefined)
@@ -964,13 +980,15 @@ function onThreshold(on: On) {
     if (old) {
       // An earlier prompt came back. The box still holds this one, so the text waits.
       $.ui.toast(notice, { timeoutMs: UNSURE_TOAST_MS })
-      returned.push({ text: old })
+      // Go offers it again until a settings hook has shown it, so it can be waiting here already.
+      if (!returned.some(o => o.text === old)) returned.push({ text: old })
       $.clock.after(500, () => void placeReturned($).catch(() => undefined))
     }
     if (action === 'ask' || action === 'held') return { drop: notice }
     if (action !== 'switch' || !id) return next(e)
+    const since = await $.clock.now() // before the check, so that no other submission runs in between
     if (move) return { drop: 'A prompt is already waiting.' }
-    move = { source, id, text: e.text, phase: 'timer', cancelled: false }
+    move = { source, id, text: e.text, phase: 'timer', cancelled: false, since }
     restart.busy = true
     later($, move, 400)
     return { drop: 'Starting a fresh session.' }

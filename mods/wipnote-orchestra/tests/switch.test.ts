@@ -276,3 +276,41 @@ test('a returned prompt does not take the box from newer typing, and the toast h
   expect(seen.box).toBe('newer')
   expect(seen.toasts.join(' ')).toMatch(/cancelled.*move me/)
 })
+
+test('a returned prompt that Go offers twice fills the box once', async ($, on) => {
+  const { seen, clock } = engine(on, GO_SWITCH.expiredLeave, true, 'new request')
+  on('prompt.submit', async (_$, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('new request'))
+  await $.prompt.submit(typed('new request'))
+  seen.box = ''
+  await clock.advance(2000)
+  await settle()
+  expect(seen.box).toBe('move me')
+})
+
+test('a move that Go never answers gives the prompt back and frees the box', async ($, on) => {
+  const { seen, clock } = engine(on, GO_SWITCH.switch)
+  seen.onClear = () => {
+    seen.id = 'fresh'
+    seen.silent = true
+  }
+  const sent: string[] = []
+  on('prompt.submit', async (_$, e) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('move me'))
+  await clock.advance(500)
+  await settle()
+  const refused = (await $.prompt.submit(typed('hello'))) as { drop?: string }
+  expect(refused.drop).toMatch(/wipnote usage keep/)
+  expect(sent).toEqual([])
+  await clock.advance(11 * 60_000 + 2000)
+  await settle()
+  expect(seen.calls.some(a => a.includes('--cancel'))).toBe(true)
+  expect(seen.box).toBe('move me')
+  await $.prompt.submit(typed('hello'))
+  expect(sent).toEqual(['hello'])
+})
