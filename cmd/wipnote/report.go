@@ -2,6 +2,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	dbpkg "github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/slug"
 	"github.com/spf13/cobra"
 )
 
@@ -88,6 +90,10 @@ func runReport(sessionID string, summaryOnly bool) error {
 		}
 	}
 
+	if err := loadSessionActivity(database, dir, sessionID); err != nil {
+		return fmt.Errorf("load session activity: %w", err)
+	}
+
 	session, err := dbpkg.GetSession(database, sessionID)
 	if err != nil {
 		return fmt.Errorf("load session: %w", err)
@@ -107,6 +113,23 @@ func runReport(sessionID string, summaryOnly bool) error {
 	printTimeline(events)
 	printReportSummary(session, events)
 	return nil
+}
+
+// loadSessionActivity reads one session's activity log into the projection.
+// The projection openDB builds holds no tool calls, because reading every
+// session's log on each command is too slow. Without this step the report
+// showed zero tool calls for every session (bug-7687a957). A session with no
+// activity file is left as it is.
+func loadSessionActivity(database *sql.DB, wipnoteDir, sessionID string) error {
+	path := filepath.Join(wipnoteDir, "sessions", sessionID+".html")
+	if _, err := os.Stat(path); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	_, err := parseSessionHTML(database, path, filepath.Dir(wipnoteDir))
+	return err
 }
 
 // printReportHeader prints the session header block.
@@ -191,16 +214,34 @@ func eventLabel(e models.AgentEvent) string {
 	return string(e.EventType)
 }
 
-// eventExtra returns supplemental info to display after the label.
+// reportSummaryWidth is the most runes of a call's summary a report row shows.
+const reportSummaryWidth = 80
+
+// eventExtra returns what a row shows after the label: the call's summary,
+// then the subagent it started or the work item it ran under.
 func eventExtra(e models.AgentEvent) string {
+	var parts []string
+	if summary := eventSummary(e); summary != "" {
+		parts = append(parts, summary)
+	}
 	switch {
 	case e.SubagentType != "":
-		return fmt.Sprintf("→ %s", e.SubagentType)
+		parts = append(parts, fmt.Sprintf("→ %s", e.SubagentType))
 	case e.FeatureID != "":
-		return fmt.Sprintf("[%s]", e.FeatureID)
-	default:
+		parts = append(parts, fmt.Sprintf("[%s]", e.FeatureID))
+	}
+	return strings.Join(parts, "  ")
+}
+
+// eventSummary returns the call's input summary as one short line, so two
+// calls of one tool can be told apart. A summary that only repeats the tool
+// name adds nothing to the row and is left out.
+func eventSummary(e models.AgentEvent) string {
+	summary := strings.Join(strings.Fields(e.InputSummary), " ")
+	if summary == e.ToolName {
 		return ""
 	}
+	return slug.Truncate(summary, reportSummaryWidth)
 }
 
 // printReportSummary prints the summary stats footer.
