@@ -59,7 +59,7 @@ func TestSwitchCost_SevenDaysEachSide(t *testing.T) {
 	day := 24 * time.Hour
 	root := t.TempDir()
 	s := storeSwitch
-	writeLines(t, filepath.Join(root, "-p", "a.jsonl"),
+	writeLines(t, filepath.Join(root, "-p", "a.jsonl"), startedIn("/p"),
 		assistantLine("x0", s.Add(-8*day), 9_000_000, 0, 0, 0, 0, false), // too early
 		assistantLine("x1", s.Add(-7*day), 40_000, 0, 0, 0, 0, false),
 		assistantLine("x2", s.Add(-time.Second), 20_000, 0, 0, 0, 0, false),
@@ -69,7 +69,7 @@ func TestSwitchCost_SevenDaysEachSide(t *testing.T) {
 		assistantLine("x4", s.Add(7*day), 9_000_000, 0, 0, 0, 0, false)) // too late
 	writeLines(t, filepath.Join(root, "-p", "a", "subagents", "agent-1.jsonl"), assistantLine("sub", s, 500, 0, 0, 0, 0, false))
 	// The switch is the earliest event of the store, whatever the order of the log.
-	log := FreshLog{Project: "-p", Thresholds: []ThresholdRecord{opened("later", 250_000, 1, s.Add(time.Hour)), opened("a", 250_000, 1, s)}}
+	log := FreshLog{Project: ProjectOf("/p"), Thresholds: []ThresholdRecord{opened("later", 250_000, 1, s.Add(time.Hour)), opened("a", 250_000, 1, s)}}
 	cost := func(log FreshLog, since, now time.Time) SwitchCost {
 		agg, err := Scan(ScanOptions{Root: root, Since: since})
 		if err != nil {

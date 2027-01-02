@@ -159,9 +159,6 @@ func measureFirstCall(storeDir, root string, now time.Time) (cost FirstCallCost,
 	return firstCallCost(firsts), true, bad
 }
 
-// firstCallReach is how far into a transcript the first call is looked for.
-const firstCallReach = 8 << 20
-
 // firstCall finds session's transcript in the project folders of root and
 // returns the first call of its own.
 func firstCall(root string, folders []os.DirEntry, session string) (Call, bool, *Unreadable) {
@@ -175,7 +172,7 @@ func firstCall(root string, folders []os.DirEntry, session string) (Call, bool, 
 			return Call{}, false, &Unreadable{Path: path, Error: err.Error()}
 		}
 		defer f.Close()
-		br := bufio.NewReaderSize(io.LimitReader(f, firstCallReach), 64<<10)
+		br := bufio.NewReaderSize(io.LimitReader(f, transcriptHead), 64<<10)
 		for {
 			line, err := br.ReadBytes('\n')
 			if c, ok := ParseCall(line); ok && isOwnCall(c, false) {

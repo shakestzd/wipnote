@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/tidwall/gjson"
 )
 
@@ -17,7 +16,7 @@ import (
 type ScanOptions struct {
 	Root    string    // the Claude Code projects folder (~/.claude/projects)
 	Since   time.Time // calls before this are left out
-	Project string    // when set, only the transcript folder with this name
+	Project *Project  // when set, only the transcripts of this project
 }
 
 // DefaultProjectsRoot is $CLAUDE_CONFIG_DIR/projects, or ~/.claude/projects.
@@ -27,23 +26,6 @@ func DefaultProjectsRoot() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".claude", "projects")
-}
-
-// ProjectFolderName is the folder name Claude Code gives a project's
-// transcripts: its absolute path with every non-alphanumeric rune as '-'.
-func ProjectFolderName(projectDir string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
-			return r
-		}
-		return '-'
-	}, projectDir)
-}
-
-// ProjectFolder is the transcript folder of the project that owns a store.
-// Transcripts are filed under the checkout, not under an app-owned store.
-func ProjectFolder(storeDir string) string {
-	return ProjectFolderName(paths.CodeRoot(filepath.Dir(storeDir)))
 }
 
 // Scan reads every transcript under o.Root changed since o.Since and returns
@@ -62,15 +44,12 @@ func Scan(o ScanOptions) (*Aggregate, error) {
 			return nil
 		}
 		project, session := transcriptOwner(o.Root, path)
-		if o.Project != "" && project != o.Project {
-			return nil
-		}
 		info, err := d.Info()
 		if err == nil && info.ModTime().Before(o.Since) {
 			return nil
 		}
 		if err == nil {
-			err = agg.scanPath(path, fileMeta{project: project, session: session, subagent: IsSubagentTranscript(path)}, o.Since)
+			err = agg.scanFile(o, path, fileMeta{project: project, session: session, subagent: IsSubagentTranscript(path)})
 		}
 		if err != nil {
 			agg.skip(path, err)
@@ -78,6 +57,22 @@ func Scan(o ScanOptions) (*Aggregate, error) {
 		return nil
 	})
 	return agg, err
+}
+
+// scanFile reads the transcript at path unless o asks for another project's.
+// Where it comes from is read only for who needs it: that question, and the
+// calls of a top-level session.
+func (a *Aggregate) scanFile(o ScanOptions, path string, m fileMeta) error {
+	if o.Project != nil || !m.subagent {
+		from, err := originOf(o.Root, path, m)
+		if err != nil {
+			return err
+		}
+		if m.origin = from; o.Project != nil && !o.Project.Owns(from.folder, from.cwd) {
+			return nil
+		}
+	}
+	return a.scanPath(path, m, o.Since)
 }
 
 // skip records a file or folder, or the rest of one, that the report leaves out.
@@ -113,6 +108,7 @@ func indexOf(parts []string, s string) int {
 type fileMeta struct {
 	project, session string
 	subagent         bool
+	origin           transcriptOrigin
 }
 
 var toolResultMarker = []byte(`"tool_result"`)
@@ -168,7 +164,7 @@ func (a *Aggregate) scanLine(fs *fileScan, line []byte, since time.Time) {
 		if !c.Time.Before(since) {
 			a.addCall(fs, c)
 			if own {
-				a.ownCalls = append(a.ownCalls, sessionCall{fs.meta.project, fs.meta.session, c.Time, c.Units()})
+				a.ownCalls = append(a.ownCalls, sessionCall{fs.meta.origin, fs.meta.session, c.Time, c.Units()})
 			}
 		}
 		fs.prev, fs.hasPrev = c, true

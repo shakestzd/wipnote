@@ -21,6 +21,13 @@ func rootSessionNote() string {
 		strings.Join(usage.RootExceptions, "; ")
 }
 
+// projectNote says which sessions the figure takes as this project's, and where
+// that goes wrong.
+func projectNote() string {
+	return "    Counts sessions that started in the project folder, in a folder below it or in a linked worktree. Exceptions: " +
+		strings.Join(usage.ProjectExceptions, "; ")
+}
+
 func printFreshStart(w io.Writer, r *usage.FreshReport, days int) {
 	if r == nil {
 		return
@@ -65,6 +72,7 @@ func printSwitchCost(w io.Writer, c usage.SwitchCost) {
 		return
 	}
 	fmt.Fprintf(w, "  Units per call in this project, %d days before and after this store's first threshold event (%s): %s\n", usage.CompareDays, c.Switched.UTC().Format(reportTime), switchCostText(c))
+	fmt.Fprintln(w, projectNote())
 	fmt.Fprintln(w, rootSessionNote())
 }
 

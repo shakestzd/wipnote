@@ -181,6 +181,7 @@ Fresh start at the context threshold, last 30 days
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
   Units per call in this project, 7 days before and after this store's first threshold event (2027-01-01 23:37 UTC): 250k before (20 calls), 31k after (20 calls), change -88%
+    Counts sessions that started in the project folder, in a folder below it or in a linked worktree. Exceptions: a session in a linked worktree outside the project folder is left out once that worktree is removed; a session in another project inside the project folder counts
     Counts root sessions: every session that this store does not know as a delegate. It cannot tell these apart, so they count too: a headless run (`claude -p`) that no delegate run started; a worker that another project's store started in this project; a harness that a worker started, once its run folder is swept, 7 days after the run ended
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
@@ -228,12 +229,33 @@ The store cannot tell these from a person's session, so they count as root sessi
 
 More of such runs in one of the two weeks moves the units per call. The report names all three below the figure. The list is `RootExceptions` in `core/usage/rootsession.go`, and a test compares this page with it.
 
+### A session of this project
+
+One function decides whether a transcript belongs to the project: `Project.Owns` in `core/usage/project.go`. The units per call, `--this-project` and "Continue last session" in the launcher all ask it. It reads the folder that Claude Code filed the transcript in, and the folder that the session started in, which is the first `cwd` in the transcript. Symlinks are resolved first, in the project folder and in the `cwd`.
+
+| The session started in | Belongs to the project when |
+|---|---|
+| The project folder or a folder below it, such as `.claude/worktrees/<id>` | The transcript folder also has the encoded project path as its prefix. That name alone is not enough: `/x/proj` and `/x-proj` encode alike |
+| A linked worktree anywhere else | Git names the project folder as its main checkout. The hooks of that session write to the store of the same checkout |
+| Any other folder, or a transcript without a `cwd` | Never |
+
+A subagent belongs where its session does.
+
+The rule gets these wrong:
+
+- a session in a linked worktree outside the project folder is left out once that worktree is removed
+- a session in another project inside the project folder counts
+
+Git can no longer say where a removed worktree belonged. A worktree inside the project folder keeps counting after it is removed, because its path is enough. The report names both cases below the figure, from `ProjectExceptions`.
+
+A session of a renamed project folder keeps its old `cwd`, so it no longer belongs to the project. The report then shows no calls before, and no change.
+
 ### The figures
 
 | Figure | Definition |
 |---|---|
 | Pick-up rate | Events whose handoff was taken, over events with a ready handoff. Only events that opened in the window, in root sessions. A subagent never opens an event, and a delegate worker's events are left out of the rate. A handoff that still waits counts as ready. Shown from 10 ready handoffs |
-| Units per call | Units over calls of root sessions of this project, in the 7 days before and the 7 days after the switch. The switch time belongs to this store, so calls of other projects never count here, with or without `--this-project`. Like that flag, it takes the transcript folder of the checkout, so sessions in a worktree with its own folder are left out. The switch is the time of the first threshold event in this store, because only the version that switches by default records one. An event time from before v0.109.0 was published is ignored: no build could record one then, so the clock was wrong (`firstEventPossible`) |
+| Units per call | Units over calls of root sessions of this project, in the 7 days before and the 7 days after the switch. The switch time belongs to this store, so calls of other projects never count here, with or without `--this-project`. Sessions in a worktree of the project count, see "A session of this project". The switch is the time of the first threshold event in this store, because only the version that switches by default records one. An event time from before v0.109.0 was published is ignored: no build could record one then, so the clock was wrong (`firstEventPossible`) |
 | First-call cost | Median units of the first API call of each root session that took a handoff in the window, whatever led to that handoff. An API error is no call |
 | Reads | Read calls in the first 20 API calls of those sessions. A repeat is a file that the source session itself read before the fresh session took over. Files that only its subagents read do not count, and neither do sessions whose source has no transcript |
 

@@ -48,13 +48,13 @@ func (f freshFixture) write(path string, lines ...any) {
 
 // transcript is where Claude Code files a session of the store's project.
 func (f freshFixture) transcript(session string) string {
-	return filepath.Join(f.root, usage.ProjectFolder(f.store), session+".jsonl")
+	return filepath.Join(f.root, usage.ProjectFolderName(filepath.Dir(f.store)), session+".jsonl")
 }
 
-// call is a transcript line of one API call that reads file.
-func (freshFixture) call(id string, at time.Time, tokens int, file string) string {
-	return fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"id":%q,"content":[{"type":"tool_use","id":"t-%s","name":"Read","input":{"file_path":%q}}],"usage":{"input_tokens":%d}}}`,
-		at.Format(time.RFC3339), id, id, file, tokens)
+// call is a transcript line of one API call that reads file, in the store's project.
+func (f freshFixture) call(id string, at time.Time, tokens int, file string) string {
+	return fmt.Sprintf(`{"type":"assistant","cwd":%q,"timestamp":%q,"message":{"id":%q,"content":[{"type":"tool_use","id":"t-%s","name":"Read","input":{"file_path":%q}}],"usage":{"input_tokens":%d}}}`,
+		filepath.Dir(f.store), at.Format(time.RFC3339), id, id, file, tokens)
 }
 
 func (f freshFixture) fill(sessions int, now time.Time) {
@@ -96,7 +96,7 @@ func TestUsageFreshStartReport(t *testing.T) {
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
   Units per call in this project, 7 days before and after this store's first threshold event (2027-01-01 23:37 UTC): 250k before (20 calls), 31k after (20 calls), change -88%
-` + rootSessionNote() + `
+` + projectNote() + "\n" + rootSessionNote() + `
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
 `
@@ -184,7 +184,7 @@ func TestUsageFreshStartReport_OtherProjectsGiveNoComparison(t *testing.T) {
 	f.write(usage.ThresholdsPath(f.store), usage.ThresholdRecord{Event: usage.EventID("person", 250_000, 1), Time: switchedAt, Session: "person",
 		Threshold: 250_000, Ordinal: 1, Root: true, Outcome: usage.OutcomeReached})
 	f.write(f.transcript("person"), f.call("a", switchedAt.Add(time.Hour), 100_000, "/a"))
-	f.write(filepath.Join(f.root, "-other", "cheap.jsonl"), f.call("b", switchedAt.Add(-time.Hour), 50_000, "/a"))
+	f.write(filepath.Join(f.root, "-other", "cheap.jsonl"), `{"type":"user","cwd":"/other"}`, f.call("b", switchedAt.Add(-time.Hour), 50_000, "/a"))
 	for _, args := range [][]string{nil, {"--this-project"}} {
 		out, err := executeUsageCmd(append([]string{"--transcripts", f.root}, args...)...)
 		if want := "(2027-01-01 23:37 UTC): no calls before, 100k after (1 calls)\n"; err != nil || !strings.Contains(out, want) {
@@ -202,8 +202,9 @@ func TestUsageFreshStartReport_StoreThatAsks(t *testing.T) {
 	}
 }
 
-// The report and the design page name the same exceptions, each of them.
-func TestRootSessionNote_NamesEveryExceptionOfThePage(t *testing.T) {
+// The report and the design page name the same exceptions, each of them, for both
+// rules.
+func TestNotes_NameEveryExceptionOfThePage(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "fresh-start.md"))
 	if err != nil {
 		t.Fatal(err)
@@ -216,6 +217,14 @@ func TestRootSessionNote_NamesEveryExceptionOfThePage(t *testing.T) {
 	}
 	if !strings.Contains(page, "\n"+note+"\n") {
 		t.Errorf("the page's sample does not hold the note\n%s", note)
+	}
+	_, list, _ = strings.Cut(page, "The rule gets these wrong:\n\n")
+	list, _, _ = strings.Cut(list, "\n\n")
+	if want := "- " + strings.Join(usage.ProjectExceptions, "\n- "); list != want {
+		t.Errorf("the page lists\n%s\nwant\n%s", list, want)
+	}
+	if !strings.Contains(page, "\n"+projectNote()+"\n") {
+		t.Errorf("the page's sample does not hold the note\n%s", projectNote())
 	}
 	for _, part := range []string{"claude -p", "another project", "run folder is swept"} {
 		if !strings.Contains(note, part) {

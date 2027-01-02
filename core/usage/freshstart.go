@@ -33,7 +33,7 @@ var firstEventPossible = time.Date(2027, 1, 1, 5, 11, 15, 0, time.UTC)
 // FreshLog is what the store recorded about thresholds, handoffs and workers,
 // with the project and the setting that these records belong to.
 type FreshLog struct {
-	Project    string    // the project's transcript folder
+	Project    *Project  // the project whose sessions the store records
 	Mode       FreshMode // usage.fresh_start, as it is now
 	Thresholds []ThresholdRecord
 	Handoffs   []HandoffRecord
@@ -49,7 +49,7 @@ func ReadFreshLog(storeDir string) FreshLog {
 	t, badT := ReadThresholds(storeDir)
 	h, badH := ReadHandoffs(storeDir)
 	d, badD := readDelegates(storeDir)
-	return FreshLog{Project: ProjectFolder(storeDir), Mode: LoadConfig(filepath.Dir(storeDir)).FreshStart,
+	return FreshLog{Project: ProjectOf(filepath.Dir(storeDir)), Mode: LoadConfig(filepath.Dir(storeDir)).FreshStart,
 		Thresholds: t, Handoffs: h, Delegates: d, Unreadable: slices.Concat(badT, badH, badD)}
 }
 
@@ -281,7 +281,7 @@ func (a *Aggregate) switchCost(log FreshLog, since, now time.Time) SwitchCost {
 	c := SwitchCost{From: at.Add(-CompareSpan), Switched: at, Due: at.Add(CompareSpan), Status: CompareDone, Asks: log.Mode.Asks()}
 	known := log.delegates()
 	for _, call := range a.ownCalls {
-		if call.project == log.Project && known.isRoot(call.session) {
+		if log.Project.Owns(call.from.folder, call.from.cwd) && known.isRoot(call.session) {
 			c.add(call)
 		}
 	}
@@ -319,7 +319,7 @@ type sessionHead struct {
 
 // sessionCall is one API call that a session made itself.
 type sessionCall struct {
-	project string // its transcript folder
+	from    transcriptOrigin
 	session string
 	at      time.Time
 	units   float64

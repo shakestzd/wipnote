@@ -98,15 +98,15 @@ func runUsage(w io.Writer, o usageOpts) error {
 	if opts.Root == "" {
 		opts.Root = usage.DefaultProjectsRoot()
 	}
+	log := usage.ReadFreshLog(store)
 	if o.thisProject && store != "" {
-		opts.Project = usage.ProjectFolder(store)
+		opts.Project = log.Project
 	}
 	agg, err := usage.Scan(opts)
 	if err != nil {
 		return err
 	}
 	rep := agg.Report(since, o.top)
-	log := usage.ReadFreshLog(store)
 	fresh := agg.FreshStart(log, since, now)
 	rep.FreshStart, rep.Unreadable = &fresh, append(rep.Unreadable, log.Unreadable...)
 	items := topItems(store, o.top)

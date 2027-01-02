@@ -14,13 +14,12 @@ func TestUnitsPerCall_CountsThisProjectOnly(t *testing.T) {
 	if err := AppendThreshold(store, opened("person", 250_000, 1, storeSwitch)); err != nil {
 		t.Fatal(err)
 	}
-	own := ProjectFolder(store)
-	writeLines(t, filepath.Join(root, own, "person.jsonl"), assistantLine("a", storeSwitch.Add(time.Hour), 100_000, 0, 0, 0, 0, false))
-	writeLines(t, filepath.Join(root, "-other", "cheap.jsonl"),
+	writeLines(t, projectTranscript(root, store, "person"), startedIn(filepath.Dir(store)), assistantLine("a", storeSwitch.Add(time.Hour), 100_000, 0, 0, 0, 0, false))
+	writeLines(t, filepath.Join(root, "-other", "cheap.jsonl"), startedIn("/other"),
 		assistantLine("b", storeSwitch.Add(-time.Hour), 50_000, 0, 0, 0, 0, false),
 		assistantLine("c", storeSwitch.Add(time.Hour), 50_000, 0, 0, 0, 0, false))
 	since, now := storeSwitch.Add(-20*24*time.Hour), storeSwitch.Add(8*24*time.Hour)
-	for name, scanned := range map[string]string{"all projects scanned": "", "this project scanned": own} {
+	for name, scanned := range map[string]*Project{"all projects scanned": nil, "this project scanned": ProjectOf(filepath.Dir(store))} {
 		agg, err := Scan(ScanOptions{Root: root, Since: since, Project: scanned})
 		if err != nil {
 			t.Fatal(err)
