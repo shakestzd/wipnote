@@ -90,7 +90,7 @@ Three smaller differences come from the ownership commit itself, not from the jo
 **main's tests, unchanged, on this branch:**
 
 - `cloud`, `cloudgate` and the cloud tests in `cmd/wipnote` pass. Their files did not change.
-- I also put all of main's `session` tests on this code. 404 pass and 15 fail. **None of the 15 is about cloud.** They test local claims and local watch lines: 11 stop at "claim held by another session", and 4 expect the old watch rules. The ownership commit changed both, and its own version of these tests passes.
+- I also put all of main's `session` tests on this code. 404 pass and 15 fail. **None of the 15 is about cloud.** They test local claims and local watch lines: 10 stop at "claim held by another session", and 5 expect the old watch rules. The ownership commit changed both, and its own version of these tests passes.
 - main has no `session` test of a cloud row under `watch`. That is why C1 passed unseen.
 
 ## 4. Local against premerge
