@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/filelock"
+	queue "github.com/shakestzd/wipnote/core/spawnqueue"
 )
 
 // Refusals. Test them with errors.Is.
@@ -52,39 +53,8 @@ func (q *Queue) Pending() bool {
 	return err == nil && fi.Size() > 0
 }
 
-// List reads the queue in order. It takes no lock: the file is only ever
-// replaced whole.
-func (q *Queue) List() ([]Entry, error) {
-	data, err := os.ReadFile(q.Path())
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("spawn queue: %w", err)
-	}
-	var entries []Entry
-	for line := range bytes.SplitSeq(data, []byte("\n")) { // no line is too long to read
-		if line = bytes.TrimSpace(line); len(line) > 0 {
-			entries = append(entries, parseEntry(line))
-		}
-	}
-	return entries, nil
-}
-
-// parseEntry reads one line. A line of another version, or one that does not
-// parse, is kept as it is.
-func parseEntry(line []byte) Entry {
-	e := Entry{raw: append([]byte(nil), line...)}
-	var head struct {
-		Version int    `json:"version"`
-		ID      string `json:"id"`
-	}
-	_ = json.Unmarshal(line, &head)
-	if head.Version != Version || json.Unmarshal(line, &e.Request) != nil {
-		e.Request, e.Unknown = Request{Version: head.Version, ID: head.ID}, true
-	}
-	return e
-}
+// List reads the queue in order without taking a lock.
+func (q *Queue) List() ([]Entry, error) { return queue.List(q.Path()) }
 
 // errBusy: another process holds the queue lock.
 var errBusy = errors.New("spawn queue: another process holds the lock")
@@ -149,7 +119,7 @@ func (q *Queue) read(pick func([]Entry) int) (Request, bool, error) {
 func (q *Queue) write(entries []Entry) error {
 	var buf bytes.Buffer
 	for _, e := range entries {
-		line := e.raw
+		line := e.Raw
 		if !e.Unknown {
 			var err error
 			if line, err = json.Marshal(e.Request); err != nil {

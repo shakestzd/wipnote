@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/paths"
 )
 
 // TaskStore selects a single item or the session family's unclaimed steps.
@@ -29,7 +30,7 @@ func (s TaskStore) RecheckFamily(refresh func() (string, error)) TaskStore {
 }
 
 func (p *Project) Tasks(family, id string) TaskStore {
-	s := TaskStore{family: newCollection(p.Base, "tasks", "tasks"), root: fmt.Sprintf("%x", sha256.Sum256([]byte(family)))}
+	s := TaskStore{family: newCollection(p.Base, "tasks", "tasks"), root: paths.FamilyTaskID(family)}
 	return s.destination(id)
 }
 
