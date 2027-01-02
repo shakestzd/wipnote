@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/shakestzd/wipnote/core/filelock"
 )
 
 // AppendRow appends one marshalled row line to the ledger at path, creating
@@ -58,6 +60,9 @@ func (f Format) AppendRow(path string, row []byte) error {
 	}
 	if err := file.Sync(); err != nil {
 		return fmt.Errorf("%s: fsync %s: %w", f.Name, path, err)
+	}
+	if fi.Size() == 0 {
+		return filelock.SyncDir(filepath.Dir(path)) // the file may be new
 	}
 	return nil
 }
@@ -139,7 +144,7 @@ func (f Format) WriteAll(path string, rows [][]byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("%s: close temp: %w", f.Name, err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := filelock.Replace(tmpName, path); err != nil {
 		return fmt.Errorf("%s: rename temp over %s: %w", f.Name, path, err)
 	}
 	return nil
