@@ -22,18 +22,20 @@ type turnLife struct {
 	turn          string
 	sent          time.Time
 	started, over bool
+	other         bool // another turn opened after it, or in its place
 }
 
 func (t *turnLife) see(l gjson.Result) {
 	kind := classifyLine(l)
+	opens := kind == linePrompt || kind == lineReport
 	switch {
 	case kind == lineNone:
 	case t.owns(l, kind):
-		t.started = true
+		t.started, t.other = true, false
 	case !t.started:
-		// Its turn did not begin yet.
-	case kind == linePrompt, kind == lineReport:
-		t.over = true
+		t.other = t.other || opens && t.inTime(l)
+	case opens:
+		t.over, t.other = true, true
 	case kind == lineStopped, kind == lineAnswer && l.Get("isApiErrorMessage").Bool():
 		t.over = true
 	}
@@ -53,9 +55,10 @@ func (t *turnLife) inTime(l gjson.Result) bool {
 }
 
 // turnOver reports that the turn the prompt was sent in came to its end. With
-// no ids every Stop after the submission counts, because turns run one by one.
+// no ids a Stop after the submission counts, because turns run one by one. It
+// does not when the transcript shows that another turn opened since.
 func (d delivery) turnOver(f deliveryFacts) bool {
-	return d.Ended || f.Stopped && !d.Sent.IsZero() && f.Turn == d.Turn
+	return d.Ended || f.Stopped && !f.OtherTurn && !d.Sent.IsZero() && f.Turn == d.Turn
 }
 
 // running reports that the turn the prompt was sent in has started and is not
@@ -77,7 +80,7 @@ func (r *recovery) running(d delivery) bool {
 	life := r.life(d)
 	// Without an id the start can be missed. Then only its own session may wait
 	// for the Stop, which always comes there.
-	return !life.over && (life.started || here && d.Turn == "")
+	return !life.over && (life.started || here && d.Turn == "" && !life.other)
 }
 
 // life reads what became of the turn the prompt was sent in. A transcript that
@@ -92,6 +95,12 @@ func (r *recovery) life(d delivery) turnLife {
 		eachTranscriptLine(path, life.see)
 	}
 	return life
+}
+
+// otherTurn reports that a Stop without an id ended a turn that is not the
+// prompt's, such as the one of a background report.
+func (r *recovery) otherTurn(d delivery) bool {
+	return r.at == atStop && r.turn == "" && d.Turn == "" && !d.Sent.IsZero() && !d.Ended && r.life(d).other
 }
 
 // facts completes f with what every change of d by a hook has to know.

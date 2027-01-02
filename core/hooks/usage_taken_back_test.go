@@ -250,6 +250,35 @@ func checkRunning(t *testing.T, ids bool, from string) {
 	}
 }
 
+// Without an id, the Stop of a background report says nothing about the prompt.
+// Its turn was interrupted, or another plugin refused it, so the model may hold
+// the text and has to hear that it was taken back.
+func TestReportIsNotThePromptsTurn(t *testing.T) {
+	for _, c := range []string{"interrupted", "interrupted without a trace", "refused"} {
+		t.Run(c, func(t *testing.T) {
+			dir, d, fresh := freshWith(t, "manual")
+			fresh.start(t, dir, recoveryID, "clear")
+			fresh.older(t, dir, "continue")
+			at := time.Now()
+			if c != "refused" {
+				record(t, fresh.transcript, stamped(userLine("", "continue"), at))
+			}
+			if c == "interrupted" {
+				record(t, fresh.transcript, stamped(userLine("", "[Request interrupted by user]"), at))
+			}
+			fresh.older(t, dir, taskReport)
+			record(t, fresh.transcript, stamped(userLine("", taskReport), at.Add(time.Second)), answerLine("the task ended"))
+			fresh.stop(t, dir, recoveryID)
+			age(t, dir, d, 11*time.Minute)
+			fresh.model = ""
+			fresh.older(t, dir, "continue")
+			if !strings.Contains(fresh.model, "taken back") {
+				t.Fatalf("the model was told %q", fresh.model)
+			}
+		})
+	}
+}
+
 // A crash between the save and the removal leaves a copy. The next hook in
 // either session removes it.
 func TestLeftoverCopyIsRemoved(t *testing.T) {

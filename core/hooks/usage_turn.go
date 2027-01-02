@@ -148,7 +148,7 @@ func (d delivery) textPath(dir string) string {
 // withEvidence adds to f what this hook and the transcript prove about d.
 func (r *recovery) withEvidence(d delivery, transcript string, f deliveryFacts) deliveryFacts {
 	proof := d.evidence(transcript, r.dir)
-	f.Turn, f.Stopped = r.turn, r.at == atStop
+	f.Turn, f.Stopped, f.OtherTurn = r.turn, r.at == atStop, r.otherTurn(d)
 	f.Started, f.Answered, f.Read = proof.started, proof.answered, proof.read
 	return r.facts(d, f)
 }

@@ -48,6 +48,7 @@ type deliveryFacts struct {
 	// Answered and Read come from the transcript, see turnProof.
 	Turn                             string
 	Stopped, Started, Answered, Read bool
+	OtherTurn                        bool // without ids: not the prompt's turn Stopped
 	Running                          bool // the turn it was sent in goes on
 	// Recall: Turn was told that the prompt was taken back. With Resent it was
 	// not told, because it is the same text sent again.
