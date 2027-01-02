@@ -25,9 +25,9 @@ const unsentStatus = 125
 // turnLine runs a turn and publishes its exit status last. It waits for a line on
 // its input first, and runs nothing when that ends without one. All variable
 // arguments stay positional.
-const turnLine = `umask 077; log=$1; status=$2; shift 2
-if read -r go; then "$@" </dev/null >"$log"; code=$?; else code=125; fi
-echo "$code" >"$status"`
+var turnLine = fmt.Sprintf(`umask 077; log=$1; status=$2; shift 2
+if read -r go; then "$@" </dev/null >"$log"; code=$?; else code=%d; fi
+echo "$code" >"$status"`, unsentStatus)
 
 // startTurn sends a turn through a process and follows its stream. The process
 // waits until its id is saved, so a crash at any point leaves either a turn that

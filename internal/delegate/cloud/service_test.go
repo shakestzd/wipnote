@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -153,8 +154,12 @@ func TestCodex_ACrashBeforeTheSendLeavesAnUnsentTurn(t *testing.T) {
 	}
 	// It was killed after it saved the id. The process saw its input end.
 	d, run := codexRun(t, Session{State: StateRunning, Process: "1999999999@1", ReportTurn: 2, SessionID: "thread-1"})
-	if err := run.WriteFile(runstore.FileCloudExit, []byte("125\n")); err != nil {
-		t.Fatal(err)
+	exit, ran := filepath.Join(run.Dir(), runstore.FileCloudExit), filepath.Join(t.TempDir(), "ran")
+	if out, err := exec.Command("sh", "-c", turnLine, "sh", filepath.Join(run.Dir(), runstore.FileRawLog), exit, "touch", ran).CombinedOutput(); err != nil {
+		t.Fatalf("turnLine: %v: %s", err, out)
+	}
+	if _, err := os.Stat(ran); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the turn ran: %v", err)
 	}
 	if s, err := d.Look(context.Background(), testRun); err != nil || s.Reason != ReasonNotSent {
 		t.Errorf("Look at a turn that was never let go = %+v, %v", s, err)
