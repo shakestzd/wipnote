@@ -31,7 +31,8 @@ type ColdStatus struct {
 	FreshStart bool    `json:"fresh_start"`
 	Context    int64   `json:"context"`
 	ResumeCost float64 `json:"resume_units"`
-	FreshCost  float64 `json:"fresh_units"`
+	// FreshCost is set with Label, which shows it.
+	FreshCost float64 `json:"fresh_units,omitempty"`
 	// WarmUntil is when the cache expires; zero when no call is known.
 	WarmUntil time.Time `json:"warm_until,omitzero"`
 	// Prompt is the prompt the guard held, until a fresh start takes it.
@@ -40,11 +41,31 @@ type ColdStatus struct {
 	NotReady string `json:"not_ready,omitempty"`
 	// Label is the band's one-line summary when FreshStart is set.
 	Label string `json:"label,omitempty"`
+
+	oneHour bool // the session writes its cache for an hour
 }
 
-// ColdResumeStatus reads the transcript tail and says whether a fresh start
-// is worth it now. It writes nothing.
+// ColdResumeStatus says whether a fresh start is worth it now, and what it
+// costs when it is.
 func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) ColdStatus {
+	return coldState(projectDir, sessionID, transcript, now).priced(projectDir, now)
+}
+
+// priced adds the cost of the fresh start that st offers. Only this needs the
+// estimate, so a check that shows no cost does not ask for it.
+func (st ColdStatus) priced(projectDir string, now time.Time) ColdStatus {
+	if !st.FreshStart {
+		return st
+	}
+	est := freshEstimate(projectDir, st.Session, st.oneHour, now)
+	st.FreshCost = est.Units
+	st.Label = "cache cold · resuming ~" + usage.HumanTokens(st.ResumeCost) + " units · fresh start ~" + usage.HumanTokens(est.Units) + " (" + est.Source() + ")"
+	return st
+}
+
+// coldState reads the transcript tail. It opens no other transcript and writes
+// nothing.
+func coldState(projectDir, sessionID, transcript string, now time.Time) ColdStatus {
 	st := ColdStatus{Session: sessionID}
 	if transcript == "" || usage.IsSubagentTranscript(transcript) {
 		return st
@@ -61,13 +82,10 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 	st.WarmUntil = tail.Last.Time.Add(usage.CacheTTL(tail.OneHour))
 	st.Cold = usage.ColdAfter(now.Sub(tail.Last.Time), tail.OneHour)
 	st.ResumeCost = usage.RewriteUnits(st.Context, tail.OneHour)
-	st.FreshCost = freshEstimate(projectDir, sessionID, tail.OneHour, now).Units
+	st.oneHour = tail.OneHour
 	// Without handoffs a fresh start has nothing to pick up, so none is offered.
 	st.FreshStart = st.Cold && cfg.ColdResume && cfg.Handoff && st.Context >= int64(cfg.ColdResumeMinContext)
 	st.Prompt = heldPrompt(projectDir, sessionID, tail.Last.Time)
-	if st.FreshStart {
-		st.Label = "cache cold · resuming ~" + usage.HumanTokens(st.ResumeCost) + " units · fresh start ~" + usage.HumanTokens(st.FreshCost)
-	}
 	return st
 }
 
@@ -117,7 +135,7 @@ func FreshStartHandoff(projectDir, sessionID, transcript string, now time.Time) 
 }
 
 func freshStart(projectDir, sessionID, transcript string, now time.Time, force bool) ColdStatus {
-	st := ColdResumeStatus(projectDir, sessionID, transcript, now)
+	st := coldState(projectDir, sessionID, transcript, now)
 	// WarmUntil is set when a last call was found; the size can be unknown.
 	if !st.WarmUntil.IsZero() && usage.LoadConfig(projectDir).Handoff {
 		if force {
@@ -127,11 +145,10 @@ func freshStart(projectDir, sessionID, transcript string, now time.Time, force b
 		} else if answer := MaySwitch(projectDir, sessionID, sessionID, "", &st); answer.Action != "switch" {
 			st.NotReady = answer.Notice
 			st.FreshStart = false
-			st.Label = ""
 			st.Prompt = ""
 		}
 	}
-	return st
+	return st.priced(projectDir, now)
 }
 
 // usageColdBlock holds the first prompt of an idle gap when the cache is

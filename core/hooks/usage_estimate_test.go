@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,8 +49,46 @@ func TestNotices_ShowTheMeasuredFirstCall(t *testing.T) {
 			t.Errorf("%d measured: the cold notice says %q, want %q", n, got, want)
 		}
 		st := ColdResumeStatus(dir, e.SessionID, e.TranscriptPath, time.Now())
-		if short := strings.Fields(want)[0]; !strings.HasSuffix(st.Label, "fresh start "+short) {
+		words := strings.FieldsFunc(want, func(r rune) bool { return strings.ContainsRune(" ()", r) })
+		if short := "fresh start " + words[0] + " (" + words[2] + ")"; !strings.HasSuffix(st.Label, short) {
 			t.Errorf("%d measured: the band says %q, want %s", n, st.Label, short)
 		}
+	}
+}
+
+// Every transcript of an earlier fresh session is a folder here. Opening one
+// leaves an error in the debug log.
+func TestPromptThatShowsNoEstimateOpensNoOtherTranscript(t *testing.T) {
+	for name, c := range map[string]struct {
+		context  int64
+		age      time.Duration
+		decision string
+		opens    bool
+	}{
+		"warm and small":            {40_000, time.Second, "", false},
+		"warm and over a threshold": {260_000, time.Second, "block", false},
+		"cold: the notice shows it": {260_000, 2 * time.Hour, "block", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, e := switchEvent(t, "")
+			measureFresh(t, dir, usage.MinSample)
+			folder := filepath.Join(usage.DefaultProjectsRoot(), "-p")
+			for i := range usage.MinSample {
+				path := filepath.Join(folder, fmt.Sprintf("fresh%d.jsonl", i))
+				if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o755)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Setenv(debugLogEnv, "1")
+			t.Setenv("WIPNOTE_PROJECT_DIR", dir) // where the debug log goes
+			e.TranscriptPath = transcriptAt(t, t.TempDir(), c.context, time.Now().Add(-c.age))
+			if r := switchPrompt(t, e); r.Decision != c.decision {
+				t.Fatalf("%+v", r)
+			}
+			log, _ := os.ReadFile(filepath.Join(dir, ".wipnote", "debug.log"))
+			if got := strings.Contains(string(log), filepath.Join(folder, "fresh")); got != c.opens {
+				t.Errorf("opened another transcript: %v, want %v\n%s", got, c.opens, log)
+			}
+		})
 	}
 }

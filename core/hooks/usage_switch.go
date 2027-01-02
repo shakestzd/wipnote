@@ -81,7 +81,7 @@ func decideSwitch(dir string, e *CloudEvent, sid string, now time.Time) (SwitchD
 	if workOwner(dir, sid) != "" {
 		return leave(""), check // its work is elsewhere, so a clear moves nothing
 	}
-	if cfg.ColdResumeBlock && ColdResumeStatus(dir, sid, e.TranscriptPath, now).FreshStart {
+	if cfg.ColdResumeBlock && coldState(dir, sid, e.TranscriptPath, now).FreshStart {
 		return leave(""), check
 	}
 	check = checkThreshold(e, dir, sid)
