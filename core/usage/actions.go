@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/shakestzd/wipnote/core/containerwrite"
 )
 
 // Action kinds recorded in the actions ledger, one per lever.
@@ -40,27 +38,13 @@ func ActionsPath(storeDir string) string { return filepath.Join(storeDir, "usage
 // RecordAction appends a to the ledger. It is best effort: a lever never
 // fails because its record could not be written.
 func RecordAction(storeDir string, a Action) {
-	// A container worker writes only files it alone owns; the ledger is shared.
-	if storeDir == "" || containerwrite.Active() {
+	if storeDir == "" {
 		return
 	}
 	if a.Time.IsZero() {
 		a.Time = time.Now().UTC()
 	}
-	p := ActionsPath(storeDir)
-	if os.MkdirAll(filepath.Dir(p), 0o755) != nil {
-		return
-	}
-	data, err := json.Marshal(a)
-	if err != nil {
-		return
-	}
-	f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
-	_, _ = f.Write(append(data, '\n'))
-	_ = f.Close()
+	_ = appendRecord(ActionsPath(storeDir), a)
 }
 
 // ReadActions returns the ledger's actions at or after since.

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/shakestzd/wipnote/core/usage"
 )
 
 const resumeSizeTestSession = "0b7c3f7e-1d2a-4c5b-9e8f-112233445566"
@@ -15,7 +17,7 @@ const resumeSizeTestSession = "0b7c3f7e-1d2a-4c5b-9e8f-112233445566"
 // real data.
 func writeSparseTranscript(t *testing.T, projectsDir, dir, sessionID string, size int64) {
 	t.Helper()
-	folder := filepath.Join(projectsDir, claudeProjectDirName(dir))
+	folder := filepath.Join(projectsDir, usage.ProjectFolderName(dir))
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +145,7 @@ func TestLargeResumeWarning_PathLikeIDSilent(t *testing.T) {
 	if err := os.Truncate(filepath.Join(projects, "escape.jsonl"), 150<<20); err != nil {
 		t.Fatal(err)
 	}
-	sub := filepath.Join(projects, claudeProjectDirName(dir), "sub")
+	sub := filepath.Join(projects, usage.ProjectFolderName(dir), "sub")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
