@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/agent"
@@ -35,7 +36,8 @@ func usageKeepCmd() *cobra.Command {
 			if err := hooks.KeepSession(dir, sid); err != nil {
 				return err
 			}
-			_, err = fmt.Fprintf(c.OutOrStdout(), "Keeping session %s. Resend any held prompt here.\n", sid)
+			text := "Keeping session " + sid + ". Resend any held prompt here.\n" + hooks.KeepNotice(dir, sid)
+			_, err = fmt.Fprintln(c.OutOrStdout(), strings.TrimSpace(text))
 			return err
 		}}
 }

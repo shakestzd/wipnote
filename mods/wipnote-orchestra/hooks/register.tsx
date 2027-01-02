@@ -24,6 +24,7 @@ import {
   parseFresh,
   putBack,
   switchThreshold,
+  withoutHeld,
 } from './cold'
 import { coldPoll, coldSignal } from './coldPoll'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
@@ -934,12 +935,12 @@ async function clearForSwitch($: EngineInterface, m: Move) {
     return returnPrompt($, m, answer.notice || 'Switch cancelled. Your prompt is held.')
   }
   const before = (await $.prompt.read()).text
-  if (before && before !== m.text) m.newer = before
-  // Empty the original before clear. Anything typed during clear belongs to the person.
-  if (before === m.text && !m.cancelled) {
-    const put = await $.prompt.fill({ text: '', mode: 'replace' })
-    if (put.isFilled) m.newer = ''
-    else m.cancelled = true
+  const own = withoutHeld(before, m.text)
+  if (own !== null || before) m.newer = own ?? before
+  // Take the original out before clear. Anything else in the box belongs to the person. An attachment ends the move below.
+  if (own !== null && !m.cancelled && !hasAttachment(before)) {
+    const put = await $.prompt.fill({ text: own, mode: 'replace' })
+    if (!put.isFilled) m.cancelled = true
   }
   const current = await sessionId($)
   if (move !== m || m.cancelled || hasAttachment(before) || current !== m.source) {

@@ -36,11 +36,13 @@ type delivery struct {
 	Attached, Written, Cut    bool
 	Sent                      time.Time
 	Turn                      string
+	Ended                     bool // that turn stopped, which alone proves nothing
 	SeenBySource, SeenByFresh bool // a returned prompt was shown there
-	// RecallTurn: the last turn that was told that the prompt was taken back.
-	// Recalled: that turn ran, so the model knows.
-	RecallTurn string
-	Recalled   bool
+	// Told: a turn was told that the prompt was taken back, or with Resent was
+	// the same text sent again. RecallTurn is the last such turn, and its id can
+	// be unknown. Recalled: that turn ran, so the model knows.
+	RecallTurn             string
+	Told, Resent, Recalled bool
 }
 
 func (d delivery) mover() string {

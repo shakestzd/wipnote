@@ -91,7 +91,7 @@ func (r *HookResult) redeem(wrote claudeResponse) {
 		given = wrote.HookSpecificOutput.AdditionalContext
 	}
 	for _, c := range r.receipts {
-		if !strings.Contains(given, c.text) {
+		if !strings.Contains(given, c.text) || c.facts.Recall && r.Decision == "block" {
 			continue
 		}
 		d := loadDelivery(c.dir, c.source, c.id)
@@ -147,7 +147,7 @@ func (d delivery) forModel(dir string, start, withPrompt bool, room int) modelTe
 	if start {
 		head += " Send a follow-up to start the turn."
 	}
-	if d.Attached || !d.Sent.IsZero() {
+	if d.modelMayHold() {
 		head += " The prompt below was already shown in an earlier response, and its turn is not confirmed. If you have done or started it, do not run it again."
 	}
 	text, cut := strings.TrimSpace(d.Text), false

@@ -14,6 +14,7 @@ import (
 
 // turnProof is what a transcript proves about one record.
 type turnProof struct {
+	started  bool // the turn in question reached the model's conversation
 	answered bool // the model answered the turn in question
 	read     bool // the model read all of the file that holds the prompt
 }
@@ -33,7 +34,7 @@ func (d delivery) turnInQuestion() string {
 
 // evidence reads the transcript of the session that the record was sent in.
 // The prompt's own line names its turn, and an answer belongs to the last
-// prompt before it. Lines of subagents and API errors are no answers.
+// prompt before it. An API error is no answer.
 func (d delivery) evidence(path, dir string) (proof turnProof) {
 	turn := d.turnInQuestion()
 	if turn == "" || path == "" {
@@ -42,20 +43,22 @@ func (d delivery) evidence(path, dir string) (proof turnProof) {
 	reader := fileReader{name: filepath.Base(d.textPath(dir)), calls: map[string]bool{}}
 	current := ""
 	eachTranscriptLine(path, func(l gjson.Result) {
-		switch l.Get("type").String() {
-		case "user":
-			if id := l.Get("promptId").String(); id != "" {
-				current = id
-			}
-			if d.Cut {
-				reader.results(l)
-			}
-		case "assistant":
+		switch classifyLine(l) {
+		case lineNone:
+		case lineAnswer:
 			if d.Cut {
 				reader.uses(l)
 			}
 			if current == turn && !l.Get("isApiErrorMessage").Bool() && l.Get("message.model").String() != "<synthetic>" {
 				proof.answered = true
+			}
+		default: // a user line of any kind
+			if id := l.Get("promptId").String(); id != "" {
+				current = id
+				proof.started = proof.started || id == turn
+			}
+			if d.Cut {
+				reader.results(l)
 			}
 		}
 	})
@@ -63,6 +66,8 @@ func (d delivery) evidence(path, dir string) (proof turnProof) {
 	return proof
 }
 
+// eachTranscriptLine skips lines that cannot be a message without parsing them.
+// What the others are is for classifyLine to say.
 func eachTranscriptLine(path string, see func(gjson.Result)) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -79,9 +84,7 @@ func eachTranscriptLine(path string, see func(gjson.Result)) {
 	for {
 		line, err := in.ReadBytes('\n')
 		if bytes.Contains(line, []byte(`"user"`)) || bytes.Contains(line, []byte(`"assistant"`)) {
-			if l := gjson.ParseBytes(line); !l.Get("isSidechain").Bool() {
-				see(l)
-			}
+			see(gjson.ParseBytes(line))
 		}
 		if err != nil {
 			return
@@ -145,9 +148,9 @@ func (d delivery) textPath(dir string) string {
 // withEvidence adds to f what this hook and the transcript prove about d.
 func (r *recovery) withEvidence(d delivery, transcript string, f deliveryFacts) deliveryFacts {
 	proof := d.evidence(transcript, r.dir)
-	f.Now, f.Turn, f.Stopped = r.now, r.turn, r.at == atStop
-	f.Answered, f.Read = proof.answered, proof.read
-	return f
+	f.Turn, f.Stopped, f.OtherTurn = r.turn, r.at == atStop, r.otherTurn(d)
+	f.Started, f.Answered, f.Read = proof.started, proof.answered, proof.read
+	return r.facts(d, f)
 }
 
 // kept reports that the person took the prompt back, in either session.
@@ -165,27 +168,45 @@ func (r *recovery) over(d delivery) bool {
 // can fail, and then it ends by itself.
 func (r *recovery) recent(d delivery) bool { return r.now.Sub(d.Changed) <= freshStartWindow }
 
+// modelMayHold is the one rule for whether the model in the destination may
+// have the prompt's text. It gets there in a response of ours (Attached, set
+// before the response is written, so also when the output is lost) or as the
+// submission itself (Sent). Written alone is no way: the start response of an
+// automatic move holds only the handoff, and one with the text is Attached.
+func (d delivery) modelMayHold() bool { return d.Attached || !d.Sent.IsZero() }
+
 // needsRecall: the model in sid may hold the text of a prompt that was taken
 // back, and no turn is known to have told it so.
 func (d delivery) needsRecall(sid string) bool {
-	return d.State == returned && d.Attached && !d.Recalled && d.Destination == sid
+	return d.State == returned && d.modelMayHold() && !d.Recalled && d.Destination == sid
 }
 
 const recallNotice = "The held prompt that wipnote showed in this session was taken back. Do not start it or go on with it, even if this message says to continue. Run it only if the person sends its text again."
 
-// recall tells the model that a prompt it may hold is no longer to be run.
+// KeepNotice is what the output of `wipnote usage keep` has to tell the model in
+// sid, or "". Claude Code answers that command in a turn no hook can warn.
+func KeepNotice(dir, sid string) string {
+	d, _ := findIncoming(dir, sid)
+	if reconcile(d, deliveryFacts{Cancel: true}).needsRecall(sid) {
+		return recallNotice
+	}
+	return ""
+}
+
+// recall tells the model that a prompt it may hold is no longer to be run. The
+// same text again is a new request, so then it says nothing. Either way the
+// receipt names this turn, and only what becomes of the turn ends the notice.
 func (r *recovery) recall(d delivery) {
-	switch {
-	case !d.needsRecall(r.sid) || r.at != atStart && r.at != atPrompt:
-	case r.at == atPrompt && d.is(r.prompt): // a new request with the same text
-		if _, err := advance(r.dir, d, deliveryFacts{Now: r.now, Resent: true}); err != nil {
-			LogError("recall", r.sid, err.Error())
-		}
-	default:
-		r.context(recallNotice)
-		if r.at == atPrompt {
-			r.fx.receipts = append(r.fx.receipts, deliveryReceipt{dir: r.dir, source: d.Source, id: d.ID, text: recallNotice, facts: deliveryFacts{Recall: true, Turn: r.turn}})
-		}
+	if !d.needsRecall(r.sid) || r.at != atStart && r.at != atPrompt {
+		return
+	}
+	c := deliveryReceipt{dir: r.dir, source: d.Source, id: d.ID, facts: deliveryFacts{Recall: true, Turn: r.turn}}
+	if c.facts.Resent = r.at == atPrompt && d.is(r.prompt); !c.facts.Resent {
+		c.text = recallNotice
+		r.context(c.text)
+	}
+	if r.at == atPrompt {
+		r.fx.receipts = append(r.fx.receipts, c)
 	}
 }
 

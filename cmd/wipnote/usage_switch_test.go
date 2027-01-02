@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/hooks"
-	"github.com/shakestzd/wipnote/core/usage"
 )
 
 func TestSwitchKeep(t *testing.T) {
@@ -31,30 +30,31 @@ func TestSwitchKeep(t *testing.T) {
 	}
 }
 
-// A refusal names `wipnote usage keep`. The command must free the session that
-// showed it: the cleared one and the fresh one.
-func TestSwitchKeepReleasesHere(t *testing.T) {
-	for _, sid := range []string{handoffSID, modFresh} {
-		r := &replyRecorder{t: t}
-		r.hold("")
-		r.ask(handoffSID, "--may-switch")
-		r.clear()
-		r.start()
-		submit := func() *hooks.HookResult {
-			res, err := hooks.UserPrompt(&hooks.CloudEvent{SessionID: sid, CWD: r.dir, Harness: hooks.HarnessClaude, Prompt: "hello",
-				TranscriptPath: findTranscript(usage.DefaultProjectsRoot(), sid)})
-			if err != nil {
-				t.Fatal(err)
-			}
-			return res
-		}
-		if res := submit(); res.Decision != "block" || !strings.Contains(res.Reason, "wipnote usage keep") {
-			t.Fatalf("%s: %+v", sid, res)
-		}
-		r.run(sid, "", "keep")
-		if res := submit(); res.Decision == "block" || !strings.Contains(res.SystemMessage, "move me") {
-			t.Fatalf("%s: %+v", sid, res)
-		}
+// Claude Code answers a `!` command with a turn of its own, and no hook runs
+// before it. So the output itself says that a prompt shown above was taken back,
+// in the words of the notice that the next prompt carries.
+func TestSwitchKeepTellsTheModel(t *testing.T) {
+	r := &replyRecorder{t: t}
+	r.hold("ask")
+	r.clear()
+	r.start()
+	if out := r.run(handoffSID, "", "keep"); strings.Contains(out, "taken back") {
+		t.Errorf("the source never showed the model its prompt: %q", out)
+	}
+	_, notice, _ := strings.Cut(r.run(modFresh, "", "keep"), "\n")
+	if notice = strings.TrimSpace(notice); !strings.Contains(notice, "taken back. Do not start it") {
+		t.Fatalf("the turn of the command was told %q", notice)
+	}
+	res, err := hooks.UserPrompt(&hooks.CloudEvent{SessionID: modFresh, CWD: r.dir, Harness: hooks.HarnessClaude, Prompt: "hello"})
+	if err != nil || !strings.Contains(res.AdditionalContext, notice) {
+		t.Fatalf("a second wording: %+v %v", res, err)
+	}
+	r.hold("")
+	r.ask(handoffSID, "--may-switch")
+	r.clear()
+	r.start()
+	if out := r.run(modFresh, "", "keep"); strings.Contains(out, "taken back") {
+		t.Errorf("an automatic prompt that was not sent is not above: %q", out)
 	}
 }
 
