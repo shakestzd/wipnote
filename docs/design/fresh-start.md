@@ -24,7 +24,7 @@ The test used a throwaway mod and a session started with `claude --plugin-dir`. 
 1. Call `$.command.run({ command: 'clear' })` inside a `prompt.submit` hook. The engine refuses it. The message says the call would wait on the turn the hook holds. It names `turn.complete` as the place to run it.
 2. Return `{ drop }` from the `prompt.submit` hook and run `/clear` 400 ms later with `$.clock.after`. The clear succeeds.
 3. Read the prompt box after the clear. It still holds the dropped text, so the mod must take it out with `$.prompt.fill`.
-   Typing during the switch surrounds it. What was typed before the drop comes first, then the dropped text on a new line, and later typing follows right behind it. The mod takes out only the dropped text.
+   Typing during the switch surrounds it. What was typed before the drop comes first, then the dropped text on a new line, and later typing follows right behind it. The mod takes out the dropped text only when line breaks or the ends of the box separate it from the rest. Otherwise the box stays as it is, because a draft can begin with the same letters.
 4. Call `$.prompt.submit({ text, asUser: true })`. The fresh session receives the prompt and answers it. The answer showed no memory of the code word.
 5. Read the settings hooks. `SessionEnd` fired for the old session with reason `clear`. `SessionStart` fired for a new session id with source `clear`, before the prompt was submitted.
 
@@ -94,12 +94,16 @@ Without ids nothing can confirm a prompt. It then goes back to the person after 
 
 A prompt does not expire while the turn it was sent in still runs. The turn has ended when one of these is known:
 
-- Its `Stop` came. Without ids, the next `Stop` in that session counts, because turns run one by one.
+- Its `Stop` came. Without ids, the next `Stop` in that session counts, because turns run one by one. It does not count when the transcript shows that another turn opened since, such as the one of a background report.
 - The session resumed or ended.
-- The transcript shows an API error, an interruption or the next prompt.
+- The transcript shows an API error, an interruption, the next prompt or a background report with a turn of its own.
 - The transcript got no line for an hour. A killed session never closes its turn.
 
+`classifyLine` alone decides which transcript lines count. Only lines of type `user` and `assistant` are messages. Claude Code also writes copies of messages under other types, such as `api-request-blob`, and those say nothing about a turn.
+A prompt or a report that arrives while the turn runs is an attachment in that turn. It opens no turn, so the turn goes on.
+
 The source reads the transcript of the fresh session for this. If that shows no start of the turn, the prompt expires as usual.
+Without ids one gap is left. A prompt typed while the turn runs moves the time that the start is looked for, so the source can then find no start and take the prompt back too early. It names the session to check first.
 A turn that ended without a proof returns the prompt to the person only. The model did the work, so it is not told that the prompt was taken back.
 `wipnote usage keep` always returns the prompt, also while its turn runs.
 
