@@ -9,6 +9,7 @@
 package usage
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 
@@ -22,10 +23,27 @@ const ConfigSection = "usage"
 // KillSwitchEnv turns every lever off at once when set to 0, off or false.
 const KillSwitchEnv = "WIPNOTE_USAGE_GUARD"
 
+// Preserve invalid values for the warning. Decoding straight into a string
+// would silently leave the default auto mode on for a boolean or null.
+type FreshMode string
+
+func (m *FreshMode) UnmarshalJSON(data []byte) error {
+	var text string
+	if len(data) > 0 && data[0] == '"' {
+		if err := json.Unmarshal(data, &text); err != nil {
+			return err
+		}
+	} else {
+		text = string(data)
+	}
+	*m = FreshMode(text)
+	return nil
+}
+
 // Config holds one switch per lever plus its thresholds. Keys are flat so the
 // layered config merges them one by one. A missing key keeps its default.
 type Config struct {
-	FreshStart string `json:"fresh_start"`
+	FreshStart FreshMode `json:"fresh_start"`
 	// Monitor (zero context cost).
 	Statusline      bool `json:"statusline"`
 	StatuslineAmber int  `json:"statusline_amber_tokens"`

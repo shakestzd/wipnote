@@ -20,6 +20,7 @@ import {
   hasAttachment,
   joinDrafts,
   parseCold,
+  switchThreshold,
   parseDraft,
   parseFresh,
   putBack,
@@ -139,7 +140,7 @@ function sessionReaders($: EngineInterface): Session {
 const newView = () => ({ cards: cardPoll(), busy: false })
 type View = ReturnType<typeof newView>
 /** Everything read for one place: a session, its folder and its project variables. */
-const timers = () => ({ view: newView(), questions: questionPoll(), cold: coldPoll(), discovery: undefined as number | undefined })
+const timers = () => ({ switchAt: 0, view: newView(), questions: questionPoll(), cold: coldPoll(), discovery: undefined as number | undefined })
 let active = timers()
 const swap: SwapState = {}
 
@@ -181,6 +182,7 @@ async function refreshCold($: EngineInterface, batch = active) {
     },
     async text => {
       if (!(await isHere($, batch))) return
+      batch.switchAt = switchThreshold(text)
       const offer = parseCold(text)
       const taken = offer !== null && offer.gap !== '' && offer.gap === restart.openedGap
       await update($, cold, () => (taken ? null : offer))
@@ -763,70 +765,142 @@ function onToolCall(on: On, pending: ReadonlyMap<string, Hint>) {
   }).catch(($, e, next) => next(e))
 }
 
-// The settings hook claims the file when the submission actually arrives.
-// Until then only the destination may read it, including after a dropped submit.
-let retry = false
-let sending = ''
+// The settings hook acknowledges the submission. Only a plugin event for
+// the in-flight delivery can pass while the composer is busy.
+type Move = {
+  id: string
+  source: string
+  text: string
+  phase: 'timer' | 'clear' | 'waiting' | 'sending' | 'retry'
+  cancelled: boolean
+  destination?: string
+  newer?: string
+}
+let move: Move | undefined
 const switchArgv = ['wipnote', 'usage', 'switch']
+const moveArgs = (m: Move, flag: string) => [...switchArgv, flag, '--source', m.source, '--delivery', m.id]
 
-async function deliver($: EngineInterface, first = false) {
-  const r = await wipnoteJSON($, [...switchArgv, '--pending'])
-  const prompt = r.ok && JSON.parse(r.stdout).prompt
-  if (!prompt) {
-    if (first) $.ui.toast('Move unconfirmed. Your prompt is held.')
-    return
-  }
-  if (first) $.ui.toast('Work moved to a fresh session here. Use wipnote usage keep to stay next time.')
-  const filled = await $.prompt.fill({ text: '', mode: 'replace' })
-  if (!filled.isFilled) return
-  sending = prompt
-  try {
-    const result = await $.prompt.submit({ text: prompt, asUser: true })
-    retry = result.drop !== undefined
-  } finally {
-    sending = ''
-  }
+async function returnPrompt($: EngineInterface, m: Move, notice: string) {
+  if (move !== m) return
+  move = undefined
+  restart.busy = false
+  if (await sessionId($) === m.source && !(await $.prompt.read()).text)
+    await $.prompt.fill({ text: m.newer ?? m.text, mode: 'replace' })
+  $.ui.toast(notice)
 }
 
-async function clearForSwitch($: EngineInterface, text: string) {
-  try {
-    await $.command.run({ command: 'clear' })
-  } catch {
-    const manual = await wipnoteJSON($, [...switchArgv, '--manual'])
-    if (manual.ok) {
-      await $.prompt.fill({ text, mode: 'replace' })
-      $.ui.toast('Prompt held. Type /clear to switch or run wipnote usage keep.')
-    } else {
-      $.ui.toast('Clear unconfirmed. Your prompt is held.')
-    }
-    return
-  }
-  retry = true
-  await deliver($, true)
-}
-
-function scheduleSwitch($: EngineInterface, work: () => Promise<void>) {
-  restart.busy = true
-  $.clock.after(400, () => {
-    void work()
-      .catch(() => $.ui.toast('Submission unconfirmed. Your prompt is held.'))
-      .finally(() => { restart.busy = false })
+function later($: EngineInterface, m: Move, delay: number) {
+  $.clock.after(delay, () => {
+    if (move !== m || m.phase === 'sending') return
+    const work = m.phase === 'timer' ? clearForSwitch($, m) : deliver($, m)
+    void work.catch(() => {
+      if (move !== m) return
+      $.ui.toast('Submission unconfirmed. Your prompt is held.')
+      m.phase = 'retry'
+      later($, m, 1000)
+    })
   })
 }
 
+async function deliver($: EngineInterface, m: Move) {
+  m.phase = 'waiting'
+  const r = await wipnoteJSON($, moveArgs(m, '--pending'))
+  if (move !== m) return
+  const result = r.ok ? JSON.parse(r.stdout) : {}
+  if (result.action === 'done' || result.action === 'failed') {
+    move = undefined
+    restart.busy = false
+    if (result.notice) $.ui.toast(result.notice)
+    return
+  }
+  if (result.action !== 'claimed' || result.id !== m.id || !result.prompt) {
+    $.ui.toast(result.notice || 'Move unconfirmed. Your prompt is held.')
+    later($, m, 1000)
+    return
+  }
+  const current = await sessionId($)
+  if (!current || current === m.source || (m.destination && m.destination !== current)) return
+  m.destination = current
+  const box = (await $.prompt.read()).text
+  if (!box || box === m.text) {
+    const filled = await $.prompt.fill({ text: m.newer ?? '', mode: 'replace' })
+    if (!filled.isFilled) {
+      m.phase = 'retry'
+      later($, m, 1000)
+      return
+    }
+  }
+  if (move !== m || await sessionId($) !== current) return
+  m.phase = 'sending'
+  const sent = await $.prompt.submit({ text: result.prompt, asUser: true })
+  if (move !== m) return
+  if (sent.drop !== undefined) {
+    m.phase = 'retry'
+    later($, m, 1000)
+    return
+  }
+  move = undefined
+  restart.busy = false
+  $.ui.toast('Work moved to a fresh session here. Use wipnote usage keep to stay next time.')
+}
+
+async function clearForSwitch($: EngineInterface, m: Move) {
+  const args = moveArgs(m, '--may-switch')
+  if (m.cancelled) args.push('--cancel')
+  const response = await wipnoteJSON($, args)
+  const answer = response.ok ? JSON.parse(response.stdout) : {}
+  if (move !== m) return
+  if (m.cancelled || answer.action !== 'switch' || answer.id !== m.id || await sessionId($) !== m.source) {
+    if (answer.action === 'switch') await wipnoteJSON($, moveArgs(m, '--manual'))
+    return returnPrompt($, m, answer.notice || 'Switch cancelled. Your prompt is held.')
+  }
+  const before = (await $.prompt.read()).text
+  if (before && before !== m.text) m.newer = before
+  if (m.cancelled || hasAttachment(before) || await sessionId($) !== m.source) {
+    await wipnoteJSON($, moveArgs(m, '--manual'))
+    return returnPrompt($, m, 'Switch cancelled. Your prompt is held.')
+  }
+  m.phase = 'clear'
+  try {
+    await $.command.run({ command: 'clear' })
+  } catch {
+    const manual = await wipnoteJSON($, moveArgs(m, '--manual'))
+    return returnPrompt($, m, manual.ok ? 'Prompt held. Type /clear to switch or run wipnote usage keep.' : 'Clear unconfirmed. Your prompt is held.')
+  }
+  if (move === m) await deliver($, m)
+}
+
+const activeThreshold = () => active.switchAt
+
 function onThreshold(on: On) {
   on('prompt.submit', async ($, e, next) => {
-    if (!restart.interactive || !e.text || e.text.startsWith('/') || e.text === sending) return next(e)
-    if (restart.busy) return { drop: 'A fresh start is in progress.' }
-    restart.busy = true
+    if (!restart.interactive) return next(e)
+    const active = move
+    if (active?.phase === 'sending' && e.origin?.kind === 'plugin' && e.origin.name === 'wipnote-orchestra' && e.origin.asUser)
+      return next(e)
+    if (active?.phase === 'timer') active.cancelled = true
+    if (e.attachments?.length && e.text && !hasAttachment(e.text))
+      await wipnoteJSON($, [...switchArgv, '--attachment'], CLI_TIMEOUT_MS, e.text)
+    if (!e.text || e.command || e.isMeta || e.text.trimStart().startsWith('/') || e.attachments?.length || hasAttachment(e.text))
+      return next(e)
+    if (active && active.phase !== 'timer') return { drop: 'Your held prompt is moving. Wait before submitting another.' }
+    if (restart.busy && !active) return { drop: 'A fresh start is in progress.' }
+    if (!active && activeThreshold() > 0) {
+      const usage = await $.session.usage().catch(() => undefined)
+      if (usage?.context.tokens !== undefined && usage.context.tokens < activeThreshold()) return next(e)
+    }
+    const source = await sessionId($)
+    if (!source) return next(e)
     const r = await wipnoteJSON($, switchArgv, CLI_TIMEOUT_MS, e.text)
-    restart.busy = false
     if (!r.ok) return next(e)
-    const { action, notice } = JSON.parse(r.stdout)
+    const { action, notice, id } = JSON.parse(r.stdout)
     if (action === 'ask' || action === 'held') return { drop: notice }
-    if (action !== 'switch') return next(e)
-    scheduleSwitch($, () => clearForSwitch($, e.text))
-    return { drop: notice?.startsWith('Invalid') ? 'Invalid usage.fresh_start. Using auto.' : 'Starting a fresh session.' }
+    if (action !== 'switch' || !id) return next(e)
+    if (move) return { drop: 'A prompt is already waiting.' }
+    move = { source, id, text: e.text, phase: 'timer', cancelled: false }
+    restart.busy = true
+    later($, move, 400)
+    return { drop: 'Starting a fresh session.' }
   })
 }
 
@@ -834,7 +908,7 @@ function onThreshold(on: On) {
 function onTurnAndSwap(on: On) {
   onThreshold(on)
   on('turn.complete', async ($, e, next) => {
-    if (retry && !restart.busy) scheduleSwitch($, () => deliver($))
+    if (move?.phase === 'retry') later($, move, 400)
     await update($, mainTool, () => null)
     active.cold.invalidate()
     await update($, cold, () => null) // a turn just ran: the cache is warm again
@@ -848,6 +922,11 @@ function onTurnAndSwap(on: On) {
   // /resume, /branch and /clear swap the conversation, but session.start does not fire again.
   on('session.end', async ($, e, next) => {
     const r = await next(e)
+    if (move?.phase === 'timer') move.cancelled = true
+    else if (move && (move.phase !== 'clear' || e.reason !== 'clear')) {
+      move = undefined
+      restart.busy = false
+    }
     if (e.reason === 'clear' || e.reason === 'resume') await checkSwap($)
     // The Enter path of a fresh start. A /clear that freshStart runs itself gives back when it is done.
     if (e.reason === 'clear' && !restart.busy) await giveBackPrompt($, e.sessionId)

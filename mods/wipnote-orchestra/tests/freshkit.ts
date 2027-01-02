@@ -31,6 +31,8 @@ export type Seen = {
   refusesClear: boolean
   onClear: () => void
   drafts: string[]
+  may: boolean
+  calls: string[][]
   id: string
 }
 
@@ -49,7 +51,7 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
     refusesClear: false,
     onClear: () => {},
     drafts: [],
-    id: 'session-1',
+    id: 'session-1', may: true, calls: [],
   }
   const clock = mock.clock(on)
   on('session.id', async () => ({ value: seen.id }))
@@ -60,13 +62,18 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
   on('process.run', async (_$, e) => {
     const done = (exitCode: number, stdout: string) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
     if (e.argv[1] !== 'usage') return done(1, '')
-    if (e.argv[2] === 'switch') return done(0, JSON.stringify(e.argv.includes('--pending') ? { prompt: seen.id === 'fresh' ? 'move me' : '' } : reply))
+    if (e.argv[2] === 'switch') {
+      seen.calls.push([...e.argv])
+      if (e.argv.includes('--pending')) return done(0, JSON.stringify(seen.id === 'fresh' ? { action: 'claimed', prompt: 'move me', id: 'delivery1' } : { action: 'waiting' }))
+      if (e.argv.includes('--may-switch')) return done(0, JSON.stringify({ id: 'delivery1', action: seen.may && seen.id === 'session-1' && !e.argv.includes('--cancel') ? 'switch' : 'leave', notice: 'Switch cancelled.' }))
+      return done(0, JSON.stringify({ id: 'delivery1', ...(reply as object) }))
+    }
     if (e.argv[2] === 'draft') {
       seen.drafts.push(e.argv.slice(3).join(' '))
       return done(0, '')
     }
     if (!e.argv.includes('--fresh-start'))
-      return done(0, JSON.stringify({ fresh_start: true, label: 'cache cold', prompt: 'keep going', warm_until: seen.gap }))
+      return done(0, JSON.stringify({ switch_at: 250000, fresh_start: true, label: 'cache cold', prompt: 'keep going', warm_until: seen.gap }))
     seen.fresh.push([...e.argv])
     seen.timeouts.push(e.init?.timeoutMs)
     seen.stdin.push(e.init?.stdin)
@@ -79,9 +86,9 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
   on('command.run', async (_$, e, next) => {
     if (e.command !== 'clear') return next(e)
     seen.commands.push('clear')
-    seen.onClear()
-    if (!clearRuns) throw new Error('not from a mod')
+    if (!clearRuns) { seen.onClear(); throw new Error('not from a mod') }
     seen.box = '' // the hard case: /clear empties the box
+    seen.onClear()
     return { text: '' }
   })
   on('prompt.read', async () => ({ value: { text: seen.box, cursor: 0 } }) as never)

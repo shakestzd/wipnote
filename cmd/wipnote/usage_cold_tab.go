@@ -54,7 +54,6 @@ func startNewSession(projectDir, sid, transcript, draft string, now time.Time) n
 	} else if opened, err := openHandoffTab(projectDir, sid, transcript, st.DraftFile); err != nil {
 		st.OpenError = err.Error()
 		if st.Uncertain = errors.Is(err, herdr.ErrTabUncertain); st.Uncertain {
-			st.Prompt = ""
 			return st
 		}
 	} else {

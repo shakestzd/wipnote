@@ -40,7 +40,8 @@ func usageKeepCmd() *cobra.Command {
 }
 
 func usageSwitchCmd() *cobra.Command {
-	var pending, manual bool
+	var pending, manual, may, cancel, attachment bool
+	var source, id string
 	cmd := &cobra.Command{Use: "switch", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
 			dir, sid, err := switchSession()
@@ -48,20 +49,31 @@ func usageSwitchCmd() *cobra.Command {
 				return err
 			}
 			out := json.NewEncoder(c.OutOrStdout())
-			if pending {
-				return out.Encode(map[string]string{"prompt": hooks.PendingSwitch(dir, sid)})
+			if attachment {
+				return hooks.MarkAttachment(dir, sid, readDraft(c.InOrStdin()))
 			}
-			if manual {
-				if err := hooks.ManualSwitch(dir, sid); err != nil {
+			if pending {
+				return out.Encode(hooks.DeliveryStatus(dir, sid, source, id))
+			}
+			if manual || cancel {
+				if err := hooks.CancelSwitch(dir, source, id); err != nil {
 					return err
 				}
-				return out.Encode(struct{}{})
+				return out.Encode(hooks.SwitchDecision{Action: "leave", Notice: "Switch cancelled. Your prompt is held."})
+			}
+			if may {
+				return out.Encode(hooks.MaySwitch(dir, sid, source, id))
 			}
 			e := &hooks.CloudEvent{Harness: hooks.HarnessClaude, SessionID: sid, Prompt: readDraft(c.InOrStdin()), TranscriptPath: findTranscript(usage.DefaultProjectsRoot(), sid)}
 			return out.Encode(hooks.PrepareSwitch(dir, e))
 		}}
 	cmd.Flags().BoolVar(&pending, "pending", false, "Read the pending prompt after a clear")
 	cmd.Flags().BoolVar(&manual, "manual", false, "Wait for a typed clear")
-	cmd.MarkFlagsMutuallyExclusive("pending", "manual")
+	cmd.Flags().StringVar(&source, "source", "", "Original session")
+	cmd.Flags().StringVar(&id, "delivery", "", "Delivery ID")
+	cmd.Flags().BoolVar(&may, "may-switch", false, "Recheck immediately before clearing")
+	cmd.Flags().BoolVar(&cancel, "cancel", false, "Cancel the scheduled clear")
+	cmd.Flags().BoolVar(&attachment, "attachment", false, "Pass an attached prompt through the settings hook")
+	cmd.MarkFlagsMutuallyExclusive("pending", "manual", "may-switch", "attachment")
 	return cmd
 }

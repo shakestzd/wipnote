@@ -2,256 +2,201 @@ package hooks
 
 import (
 	"crypto/sha256"
-	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
-	"github.com/shakestzd/wipnote/core/filelock"
-	"github.com/shakestzd/wipnote/core/procid"
+	"github.com/google/uuid"
 	"github.com/shakestzd/wipnote/core/usage"
 )
 
 type SwitchDecision struct {
 	Action string `json:"action"`
 	Notice string `json:"notice,omitempty"`
+	ID     string `json:"id,omitempty"`
+	Prompt string `json:"prompt,omitempty"`
 }
 
-type switchMarker struct {
-	Source, Transcript, Destination string
-	Digest                          [32]byte
-	Submit                          bool
-}
-
-// A /clear changes the session ID but keeps the same Claude process.
-var switchHarness = procid.Harness
-
-func switchPath(dir string) string {
-	id, ok := switchHarness()
-	if !ok {
-		return ""
-	}
-	return filepath.Join(usageStoreDir(dir), "usage", "clear-"+base64.RawURLEncoding.EncodeToString([]byte(id))+".json")
-}
-
-func readSwitch(path string) switchMarker {
-	var m switchMarker
-	if data, err := os.ReadFile(path); err == nil && json.Unmarshal(data, &m) == nil && usableSessionID(m.Source) {
-		return m
-	}
-	return switchMarker{}
-}
-
-func (m switchMarker) save(path string) error {
-	data, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	return filelock.WriteFileAtomic(path, data, 0600)
-}
+func leave(note string) SwitchDecision { return SwitchDecision{Action: "leave", Notice: note} }
 
 func keptSession(dir, sid string) bool {
-	_, err := os.Stat(filepath.Join(usageStoreDir(dir), "sessions", sid, "fresh-keep"))
-	return err == nil
+	for _, name := range []string{"fresh-keep", "fresh-pin"} {
+		if _, err := os.Stat(filepath.Join(usageStoreDir(dir), "sessions", sid, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func KeepSession(dir, sid string) error {
-	if err := writeSessionFile(dir, sid, "fresh-keep", nil); err != nil {
-		return err
-	}
-	path := switchPath(dir)
-	if m := readSwitch(path); m.Source == sid && m.Destination == "" {
-		unlock, err := filelock.GuardStrict(path)
-		if err != nil {
-			return err
-		}
-		defer unlock()
-		if current := readSwitch(path); current == m {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-			dropHeldPrompt(dir, sid)
-		}
-	}
-	return nil
+	return writeSessionFile(dir, sid, "fresh-keep", nil)
 }
 
-func ManualSwitch(dir, sid string) error {
-	path := switchPath(dir)
-	unlock, err := filelock.GuardStrict(path)
+func CancelSwitch(dir, source, id string) error {
+	unlock, err := deliveryLock(dir, source)
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	m := readSwitch(path)
-	if m.Source != sid || m.Destination != "" {
-		return errors.New("cannot confirm original session")
+	d := loadDelivery(dir, source, id)
+	if d.State != held {
+		return nil
 	}
-	m.Submit = false
-	return m.save(path)
-}
-
-// PrepareSwitch runs before the mod drops a submission. A cold prompt must
-// reach UserPrompt so only the settings hook spends its once-per-gap guard.
-func PrepareSwitch(dir string, e *CloudEvent) SwitchDecision {
-	return decideSwitch(dir, e, e.SessionID, true, time.Now())
+	d.Cancelled, d.Approved = true, false
+	return d.save(dir)
 }
 
 const heldNotice = "Prompt held. Type /clear to switch or run wipnote usage keep and resend here."
 
-func decideSwitch(dir string, e *CloudEvent, sid string, mod bool, now time.Time) SwitchDecision {
-	leave := SwitchDecision{Action: "leave"}
-	if !mainSessionTranscript(e) || !holdablePrompt(e.Prompt) || !interactiveSession() || !canTakeClaims() {
-		return leave
-	}
-	cfg := usage.LoadConfig(dir)
-	if !cfg.Handoff || cfg.FreshStart == "off" || keptSession(dir, sid) {
-		return leave
-	}
-	path := switchPath(dir)
-	if m := readSwitch(path); m.Source == sid {
-		if m.Destination != "" {
-			return SwitchDecision{"held", "Work moved to session " + m.Destination + "."}
-		}
-		return SwitchDecision{"held", heldNotice}
-	}
-	if ColdResumeStatus(dir, sid, e.TranscriptPath, now).FreshStart && cfg.ColdResumeBlock {
-		return leave
-	}
-	check := checkThreshold(e, dir, sid)
-	if check.threshold == 0 || check.missing != "" {
-		leave.Notice = check.missing
-		return leave
-	}
-	action, notice := "switch", heldNotice
-	if cfg.FreshStart == "ask" {
-		action = "ask"
-	} else if cfg.FreshStart != "auto" {
-		notice = "Invalid usage.fresh_start. Using auto. " + notice
-	}
-	m := switchMarker{Source: sid, Transcript: e.TranscriptPath, Submit: mod && action == "switch"}
-	if path == "" || saveHandoff(dir, sid, check.item, check.body, check.context, true) == "" {
-		return SwitchDecision{"leave", "Could not prepare a fresh session. Continuing here."}
-	}
-	return m.hold(dir, path, e.Prompt, SwitchDecision{action, notice})
+var attachedPrompt = regexp.MustCompile(`\[(?:(?:Pasted text|Image|\.\.\.Truncated text|✦ Team setup guide) #\d+|⧉ )`)
+
+func switchable(e *CloudEvent) bool {
+	return mainSessionTranscript(e) && holdablePrompt(e.Prompt) && !attachedPrompt.MatchString(e.Prompt) && interactiveSession() && canTakeClaims()
 }
 
-func (m switchMarker) hold(dir, path, prompt string, d SwitchDecision) SwitchDecision {
-	unlock, err := filelock.GuardStrict(path)
+func PrepareSwitch(dir string, e *CloudEvent) SwitchDecision {
+	return preparePrompt(dir, e, e.SessionID, true, time.Now())
+}
+
+// Both the original submission and the last check before clear use this rule.
+func decideSwitch(dir string, e *CloudEvent, sid string, now time.Time) (SwitchDecision, thresholdCheck) {
+	var check thresholdCheck
+	cfg := usage.LoadConfig(dir)
+	if !switchable(e) || !cfg.Handoff || cfg.FreshStart == "off" || keptSession(dir, sid) {
+		return leave(""), check
+	}
+	if cfg.ColdResumeBlock && ColdResumeStatus(dir, sid, e.TranscriptPath, now).FreshStart {
+		return leave(""), check
+	}
+	check = checkThreshold(e, dir, sid)
+	if check.threshold == 0 || check.missing != "" {
+		return leave(check.missing), check
+	}
+	if cfg.FreshStart == "auto" {
+		return SwitchDecision{Action: "switch", Notice: heldNotice}, check
+	}
+	notice := heldNotice
+	if cfg.FreshStart != "ask" {
+		notice = "Invalid usage.fresh_start " + strings.Join(strings.Fields(string(cfg.FreshStart)), " ") + ". Using ask. " + notice
+	}
+	return SwitchDecision{Action: "ask", Notice: notice}, check
+}
+
+func preparePrompt(dir string, e *CloudEvent, sid string, mod bool, now time.Time) SwitchDecision {
+	if !switchable(e) || keptSession(dir, sid) {
+		return leave("")
+	}
+	d := delivery{Source: sid, ID: uuid.NewString(), State: held, Text: e.Prompt, Transcript: e.TranscriptPath, Digest: sha256.Sum256([]byte(e.Prompt))}
+	if first := activeDelivery(dir, sid); first.ID != "" {
+		if first.Destination != "" {
+			return SwitchDecision{Action: held, Notice: "Work moved to session " + first.Destination + "."}
+		}
+		return d.enqueue(dir)
+	}
+	answer, check := decideSwitch(dir, e, sid, now)
+	if answer.Action == "leave" {
+		return answer
+	}
+	if saveHandoff(dir, sid, check.item, check.body, check.context, true) == "" {
+		return leave("Could not prepare a fresh session. Continuing here.")
+	}
+	d.Automatic = mod && answer.Action == "switch"
+	if result := d.enqueue(dir); result.Action != "" {
+		return result
+	}
+	answer.ID = d.ID
+	return answer
+}
+
+// MaySwitch is the last operation before command.run. Approval lasts for
+// this delivery only. A cancelled timer cannot approve a later submission.
+func MaySwitch(dir, current, source, id string) SwitchDecision {
+	no := leave("Switch cancelled. Your prompt is held.")
+	unlock, err := deliveryLock(dir, source)
 	if err != nil {
-		return SwitchDecision{"leave", "Could not lock the handoff. Continuing here."}
+		return no
 	}
 	defer unlock()
-	if readSwitch(path).Source != "" {
-		return SwitchDecision{"held", heldNotice}
+	d := activeDelivery(dir, source)
+	if d.ID != id || d.State != held || d.Cancelled || !d.Automatic || d.Approved {
+		return no
 	}
-	if err := writeSessionFile(dir, m.Source, coldPromptFile, []byte(prompt)); err != nil {
-		return SwitchDecision{"leave", "Could not save the prompt. Continuing here."}
+	if msg := d.problem(); msg != "" {
+		return leave(msg)
 	}
-	m.Digest = sha256.Sum256([]byte(prompt))
-	if err := m.save(path); err != nil {
-		dropHeldPrompt(dir, m.Source)
-		return SwitchDecision{"leave", "Could not mark the handoff. Continuing here."}
+	note, ended := ReadSessionEndNote(dir, source)
+	if current != source || ended && !note.EndTime().Before(d.Created) || len(readDeliveries(dir, source)) != 1 {
+		return no
+	}
+	e := &CloudEvent{Harness: HarnessClaude, SessionID: source, Prompt: d.Text, TranscriptPath: d.Transcript}
+	answer, check := decideSwitch(dir, e, source, time.Now())
+	if answer.Action != "switch" {
+		if answer.Notice != "" {
+			return leave(answer.Notice)
+		}
+		return no
+	}
+	if saveHandoff(dir, source, check.item, check.body, check.context, true) == "" {
+		return no
+	}
+	d.Approved = true
+	if d.save(dir) != nil {
+		return no
+	}
+	return SwitchDecision{Action: "switch", ID: id}
+}
+
+func incomingDelivery(dir, sid string) delivery {
+	data, _ := os.ReadFile(filepath.Join(sessionDirFor(dir, sid), "incoming-delivery"))
+	source, id, _ := strings.Cut(string(data), "\n")
+	d := loadDelivery(dir, source, id)
+	if d.Destination != sid {
+		return delivery{}
 	}
 	return d
 }
 
-// The mod reads the text only after the ownership transaction succeeds.
-// A dropped submit never reaches UserPrompt, so a retry still sees the file.
-func PendingSwitch(dir, sid string) string {
-	path := switchPath(dir)
-	m := readSwitch(path)
-	// Claude can return from command.run before its SessionStart hook finishes.
-	deadline := time.Now().Add(5 * time.Second)
-	for m.Submit && m.Source != sid && m.Destination == "" && time.Now().Before(deadline) {
-		time.Sleep(50 * time.Millisecond)
-		m = readSwitch(path)
+func receivePrompt(dir, sid string, e *CloudEvent) (bool, string) {
+	d := incomingDelivery(dir, sid)
+	if d.ID == "" {
+		return false, ""
 	}
-	if m.Destination != sid || !m.Submit {
-		return ""
-	}
-	data, _ := os.ReadFile(filepath.Join(usageStoreDir(dir), "sessions", m.Source, coldPromptFile))
-	return string(data)
-}
-
-func (m switchMarker) take(dir, path string) string {
-	text := TakeHeldPrompt(dir, m.Source, m.Transcript)
-	if text == "" {
-		return ""
-	}
-	if err := os.Remove(path); err != nil {
-		LogError("switch-marker", m.Source, err.Error())
-	}
-	return text
-}
-
-func acknowledgeSwitch(dir, sid, text string) (matched, claimed bool) {
-	path := switchPath(dir)
-	m := readSwitch(path)
-	if m.Destination != sid || !m.Submit || sha256.Sum256([]byte(text)) != m.Digest {
-		return false, false
-	}
-	return true, m.take(dir, path) == text
-}
-
-func clearSwitch(dir, sid string, now time.Time) (string, bool) {
-	path := switchPath(dir)
-	if readSwitch(path).Source == "" {
-		return "", false
-	}
-	const pending = "Prompt held. Ownership transfer pending."
-	unlock, err := filelock.GuardStrict(path)
-	if err != nil {
-		return pending, true
-	}
-	defer unlock()
-	m := readSwitch(path)
-	if m.Destination != "" || m.Source == sid || !canTakeClaims() {
-		return pending, true
-	}
-	newest, _ := readHandoffLog(dir)
-	rec := newest[m.Source]
-	note, ok := ReadSessionEndNote(dir, m.Source)
-	if !ok || note.Reason != "clear" || !rec.Fresh || !note.EndTime().After(rec.Time.Add(-time.Second)) {
-		return pending, true
-	}
-	claim, brief := consumeHandoff(dir, sid, rec, note.EndTime().Sub(rec.Time) > freshStartWindow, now)
-	_, destination := sessionSwitchFor(dir, m.Source)
-	_, consumed := readHandoffLog(dir)
-	if destination != sid || consumed[m.Source].Before(rec.Time) {
-		return pending, true
-	}
-	m.Destination = sid
-	if err := m.save(path); err != nil {
-		return pending, true
-	}
-	notice := "Work moved from " + m.Source + " to " + sid + "."
-	if !m.Submit {
-		text := m.take(dir, path)
-		if text == "" {
-			return pending, true
+	same := sha256.Sum256([]byte(e.Prompt)) == d.Digest
+	if d.State == delivered {
+		if same && time.Since(d.Created) < freshStartWindow {
+			return true, "This prompt was already delivered."
 		}
-		notice += "\nUser prompt:\n" + text
+		return false, ""
 	}
-	return joinSessionStartContext(claim, brief, notice), true
+	if msg := d.problem(); msg != "" {
+		return true, msg
+	}
+	if d.Approved && !same {
+		return true, "Finish the held delivery before sending another prompt."
+	}
+	if !d.accept(dir) {
+		return true, "Prompt already claimed."
+	}
+	return true, ""
 }
 
 func guardPrompt(dir, sid string, e *CloudEvent, now time.Time) (string, string) {
 	if e.Harness == HarnessClaude {
-		if matched, ok := acknowledgeSwitch(dir, sid, e.Prompt); matched {
-			if !ok {
-				return "Prompt already claimed.", ""
-			}
-			return "", ""
+		if matched, reason := receivePrompt(dir, sid, e); matched {
+			return reason, ""
 		}
 	}
-	if reason := usageColdBlock(e, dir, sid, now); reason != "" {
-		return reason, ""
+	if attachedPrompt.MatchString(e.Prompt) || consumeAttachment(dir, sid, e.Prompt) {
+		return "", ""
 	}
-	d := decideSwitch(dir, e, sid, false, now)
+	if activeDelivery(dir, sid).ID == "" {
+		if reason := usageColdBlock(e, dir, sid, now); reason != "" {
+			return reason, ""
+		}
+	}
+	d := preparePrompt(dir, e, sid, false, now)
 	if d.Action != "leave" {
 		return d.Notice, ""
 	}
@@ -261,14 +206,23 @@ func guardPrompt(dir, sid string, e *CloudEvent, now time.Time) (string, string)
 	return "", usageColdResume(e, dir, sid, coldResumeInput{}, now)
 }
 
-// A simultaneous, unmarked /clear must never take a marked offer.
-func reservedSwitches(dir string) map[string]bool {
-	paths, _ := filepath.Glob(filepath.Join(usageStoreDir(dir), "usage", "clear-*.json"))
-	reserved := make(map[string]bool, len(paths))
-	for _, path := range paths {
-		if m := readSwitch(path); m.Source != "" {
-			reserved[m.Source] = true
-		}
+// The mod can see structured attachments that the settings hook receives
+// only as text. Pass a short-lived, single-use digest between the two.
+func MarkAttachment(dir, sid, text string) error {
+	sum := sha256.Sum256([]byte(text))
+	return writeSessionFile(dir, sid, "attached-prompt", sum[:])
+}
+
+func consumeAttachment(dir, sid, text string) bool {
+	path := filepath.Join(sessionDirFor(dir, sid), "attached-prompt")
+	info, err := os.Stat(path)
+	if err != nil {
+		return false
 	}
-	return reserved
+	data, err := os.ReadFile(path)
+	if os.Remove(path) != nil || err != nil || time.Since(info.ModTime()) > time.Minute {
+		return false
+	}
+	sum := sha256.Sum256([]byte(text))
+	return string(data) == string(sum[:])
 }

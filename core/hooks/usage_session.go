@@ -160,6 +160,9 @@ func sessionEdits(projectDir, sessionID string, limit int) ([]string, time.Time)
 }
 
 func usageHandoffOnStop(event *CloudEvent, dir, session string) *HookResult {
+	if d := incomingDelivery(dir, session); d.State == delivered {
+		_ = os.Remove(filepath.Join(sessionDirFor(dir, session), "incoming-delivery"))
+	}
 	check := checkThreshold(event, dir, session)
 	result := &HookResult{Continue: true}
 	if check.threshold == 0 {
@@ -234,6 +237,10 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 // launcher named) and the delegation hint.
 // Resume and compact are left alone (their injected text is pinned).
 func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
+	return usageStartContext(event, projectDir, sessionID, &HookResult{})
+}
+
+func usageStartContext(event *CloudEvent, projectDir, sessionID string, result *HookResult) string {
 	if event == nil || isSubagentEvent(event) {
 		return ""
 	}
@@ -245,7 +252,7 @@ func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
 	}
 	cfg := usage.LoadConfig(projectDir)
 	var parts []string
-	if h := startupHandoff(event, projectDir, sessionID, cfg, time.Now()); h != "" {
+	if h := startupHandoff(event, projectDir, sessionID, cfg, time.Now(), result); h != "" {
 		parts = append(parts, h)
 	}
 	if event.Harness == HarnessClaude && cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
@@ -334,13 +341,15 @@ const clearPickupWindow = 2 * time.Minute
 // not yet consumed, written by a session that has ended.
 func latestHandoff(projectDir, sessionID, family string, afterClear bool, now time.Time) (handoffRecord, bool) {
 	newest, consumed := readHandoffLog(projectDir)
-	reserved := reservedSwitches(projectDir)
 	var best handoffRecord
 	var bestEnd time.Time
 	found := false
 	for sid, r := range newest {
-		if reserved[sid] || sid == sessionID || !consumed[sid].Before(r.Time) || now.Sub(r.Time) > handoffPickupAge {
+		if sid == sessionID || !consumed[sid].Before(r.Time) || now.Sub(r.Time) > handoffPickupAge {
 			continue // a handoff consumed after it was written is used up
+		}
+		if r.Fresh && activeDelivery(projectDir, sid).ID != "" {
+			continue
 		}
 		note, ok := ReadSessionEndNote(projectDir, sid)
 		end := note.EndTime()

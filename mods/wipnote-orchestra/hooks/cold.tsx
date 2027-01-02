@@ -118,3 +118,13 @@ export function drawCold({ Box, Button, Text }: Elements, c: ColdState, onPress:
     </Box>
   )
 }
+
+/** Skip the prompt CLI only when Go has supplied a threshold for this session. */
+export function switchThreshold(text: string | undefined): number {
+  try {
+    const n = JSON.parse(text || '{}').switch_at
+    return typeof n === 'number' ? n : 0
+  } catch {
+    return 0
+  }
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,7 +30,8 @@ func TestSwitchKeep(t *testing.T) {
 	}
 }
 
-func TestSwitchWaitsForClear(t *testing.T) {
+func switchCLIProject(t *testing.T) (string, string) {
+	t.Helper()
 	dir, transcript := handoffProject(t, "")
 	t.Setenv("WIPNOTE_PROJECT_DIR", dir)
 	t.Setenv("WIPNOTE_DELEGATE_RUN", "")
@@ -40,6 +42,10 @@ func TestSwitchWaitsForClear(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(line), 0600); err != nil {
 		t.Fatal(err)
 	}
+	return dir, transcript
+}
+func TestSwitchWaitsForClear(t *testing.T) {
+	dir, _ := switchCLIProject(t)
 	run := func(args ...string) string {
 		cmd := usageCmd()
 		cmd.SetArgs(args)
@@ -51,7 +57,12 @@ func TestSwitchWaitsForClear(t *testing.T) {
 		}
 		return out.String()
 	}
-	if got := run("switch"); !strings.Contains(got, `"action":"switch"`) {
+	var d struct{ ID string }
+	if got := run("switch"); json.Unmarshal([]byte(got), &d) != nil || d.ID == "" {
+		t.Fatal(got)
+	}
+	args := []string{"switch", "--source", handoffSID, "--delivery", d.ID}
+	if got := run(append(args, "--may-switch")...); !strings.Contains(got, `"action":"switch"`) {
 		t.Fatal(got)
 	}
 	hooks.RecordSessionEndNote(&hooks.CloudEvent{SessionID: handoffSID, Reason: "clear"}, dir)
@@ -63,8 +74,25 @@ func TestSwitchWaitsForClear(t *testing.T) {
 		_, err := hooks.SessionStart(&hooks.CloudEvent{SessionID: fresh, Source: "clear", Harness: hooks.HarnessClaude, CWD: dir}, dir)
 		done <- err
 	}()
-	got := run("switch", "--pending")
+	got := run(append(args, "--pending")...)
 	if err := <-done; err != nil || !strings.Contains(got, `"prompt":"late start"`) {
 		t.Fatalf("got %q err %v", got, err)
+	}
+}
+
+func TestSwitchAttachmentBridge(t *testing.T) {
+	dir, transcript := switchCLIProject(t)
+	cmd := usageCmd()
+	cmd.SetArgs([]string{"switch", "--attachment"})
+	cmd.SetIn(strings.NewReader("explain"))
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	e := &hooks.CloudEvent{SessionID: handoffSID, CWD: dir, Prompt: "explain", Harness: hooks.HarnessClaude, TranscriptPath: transcript}
+	if r, err := hooks.UserPrompt(e); err != nil || r.Decision == "block" {
+		t.Fatal(r, err)
+	}
+	if r, err := hooks.UserPrompt(e); err != nil || r.Decision != "block" {
+		t.Fatal(r, err)
 	}
 }

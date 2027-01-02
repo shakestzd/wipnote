@@ -22,7 +22,8 @@ const coldPromptFile = "cold-prompt.md"
 
 // ColdStatus is a session's cold-resume state as `wipnote usage cold` reports it.
 type ColdStatus struct {
-	Session string `json:"session"`
+	SwitchAt int    `json:"switch_at,omitempty"`
+	Session  string `json:"session"`
 	// Cold: the next call finds the prompt cache expired.
 	Cold bool `json:"cold"`
 	// FreshStart: cold, the context is large enough and the lever is on, so
@@ -53,6 +54,9 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 		return st
 	}
 	cfg := usage.LoadConfig(projectDir)
+	if len(cfg.HandoffThresholds) > 0 {
+		st.SwitchAt = cfg.HandoffThresholds[0]
+	}
 	st.Context = tail.Context()
 	st.WarmUntil = tail.Last.Time.Add(usage.CacheTTL(tail.OneHour))
 	st.Cold = usage.ColdAfter(now.Sub(tail.Last.Time), tail.OneHour)

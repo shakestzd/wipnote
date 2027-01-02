@@ -47,9 +47,9 @@ func sessionSwitchFor(dir, sid string) (sessionmove.Move, string) {
 	return none, ""
 }
 
-func startOrRecover(event *CloudEvent, dir, sid string, pending sessionmove.Move) string {
+func startOrRecover(event *CloudEvent, dir, sid string, pending sessionmove.Move, res *HookResult) string {
 	if pending.From == "" {
-		return usageSessionStart(event, dir, sid)
+		return usageStartContext(event, dir, sid, res)
 	}
 	newest, _ := readHandoffLog(dir)
 	rec := newest[pending.From]

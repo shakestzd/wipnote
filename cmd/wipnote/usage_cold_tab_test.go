@@ -386,7 +386,11 @@ func TestSwitchTabAcknowledgment(t *testing.T) {
 					return "", errors.New("late failure")
 				}
 			})
-			if r.Prompt != "" {
+			want := ""
+			if outcome == "uncertain" {
+				want = "keep going"
+			}
+			if r.Prompt != want {
 				t.Fatalf("old session got %q", r.Prompt)
 			}
 		})

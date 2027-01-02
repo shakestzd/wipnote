@@ -77,12 +77,12 @@ func pickUpHandoffFrom(projectDir, sessionID, source string, now time.Time) (cla
 // startupHandoff is the handoff a session start adds: that of the source the
 // launcher named, and then never another session's, else what pickUpHandoff
 // finds. usage.handoff switches only the brief: the claims move without it.
-func startupHandoff(event *CloudEvent, projectDir, sessionID string, cfg usage.Config, now time.Time) string {
+func startupHandoff(event *CloudEvent, projectDir, sessionID string, cfg usage.Config, now time.Time, result *HookResult) string {
 	source := handoffFromEnv(event)
 	if source == "" {
 		afterClear := event.Source == "clear"
 		if afterClear {
-			if text, ok := clearSwitch(projectDir, sessionID, now); ok {
+			if text, ok := clearSwitch(projectDir, sessionID, now, result); ok {
 				return text
 			}
 		}

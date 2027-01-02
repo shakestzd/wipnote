@@ -80,7 +80,7 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 	if rules := gitlink.RulesFor(projectDir); rules != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, rules)
 	}
-	extra := startOrRecover(event, projectDir, sessionID, pending)
+	extra := startOrRecover(event, projectDir, sessionID, pending, res)
 	if extra != "" {
 		res.AdditionalContext = joinSessionStartContext(res.AdditionalContext, extra)
 	}

@@ -54,7 +54,7 @@ func TestSwitchPlain(t *testing.T) {
 }
 
 func TestSwitchModes(t *testing.T) {
-	for mode, want := range map[string]string{"ask": "switch", "invalid": "auto", "auto": "/clear"} {
+	for mode, want := range map[string]string{"ask": "switch", "bogus": "bogus", "auto": "/clear"} {
 		t.Run(mode, func(t *testing.T) {
 			_, e := switchEvent(t, mode)
 			r := switchPrompt(t, e)
@@ -147,22 +147,17 @@ func TestSwitchTwoClears(t *testing.T) {
 
 func TestSwitchModClaim(t *testing.T) {
 	dir, e := switchEvent(t, "")
-	if got := PrepareSwitch(dir, e); got.Action != "switch" {
-		t.Fatal(got)
-	}
-	if got := PendingSwitch(dir, e.SessionID); got != "" {
-		t.Fatal(got)
-	}
+	d := approvedSwitch(t, dir, e)
 	endByClear(t, dir, e.SessionID, false)
 	if got := afterClear(dir, "fresh"); strings.Contains(got, e.Prompt) {
 		t.Fatal(got)
 	}
 	for range 2 {
-		if got := PendingSwitch(dir, "fresh"); got != e.Prompt {
+		if got := DeliveryStatus(dir, "fresh", d.Source, d.ID).Prompt; got != e.Prompt {
 			t.Fatalf("pending %q", got)
 		}
 	}
-	if got := PendingSwitch(dir, "other"); got != "" {
+	if got := DeliveryStatus(dir, "other", d.Source, d.ID).Prompt; got != "" {
 		t.Fatal(got)
 	}
 	if r := switchPrompt(t, e); r.Decision != "block" {
@@ -173,7 +168,7 @@ func TestSwitchModClaim(t *testing.T) {
 	if r := switchPrompt(t, e); r.Decision == "block" {
 		t.Fatal(r)
 	}
-	if got := PendingSwitch(dir, "fresh"); got != "" {
+	if got := DeliveryStatus(dir, "fresh", d.Source, d.ID).Prompt; got != "" {
 		t.Fatal(got)
 	}
 }
@@ -199,7 +194,7 @@ func TestSwitchFailedClear(t *testing.T) {
 	if got := PrepareSwitch(dir, e); got.Action != "switch" {
 		t.Fatal(got)
 	}
-	if err := ManualSwitch(dir, e.SessionID); err != nil {
+	if err := CancelSwitch(dir, e.SessionID, readDeliveries(dir, e.SessionID)[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	endByClear(t, dir, e.SessionID, false)
@@ -240,25 +235,5 @@ func TestSwitchReservedClear(t *testing.T) {
 	switchHarness = old
 	if got := afterClear(dir, "right"); !strings.Contains(got, e.Prompt) {
 		t.Error(got)
-	}
-}
-
-func TestSwitchLostClaim(t *testing.T) {
-	dir, e := switchEvent(t, "")
-	if got := PrepareSwitch(dir, e); got.Action != "switch" {
-		t.Fatal(got)
-	}
-	endByClear(t, dir, e.SessionID, false)
-	afterClear(dir, "fresh")
-	if got := PendingSwitch(dir, "fresh"); got != e.Prompt {
-		t.Fatal(got)
-	}
-	if got := ClaimHeldPrompt(dir, e.SessionID, e.TranscriptPath); got.Text != e.Prompt {
-		t.Fatal(got)
-	}
-	e.SessionID = "fresh"
-	e.TranscriptPath = ""
-	if r := switchPrompt(t, e); r.Decision != "block" {
-		t.Fatal("ran after losing the claim")
 	}
 }
