@@ -13,8 +13,16 @@ import (
 
 // A root session is a top-level session that the store does not know as a
 // delegate worker's. This file holds the one meaning of it: every figure asks
-// isRoot. Nothing in the store tells a headless run that a person started, or
-// another project's worker, from a person's session, so those count as root.
+// isRoot.
+
+// RootExceptions are the sessions that count as root by mistake: nothing in the
+// store tells them from a person's session. The report prints this list, and
+// docs/design/fresh-start.md holds the same lines.
+var RootExceptions = []string{
+	"a headless run (`claude -p`) that no delegate run started",
+	"a worker that another project's store started in this project",
+	"a harness that a worker started, once its run folder is swept, 7 days after the run ended",
+}
 
 // delegates are the session ids that run inside a delegate worker.
 type delegates map[string]bool

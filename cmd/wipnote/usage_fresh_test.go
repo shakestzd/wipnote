@@ -96,7 +96,7 @@ func TestUsageFreshStartReport(t *testing.T) {
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
   Units per call in this project, 7 days before and after this store's first threshold event (2027-01-01 23:37 UTC): 250k before (20 calls), 31k after (20 calls), change -88%
-    Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too
+` + rootSessionNote() + `
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
 `
@@ -199,5 +199,27 @@ func TestUsageFreshStartReport_StoreThatAsks(t *testing.T) {
 	out, err := executeUsageCmd("--transcripts", f.root)
 	if want := "change -88% (this store asks, it does not switch by default)\n"; err != nil || !strings.Contains(out, want) {
 		t.Errorf("%v: missing %q in\n%s", err, want, out)
+	}
+}
+
+// The report and the design page name the same exceptions, each of them.
+func TestRootSessionNote_NamesEveryExceptionOfThePage(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "fresh-start.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, note := string(data), rootSessionNote()
+	_, list, _ := strings.Cut(page, "so they count as root sessions:\n\n")
+	list, _, _ = strings.Cut(list, "\n\n")
+	if want := "- " + strings.Join(usage.RootExceptions, "\n- "); list != want {
+		t.Errorf("the page lists\n%s\nwant\n%s", list, want)
+	}
+	if !strings.Contains(page, "\n"+note+"\n") {
+		t.Errorf("the page's sample does not hold the note\n%s", note)
+	}
+	for _, part := range []string{"claude -p", "another project", "run folder is swept"} {
+		if !strings.Contains(note, part) {
+			t.Errorf("the note leaves out %q: %s", part, note)
+		}
 	}
 }

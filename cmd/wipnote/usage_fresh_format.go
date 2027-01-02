@@ -16,7 +16,10 @@ import (
 const reportTime = "2006-01-02 15:04 UTC"
 
 // rootSessionNote says what the figure above it cannot tell apart.
-const rootSessionNote = "    Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too"
+func rootSessionNote() string {
+	return "    Counts root sessions: every session that this store does not know as a delegate. It cannot tell these apart, so they count too: " +
+		strings.Join(usage.RootExceptions, "; ")
+}
 
 func printFreshStart(w io.Writer, r *usage.FreshReport, days int) {
 	if r == nil {
@@ -62,7 +65,7 @@ func printSwitchCost(w io.Writer, c usage.SwitchCost) {
 		return
 	}
 	fmt.Fprintf(w, "  Units per call in this project, %d days before and after this store's first threshold event (%s): %s\n", usage.CompareDays, c.Switched.UTC().Format(reportTime), switchCostText(c))
-	fmt.Fprintln(w, rootSessionNote)
+	fmt.Fprintln(w, rootSessionNote())
 }
 
 func switchCostText(c usage.SwitchCost) string {

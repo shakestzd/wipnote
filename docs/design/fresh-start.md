@@ -181,7 +181,7 @@ Fresh start at the context threshold, last 30 days
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
   Units per call in this project, 7 days before and after this store's first threshold event (2027-01-01 23:37 UTC): 250k before (20 calls), 31k after (20 calls), change -88%
-    Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too
+    Counts root sessions: every session that this store does not know as a delegate. It cannot tell these apart, so they count too: a headless run (`claude -p`) that no delegate run started; a worker that another project's store started in this project; a harness that a worker started, once its run folder is swept, 7 days after the run ended
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
 ```
@@ -222,11 +222,11 @@ Every figure below covers root sessions, and all of them use one rule. The same 
 
 The store cannot tell these from a person's session, so they count as root sessions:
 
-- a headless run, such as `claude -p`, that no delegate run started
-- a worker of another project, because the scan covers all projects unless you pass `--this-project`
-- a harness that a worker started, once the run folder is swept. That is 7 days after the run ended
+- a headless run (`claude -p`) that no delegate run started
+- a worker that another project's store started in this project
+- a harness that a worker started, once its run folder is swept, 7 days after the run ended
 
-More of such runs in one of the two weeks moves the units per call. The report says so below the figure.
+More of such runs in one of the two weeks moves the units per call. The report names all three below the figure. The list is `RootExceptions` in `core/usage/rootsession.go`, and a test compares this page with it.
 
 ### The figures
 
