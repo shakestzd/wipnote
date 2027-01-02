@@ -1,9 +1,8 @@
 package usage
 
 import (
-	"bufio"
 	"bytes"
-	"io"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -45,8 +44,12 @@ func ProjectFolderName(projectDir string) string {
 func Scan(o ScanOptions) (*Aggregate, error) {
 	agg := newAggregate()
 	err := filepath.WalkDir(o.Root, func(path string, d fs.DirEntry, err error) error {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // no transcripts yet, or one that was just deleted
+		}
 		if err != nil {
-			return nil // an unreadable folder is skipped, not fatal
+			agg.skip(path, err) // the other folders still count
+			return nil
 		}
 		if d.IsDir() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
@@ -55,18 +58,24 @@ func Scan(o ScanOptions) (*Aggregate, error) {
 		if o.Project != "" && project != o.Project {
 			return nil
 		}
-		if info, err := d.Info(); err != nil || info.ModTime().Before(o.Since) {
+		info, err := d.Info()
+		if err == nil && info.ModTime().Before(o.Since) {
 			return nil
 		}
-		f, err := os.Open(path)
+		if err == nil {
+			err = agg.scanPath(path, fileMeta{project: project, session: session, subagent: IsSubagentTranscript(path)}, o.Since)
+		}
 		if err != nil {
-			return nil
+			agg.skip(path, err)
 		}
-		defer f.Close()
-		agg.scanFile(f, fileMeta{project: project, session: session, subagent: IsSubagentTranscript(path)}, o.Since)
 		return nil
 	})
 	return agg, err
+}
+
+// skip records a file or folder, or the rest of one, that the report leaves out.
+func (a *Aggregate) skip(path string, err error) {
+	a.unreadable = append(a.unreadable, Unreadable{Path: path, Error: err.Error()})
 }
 
 // transcriptOwner returns the project folder and session id a transcript
@@ -112,29 +121,39 @@ type fileScan struct {
 	tools   map[string]string
 }
 
-func (a *Aggregate) scanFile(r io.Reader, meta fileMeta, since time.Time) {
+var errNotJSON = errors.New("not a whole JSON record")
+
+func (a *Aggregate) scanPath(path string, meta fileMeta, since time.Time) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
 	fs := &fileScan{meta: meta, seen: map[string]bool{}, tools: map[string]string{}}
-	br := bufio.NewReaderSize(r, 1<<20)
-	for {
-		line, err := br.ReadBytes('\n')
-		if len(line) > 0 {
+	bad := Unreadable{Path: path}
+	err = eachLine(f, func(n int, line []byte) {
+		switch {
+		case len(bytes.TrimSpace(line)) == 0:
+		case !gjson.ValidBytes(line):
+			bad.noteLine(n, errNotJSON)
+		default:
 			a.scanLine(fs, line, since)
 		}
-		if err != nil {
-			return
-		}
+	})
+	if bad.Lines > 0 {
+		a.unreadable = append(a.unreadable, bad)
 	}
+	return err
 }
 
 func (a *Aggregate) scanLine(fs *fileScan, line []byte, since time.Time) {
 	if c, ok := ParseCall(line); ok {
-		noteToolNames(fs, line)
-		if c.ID != "" {
-			if fs.seen[c.ID] {
-				return
-			}
-			fs.seen[c.ID] = true
+		noteToolUses(fs, line)
+		again := c.ID != "" && fs.seen[c.ID]
+		if again {
+			return
 		}
+		fs.seen[c.ID] = true
 		if !c.Time.Before(since) {
 			a.addCall(fs, c)
 		}
@@ -147,14 +166,22 @@ func (a *Aggregate) scanLine(fs *fileScan, line []byte, since time.Time) {
 	}
 }
 
-// noteToolNames maps each tool_use id in an assistant line to its tool name.
-func noteToolNames(fs *fileScan, line []byte) {
+// noteToolUses maps each tool_use id in an assistant line to its tool name,
+// and returns the files its new Read calls name.
+func noteToolUses(fs *fileScan, line []byte) []string {
+	var files []string
 	gjson.GetBytes(line, "message.content").ForEach(func(_, b gjson.Result) bool {
-		if b.Get("type").String() == "tool_use" {
-			fs.tools[b.Get("id").String()] = b.Get("name").String()
+		if b.Get("type").String() != "tool_use" {
+			return true
 		}
+		id, name := b.Get("id").String(), b.Get("name").String()
+		if _, known := fs.tools[id]; !known && name == "Read" {
+			files = append(files, filepath.Clean(b.Get("input.file_path").String()))
+		}
+		fs.tools[id] = name
 		return true
 	})
+	return files
 }
 
 func (a *Aggregate) addToolResults(fs *fileScan, line []byte, since time.Time) {
@@ -174,25 +201,46 @@ func (a *Aggregate) addToolResults(fs *fileScan, line []byte, since time.Time) {
 		if name == "" {
 			name = "unknown"
 		}
-		a.addToolOutput(name, resultChars(b.Get("content")), fs.meta.session, ts)
+		size := measureResult(b.Get("content"))
+		if size.images > 0 {
+			a.addImages(name, size.images, size.encoded)
+		}
+		if size.other {
+			a.addToolOutput(name, size.chars, fs.meta.session, ts)
+		}
 		return true
 	})
 }
 
-// resultChars is the text size of a tool_result's content (a string or a
-// list of blocks; non-text blocks count by their raw size).
-func resultChars(c gjson.Result) int64 {
+// resultSize is what one tool_result holds: text, and images apart from it.
+// other is false when the result is nothing but images.
+type resultSize struct {
+	chars, encoded int64
+	images         int
+	other          bool
+}
+
+// measureResult sizes a tool_result's content, a string or a list of blocks.
+// A block that is neither text nor an image counts by its raw size.
+func measureResult(c gjson.Result) resultSize {
 	if c.Type == gjson.String {
-		return int64(len(c.String()))
+		return resultSize{chars: int64(len(c.String())), other: true}
 	}
-	var n int64
+	var s resultSize
 	c.ForEach(func(_, b gjson.Result) bool {
-		if b.Get("type").String() == "text" {
-			n += int64(len(b.Get("text").String()))
-		} else {
-			n += int64(len(b.Raw))
+		switch b.Get("type").String() {
+		case "image":
+			s.images++
+			s.encoded += int64(len(b.Get("source.data").String()))
+			return true
+		case "text":
+			s.chars += int64(len(b.Get("text").String()))
+		default:
+			s.chars += int64(len(b.Raw))
 		}
+		s.other = true
 		return true
 	})
-	return n
+	s.other = s.other || s.images == 0
+	return s
 }

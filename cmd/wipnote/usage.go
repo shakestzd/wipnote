@@ -168,6 +168,7 @@ func printUsageReport(w io.Writer, r usage.Report, items []itemUnits, days int) 
 	printTopSessions(w, r.TopSessions)
 	printItems(w, items)
 	printTools(w, r)
+	printUnreadable(w, r.Unreadable)
 }
 
 func printTopSessions(w io.Writer, rows []usage.SessionRow) {
@@ -199,6 +200,7 @@ func printTools(w io.Writer, r usage.Report) {
 		}
 		fmt.Fprintf(w, "  %-28s %5.1f%%  %8s chars in %d results\n", clipName(t.Tool, 28), t.Share*100, usage.HumanTokens(float64(t.Chars)), t.Count)
 	}
+	printImages(w, r.Images)
 	fmt.Fprintln(w, "\nBiggest single tool outputs")
 	for _, b := range r.Biggest {
 		fmt.Fprintf(w, "  %8s chars  %-28s %s  %s\n", usage.HumanTokens(float64(b.Chars)), clipName(b.Tool, 28), shortID(b.Session), b.Time.Local().Format("2006-01-02 15:04"))

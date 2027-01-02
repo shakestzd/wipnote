@@ -2,9 +2,12 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/usage"
 )
 
 // actionSum is one action kind's count and characters saved.
@@ -87,4 +90,24 @@ func clipName(s string, n int) string {
 		return s
 	}
 	return s[:n-1] + "…"
+}
+
+func printImages(w io.Writer, rows []usage.ImageRow) {
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nImage results, by tool (not in the characters above)")
+	for _, r := range rows {
+		fmt.Fprintf(w, "  %-28s %d image(s), %s characters of encoded data\n", clipName(r.Tool, 28), r.Images, usage.HumanTokens(float64(r.EncodedChars)))
+	}
+}
+
+func printUnreadable(w io.Writer, rows []usage.Unreadable) {
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "\nNot read, so left out of this report")
+	for _, u := range rows {
+		fmt.Fprintln(w, "  "+u.String())
+	}
 }

@@ -9,15 +9,17 @@ import (
 // Aggregate accumulates a scan; Report turns it into what `wipnote usage`
 // prints.
 type Aggregate struct {
-	tokens   TokenUnits
-	subUnits float64
-	contexts []int64
-	sessions map[string]*sessionAgg
-	tools    map[string]*ToolRow
-	biggest  []OutputRow
-	rebuilds int
-	rebUnits float64
-	calls    int
+	tokens     TokenUnits
+	subUnits   float64
+	contexts   []int64
+	sessions   map[string]*sessionAgg
+	tools      map[string]*ToolRow
+	biggest    []OutputRow
+	rebuilds   int
+	rebUnits   float64
+	calls      int
+	images     map[string]*ImageRow
+	unreadable []Unreadable
 }
 
 // TokenUnits is units by token type.
@@ -46,6 +48,14 @@ type ToolRow struct {
 	Share float64 `json:"share"`
 }
 
+// ImageRow is the images one tool put into context. Their size is that of the
+// encoded data in the transcript, which says nothing about their tokens.
+type ImageRow struct {
+	Tool         string `json:"tool"`
+	Images       int    `json:"images"`
+	EncodedChars int64  `json:"encoded_chars"`
+}
+
 // OutputRow is one large tool result.
 type OutputRow struct {
 	Tool    string    `json:"tool"`
@@ -55,7 +65,8 @@ type OutputRow struct {
 }
 
 func newAggregate() *Aggregate {
-	return &Aggregate{sessions: map[string]*sessionAgg{}, tools: map[string]*ToolRow{}}
+	return &Aggregate{sessions: map[string]*sessionAgg{}, tools: map[string]*ToolRow{},
+		images: map[string]*ImageRow{}}
 }
 
 func (a *Aggregate) addCall(fs *fileScan, c Call) {
@@ -109,6 +120,16 @@ func (a *Aggregate) session(m fileMeta) *sessionAgg {
 	return s
 }
 
+func (a *Aggregate) addImages(tool string, n int, encoded int64) {
+	r, ok := a.images[tool]
+	if !ok {
+		r = &ImageRow{Tool: tool}
+		a.images[tool] = r
+	}
+	r.Images += n
+	r.EncodedChars += encoded
+}
+
 const biggestKept = 10
 
 func (a *Aggregate) addToolOutput(tool string, chars int64, session string, ts time.Time) {
@@ -147,7 +168,9 @@ type Report struct {
 	OneHourShare     float64      `json:"one_hour_cache_write_share"`
 	TopSessions      []SessionRow `json:"top_sessions"`
 	Tools            []ToolRow    `json:"tool_output_by_tool"`
+	Images           []ImageRow   `json:"image_results_by_tool,omitempty"`
 	Biggest          []OutputRow  `json:"biggest_tool_outputs"`
+	Unreadable       []Unreadable `json:"unreadable,omitempty"`
 }
 
 // SessionRow is one session in the top list.
@@ -182,7 +205,8 @@ func (a *Aggregate) Report(since time.Time, n int) Report {
 		}
 	}
 	r.TopSessions = rows[:min(n, len(rows))]
-	r.Tools = a.toolRows()
+	r.Tools, r.Images = a.toolRows(), a.imageRows()
+	r.Unreadable = a.unreadable
 	r.Biggest = a.biggest
 	return r
 }
@@ -208,6 +232,17 @@ func (a *Aggregate) toolRows() []ToolRow {
 		rows[i].Share = share(float64(rows[i].Chars), float64(total))
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Chars > rows[j].Chars })
+	return rows
+}
+
+func (a *Aggregate) imageRows() []ImageRow {
+	rows := make([]ImageRow, 0, len(a.images))
+	for _, r := range a.images {
+		rows = append(rows, *r)
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		return rows[i].EncodedChars > rows[j].EncodedChars || rows[i].EncodedChars == rows[j].EncodedChars && rows[i].Tool < rows[j].Tool
+	})
 	return rows
 }
 
