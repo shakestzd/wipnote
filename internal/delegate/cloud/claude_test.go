@@ -41,7 +41,7 @@ func TestStart_StoresTheSessionAndClosesThePane(t *testing.T) {
 	if stored, err := e.claude.Look(context.Background(), testRun); err != nil || stored != s {
 		t.Fatalf("stored = %+v, %v; want %+v", stored, err, s)
 	}
-	if got := e.read("brief"); got != brief {
+	if got := e.read("brief"); !strings.HasPrefix(got, brief+"\n") {
 		t.Fatalf("claude got the brief %q", got)
 	}
 	if e.herdr.openPanes() != 0 {

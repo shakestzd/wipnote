@@ -17,7 +17,7 @@ func TestFollowUp_ReachesTheStoredSession(t *testing.T) {
 	if s, err := e.claude.FollowUp(context.Background(), testRun, message, cloudgate.Grant()); err != nil || s.Pending != "" {
 		t.Fatal(s, err)
 	}
-	if e.read("message") != message || e.read("target") != "session_abc123" {
+	if e.read("message") != message+reportInstruction(testRun, 2) || e.read("target") != "session_abc123" {
 		t.Fatalf("claude got %q for %q", e.read("message"), e.read("target"))
 	}
 }

@@ -19,7 +19,8 @@ import (
 const MaxWorkers = 6
 
 // Service is the life of a cloud worker: the checks before its start, its slot,
-// its turns, what it left behind and its end. Commands parse, call it and print.
+// its turns, what it left behind and its end. Commands parse, collect the
+// text of the task, call it and print.
 //
 // Every start goes through launch, and every message through Send. Reading a
 // worker never closes its row: Stop does, and the one-shot calls in oneshot.go
@@ -89,13 +90,10 @@ func (svc *Service) Find(name string) (delegationledger.Record, bool, error) {
 type WorkerRequest struct {
 	Name, Harness, WorkItem, CallerSession string
 	ProjectDir, Base, Brief                string
-	// Review asks for an answer only: no branch and no commits.
-	Review bool
 
+	kind    runKind
 	oneShot bool // finish waits for the run and closes it
 }
-
-const reviewOnly = "\nReview only. Do not change files or push commits."
 
 // Start starts a worker in the harness's proved environment.
 func (svc *Service) Start(ctx context.Context, q WorkerRequest) (delegationledger.Record, Session, error) {
@@ -123,9 +121,6 @@ func (svc *Service) launch(ctx context.Context, q WorkerRequest, environment str
 			return row, Session{}, err
 		}
 	}
-	if q.Review {
-		q.Brief += reviewOnly
-	}
 	if err := errors.Join(CheckText(q.Base), CheckText(q.Brief)); err != nil {
 		return row, Session{}, err
 	}
@@ -137,7 +132,7 @@ func (svc *Service) launch(ctx context.Context, q WorkerRequest, environment str
 		svc.disown(id)
 		return row, Session{}, err
 	}
-	s, err := svc.start(ctx, row, StartRequest{RunID: id, ProjectDir: q.ProjectDir, Branch: q.Base, Brief: q.Brief, Environment: environment, Managed: !q.Review, Pass: cloudgate.Grant()})
+	s, err := svc.start(ctx, row, StartRequest{RunID: id, ProjectDir: q.ProjectDir, Branch: q.Base, Brief: q.Brief, Environment: environment, Kind: q.kind, Pass: cloudgate.Grant()})
 	if err != nil {
 		err = errors.Join(err, svc.end(id, 1))
 	}

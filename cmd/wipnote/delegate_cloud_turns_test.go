@@ -375,3 +375,16 @@ func TestCloudGate_RoutesAReview(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+// A review is told to change nothing, so the command may not ask for tests or changes.
+func TestCloudReview_GetsNoWorkerRules(t *testing.T) {
+	p, root, id := cloudFixture(t)
+	proveFixture(t, root)
+	codex := readText(t, filepath.Join(p.base, "codex"))
+	p.script(t, "codex", `printf '%s' "$*" >"`+p.base+`/args"`+"\n"+codex)
+	mustCLI(t, "delegate", "run", "--work-item", id, "--", "codex", "exec", "--cloud", "Review")
+	brief := readText(t, filepath.Join(p.base, "args"))
+	if !strings.Contains(brief, "Review only") || strings.Contains(brief, "failing tests") || strings.Contains(brief, "Report changes") {
+		t.Fatalf("the review's brief:\n%s", brief)
+	}
+}

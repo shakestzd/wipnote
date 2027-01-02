@@ -13,17 +13,6 @@ import (
 )
 
 func WorkBranch(id string) string { return "delegate/" + id }
-func (r StartRequest) prompt(commit string, report bool) string {
-	if !r.Managed {
-		return r.Brief
-	}
-	branch := WorkBranch(r.RunID)
-	prompt := fmt.Sprintf("%s\nStart from %s at %s. Test your changes. Push work only to %s. Add a Cloud-Run: %s trailer to every commit. Never merge or open a pull request.", r.Brief, r.Branch, commit, branch, r.RunID)
-	if report {
-		prompt += reportInstruction(r.RunID, 1)
-	}
-	return prompt
-}
 
 var ErrPending = errors.New("cloud: waiting for result branch")
 

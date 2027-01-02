@@ -93,8 +93,8 @@ func (svc *Service) Probe(ctx context.Context, harness, projectDir, base string)
 	if err != nil {
 		return "", Collection{}, err
 	}
-	brief := fmt.Sprintf("Cloud probe. Run all checks below. Do not change the project. Return only JSON with hash %q, boolean passed and optional failure naming the failed check and output line. Pass only when every check and setup step succeeds.\n%s", e.hash, target.CheckStep(e.definition))
-	row, _, err := svc.launch(ctx, WorkerRequest{Harness: harness, ProjectDir: projectDir, Base: base, Brief: brief, oneShot: true}, e.id)
+	brief := probeTask(e.hash, target.CheckStep(e.definition))
+	row, _, err := svc.launch(ctx, WorkerRequest{Harness: harness, ProjectDir: projectDir, Base: base, Brief: brief, kind: kindProbe, oneShot: true}, e.id)
 	if err != nil {
 		return e.hash, Collection{}, err // no check ran, so an earlier proof still holds
 	}

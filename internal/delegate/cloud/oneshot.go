@@ -13,7 +13,7 @@ import (
 // Review runs one review to its end and returns the answer with anything the
 // session left on GitHub, also when it failed.
 func (svc *Service) Review(ctx context.Context, q WorkerRequest) (Collection, error) {
-	q.Review, q.oneShot = true, true
+	q.kind, q.oneShot = kindReview, true
 	row, _, err := svc.Start(ctx, q)
 	if err != nil {
 		return Collection{}, err

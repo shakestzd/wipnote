@@ -13,6 +13,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// cloudBrief is the task alone: the item's own text, then the caller's. Package
+// cloud adds the rules for the kind of run.
 func cloudBrief(dir, item, text string) (string, error) {
 	if text != "" {
 		if err := cloud.CheckText(text); err != nil {
@@ -38,10 +40,7 @@ func cloudBrief(dir, item, text string) (string, error) {
 	}
 	fmt.Fprintln(&b, text)
 	brief := strings.TrimSpace(b.String())
-	if err := cloud.CheckText(brief); err != nil {
-		return "", err
-	}
-	return brief + "\nFollow the repository rules. Write failing tests first. Report changes, checks and remaining risks. Do not access the local work store.", nil
+	return brief, cloud.CheckText(brief)
 }
 
 // cloudRequest turns the flags into a request for the cloud service.

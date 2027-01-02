@@ -193,7 +193,6 @@ func TestCodex_ALostProcessFailsTheTurn(t *testing.T) {
 func TestClaude_ASendThatNeverRanKeepsTheTurn(t *testing.T) {
 	e := newEnv(t, "created abc")
 	r := e.request()
-	r.Managed = true
 	if _, err := e.claude.Start(context.Background(), r); err != nil {
 		t.Fatal(err)
 	}

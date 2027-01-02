@@ -112,9 +112,6 @@ func isReport(branch, id string, turn int) bool {
 	}
 	return false
 }
-func reportInstruction(id string, turn int) string {
-	return "\nFinally commit your public summary as result.md on a separate branch " + reportBranch(id, turn) + " and push that branch. Include no private data."
-}
 
 // ReportReady asks the remote for the newest turn's report, without fetching it.
 // A report also settles a pending send: the worker got the message.

@@ -63,10 +63,7 @@ func (c *Claude) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if err != nil {
 		return Session{}, err
 	}
-	s.State = StateStarting
-	if r.Managed {
-		s.ReportTurn = 1
-	}
+	s.State, s.ReportTurn = StateStarting, 1
 	if err := c.launch(ctx, run, cl, bin, r.prompt(s.Commit, true), r, &s); err != nil {
 		s.State, s.Reason = StateFailed, ReasonNotRun
 		s, endErr := c.finish(run, func(Session) (Session, error) { return s, nil })

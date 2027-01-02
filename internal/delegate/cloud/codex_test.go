@@ -176,7 +176,6 @@ func TestCloudDoesNotClaimExistingReport(t *testing.T) {
 	e := newEnv(t, "created yes")
 	e.push("main:refs/heads/delegate/" + testRun + "-result")
 	r := e.request()
-	r.Managed = true
 	_, err := e.claude.Start(context.Background(), r)
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatal(err)
@@ -189,7 +188,6 @@ func TestCloudUnmarkedDefault(t *testing.T) {
 	e.branch("develop")
 	e.push("develop")
 	r := e.request()
-	r.Managed = true
 	r.Branch = "develop"
 	ctx := context.Background()
 	s, err := e.claude.Start(ctx, r)
@@ -213,7 +211,6 @@ func TestCloudUnmarkedDefault(t *testing.T) {
 func TestCloudTurnReport(t *testing.T) {
 	e := newEnv(t, "created abc")
 	r := e.request()
-	r.Managed = true
 	ctx := context.Background()
 	if _, err := e.claude.Start(ctx, r); err != nil {
 		t.Fatal(err)

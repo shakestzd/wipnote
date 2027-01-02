@@ -52,13 +52,11 @@ func (c *Claude) FollowUp(ctx context.Context, runID, message string, pass cloud
 	if before.State != StateStarted {
 		return before, fmt.Errorf("%w: run %s is %s", ErrNotStarted, runID, before.State)
 	}
-	turn := before.ReportTurn
-	if turn > 0 {
-		if turn, err = c.nextTurn(ctx, runID, turn); err != nil {
-			return before, err
-		}
-		message += reportInstruction(runID, turn)
+	turn, err := c.nextTurn(ctx, runID, before.turn())
+	if err != nil {
+		return before, err
 	}
+	message += reportInstruction(runID, turn)
 	before, s, err := openTurn(run, turn)
 	if err != nil {
 		return before, err

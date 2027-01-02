@@ -41,7 +41,7 @@ type Adapter interface {
 // folder Start makes. ProjectDir is a checkout of the project.
 type StartRequest struct {
 	RunID, ProjectDir, Branch, Brief, Environment string
-	Managed                                       bool
+	Kind                                          runKind
 	// Pass lets the start through the gate (package cloudgate).
 	Pass cloudgate.Pass
 }
@@ -163,7 +163,7 @@ type Session struct {
 	TerminalID string `json:"terminal_id,omitempty"`
 }
 
-// turn is the newest turn's number. A record without one is at its first.
+// turn is the newest turn's number. A record has none before its first turn is sent.
 func (s Session) turn() int { return max(1, s.ReportTurn) }
 
 // valid reports whether the state is a known one and has the fields it needs.
@@ -291,14 +291,12 @@ func (cl clone) begin(ctx context.Context, store *runstore.Store, r StartRequest
 	if err != nil {
 		return nil, Session{}, err
 	}
-	if r.Managed {
-		heads, err := remoteHeads(ctx, cl.dir)
-		if err != nil {
-			return nil, Session{}, err
-		}
-		if heads[WorkBranch(r.RunID)] != "" || heads[reportBranch(r.RunID, 1)] != "" {
-			return nil, Session{}, fmt.Errorf("cloud: work or result branch for %s already exists", r.RunID)
-		}
+	heads, err := remoteHeads(ctx, cl.dir)
+	if err != nil {
+		return nil, Session{}, err
+	}
+	if heads[WorkBranch(r.RunID)] != "" || heads[reportBranch(r.RunID, 1)] != "" {
+		return nil, Session{}, fmt.Errorf("cloud: work or result branch for %s already exists", r.RunID)
 	}
 	run, err := store.CreateRun(r.RunID)
 	if err != nil {
