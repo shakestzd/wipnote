@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 )
 
 func TestFollowUp_ReachesTheStoredSession(t *testing.T) {
@@ -12,7 +14,7 @@ func TestFollowUp_ReachesTheStoredSession(t *testing.T) {
 	e := newEnv(t, "created abc123")
 	e.mustStart(StateStarted)
 	message := "Now $(rm x) 'run' the tests"
-	if s, err := e.claude.FollowUp(context.Background(), testRun, message); err != nil || s.Pending != "" {
+	if s, err := e.claude.FollowUp(context.Background(), testRun, message, cloudgate.Grant()); err != nil || s.Pending != "" {
 		t.Fatal(s, err)
 	}
 	if e.read("message") != message || e.read("target") != "session_abc123" {
@@ -25,7 +27,7 @@ func TestFollowUp_ReportsWhatWentWrong(t *testing.T) {
 	e := newEnv(t, "created abc123")
 	e.mustStart(StateStarted)
 	send := func(m string) (Reason, error) {
-		s, err := e.claude.FollowUp(context.Background(), testRun, m)
+		s, err := e.claude.FollowUp(context.Background(), testRun, m, cloudgate.Grant())
 		return s.Pending, err
 	}
 	for reply, want := range map[string]Reason{"echo 'Error: Session not found'; exit 1": ReasonSendExit, "echo hello": ReasonSendUnconfirmed} {
@@ -56,7 +58,7 @@ func TestFollowUp_WantsTheWholeStoredID(t *testing.T) {
 		"session_abc",
 	} {
 		e.file("reply", "printf 'Sent to cloud session.\n"+reply+"\n'")
-		if s, err := e.claude.FollowUp(context.Background(), testRun, "go"); err != nil || s.Pending != ReasonSendUnconfirmed {
+		if s, err := e.claude.FollowUp(context.Background(), testRun, "go", cloudgate.Grant()); err != nil || s.Pending != ReasonSendUnconfirmed {
 			t.Errorf("the answer %q was taken for session_abc", reply)
 		}
 	}

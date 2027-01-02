@@ -10,6 +10,7 @@ import (
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 	"github.com/shakestzd/wipnote/internal/gitwatch"
 )
@@ -126,7 +127,7 @@ func (svc *Service) launch(ctx context.Context, q WorkerRequest, environment str
 	if err := session.ReserveCloud(svc.Deps, row, room); err != nil {
 		return row, Session{}, err
 	}
-	s, err := svc.adapter(q.Harness).Start(ctx, StartRequest{RunID: id, ProjectDir: q.ProjectDir, Branch: q.Base, Brief: q.Brief, Environment: environment, Managed: !q.Review})
+	s, err := svc.adapter(q.Harness).Start(ctx, StartRequest{RunID: id, ProjectDir: q.ProjectDir, Branch: q.Base, Brief: q.Brief, Environment: environment, Managed: !q.Review, Pass: cloudgate.Grant()})
 	if err == nil && s.State == StateFailed {
 		err = errors.New(s.Reason.String())
 	}
@@ -198,7 +199,7 @@ func (svc *Service) Send(ctx context.Context, r delegationledger.Record, text st
 		if _, err := a.Look(ctx, r.ID); err != nil {
 			return err
 		}
-		s, err = a.FollowUp(ctx, r.ID, text)
+		s, err = a.FollowUp(ctx, r.ID, text, cloudgate.Grant())
 		return err
 	})
 	return s, err

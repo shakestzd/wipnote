@@ -70,6 +70,9 @@ container. It refuses without the config or the devcontainer CLI. An argv that
 is not claude or codex is a ccx task's arguments and runs as claude -p inside.
 Codex inside needs this host in dangerFullAccessHosts (bwrap fails there).
 
+A flag that wipnote does not know to keep the work on this computer is refused.
+codex exec --cloud PROMPT runs a checked cloud review instead.
+
 Put every wipnote flag before --; all words after it go to the tool. One tool
 argv only: pipes, ;, && and redirects are refused, and --help and --version are
 not runs. claude -p must not set its own --output-format. A long run blocks until
@@ -93,11 +96,7 @@ func delegateRunCmd() *cobra.Command {
 		Long:  delegateRunLong,
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			prompt, remote, err := cloud.ReviewPrompt(args)
-			if err != nil {
-				return err
-			}
-			if remote {
+			if prompt, ok := cloud.ReviewPrompt(args); ok {
 				if write || inContainer || progress {
 					return fmt.Errorf("delegate run: a cloud review takes no --write, --container or --progress")
 				}

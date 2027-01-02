@@ -61,9 +61,6 @@ func delegateSpawnCmd() *cobra.Command {
 				}
 				return startCloud(cmd, cloud.WorkerRequest{Name: name, Harness: harness, WorkItem: workItem, Base: base}, text)
 			}
-			if cloud.NamesCloud(harness, args[len(names):]) {
-				return errors.New("delegate spawn: a flag after -- would send work to the cloud unchecked. Use delegate spawn NAME --cloud")
-			}
 			return runDelegateSpawn(cmd, spawnArgs{name: name, harness: harness, workItem: workItem, profileGiven: cmd.Flags().Changed("profile"),
 				brief: text, container: inContainer, resume: resumeFrom, model: model, effort: effort, profile: profile, tools: tools, mcp: mcp, plugins: plugins, userRules: userRules, projectRules: projectRules, cacheTTL: cacheTTL, extra: args[len(names):], worktree: inWorktree, base: base, queue: queue})
 		},
@@ -300,6 +297,9 @@ func runDelegateSpawn(cmd *cobra.Command, a spawnArgs) error {
 	warnHarnessOrder(cmd.ErrOrStderr(), cfg)
 	o := spawnOptionsOf(a, cfg)
 	reason, err := routeSpawn(&o, a.resume, cfg.HarnessOrder, a.profileGiven)
+	if err == nil {
+		err = o.CheckLocal()
+	}
 	if err != nil {
 		return err
 	}

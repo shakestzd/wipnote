@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
@@ -241,7 +242,7 @@ func (e env) read(name string) string {
 const testRun = "dlg-0123456789ab"
 
 func (e env) request() StartRequest {
-	return StartRequest{RunID: testRun, ProjectDir: e.project, Branch: "main", Brief: "Fix the flaky test."}
+	return StartRequest{RunID: testRun, ProjectDir: e.project, Branch: "main", Brief: "Fix the flaky test.", Pass: cloudgate.Grant()}
 }
 
 func (e env) start() (Session, error) { return e.claude.Start(context.Background(), e.request()) }

@@ -47,7 +47,8 @@ Review `delegate/<run>` yourself. Collection never merges it.
 Check stray commits before merging. Collection reports every new default-branch commit, including concurrent work by others, and a default branch that was rewound.
 On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head.
 Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review. A review or probe names stray commits on stderr and closes itself.
-`delegate run` and `delegate spawn NAME -- FLAGS` refuse every other call with `--cloud`: it would skip the environment proof, the text check, the cap and the ledger.
+Every other call is judged by `internal/delegate/cloudgate`, where the process starts: in `delegate run`, in its pane, and in a worker's boot, after all flags, containers, saved starts and defaults are resolved. The gate knows the flags that keep work on this computer and refuses the rest, so it needs no list of cloud spellings. Only the cloud service holds a pass, after the environment proof, the text check, the cap and the ledger row.
+When a new local flag of Claude, Codex or agy is refused, add it to `cloudgate/flags.go` and to the recorded list in `cloudgate/testdata`. Put a prompt of several words in one pair of quotes: a tool can run its first word as a command.
 The rules of a cloud worker's life are in `internal/delegate/cloud` (`Service`). Commands only parse and print.
 
 **Status words.** "Available" means the command is on main today, and its flags and exit codes here

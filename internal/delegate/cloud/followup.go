@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 )
 
 // sentTo is a line of claude's answer that names the session it wrote to.
@@ -29,7 +31,7 @@ func confirms(out, id string) bool {
 // FollowUp implements Adapter: claude -p posts the message and exits. The turn is
 // saved as pending before that, and only claude's confirmation or the turn's
 // report (ReportReady) settles it.
-func (c *Claude) FollowUp(ctx context.Context, runID, message string) (Session, error) {
+func (c *Claude) FollowUp(ctx context.Context, runID, message string, pass cloudgate.Pass) (Session, error) {
 	if err := CheckText(message); err != nil {
 		return Session{}, err
 	}
@@ -58,7 +60,7 @@ func (c *Claude) FollowUp(ctx context.Context, runID, message string) (Session, 
 		if err := save(run, s); err != nil {
 			return before, err
 		}
-		if s.Pending, err = c.send(ctx, run.Dir(), bin, message, s.SessionID); err != nil {
+		if s.Pending, err = c.send(ctx, run.Dir(), pass, []string{bin, "-p", message, "--cloud", s.SessionID}); err != nil {
 			return before, errors.Join(err, save(run, before))
 		}
 		return s, nil
@@ -82,10 +84,14 @@ func (c *Claude) Halt(string) (bool, error) { return false, nil }
 // send posts the message. An error means that claude did not run. Otherwise the
 // reason is empty when claude confirmed the message, and says why it is unknown
 // whether the message was sent when it did not.
-func (c *Claude) send(ctx context.Context, dir, bin, message, sessionID string) (Reason, error) {
+func (c *Claude) send(ctx context.Context, dir string, pass cloudgate.Pass, argv []string) (Reason, error) {
+	if err := cloudgate.Admit(pass, argv); err != nil {
+		return "", err
+	}
+	sessionID := argv[len(argv)-1]
 	ctx, cancel := context.WithTimeout(ctx, orDefault(c.SendTimeout, DefaultSendTimeout))
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "-p", message, "--cloud", sessionID)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.WaitDelay = dir, time.Second
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out // a nil Stdin is the null device, so claude does not wait for it

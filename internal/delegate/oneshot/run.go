@@ -2,6 +2,7 @@ package oneshot
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"github.com/shakestzd/wipnote/internal/delegate/container"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
@@ -83,6 +85,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	r, err := classify(o)
 	if err != nil {
 		return Result{}, err
+	}
+	if err := cloudgate.Check(r.Argv); err != nil {
+		return Result{}, fmt.Errorf("delegate run: %w", err)
 	}
 	if err := checkContainer(o, r); err != nil {
 		return Result{}, err

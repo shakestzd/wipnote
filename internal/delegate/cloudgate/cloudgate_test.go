@@ -1,0 +1,175 @@
+package cloudgate
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/shakestzd/wipnote/internal/delegate/container"
+)
+
+// away are the recorded flags that leave this computer: a cloud session, a
+// remote server, or another app. Every other recorded flag is local.
+var away = map[string][]string{
+	"claude": {"--cloud", "--environment", "--remote", "--ref", "--teleport", "--remote-control", "--rc",
+		"--remote-control-session-name-prefix", "--desktop", "--sdk-url", "--attach-serve"},
+	"codex": {"--cloud", "--env", "--remote", "--remote-auth-token-env"},
+}
+
+type recordedFlag struct{ name, values string }
+
+// recordedFlags reads the flags that a real --help printed.
+func recordedFlags(t *testing.T, tool string) []recordedFlag {
+	t.Helper()
+	f, err := os.Open(filepath.Join("testdata", tool+"-flags.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var out []recordedFlag
+	for s := bufio.NewScanner(f); s.Scan(); {
+		if name, values, ok := strings.Cut(s.Text(), " "); ok && name != "#" {
+			out = append(out, recordedFlag{name, values})
+		}
+	}
+	if len(out) < 50 {
+		t.Fatalf("%d recorded flags of %s", len(out), tool)
+	}
+	return out
+}
+
+// spellings are the ways to write a flag on a command line.
+func spellings(f recordedFlag) [][]string {
+	out := [][]string{{f.name}}
+	if f.values != "none" {
+		out = append(out, []string{f.name, "value"})
+	}
+	if strings.HasPrefix(f.name, "--") {
+		out = append(out, []string{f.name + "=value"})
+	}
+	return out
+}
+
+// Every flag of the real tools, in every spelling, place and wrapper, is either
+// known to stay here or refused.
+func TestCheck_EveryRecordedFlag(t *testing.T) {
+	inDir := func(argv []string) []string {
+		return container.ExecArgv("/repo", []string{"A=b"}, container.InDir("/work/sub", "/work", argv))
+	}
+	frames := map[string][]func(flag []string) []string{
+		"claude": {
+			func(f []string) []string { return slices.Concat([]string{"claude", "-p", "Do the task"}, f) },
+			func(f []string) []string {
+				return slices.Concat([]string{"/opt/bin/claude"}, f, []string{"-p", "Do the task"})
+			},
+			func(f []string) []string { return slices.Concat([]string{"ccx", "task", "Do the task"}, f) },
+			func(f []string) []string { return inDir(slices.Concat([]string{"claude", "-p", "Do the task"}, f)) },
+			func(f []string) []string { return Worker("claude", slices.Concat([]string{"Do the task"}, f)) },
+			func(f []string) []string { return inDir(Worker("claude", f)) },
+		},
+		"codex": {
+			func(f []string) []string { return slices.Concat([]string{"codex", "exec"}, f, []string{"Do the task"}) },
+			func(f []string) []string { return slices.Concat([]string{"codex", "exec", "resume", "id"}, f) },
+			func(f []string) []string { return slices.Concat([]string{"codex", "review"}, f) },
+			func(f []string) []string { return inDir(slices.Concat([]string{"codex", "e"}, f)) },
+			func(f []string) []string { return Worker("codex", slices.Concat([]string{"Do the task"}, f)) },
+		},
+	}
+	for tool, shapes := range frames {
+		for _, f := range recordedFlags(t, tool) {
+			leaves := slices.Contains(away[tool], f.name)
+			for _, flag := range spellings(f) {
+				for _, shape := range shapes {
+					argv := shape(flag)
+					if err := Check(argv); (err != nil) != leaves {
+						t.Errorf("%q: %v, want refused %v", argv, err, leaves)
+					}
+					if err := Admit(Grant(), argv); err != nil {
+						t.Errorf("%q with a pass: %v", argv, err)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestCheck_Refuses(t *testing.T) {
+	for _, argv := range [][]string{
+		nil,
+		{"claude", "-p", "x", "--brand-new-flag"},
+		{"claude", "-p", "--", "--cloud"},
+		{"claude", "-p", "x", "--model", "--cloud", "y"},
+		{"claude", "-p", "x", "--model", "--", "--cloud=go"},
+		{"claude", "-pZ", "x"},
+		{"claude", "--model", "opus", "-p", "ultrareview"},
+		{"claude", "-p", "remote-control"},
+		{"claude", "-p", "newcommand", "with its argument"},
+		{"claude", "-p", "--resume", "session_01abc", "x"},
+		{"claude", "-p", "--resume=https://claude.ai/code/session_01abc", "x"},
+		{"claude", "-p", "-rcse_01abc", "x"},
+		{"claude", "-p", "/ultrareview"},
+		{"claude", "-p", " /code-review ultra main"},
+		{"ccx", "start"},
+		{"codex", "cloud", "exec", "x"},
+		{"codex", "--model", "m", "cloud"},
+		{"codex"},
+		{"agy", "-p", "x", "--cloud"},
+		{"agy", "-p", "x", "-remote"},
+		{"python", "-c", "x"},
+		{"devcontainer", "exec", "--workspace-folder", "/r", "python", "x"},
+		{"devcontainer", "up"},
+		{"devcontainer", "exec", "--workspace-folder", "/r", "sh", "-c", "claude --cloud x"},
+		Worker("claude", []string{"ultrareview"}),
+		Worker("claude", []string{"Do the task", "ultrareview"}),
+		Worker("codex", []string{"Do the task", "--no-daemon", "cloud", "exec", "x y"}),
+		{"/bin/wipnote", "claude", "--in-place", "--cloud", "x"},
+		{"/bin/wipnote", "delegate", "run"},
+	} {
+		if err := Check(argv); err == nil {
+			t.Errorf("%q was not refused", argv)
+		} else if err := Admit(Pass{}, argv); err == nil {
+			t.Errorf("%q was admitted without a pass", argv)
+		}
+	}
+}
+
+func TestCheck_StaysLocal(t *testing.T) {
+	for _, argv := range [][]string{
+		{"claude", "-p", "x"},
+		{"claude", "-p", "- a list\n- of --cloud words"},
+		{"claude", "-p", "--cloud is a flag. Explain it"},
+		{"claude", "-pc", "go on"},
+		{"claude", "-p", "--allowedTools", "Bash", "install", "--", "Do the task"},
+		{"claude", "-p", "Explain /ultrareview"},
+		{"claude", "-p", "--resume", "8d3c0b1e-0000-4000-8000-000000000000", "go on"},
+		{"claude", "--name", "install", "-p", "Do the task"},
+		{"codex", "exec", "-"},
+		{"codex", "exec", "-mgpt", "-c", "a=b", "x"},
+		{"codex", "exec", "--sandbox", "read-only", "-o", "/tmp/last.md", "x"},
+		{"agy", "-p", "x", "-mode=plan", "--sandbox"},
+		{"antigravity", "--print", "x"},
+		{"/bin/wipnote", "claude", "--in-place", "--work-dir", "/w", "--project-dir", "/p", "--no-orchestrator-prompt", "--name", "a b", "--", "Do the task", "--model", "haiku"},
+		{"/bin/wipnote", "antigravity", "--in-place", "--worktree", "/w", "--work-item", "x", "--", "--settings", "{}"},
+		{"/bin/wipnote", "codex", "--in-place", "--resume", "id"},
+	} {
+		if err := Check(argv); err != nil {
+			t.Errorf("%q: %v", argv, err)
+		}
+	}
+}
+
+// The refusal names the two ways that are checked.
+func TestCheck_SaysWhatToDo(t *testing.T) {
+	err := Check([]string{"claude", "-p", "x", "--environment", "ccpool_x"})
+	for _, want := range []string{"--environment", "delegate run -- codex exec --cloud", "delegate spawn NAME --cloud"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%v does not name %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "ccpool_x") {
+		t.Errorf("the refusal repeats the value: %v", err)
+	}
+}

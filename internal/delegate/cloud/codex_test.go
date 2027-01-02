@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 )
 
 func TestCloudTextLines(t *testing.T) {
@@ -51,7 +53,7 @@ echo '{"type":"turn.completed"}'`)
 	if s := awaitCodex(t, c, testRun); s.Body != "first" || s.SessionID != "thread-1" {
 		t.Fatal(s)
 	}
-	if _, err := c.FollowUp(ctx, testRun, "again"); err != nil {
+	if _, err := c.FollowUp(ctx, testRun, "again", cloudgate.Grant()); err != nil {
 		t.Fatal(err)
 	}
 	if s := awaitCodex(t, c, testRun); s.Body != "second" {
@@ -114,7 +116,7 @@ func TestCloudFollowupDropsOldReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = e.claude.FollowUp(context.Background(), testRun, "again"); err != nil {
+	if _, err = e.claude.FollowUp(context.Background(), testRun, "again", cloudgate.Grant()); err != nil {
 		t.Fatal(err)
 	}
 	s, err := load(run)
@@ -220,7 +222,7 @@ func TestCloudTurnReport(t *testing.T) {
 	writeTestFile(t, filepath.Join(e.project, "result.md"), "old")
 	e.commitAll()
 	e.push("main:refs/heads/" + old)
-	if _, err := e.claude.FollowUp(ctx, testRun, "again"); err != nil {
+	if _, err := e.claude.FollowUp(ctx, testRun, "again", cloudgate.Grant()); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := Gather(ctx, e.claude.Store, testRun, true); err != ErrPending {

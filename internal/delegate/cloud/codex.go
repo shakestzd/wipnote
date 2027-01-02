@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/procid"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"github.com/shakestzd/wipnote/internal/delegate/render"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
@@ -71,7 +72,7 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 		args = append(args, "--env", r.Environment)
 	}
 	return update(run, func(Session) (Session, error) {
-		return startTurn(run, s, cl.dir, bin, append(args, brief))
+		return startTurn(run, s, cl.dir, r.Pass, append([]string{bin}, append(args, brief)...))
 	})
 }
 
@@ -81,13 +82,16 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 // no process started.
 //
 // The shell publishes the exit status last. All variable arguments stay positional.
-func startTurn(run *runstore.RunFolder, before Session, dir, bin string, args []string) (Session, error) {
+func startTurn(run *runstore.RunFolder, before Session, dir string, pass cloudgate.Pass, argv []string) (Session, error) {
+	if err := cloudgate.Admit(pass, argv); err != nil {
+		return before, err
+	}
 	s := before
 	s.State, s.Body, s.Process, s.Pending = StateRunning, "", "", ReasonSending
 	s.ReportTurn++
 	line := `umask 077; log=$1; status=$2; shift 2; "$@" >"$log"; echo "$?" >"$status"`
-	words := []string{"-c", line, "sh", filepath.Join(run.Dir(), runstore.FileRawLog), filepath.Join(run.Dir(), runstore.FileCloudExit), bin}
-	cmd := exec.Command("sh", append(words, args...)...)
+	words := []string{"-c", line, "sh", filepath.Join(run.Dir(), runstore.FileRawLog), filepath.Join(run.Dir(), runstore.FileCloudExit)}
+	cmd := exec.Command("sh", append(words, argv...)...)
 	cmd.Dir = dir
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // Halt ends the whole group
 	err := errors.Join(run.WriteFile(runstore.FileCloudExit, nil), run.WriteFile(runstore.FileRawLog, nil), save(run, s))
@@ -106,7 +110,7 @@ func startTurn(run *runstore.RunFolder, before Session, dir, bin string, args []
 	return s, nil
 }
 
-func (c *Codex) FollowUp(ctx context.Context, id, message string) (Session, error) {
+func (c *Codex) FollowUp(ctx context.Context, id, message string, pass cloudgate.Pass) (Session, error) {
 	if err := CheckText(message); err != nil {
 		return Session{}, err
 	}
@@ -122,7 +126,7 @@ func (c *Codex) FollowUp(ctx context.Context, id, message string) (Session, erro
 		if s.State != StateStarted {
 			return s, ErrNotStarted
 		}
-		return startTurn(run, s, cloneFor(c.Store.Root()).dir+"-"+id, bin, []string{"exec", "resume", "--cloud", "--json", s.SessionID, message})
+		return startTurn(run, s, cloneFor(c.Store.Root()).dir+"-"+id, pass, []string{bin, "exec", "resume", "--cloud", "--json", s.SessionID, message})
 	})
 }
 

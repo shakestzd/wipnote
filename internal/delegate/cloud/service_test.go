@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
@@ -23,7 +24,7 @@ func (slowAdapter) Start(context.Context, StartRequest) (Session, error) {
 func (slowAdapter) Look(context.Context, string) (Session, error) {
 	return Session{State: StateStarted}, nil
 }
-func (a slowAdapter) FollowUp(context.Context, string, string) (Session, error) {
+func (a slowAdapter) FollowUp(context.Context, string, string, cloudgate.Pass) (Session, error) {
 	a.onSend()
 	return Session{State: StateStarted}, nil
 }
@@ -176,7 +177,7 @@ func TestClaude_ASendThatNeverRanKeepsTheTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.claude.SendTimeout = time.Nanosecond // it is over before claude starts
-	if _, err := e.claude.FollowUp(context.Background(), testRun, "go"); err == nil {
+	if _, err := e.claude.FollowUp(context.Background(), testRun, "go", cloudgate.Grant()); err == nil {
 		t.Fatal("a send that never ran was not an error")
 	}
 	if now, err := load(run); err != nil || now != before {

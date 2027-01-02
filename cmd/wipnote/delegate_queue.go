@@ -272,6 +272,9 @@ func queuedSpec(cmd *cobra.Command, a spawnArgs) (spawnqueue.Spec, string, error
 	if _, err := routeSpawn(&o, "", cfg.HarnessOrder, a.profileGiven); err != nil {
 		return none, "", err
 	}
+	if err := o.CheckLocal(); err != nil {
+		return none, "", err
+	}
 	wipnoteDir, err := findWipnoteDir()
 	if err != nil {
 		return none, "", err

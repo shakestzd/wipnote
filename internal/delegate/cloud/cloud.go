@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
@@ -30,7 +31,7 @@ type Adapter interface {
 	// FollowUp sends a message to a started session as its next turn. It does
 	// not read a reply. An error means that nothing was sent. A send whose
 	// outcome is unknown is no error: the session then says why in Pending.
-	FollowUp(ctx context.Context, runID, message string) (Session, error)
+	FollowUp(ctx context.Context, runID, message string, pass cloudgate.Pass) (Session, error)
 	// Halt ends the process on this computer that follows a running turn. It
 	// does not end the vendor's session.
 	Halt(runID string) (halted bool, err error)
@@ -41,6 +42,8 @@ type Adapter interface {
 type StartRequest struct {
 	RunID, ProjectDir, Branch, Brief, Environment string
 	Managed                                       bool
+	// Pass lets the start through the gate (package cloudgate).
+	Pass cloudgate.Pass
 }
 
 // State is how far a start came.
