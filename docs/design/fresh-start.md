@@ -23,7 +23,8 @@ The test used a throwaway mod and a session started with `claude --plugin-dir`. 
 
 1. Call `$.command.run({ command: 'clear' })` inside a `prompt.submit` hook. The engine refuses it. The message says the call would wait on the turn the hook holds. It names `turn.complete` as the place to run it.
 2. Return `{ drop }` from the `prompt.submit` hook and run `/clear` 400 ms later with `$.clock.after`. The clear succeeds.
-3. Read the prompt box after the clear. It still holds the dropped text, so the mod must empty it with `$.prompt.fill`.
+3. Read the prompt box after the clear. It still holds the dropped text, so the mod must take it out with `$.prompt.fill`.
+   Typing during the switch surrounds it. What was typed before the drop comes first, then the dropped text on a new line, and later typing follows right behind it. The mod takes out only the dropped text.
 4. Call `$.prompt.submit({ text, asUser: true })`. The fresh session receives the prompt and answers it. The answer showed no memory of the code word.
 5. Read the settings hooks. `SessionEnd` fired for the old session with reason `clear`. `SessionStart` fired for a new session id with source `clear`, before the prompt was submitted.
 
@@ -87,7 +88,20 @@ A live capture with Claude Code 2.1.358 on 2027-01-02 showed these cases:
 | The report of a background task | Its own, in `UserPromptSubmit` and in `Stop` |
 
 So the turn of a background task, or of any other prompt, confirms nothing. An API error and a subagent's answer are no answers either.
-Without ids nothing can confirm a prompt. It then goes back to the person after ten minutes.
+Without ids nothing can confirm a prompt. It then goes back to the person after ten minutes, once its turn has ended.
+
+### Turns longer than ten minutes
+
+A prompt does not expire while the turn it was sent in still runs. The turn has ended when one of these is known:
+
+- Its `Stop` came. Without ids, the next `Stop` in that session counts, because turns run one by one.
+- The session resumed or ended.
+- The transcript shows an API error, an interruption or the next prompt.
+- The transcript got no line for an hour. A killed session never closes its turn.
+
+The source reads the transcript of the fresh session for this. If that shows no start of the turn, the prompt expires as usual.
+A turn that ended without a proof returns the prompt to the person only. The model did the work, so it is not told that the prompt was taken back.
+`wipnote usage keep` always returns the prompt, also while its turn runs.
 
 Until the confirmation each prompt that a person types attaches the text again. A repeated attachment says that the text was shown before and must run only once.
 A background turn never gets the text. A prompt that is itself the held text is not attached a second time.
@@ -100,7 +114,7 @@ A hook response holds 8,000 characters. A prompt that does not fit is shortened,
 1. The full text goes to a file next to the record. Its path comes before the shortened text.
 2. The model is told to read the whole file first. The person sees the same path in a notice.
 3. That response gets no receipt. The record keeps the text until the transcript shows that the model read every line of the file.
-4. The file goes away when the prompt ran or came back.
+4. The file goes away when the prompt ran or came back. If a crash leaves it, the next hook in either session removes it.
 
 The handoff comes after the prompt. When it does not fit, its own path comes first.
 
@@ -108,18 +122,19 @@ The handoff comes after the prompt. When it does not fit, its own path comes fir
 
 | Cause | Who can cause it |
 |---|---|
-| Ten minutes passed | The source or the fresh session, also after the record was bound |
+| Ten minutes passed, and its turn does not run | The source or the fresh session, also after the record was bound |
 | The person kept the session (`wipnote usage keep`) | Either session, also after the fresh session showed the prompt |
 | Another prompt went first | The fresh session |
 | The person cancelled the switch | The source or the mod |
 
 Both sessions show a returned prompt once. The mod also shows it and puts the text in the prompt box when that is empty.
 The text never enters the model context. A queued request comes back the same way, so it cannot run as a surprise turn.
-If the fresh session has the text already, the notice names that session and says to check there first. Sending the same text again in the source repeats that warning.
+If the fresh session has the text already, the notice names that session and says to check there first. Sending the same text again in the source repeats that warning only if the notice was not shown there yet.
 
 Taking a prompt back is final. No later turn can deliver a returned record.
-The model in the fresh session can hold the text already. Each turn there then says that the prompt was taken back and must not be started, until one of those turns is known to have run.
-Sending the text again is a new request and ends that notice.
+The model in the fresh session can hold the text already: a response showed it, or it was sent. Each turn there then says that the prompt was taken back and must not be started, until one of those turns is known to have run.
+Claude Code answers `! wipnote usage keep` with a turn that no hook can warn first. So the output of that command carries the same notice.
+Sending the text again is a new request. It ends the notice once the transcript or a `Stop` shows that the model got it. Another plugin can refuse it, and then the notice stays.
 The handoff outlives the prompt. A `/clear` after expiry or a cancellation still gets the brief and the claim.
 
 When a move is not finished, the message says that the prompt has not run and names `wipnote usage keep`, which releases it.
