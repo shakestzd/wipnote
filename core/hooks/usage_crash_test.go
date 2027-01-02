@@ -49,9 +49,15 @@ func TestRecoveryCrashChild(t *testing.T) {
 	if d := readDeliveries(dir, ledgerTestSessionID); len(d) != 1 || d[0].State != want {
 		t.Fatal(d)
 	}
-	p, _ := os.FindProcess(os.Getpid())
-	_ = p.Kill()
-	t.Fatal("kill failed")
+	p, err := os.FindProcess(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	// Kill can return before signal delivery. Only the parent judges the exit.
+	select {}
 }
 
 // crashFresh clears the source and lets the fresh session get as far as state.
