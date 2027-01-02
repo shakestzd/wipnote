@@ -95,10 +95,9 @@ func fetchBranches(ctx context.Context, dir string, reports []string) error {
 			return err
 		}
 	}
-	const all = "+refs/heads/*:refs/remotes/origin/*"
-	err := fetch(ctx, dir, all)
+	err := fetch(ctx, dir, allBranches)
 	if err != nil && !stopped(err) {
-		err = fetch(ctx, dir, all)
+		err = fetch(ctx, dir, allBranches)
 	}
 	return err
 }

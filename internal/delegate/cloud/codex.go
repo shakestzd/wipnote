@@ -15,8 +15,18 @@ import (
 	"github.com/shakestzd/wipnote/internal/version"
 )
 
+// MinCodexVersion is the first Codex that wipnote starts a cloud turn with.
+const MinCodexVersion = "0.175.0"
+
 // Codex keeps the streaming CLI alive after spawn returns.
 type Codex struct{ Store *runstore.Store }
+
+// clone is the run's own clone, which its start and every later turn use.
+func (c *Codex) clone(id string) clone {
+	cl := cloneFor(c.Store.Root())
+	cl.dir += "-" + id
+	return cl
+}
 
 func codexBinary(ctx context.Context) (string, error) {
 	bin, err := exec.LookPath("codex")
@@ -30,8 +40,8 @@ func codexBinary(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("codex --version: %w", err)
 	}
 	found := strings.TrimPrefix(strings.TrimSpace(string(out)), "codex-cli ")
-	if !version.Parseable(found) || version.IsNewer("0.175.0", found) {
-		return "", fmt.Errorf("cloud needs Codex 0.175.0 or later. Run npm install -g @openai/codex@latest")
+	if !version.Parseable(found) || version.IsNewer(MinCodexVersion, found) {
+		return "", fmt.Errorf("cloud needs Codex %s or later. Run npm install -g @openai/codex@latest", MinCodexVersion)
 	}
 	return bin, nil
 }
@@ -48,8 +58,7 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 		return Session{}, errRecord
 	}
 	// A streaming turn can use its checkout until it ends. Never switch it underneath another turn.
-	cl := cloneFor(c.Store.Root())
-	cl.dir += "-" + r.RunID
+	cl := c.clone(r.RunID)
 	if err := cl.checkPlace(ctx, c.Store.Root(), r.ProjectDir); err != nil {
 		return Session{}, err
 	}
@@ -89,7 +98,7 @@ func (c *Codex) FollowUp(ctx context.Context, id, message string, pass cloudgate
 		case s.SessionID == "": // a failed turn leaves the session, and the next one can use it
 			return s, ErrNotStarted
 		}
-		return startTurn(run, s, cloneFor(c.Store.Root()).dir+"-"+id, pass, []string{bin, "exec", "resume", "--cloud", "--json", s.SessionID, message})
+		return startTurn(run, s, c.clone(id).dir, pass, []string{bin, "exec", "resume", "--cloud", "--json", s.SessionID, message})
 	})
 }
 
@@ -119,7 +128,7 @@ func (c *Codex) Look(_ context.Context, id string) (Session, error) {
 		thread := codex.ParseExecJSONL(raw).ThreadID
 		if thread != "" && s.SessionID == "" {
 			s.SessionID = thread
-			s.URL = "https://chatgpt.com/codex"
+			s.URL = codexPage
 		}
 		if ended {
 			return endTurn(run, s, raw, status, thread)

@@ -21,6 +21,9 @@ var (
 	slowGitTimeout = 10 * time.Minute
 )
 
+// allBranches is the refspec of every branch on origin.
+const allBranches = "+refs/heads/*:refs/remotes/origin/*"
+
 // git runs one git command in dir and returns its output. It runs no hooks and
 // asks for no password. The error holds git's own message.
 func git(ctx context.Context, dir string, args ...string) (string, error) {

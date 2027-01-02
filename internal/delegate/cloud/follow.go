@@ -222,9 +222,9 @@ func sessionPage(harness string, s Session) string {
 	case s.URL != "":
 		return s.URL
 	case harness == "claude":
-		return "https://claude.ai/code"
+		return claudePage
 	}
-	return "https://chatgpt.com/codex"
+	return codexPage
 }
 
 // openReports names the reports that nobody collected. They stay public.

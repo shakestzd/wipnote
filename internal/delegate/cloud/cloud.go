@@ -101,6 +101,12 @@ const (
 	ReasonSendUnconfirmed Reason = "send_unconfirmed"
 )
 
+// The vendors' pages with the person's cloud sessions.
+const (
+	claudePage = "https://claude.ai/code"
+	codexPage  = "https://chatgpt.com/codex"
+)
+
 const seePane = ". The pane is still open and holds the details"
 
 var reasonTexts = map[Reason]string{
@@ -112,7 +118,7 @@ var reasonTexts = map[Reason]string{
 	ReasonExitStatus:  "claude ended with an error" + seePane,
 	ReasonOutputCut:   "the output is too long to read from its beginning, so a warning about the branch can be missing" + seePane,
 	ReasonNoSession:   "claude ended and named no session that wipnote can read" + seePane,
-	ReasonPaneClosed:  "the pane was closed before wipnote saw a session. If one was made, it is at https://claude.ai/code",
+	ReasonPaneClosed:  "the pane was closed before wipnote saw a session. If one was made, it is at " + claudePage,
 	ReasonPaneOpen:    "the session started. Its pane is still open, because something runs in it or herdr did not close it. The next look tries again",
 	ReasonNoProcess:   "the local Codex process did not start",
 	ReasonProcessGone: "the local Codex process ended before its turn did. The cloud session may still run",
@@ -290,8 +296,7 @@ func (cl clone) begin(ctx context.Context, store *runstore.Store, r StartRequest
 		if err != nil {
 			return nil, Session{}, err
 		}
-		branch := WorkBranch(r.RunID)
-		if heads[branch] != "" || heads[branch+"-result"] != "" {
+		if heads[WorkBranch(r.RunID)] != "" || heads[reportBranch(r.RunID, 1)] != "" {
 			return nil, Session{}, fmt.Errorf("cloud: work or result branch for %s already exists", r.RunID)
 		}
 	}

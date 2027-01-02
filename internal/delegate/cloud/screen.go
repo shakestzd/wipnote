@@ -61,7 +61,7 @@ func claudeOutput(screen, runID string) (out string, begun, ended bool) {
 const created = "Createdcloudsession:"
 
 // sessionLink and the session's id are the whole link to a session.
-const sessionLink = "https://claude.ai/code/"
+const sessionLink = claudePage + "/"
 
 // createdPattern is the whole end of a good start. The id in the link ends at a
 // ? or at the next line's text, and the id of the last line at the end of the

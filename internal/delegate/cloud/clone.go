@@ -173,7 +173,7 @@ func (c clone) create(ctx context.Context, url string, repo repository) error {
 		{"init", "-q", "--template="},
 		{"config", repositoryKey, string(repo)},
 		{"config", "remote.origin.url", url},
-		{"config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"},
+		{"config", "remote.origin.fetch", allBranches},
 	} {
 		if _, err := git(ctx, making, args...); err != nil {
 			return err

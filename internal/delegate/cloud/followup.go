@@ -15,7 +15,7 @@ import (
 )
 
 // sentTo is a line of claude's answer that names the session it wrote to.
-var sentTo = regexp.MustCompile(`(?m)^(?:Session ID: *|View: *https://claude\.ai/code/)([^\s?]*)(?:\?\S*)?\s*$`)
+var sentTo = regexp.MustCompile(`(?m)^(?:Session ID: *|View: *` + regexp.QuoteMeta(sessionLink) + `)([^\s?]*)(?:\?\S*)?\s*$`)
 
 // confirms reports whether claude says that it sent the message to session id,
 // and names no other session.
