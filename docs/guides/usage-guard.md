@@ -21,7 +21,7 @@ API-price-weighted.
 | MCP and browser clip | PostToolUse on `mcp__*` tools | the result's head and tail plus a footer naming the saved file | `clip_mcp`, `clip_mcp_chars` |
 | Handoff | at 250k and 500k | Check [readiness](#handoff-readiness) before saving a handoff. | `handoff`, `handoff_thresholds` |
 | Fresh start | after a ready handoff | [Switch automatically, ask or stay](#threshold-switches). | `fresh_start` |
-| Cold resume | resume or prompt after the cache expired, context ≥ 100k | what resuming costs against a fresh session (user-only) | `cold_resume`, `cold_resume_min_context`, `fresh_session_tokens` |
+| Cold resume | resume or prompt after the cache expired, context ≥ 100k | what resuming costs against the median first call of the fresh sessions measured here; `fresh_session_tokens` counts until 10 were measured, and a measurement is used for up to an hour (user-only) | `cold_resume`, `cold_resume_min_context`, `fresh_session_tokens` |
 | Cold-resume hold | first prompt after cache expiry at ≥ 100k without a readiness warning | Save the prompt without spending tokens. Resend it to resume or choose [Fresh start](#fresh-start). | `cold_resume_block` |
 | Delegation hint | once at startup or /clear | two lines asking the agent to send noisy work to a subagent | `delegate_hint` |
 
@@ -95,6 +95,9 @@ wipnote usage --days 30 --json
 wipnote usage --item feat-1234   # what one work item cost
 wipnote usage --actions          # what wipnote did: clipped N outputs, saved X chars, wrote N handoffs
 ```
+
+The first command also reports fresh starts at the threshold and lists image results separately.
+See [the design page](../design/fresh-start.md#what-the-report-measures) for definitions.
 
 ## Threshold switches
 
