@@ -69,6 +69,12 @@ Waiting on you
 - **Which runs**: every live run, oldest first, then the newest `ENDED_CAP` ended runs. A closing line counts the older ones.
 - **Read-only**: the pane starts, stops and answers no run. Use `wipnote delegate` for that.
 
+## Threshold switches
+
+With `usage.fresh_start` set to `"auto"`, the terminal mod clears a ready session and submits the held prompt once.
+Choose `"ask"` for manual clearing or `"off"` to disable threshold switches.
+Run `wipnote usage keep` to take back the prompt. See [threshold switches](../../docs/guides/usage-guard.md#threshold-switches).
+
 ## Fresh start (cold cache)
 
 When the prompt cache expires, the next prompt re-sends the whole context. Every 15 seconds the mod checks for changes to the session, settings and held prompt.
@@ -90,9 +96,9 @@ Text you typed and did not send (the draft) goes along. It is never sent for you
   and the held prompt and the draft are put back in the prompt. Where a mod cannot run `/clear`, the
   button puts `/clear` in the prompt for one Enter instead, and the draft comes back after it.
 - **When it is unclear whether the tab opened** (Herdr did not answer, or the call failed): nothing is
-  cleared. A toast asks you to look for the new tab, the held prompt stays saved and the draft stays in
-  the box. The row stays, so you can press again. When the handoff was written you can also type `/clear`,
-  which puts the draft back in the prompt, and the held prompt too within two minutes.
+  cleared. A toast asks you to look for the new tab. The draft stays in the box. If the new tab cannot
+  get the held prompt any more, the toast shows it, and it comes back to the box when that is empty. The row stays, so you can press again. When the handoff was written you can also type `/clear`,
+  which puts the draft and the held prompt back in the prompt, however late.
 - **When the draft holds an image or folded pasted text** (`[Image #1]`, `[Pasted text #1]`): it cannot
   be carried as text, so it stays in this box and the toast says so. If no tab opened either, nothing is
   cleared.
@@ -129,6 +135,7 @@ hooks/cold.tsx               the fresh-start row: `wipnote usage cold` parsing, 
 types/index.d.ts             $.state contract (PluginState['wipnote-orchestra'])
 tests/*.test.ts(x)           claude plugin test suites (pure helpers + mounted band on terminal and desktop)
 tests/memfs.ts               an in-memory $.fs for the run tests, logging every fs op
+tests/fixtures/replies.ts    Go command replies for switch tests
 tests/fixtures/runs.ts       run folders and ledger rows written by the Go run store; generated, do not edit
 ```
 
@@ -146,9 +153,11 @@ does not show there.
 
 ## Check it
 
+After changing switch replies, regenerate `tests/fixtures/replies.ts` with `RECORD_MOD_REPLIES=1 go test ./cmd/wipnote -run TestModReplies`.
+
 ```bash
 claude plugin validate mods/wipnote-orchestra
-claude plugin test mods/wipnote-orchestra     # 157 tests
+claude plugin test mods/wipnote-orchestra     # runs tests/*.test.ts and *.test.tsx
 tsc -p mods/wipnote-orchestra                 # after a load lays .claude-plugin/types/
 ```
 

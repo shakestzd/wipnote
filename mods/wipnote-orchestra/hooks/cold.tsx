@@ -6,6 +6,19 @@
 import type { ColdState } from '../types'
 import type { Elements } from './register'
 
+// The settings hook acknowledges the submission. Only a plugin event for
+// the in-flight delivery can pass while the composer is busy.
+export type Move = {
+  id: string
+  source: string
+  text: string
+  phase: 'timer' | 'clear' | 'waiting' | 'sending' | 'retry'
+  cancelled: boolean
+  since: number
+  destination?: string
+  newer?: string
+}
+
 export const COLD_ARGV = ['wipnote', 'usage', 'cold', '--json']
 export const FRESH_ARGV = ['wipnote', 'usage', 'cold', '--fresh-start', '--new-session', '--json']
 /** FRESH_ARGV with the prompt box's text on stdin: a process list shows argv, never stdin. */
@@ -69,6 +82,7 @@ export function draftOf(box: string): string {
 }
 
 // How the box shows what it holds only by reference, in Claude Code 2.1.358. As text it says nothing.
+// Match attachedPrompt in core/hooks/usage_switch.go.
 const ATTACHED = /\[(?:(?:Pasted text|Image|\.\.\.Truncated text|\u2726 Team setup guide) #\d+|\u29C9 )/
 
 /** Whether the box holds an image or folded pasted text, which cannot be carried as text. */
@@ -90,6 +104,25 @@ export function putBack(box: string, kept: string[]): { text: string; mode: 'rep
   const missing = kept.filter((t, i) => t.trim() !== '' && all.indexOf(t.trim()) === i + 1).join('\n\n')
   if (missing === '') return null
   return own === '' || `\n\n${missing}\n\n`.includes(`\n\n${own}\n\n`) ? { text: missing, mode: 'replace' } : { text: `\n\n${missing}`, mode: 'append' }
+}
+
+/**
+ * The length from which a sent text is no start of a draft. From Enter until the mod reads the box took about 0.5 s with
+ * Claude Code 2.1.358: 0.4 s is the wait before the clear, the rest two wipnote calls. At 50 ms a key, which is faster than
+ * people type for long, that is 10 characters.
+ */
+const TOO_LONG_TO_RETYPE = 12
+
+/**
+ * What the person typed around a held prompt, or null when no line of the box starts with that prompt. Claude Code 2.1.358
+ * puts a dropped prompt back on a new line after the typing so far, and later typing goes on right behind it. So the line
+ * break before it goes too. "good idea" can be "go" and a draft, or only a draft: a short prompt has to be a whole line.
+ */
+export function withoutHeld(box: string, held: string): string | null {
+  const lines = `\n${box}`
+  const sent = `\n${held}`
+  const at = held.length < TOO_LONG_TO_RETYPE ? `${lines}\n`.lastIndexOf(`${sent}\n`) : lines.lastIndexOf(sent)
+  return at < 0 ? null : (lines.slice(0, at) + lines.slice(at + sent.length)).replace(/^\n/, '')
 }
 
 /** The command for one launch's draft file, typed in session `from`. With no flag it hands the draft over, once. */
@@ -126,4 +159,14 @@ export function drawCold({ Box, Button, Text }: Elements, c: ColdState, onPress:
       </Button>
     </Box>
   )
+}
+
+/** Skip the prompt CLI only when Go has supplied a threshold for this session. */
+export function switchThreshold(text: string | undefined): number {
+  try {
+    const n = JSON.parse(text || '{}').switch_at
+    return typeof n === 'number' ? n : 0
+  } catch {
+    return 0
+  }
 }
