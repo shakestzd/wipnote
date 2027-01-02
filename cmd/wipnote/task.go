@@ -130,12 +130,17 @@ func resolveItemScope(dir, session, agentID string) (string, *dbpkg.ClaimIdentit
 	if family == "" {
 		family = session
 	}
-	rows, err := claimLedgerStore(dir).ReadActiveShards()
+	store := claimLedgerStore(dir)
+	rows, err := store.ReadActiveShards()
 	if err != nil {
 		return family, nil, fmt.Errorf("read session claims: %w", err)
 	}
 	e := dbpkg.CurrentClaim(rows, session, agentID)
 	if e.ID == "" {
+		// The session's claim can be in a holder the read had to skip.
+		if err := errors.Join(store.Damaged()...); err != nil {
+			return family, nil, fmt.Errorf("read session claims: %w", err)
+		}
 		return family, nil, nil
 	}
 	row, ok, err := sessionledger.NewStore(dir).Get(session)

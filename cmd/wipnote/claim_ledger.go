@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/claimledger"
@@ -23,6 +24,23 @@ import (
 // them all.
 func initClaimLedgerCommitSeam() {
 	claimledger.OnCommit = persistClaimLedgerWrite
+	claimledger.OnDamage = reportDamagedHolder
+}
+
+// damagedSeen keeps one process from repeating a report on every read.
+var damagedSeen sync.Map
+
+// reportDamagedHolder names a claim file that readers skip. A harness takes
+// any hook stderr as a hook error, so a hook logs it instead.
+func reportDamagedHolder(err error) {
+	if _, seen := damagedSeen.LoadOrStore(err.Error(), true); seen {
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "hook" {
+		hooks.LogError("claim-ledger", "", err.Error())
+		return
+	}
+	fmt.Fprintf(stderr, "Warning: the claims on one work item are unavailable: %v\n", err)
 }
 
 // persistClaimLedgerWrite records the claim ledger file for commit.

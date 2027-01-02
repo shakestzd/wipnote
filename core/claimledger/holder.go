@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/containerwrite"
@@ -40,7 +39,7 @@ func readHolder(path string) (holder, error) {
 		return h, err
 	}
 	if err = json.Unmarshal(data, &h); err != nil || h.Version == 0 || h.Item == "" || holderPath(filepath.Dir(path), h.Item) != path {
-		return holder{}, fmt.Errorf("invalid claim holder %s", path)
+		return holder{}, fmt.Errorf("%w %s: restore it from a good copy", ErrDamagedHolder, path)
 	}
 	return h, nil
 }
@@ -131,29 +130,6 @@ func (h *holder) finish(i int, outcome Outcome, at time.Time, id string) Episode
 	return e
 }
 
-func holdersIn(dir string) ([]holder, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var out []holder
-	for _, entry := range entries {
-		name := entry.Name()
-		if !strings.HasPrefix(name, "holder-") || !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		h, err := readHolder(filepath.Join(dir, name))
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, h)
-	}
-	return out, nil
-}
-
 func (s *Store) holders() ([]holder, error) {
 	if !containerwrite.Active() {
 		if err := s.migrate(false); err != nil {
@@ -216,6 +192,9 @@ func (s *Store) migrate(writing bool) error {
 	for item, initial := range legacy {
 		err := s.lockItems([]string{item}, func() error {
 			h, err := s.loadHolder(item)
+			if errors.Is(err, ErrDamagedHolder) {
+				return nil // readers report it; the other items still migrate
+			}
 			if err != nil || h.Version != 0 {
 				return err
 			}

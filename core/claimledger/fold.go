@@ -74,7 +74,8 @@ func (s *Store) FoldProposals(runDir string, policy Sharing) (int, int, error) {
 	if !policy.foldable() {
 		return 0, 0, errors.New("unsupported fold policy")
 	}
-	hs, err := holdersIn(filepath.Join(runDir, DirName))
+	hs, damaged, err := scanHolders(filepath.Join(runDir, DirName))
+	err = errors.Join(append(damaged, err)...)
 	n, closed := 0, 0
 	for _, batch := range hs {
 		if batch.Proposal == nil || batch.Proposal.ID == "" {

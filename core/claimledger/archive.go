@@ -2,10 +2,11 @@ package claimledger
 
 import (
 	"fmt"
-	"github.com/shakestzd/wipnote/core/containerwrite"
 	"os"
+	"slices"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/filelock"
 )
 
@@ -120,18 +121,8 @@ func (s *Store) CollectArchiveCandidates(cutoff time.Time, live LivePredicate) (
 		if live != nil && live(root) {
 			continue
 		}
-		last := time.Time{}
-		allClosed := true
-		for _, e := range episodes {
-			if e.IsOpen() {
-				allClosed = false
-				break
-			}
-			if e.EndedAt.After(last) {
-				last = e.EndedAt
-			}
-		}
-		if !allClosed || last.IsZero() || last.After(cutoff) {
+		last, idle := idleSince(episodes, cutoff)
+		if !idle {
 			continue
 		}
 		out = append(out, ArchiveCandidate{
@@ -144,6 +135,23 @@ func (s *Store) CollectArchiveCandidates(cutoff time.Time, live LivePredicate) (
 	return out, nil
 }
 
+// idleSince is the last end in episodes; idle is false when one is open or the
+// last one ended after cutoff.
+func idleSince(episodes []Episode, cutoff time.Time) (last time.Time, idle bool) {
+	for _, e := range episodes {
+		if e.IsOpen() {
+			return last, false
+		}
+		if e.EndedAt.After(last) {
+			last = e.EndedAt
+		}
+	}
+	return last, !last.IsZero() && !last.After(cutoff)
+}
+
+// archiveBatch bounds how many shard locks, each an open file, one merge holds.
+const archiveBatch = 64
+
 // Archive merges eligible shards into the archive ledger and removes them.
 //
 // Ledger first, shard removal second: canonical data is never momentarily
@@ -152,8 +160,10 @@ func (s *Store) CollectArchiveCandidates(cutoff time.Time, live LivePredicate) (
 // the reindex pass reads it with the identical parser.
 //
 // With apply=false nothing is written; the returned result describes what would
-// happen. Re-running is safe: a shard already merged is gone, and merging by
-// episode ID makes a partial previous run converge rather than duplicate.
+// happen. With apply=true it describes what was archived, which leaves out a
+// shard whose session wrote again after the selection. Re-running is safe: a
+// shard already merged is gone, and merging by episode ID makes a partial
+// previous run converge rather than duplicate.
 func (s *Store) Archive(cutoff time.Time, live LivePredicate, apply bool) (ArchiveResult, error) {
 	if containerwrite.Active() {
 		return ArchiveResult{}, ErrContainerWorker
@@ -163,29 +173,60 @@ func (s *Store) Archive(cutoff time.Time, live LivePredicate, apply bool) (Archi
 	if err != nil {
 		return res, err
 	}
+	if apply {
+		var moved []ArchiveCandidate
+		for batch := range slices.Chunk(candidates, archiveBatch) {
+			done, err := s.archiveShards(batch, cutoff)
+			moved = append(moved, done...)
+			if err != nil {
+				return res, err
+			}
+		}
+		candidates = moved
+	}
 	res.Candidates = candidates
 	for _, c := range candidates {
 		res.Episodes += len(c.Episodes)
 	}
-	if !apply || len(candidates) == 0 {
-		return res, nil
+	if apply && len(candidates) > 0 {
+		res.ArchivePath = s.ArchivePath()
+		s.notify(res.ArchivePath, "archive")
 	}
-
-	archivePath := s.ArchivePath()
-	if err := s.mergeIntoArchive(archivePath, candidates); err != nil {
-		return res, err
-	}
-	for _, c := range candidates {
-		if rmErr := os.Remove(c.Path); rmErr != nil && !os.IsNotExist(rmErr) {
-			return res, fmt.Errorf("claimledger: remove archived shard %s: %w", c.Path, rmErr)
-		}
-		// The shard's lock sidecar is derived and gitignored; drop it with the
-		// shard so the directory does not accumulate orphans.
-		_ = os.Remove(c.Path + filelock.LockSuffix)
-	}
-	res.ArchivePath = archivePath
-	s.notify(archivePath, "archive")
 	return res, nil
+}
+
+// archiveShards moves the shards that are still idle and returns them. It
+// reads each one again under its lock and keeps the locks until the files are
+// gone, so a row written since the selection is never removed unread. The lock
+// files stay: another process may be waiting on one.
+func (s *Store) archiveShards(batch []ArchiveCandidate, cutoff time.Time) ([]ArchiveCandidate, error) {
+	var idle []ArchiveCandidate
+	for _, c := range batch {
+		release, err := filelock.GuardStrict(c.Path)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+		if c.Episodes, err = readShard(c.Path); err != nil {
+			return nil, err
+		}
+		var ok bool
+		if c.LastActivity, ok = idleSince(c.Episodes, cutoff); ok {
+			idle = append(idle, c)
+		}
+	}
+	if len(idle) == 0 {
+		return nil, nil
+	}
+	if err := s.mergeIntoArchive(s.ArchivePath(), idle); err != nil {
+		return nil, err
+	}
+	for i, c := range idle {
+		if err := os.Remove(c.Path); err != nil && !os.IsNotExist(err) {
+			return idle[:i], fmt.Errorf("claimledger: remove archived shard %s: %w", c.Path, err)
+		}
+	}
+	return idle, nil
 }
 
 // mergeIntoArchive rewrites the archive with its existing rows plus the

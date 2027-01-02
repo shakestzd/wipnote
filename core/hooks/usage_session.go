@@ -13,6 +13,8 @@ import (
 
 	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/containerwrite"
+	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/core/fsprobe"
 	"github.com/shakestzd/wipnote/core/usage"
 )
 
@@ -48,6 +50,8 @@ func handoffsLog(projectDir string) string {
 	return filepath.Join(usageStoreDir(projectDir), "usage", usageHandoffsName)
 }
 
+// appendHandoffRecord returns once the record is on disk. A receipt ends a
+// switch, so it is written last and must not be lost after the caller moved on.
 func appendHandoffRecord(projectDir string, r handoffRecord) error {
 	if containerwrite.Active() {
 		return nil // a container worker writes only its own files; this log is shared
@@ -65,7 +69,14 @@ func appendHandoffRecord(projectDir string, r handoffRecord) error {
 		return err
 	}
 	_, err = f.Write(append(data, '\n'))
-	return errors.Join(err, f.Close())
+	if err == nil {
+		fsprobe.Touch(fsprobe.OpSync, p)
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return filelock.SyncDir(filepath.Dir(p)) // the log may be new
 }
 
 // writeUsageHandoff writes the session's handoff brief and records it. It

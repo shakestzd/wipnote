@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -49,14 +50,19 @@ func checkYoloWorkItemGuard(toolName, featureID string, _ bool, sessionID string
 			return ""
 		}
 	}
-	return workItemRequiredMessage(sessionID) + refusedClaims(projectRoot)
+	return workItemRequiredMessage(sessionID) + unusableClaims(projectRoot)
 }
 
-// refusedClaims tells a container worker which of its claims the host refused,
-// so the block reason does not ask for the start it has just run.
-func refusedClaims(projectRoot string) string {
+// unusableClaims names the claims that may be this session's but do not count:
+// a container worker's that the host refused, and items whose claim file is
+// damaged. Without it the block reason asks for a start that was already run.
+func unusableClaims(projectRoot string) string {
 	msg := ""
-	for _, r := range claimledger.NewStore(filepath.Join(projectRoot, ".wipnote")).Refused() {
+	store := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote"))
+	for _, err := range store.Damaged() {
+		msg += fmt.Sprintf("\nThe claims on one item are unavailable: %v.", err)
+	}
+	for _, r := range store.Refused() {
 		msg += fmt.Sprintf("\nThe host refused this worker's claim on %s: %s. Start it again to propose it at the host's current version, or stop and report this.", r.Item, r.Reason)
 	}
 	return msg
@@ -149,7 +155,20 @@ func scanOpenClaims(wipnoteDir, sessionID string, accepts func(e claimledger.Epi
 			}
 		}
 	}
-	return claimledger.Episode{}, true
+	return claimledger.Episode{}, !holderUnread(store)
+}
+
+// holderUnread reports whether the system refused to read some holder. The
+// session's claim can be in it, so "no claim" would be a guess. A holder whose
+// content is damaged does not count: unusableClaims names it in the block, and
+// one bad merge must not turn the guard off for everyone.
+func holderUnread(store *claimledger.Store) bool {
+	for _, err := range store.Damaged() {
+		if !errors.Is(err, claimledger.ErrDamagedHolder) {
+			return true
+		}
+	}
+	return false
 }
 
 // yoloSubagentGracePeriod is the window after session start during which a

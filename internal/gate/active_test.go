@@ -28,10 +28,14 @@ func TestActiveWorkItem(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(store.Dir(), "holder-item.json"), 0o755); err != nil { // a folder cannot be read as a file
 		t.Fatal(err)
 	}
-	if id, err := ActiveWorkItem(root, "s1", ""); err == nil {
+	// Another item's file never hides this session's claim.
+	if id, err := ActiveWorkItem(root, "s1", ""); id != "feat-11111111" || err != nil {
+		t.Errorf("readable claim: %q %v", id, err)
+	}
+	if id, err := ActiveWorkItem(root, "s2", ""); err == nil {
 		t.Errorf("unreadable claims: %q and no error", id)
 	}
-	if id := ActiveWorkItemForGate(root, "s1", ""); id != "" {
+	if id := ActiveWorkItemForGate(root, "s2", ""); id != "" {
 		t.Errorf("ActiveWorkItemForGate = %q for unreadable claims", id)
 	}
 }

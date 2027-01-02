@@ -14,6 +14,7 @@ type Op string
 const (
 	OpRead  Op = "read"  // open or stat for reading (shard, ledger, directory scan)
 	OpWrite Op = "write" // create, write, sync or rename
+	OpSync  Op = "sync"  // flush a file or folder so a power cut cannot undo it
 )
 
 var hook atomic.Pointer[func(op Op, path string)]

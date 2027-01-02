@@ -19,7 +19,7 @@ A batch can cover several items. Readers can see different items at different st
 2. Repair missing audit rows from the previous decision.
 3. Check the exact source episode and any sharing permission.
 4. Compare the stored version again. Stop if it changed.
-5. Write the next version to a temporary file, sync it and rename it over the holder.
+5. Write the next version to a temporary file, sync it, rename it over the holder and sync the folder.
 6. Record the new episode and close the previous episode in their session files.
 
 A transfer replaces the old root with the new root in step five.
@@ -31,6 +31,7 @@ Each session file stores HTML rows for attribution. Each episode has a stable ID
 The holder keeps the current episodes and the last set of closures so a retry can repair either audit write.
 A retry reuses a live successor. If the successor already ended, a pending handoff opens a new episode.
 The hook keeps the item locks while it verifies the successor, writes the brief and records consumption.
+It syncs the brief before the receipt, so a power cut never leaves a receipt without its brief.
 It checks each successor episode and holder version again before writing the receipt.
 A later intentional clear leaves inherited items with that successor. The next session takes them through a new switch.
 A start or handoff that takes over an ended session names that session in the output.
@@ -39,6 +40,17 @@ The first access to a legacy store reads the old session files under a migration
 Migration creates each missing holder under its item lock and preserves existing holder versions.
 Legacy co-owners have no recorded reason. Migration labels those additional roots as forced sharing.
 The migration marker records that discovery finished. A crash before the marker leaves migration safe to repeat.
+
+Archiving selects idle session files, then locks and reads each one again before it merges and removes it.
+A session that wrote after the selection keeps its file. The lock files stay, since another process may wait on one.
+
+## Damaged holders
+
+A holder that does not parse makes only its own item unavailable. Readers skip it and report its path.
+Nobody can start, renew or close that item until someone restores the file. Other items keep working.
+The write guard stays on. Its block message names the damaged file.
+When the system refuses to read a holder and a session has no other claim, the guard allows the write.
+It cannot tell whether that session holds the item.
 
 ## Container proposals
 
