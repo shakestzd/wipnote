@@ -147,7 +147,7 @@ does not show there.
 
 ```bash
 claude plugin validate mods/wipnote-orchestra
-claude plugin test mods/wipnote-orchestra     # 157 tests
+claude plugin test mods/wipnote-orchestra     # runs tests/*.test.ts and *.test.tsx
 tsc -p mods/wipnote-orchestra                 # after a load lays .claude-plugin/types/
 ```
 
