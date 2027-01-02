@@ -1344,9 +1344,9 @@ func TestCanonicalOpenClaimFailsOpenOnUnreadableLedger(t *testing.T) {
 	wipnoteDir := filepath.Join(projectRoot, ".wipnote")
 	store := claimledger.NewStore(wipnoteDir)
 
-	// A shard path that cannot be read as a file: make it a directory.
-	if err := os.MkdirAll(store.ShardPath(sessionID), 0o755); err != nil {
-		t.Fatalf("mkdir shard path: %v", err)
+	// A holder path that cannot be read as a file: make it a directory.
+	if err := os.MkdirAll(filepath.Join(store.Dir(), "holder-item.json"), 0o755); err != nil {
+		t.Fatalf("mkdir holder path: %v", err)
 	}
 
 	workItem, ok := canonicalOpenClaim(wipnoteDir, sessionID)

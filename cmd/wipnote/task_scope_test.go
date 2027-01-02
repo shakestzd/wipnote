@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -70,7 +71,7 @@ func TestTaskUnavailableClaim(t *testing.T) {
 			p, id := fixture(t)
 			createTestTask(t, "draft")
 			if problem == "unreadable" {
-				must(t, os.MkdirAll(claimLedgerStore(p.ProjectDir).ShardPath(sid), 0755))
+				must(t, os.MkdirAll(filepath.Join(claimLedgerStore(p.ProjectDir).Dir(), "holder-"+id+".json"), 0755))
 			}
 			must(t, wiSetStatusWithAgent("feature", id, "in-progress", sid, ""))
 			n, err := p.Features.Get(id)

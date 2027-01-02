@@ -2,8 +2,6 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -205,36 +203,19 @@ func workItemAttention(nodes []*models.Node, now time.Time) []attentionItem {
 }
 
 // claimCollisionAttention reports work items with open claim episodes held by
-// two or more distinct root sessions. It reads one HTML ledger per root
-// session (the claims directory is sharded by session), not one per work item.
+// two or more distinct roots in the current holder records.
 func claimCollisionAttention(wipnoteDir string, nodes []*models.Node) []attentionItem {
 	store := claimledger.NewStore(wipnoteDir)
-	entries, err := os.ReadDir(store.Dir())
+	rows, err := store.CurrentClaims()
 	if err != nil {
 		return nil
 	}
 	holders := map[string]map[string]bool{}
-	for _, e := range entries {
-		if e.IsDir() || e.Name() == claimledger.ArchiveFilename || !strings.HasSuffix(e.Name(), ".html") {
-			continue
+	for _, ep := range rows {
+		if holders[ep.WorkItemID] == nil {
+			holders[ep.WorkItemID] = map[string]bool{}
 		}
-		eps, err := claimledger.ReadFile(filepath.Join(store.Dir(), e.Name()))
-		if err != nil {
-			continue
-		}
-		for _, ep := range eps {
-			if !ep.EndedAt.IsZero() {
-				continue
-			}
-			root := ep.RootSessionID
-			if root == "" {
-				root = ep.SessionID
-			}
-			if holders[ep.WorkItemID] == nil {
-				holders[ep.WorkItemID] = map[string]bool{}
-			}
-			holders[ep.WorkItemID][root] = true
-		}
+		holders[ep.WorkItemID][ep.RootSessionID] = true
 	}
 	titles := make(map[string]string, len(nodes))
 	for _, n := range nodes {

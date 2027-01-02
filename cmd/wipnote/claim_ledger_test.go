@@ -23,7 +23,7 @@ func seedEpisode(t *testing.T, wipnoteDir, root, session, agent, item string, st
 		SessionID:  session,
 		AgentID:    agent,
 		StartedAt:  start,
-	}); err != nil {
+	}, claimledger.Sharing{Forced: true}); err != nil {
 		t.Fatalf("open episode %s/%s: %v", agent, item, err)
 	} else if !written {
 		t.Fatalf("open episode %s/%s: expected a new row", agent, item)
@@ -431,7 +431,7 @@ func TestLiveForeignClaims_LedgerLivenessRule(t *testing.T) {
 			RootSessionID: session,
 			AgentID:       dbpkg.AgentRootSentinel,
 			StartedAt:     time.Now().UTC(),
-		}); err != nil {
+		}, claimledger.Sharing{Forced: true}); err != nil {
 			t.Fatalf("open episode for %s: %v", session, err)
 		}
 	}

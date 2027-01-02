@@ -224,7 +224,7 @@ func TestTaskClaimWarning(t *testing.T) {
 	must(t, os.Chmod(path, 0444))
 	defer os.Chmod(path, 0644)
 	_, diag := captureStreams(t, func() { recordClaimEpisodeOpen(nil, p.ProjectDir, taskTestSession, "", "next", time.Now()) })
-	if !strings.Contains(diag, id) || !strings.Contains(diag, "next") {
+	if !strings.Contains(diag, "Current item: next") || !strings.Contains(diag, "Warning:") {
 		t.Error(diag)
 	}
 }

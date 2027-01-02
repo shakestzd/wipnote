@@ -1,11 +1,14 @@
 package container
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/claimledger"
 )
 
 // A container worker's hooks can write after the last fold of its run (a
@@ -25,9 +28,11 @@ var runFolderRe = regexp.MustCompile(`^dlg-[0-9a-f]{12,64}$`)
 
 // Unfolded reports whether runDir holds a container worker's own file (its
 // session, gate, pending-close or claim-shard files) written after the last
-// fold that folded it, or never folded.
+// fold that folded it, or never folded, or a claim proposal that the host has
+// neither applied nor recorded as history.
 func Unfolded(runDir string) bool {
-	return unfoldedSince(runDir, readFolded(filepath.Join(runDir, FoldedFile)).FoldedAt)
+	wipnoteDir := filepath.Dir(filepath.Dir(filepath.Dir(runDir)))
+	return claimledger.NewStore(wipnoteDir).Unsettled(runDir) || unfoldedSince(runDir, readFolded(filepath.Join(runDir, FoldedFile)).FoldedAt)
 }
 
 func unfoldedSince(runDir string, foldedAt time.Time) bool {
@@ -55,7 +60,7 @@ func ownFiles(runDir string) []string {
 	}
 	shards, _ := os.ReadDir(filepath.Join(runDir, "claims"))
 	for _, e := range shards {
-		if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".html") {
+		if e.Type().IsRegular() && (strings.HasSuffix(e.Name(), ".html") || strings.HasPrefix(e.Name(), "holder-") && strings.HasSuffix(e.Name(), ".json")) {
 			out = append(out, filepath.Join(runDir, "claims", e.Name()))
 		}
 	}
@@ -64,7 +69,8 @@ func ownFiles(runDir string) []string {
 
 // FoldPending folds every run folder under the project's run store that is
 // unfolded, and returns how many it folded. A folder that fails to fold is
-// left for the next pass; the first error is returned.
+// left for the next pass. The error joins what every folder reported, refused
+// claims included.
 func FoldPending(wipnoteDir string) (int, error) {
 	runs := filepath.Join(wipnoteDir, "delegate", "runs")
 	entries, err := os.ReadDir(runs)
@@ -75,19 +81,17 @@ func FoldPending(wipnoteDir string) (int, error) {
 		return 0, err
 	}
 	n := 0
-	var first error
+	var errs error
 	for _, e := range entries {
 		dir := filepath.Join(runs, e.Name())
 		if !e.IsDir() || !runFolderRe.MatchString(e.Name()) || !Unfolded(dir) {
 			continue
 		}
-		if _, err := Fold(wipnoteDir, dir); err != nil {
-			if first == nil {
-				first = err
-			}
-			continue
+		_, err := Fold(wipnoteDir, dir)
+		errs = errors.Join(errs, err)
+		if claimledger.OnlyRefusals(err) {
+			n++
 		}
-		n++
 	}
-	return n, first
+	return n, errs
 }

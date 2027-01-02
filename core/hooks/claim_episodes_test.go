@@ -22,7 +22,7 @@ func TestCloseClaimEpisodesForSession_OnlyThatSession(t *testing.T) {
 	open := func(root, sid, item string) {
 		t.Helper()
 		if _, _, err := store.Open(root, claimledger.Episode{WorkItemID: item, SessionID: sid, RootSessionID: root,
-			AgentID: "__root__", StartedAt: time.Now().UTC().Add(-time.Minute)}); err != nil {
+			AgentID: "__root__", StartedAt: time.Now().UTC().Add(-time.Minute)}, claimledger.Sharing{Forced: true}); err != nil {
 			t.Fatal(err)
 		}
 	}

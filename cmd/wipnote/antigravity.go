@@ -401,7 +401,11 @@ func antigravityLaunchEnv(env []string, workItem string) []string {
 	if workItem == "" {
 		return env
 	}
-	return append(env, hooks.LaunchWorkItemEnv+"="+workItem)
+	env = append(env, hooks.LaunchWorkItemEnv+"="+workItem)
+	if owner, _ := hooks.ResolveSessionID(""); owner != "" {
+		env = append(env, hooks.LaunchSessionEnv+"="+owner)
+	}
+	return env
 }
 
 // resolveAntigravityTarget picks the worktree an explicit path, a track or a

@@ -168,7 +168,7 @@ func warnPlan(stderr io.Writer, p claudePlan) {
 func spawnWorker(ctx context.Context, o Options, plan claudePlan) (*worker, error) {
 	w := o.Worker
 	deps := w.Deps
-	deps.Store, deps.Ledger, deps.Herdr = o.Store, o.Ledger, o.Herdr
+	deps.Store, deps.Ledger, deps.Herdr, deps.Errors = o.Store, o.Ledger, o.Herdr, o.Stderr
 	sid := plan.SessionID
 	if sid == "" {
 		sid = newSessionID(w)

@@ -95,11 +95,11 @@ func CatchUpEndedSessions(projectDir, currentSessionID string, deep bool) []stri
 
 func finishEndedSession(projectDir, sessDir string, note SessionEndNote, deep bool) {
 	sid := note.SessionID
-	foundShard := closeSessionClaimsAndLedger(projectDir, note)
+	claimsClosed := closeSessionClaimsAndLedger(projectDir, note)
 	paths.CleanupSessionHint(sid)
 	stage := stageEssential
 	if deep {
-		if !foundShard {
+		if !claimsClosed {
 			closeClaimEpisodesByLedgerScan(projectDir, note)
 		}
 		finishDeepWork(projectDir, note)
@@ -138,7 +138,7 @@ func closeClaimEpisodesByLedgerScan(projectDir string, note SessionEndNote) {
 	if root == "" {
 		return
 	}
-	_, err := claimledger.NewStore(wipnoteDir).CloseAllForSession(root, note.SessionID, note.ClaimOutcome(), note.EndTime())
+	_, err := claimledger.NewStore(wipnoteDir).CloseSession(root, note.SessionID, note.ClaimOutcome(), note.EndTime(), note.Reason == "clear")
 	if err != nil {
 		debugLog(projectDir, "[claim-ledger] catch-up close for %s: %v", note.SessionID[:minLen(note.SessionID, 8)], err)
 	}

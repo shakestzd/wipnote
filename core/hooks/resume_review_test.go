@@ -34,8 +34,8 @@ func TestResumeClaimInterleavedStart(t *testing.T) {
 	holdRoot(t, dir, "new-owner", briefItemID, 0)
 	h := claimHandover{projectDir: dir, source: ledgerTestSessionID, sessionID: ledgerTestSessionID, ended: exit, store: store}
 	h.claims = rows
-	if took := h.moveClaims(); len(took) != 0 {
-		t.Errorf("restored occupied items: %v", took)
+	if took, err := h.moveClaims(); err != nil || len(took) != 0 {
+		t.Errorf("restored occupied items: %v, error: %v", took, err)
 	}
 	wantHeld(t, dir, ledgerTestSessionID, "")
 	wantHeld(t, dir, "new-owner", briefItemID)

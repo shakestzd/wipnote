@@ -229,6 +229,7 @@ func TestWait_CancelledQueuedStartEndsTheWaitAndIsNotAnOlderWorker(t *testing.T)
 }
 
 func TestWatch_QueuedNamePrintsQueuedThenTheWorker(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	w := e.queued("w1")
 	w.busy.Store(true)
@@ -247,6 +248,7 @@ func TestWatch_QueuedNamePrintsQueuedThenTheWorker(t *testing.T) {
 }
 
 func TestWatch_QueuedStartThatStopsPrintsItsReasonAndExitsLikeWait(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	w := e.queued("w1")
 	w.st.Options = func(spawnqueue.Request) (SpawnOptions, error) { return SpawnOptions{}, errors.New("no such profile") }
@@ -260,6 +262,7 @@ func TestWatch_QueuedStartThatStopsPrintsItsReasonAndExitsLikeWait(t *testing.T)
 }
 
 func TestWatchAll_KeepsWatchingWhileAStartIsQueued(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	w := e.queued("w1")
 	w.busy.Store(true)
@@ -321,6 +324,7 @@ func TestWait_AStartItNeverSawIsFollowedNotReportedAsCancelled(t *testing.T) {
 // A request stays in the queue as started until the next drain. Watch counts
 // it only until its run is claimed: a worker that booted and ended is over.
 func TestWatchAll_EndsOnceTheQueuedWorkerBootedAndEnded(t *testing.T) {
+	watchAs(t, "sess-caller")
 	e := newEnv(t)
 	w := e.queued("w1")
 	o, once := w.opts(3*time.Second), false

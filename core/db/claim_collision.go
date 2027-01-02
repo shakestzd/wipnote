@@ -191,6 +191,7 @@ func GetClaimIdentity(database *sql.DB, sessionID string) (*ClaimIdentity, error
 // ClaimIdentity holds the identity/attribution fields for a session's active claim.
 // These fields are exported for `wipnote who`, /api/features, and dashboard panels.
 type ClaimIdentity struct {
+	SwitchID        string `json:"-"`
 	ClaimID         string
 	WorkItemID      string
 	OwnerSessionID  string
