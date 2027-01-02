@@ -98,6 +98,19 @@ func TestCheck_EveryRecordedFlag(t *testing.T) {
 	}
 }
 
+// The gate reads as many words after a flag as the tool does. A flag that was
+// recorded but takes another number could hide a cloud flag as its value.
+func TestTables_TakeTheRecordedWords(t *testing.T) {
+	names := map[string]arity{"none": none, "one": one, "optional": optional, "many": many}
+	for tool, flags := range map[string]table{"claude": claudeFlags, "codex": codexFlags} {
+		for _, f := range recordedFlags(t, tool) {
+			if got, known := flags[f.name]; known && got != names[f.values] {
+				t.Errorf("%s %s takes %s words, and its table says %d", tool, f.name, f.values, got)
+			}
+		}
+	}
+}
+
 func TestCheck_Refuses(t *testing.T) {
 	for _, argv := range [][]string{
 		nil,

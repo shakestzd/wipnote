@@ -27,8 +27,8 @@ func newTable(words map[arity]string) table {
 	return t
 }
 
-// claudeFlags are from claude 2.1.358 --help, and the print and prompt-file
-// flags that it does not list. testdata holds the whole recorded list.
+// claudeFlags are from claude --help, and the print and prompt-file flags that it
+// does not list. testdata holds the whole recorded list and the version it is from.
 var claudeFlags = newTable(map[arity]string{
 	none: `--allow-account-switch --allow-dangerously-skip-permissions --ax-screen-reader --background --bare --bg
 		--brief --chrome -c --continue --dangerously-skip-permissions --disable-slash-commands
@@ -44,7 +44,8 @@ var claudeFlags = newTable(map[arity]string{
 		--tools`,
 })
 
-// codexFlags are from codex-cli 0.180.0: codex, exec, exec resume and review.
+// codexFlags are from the help of codex, exec, exec resume and review. testdata
+// holds the whole recorded list and the version it is from.
 var codexFlags = newTable(map[arity]string{
 	none: `--all --approve-for-me --dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust
 		--ephemeral --full-auto -h --help --ignore-rules --ignore-user-config --json --last --no-alt-screen
