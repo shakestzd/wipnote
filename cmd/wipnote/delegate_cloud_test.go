@@ -167,6 +167,19 @@ func TestCloudPaths(t *testing.T) {
 		}
 	}
 	p.write(t, "allowed", "review")
+	// The same checkout through a link, as /tmp is on macOS.
+	link := filepath.Join(p.base, "link")
+	if err := os.Symlink(p.code, link); err != nil {
+		t.Fatal(err)
+	}
+	mustCLI(t, "delegate", "spawn", "linked", "--cloud", "--work-item", id, "--brief-file", filepath.Join(link, "allowed"))
+	// A folder link that leaves the checkout stays refused.
+	if err := os.Symlink(p.base, "away"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runCLI(t, "delegate", "spawn", "away", "--cloud", "--work-item", id, "--brief-file", "away/outside"); err == nil || !strings.Contains(err.Error(), "repository") {
+		t.Errorf("a linked folder outside = %v", err)
+	}
 	mustCLI(t, "delegate", "spawn", "remote", "--cloud", "--work-item", id, "--brief-file", "allowed")
 	mustCLI(t, "delegate", "wait", "remote", "--timeout", "10s")
 	for _, file := range []string{outside, "escape"} {

@@ -109,7 +109,14 @@ func readWorkerBrief(cmd *cobra.Command, text, file string, remote bool) (string
 	if err != nil {
 		return "", err
 	}
-	rel, err := filepath.Rel(root, abs)
+	// Git names the checkout by its real path, so a link above the file must not
+	// count as outside. OpenRoot follows a link of the file itself, and refuses one
+	// that leaves.
+	folder, err := filepath.EvalSymlinks(filepath.Dir(abs))
+	if err != nil {
+		return "", fmt.Errorf("cloud: use a readable file inside the repository: %w", err)
+	}
+	rel, err := filepath.Rel(root, filepath.Join(folder, filepath.Base(abs)))
 	if err != nil {
 		return "", err
 	}

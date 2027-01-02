@@ -51,7 +51,7 @@ A report branch without text in `result.md` gives a reply that says so and holds
 **That report is public in a public repository.** Collection deletes only the run's own report branches, each with a lease.
 Review `delegate/<run>` yourself. Collection never merges it.
 Check stray commits before merging. Each collection reports the default-branch commits since the last one that had no error, including concurrent work by others, and a default branch that was rewound.
-On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head.
+On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head: all its check runs and commit statuses. With none, `reason` says whether the repository has workflows.
 Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review. A review or probe names stray commits on stderr and closes itself.
 The first Ctrl-C ends the wait and leaves 30 seconds to collect. A second one ends the collection too. When the command is killed, the next `list` or cloud start on that computer ends its local process and releases its slot.
 Every other call is judged by `internal/delegate/cloudgate`, where the process starts: in `delegate run`, in its pane, and in a worker's boot, after all flags, containers, saved starts and defaults are resolved. The gate knows the flags that keep work on this computer and refuses the rest, so it needs no list of cloud spellings. Only the cloud service holds a pass, after the environment proof, the text check, the cap and the ledger row.

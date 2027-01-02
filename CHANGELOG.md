@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `wipnote delegate run` and `delegate spawn` refuse a flag of Claude, Codex or agy that they do not know to keep the work on this computer. They check the final command, also in a container, on a resume and for a queued start.
 - A cloud worker whose turn failed or was never sent takes another `delegate send`. `wait` reports a send without an outcome as `unknown` after 15 minutes and exits 6.
 - `delegate list` and the next cloud start release the slot of a review or probe that was killed. A second Ctrl-C ends its collection.
+- `delegate result` reads every check run and commit status of a cloud branch without a pull request, and says when none has reported yet.
 
 ## [0.109.0] - 2027-01-01
 

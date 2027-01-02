@@ -3,7 +3,6 @@ package gitwatch
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 )
 
@@ -126,33 +125,4 @@ func countChecks(checks []Check) Counts {
 	}
 	c.Total = len(checks)
 	return c
-}
-
-// BranchSnapshot falls back to the exact pushed commit when there is no PR.
-func BranchSnapshot(ctx context.Context, r Runner, branch, sha string) (*Snapshot, error) {
-	s, err := BuildSnapshot(ctx, r, branch, time.Now)
-	if err != nil || s.PR != nil || sha == "" {
-		return s, err
-	}
-	var data struct {
-		Runs []struct {
-			Name, Status, Conclusion string
-			Link                     string `json:"html_url"`
-		} `json:"check_runs"`
-	}
-	if err := ghJSON(ctx, r, &data, "api", "repos/{owner}/{repo}/commits/"+sha+"/check-runs?per_page=100"); err != nil {
-		s.Available, s.Reason = false, err.Error()
-		return s, ctx.Err()
-	}
-	s.Available, s.Reason = true, ""
-	for _, run := range data.Runs {
-		state := run.Conclusion
-		if state == "" {
-			state = run.Status
-		}
-		s.Checks = append(s.Checks, Check{Name: run.Name, Link: run.Link, Bucket: bucketFor(strings.ToUpper(state))})
-	}
-	SortChecks(s.Checks)
-	s.Counts = countChecks(s.Checks)
-	return s, nil
 }
