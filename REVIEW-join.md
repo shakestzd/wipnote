@@ -195,7 +195,7 @@ A finished cloud worker keeps its slot until someone stops it, so the double not
 | `closeWorkerClaims` | None |
 
 - Rows with mode `oneshot` stay out of all of these. Cloud one-shot runs do not, see B4.
-- Between the two branches, the only existing ownership test file that differs is `core/delegationledger/cloud_test.go`, which is new. The claims, handoff, receipt and watch test files are identical, and they pass.
+- The claims, handoff, receipt and watch test files that cover local workers in `core` and `internal/delegate/session` are identical in the two branches, and they pass. The other test files that differ there cover different subjects or cloud rows.
 - B3 and B4 still hurt local workers: one can be locked out, or refused during a review.
 
 ## 6. Watch and unknown
@@ -221,7 +221,7 @@ A finished cloud worker keeps its slot until someone stops it, so the double not
 - **F4. A resumed caller does not get its claim back while its worker runs (proved).** It must run `start` again. Local workers behave the same, but for cloud this is new against main.
 - **F5. The refusal does not help.** A cloud start says "claim held by another session". The local one names the worker and the next step.
 - **F6. The sibling rule compares whole caller lists.** A row that an older version moved can hold two callers, so a new sibling would be refused. Using `WorkersOf` would fix this and the duplicate rule.
-- **F7. Cloud rows that were open before the upgrade have no claim.** Others can take their item until they are stopped.
+- **F7. Cloud rows that were open before the upgrade have no claim (by reading).** Others can take their item until they are stopped.
 - **F8. Names and comments.** `InteractiveForItem` returns cloud rows too, and the comment on `delegationFamily` still says "interactive".
 
 ## 9. Checks run
