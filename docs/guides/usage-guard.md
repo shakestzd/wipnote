@@ -20,6 +20,7 @@ API-price-weighted.
 | Read limit | PreToolUse on a Read of a large file with no offset/limit | one line telling the model how to read further | `read_limit`, `read_limit_bytes`, `read_limit_lines` |
 | MCP and browser clip | PostToolUse on `mcp__*` tools | the result's head and tail plus a footer naming the saved file | `clip_mcp`, `clip_mcp_chars` |
 | Handoff | at 250k and 500k | Check [readiness](#handoff-readiness) before saving a handoff. | `handoff`, `handoff_thresholds` |
+| Fresh start | after a ready handoff | [Switch automatically, ask or stay](#threshold-switches). | `fresh_start` |
 | Cold resume | resume or prompt after the cache expired, context ≥ 100k | what resuming costs against a fresh session (user-only) | `cold_resume`, `cold_resume_min_context`, `fresh_session_tokens` |
 | Cold-resume hold | first prompt after cache expiry at ≥ 100k without a readiness warning | Save the prompt without spending tokens. Resend it to resume or choose [Fresh start](#fresh-start). | `cold_resume_block` |
 | Delegation hint | once at startup or /clear | two lines asking the agent to send noisy work to a subagent | `delegate_hint` |
@@ -95,6 +96,17 @@ wipnote usage --item feat-1234   # what one work item cost
 wipnote usage --actions          # what wipnote did: clipped N outputs, saved X chars, wrote N handoffs
 ```
 
+## Threshold switches
+
+Set `usage.fresh_start` to choose how Claude Code handles the next eligible prompt.
+
+- Choose `"auto"` (default) to let the terminal mod run `/clear` and submit the prompt in the fresh session.
+- Choose `"ask"` to hold the prompt until you type `/clear`. Without the mod, type `/clear` yourself too.
+- Choose `"off"` to disable threshold handoffs, readiness checks and switches.
+
+Invalid values fall back to `"ask"`. Setting `usage.handoff` to `false` also disables threshold switches.
+Run `wipnote usage keep` to stay in this session and take back a held prompt. Resend it to continue here.
+
 ## Handoff readiness
 
 At each threshold, wipnote checks the handoff at turn end and on later prompts. It blocks Stop once per threshold if details are missing.
@@ -122,7 +134,9 @@ The orchestra band's Fresh start button and `/fresh-start` run
 - Anywhere else, or when Herdr refuses the tab, `opened` is empty and
   `open_error` says why. The button runs `/clear` only with a saved handoff.
 - When Herdr does not say whether the tab opened, `uncertain` is true. The
-  button clears nothing and asks you to look for the tab.
+  button clears nothing and asks you to look for the tab. If it took the held
+  prompt back from the tab, it shows the text and puts it in the prompt box when
+  that is empty.
 
 Text you typed in the prompt box and did not send goes to the new session's box,
 still unsent. The button adds `--draft-stdin` and passes the text on stdin, so it
@@ -163,8 +177,8 @@ take the item back, run `wipnote <kind> start <id> --force` in the old session.
 
 - With `--handoff-from`, every open claim of the old session itself moves. The
   claims of its subagents stay.
-- After `/clear`, the claims move only when you asked for a fresh start in the
-  10 minutes before it. A plain `/clear` moves no claim.
+- Clear within 10 minutes of a fresh start, automatic switch or prompt hold to transfer claims.
+- A plain `/clear` alone moves no claim.
 - A claim stays where it is when its item is no longer in progress, or when an
   unrelated live session holds the item too. The old session's own delegate
   workers may share the item. They keep their claims and do not stop the move.
@@ -175,13 +189,9 @@ take the item back, run `wipnote <kind> start <id> --force` in the old session.
 Checked against https://code.claude.com/docs/en/hooks and the Claude Code
 2.1.346 binary on 2026-12-12:
 
-- No hook can run `/clear` or `/compact` or start a session. The handoff lever
-  writes the brief and tells you; `/clear` stays one keystroke, and the next
-  session gets the brief injected at SessionStart. The Fresh start button is a
-  mod and a CLI command, not a hook, so it can open a new session.
-- UserPromptSubmit cannot hold or replace a prompt, so the cold-resume note on
-  a prompt arrives with that prompt. The resume-time note (SessionStart with
-  `source=resume`) arrives before you type.
+- Hooks cannot run `/clear` or `/compact` or start a session. The terminal mod can run `/clear`.
+- UserPromptSubmit can refuse a prompt. Wipnote saves its text for the next session.
+- SessionStart with `source=resume` shows the resume notice before you type.
 - `updatedToolOutput` must match the tool's output shape, or Claude Code keeps
   the original. The MCP clip keeps the shape (a string stays a string, a
   content-block list stays a list, images untouched) and otherwise only
