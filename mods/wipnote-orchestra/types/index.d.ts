@@ -83,9 +83,24 @@ export type ColdState = {
   gap: string
 }
 
+export type Move = {
+  id: string
+  source: string
+  text: string
+  phase: 'timer' | 'clear' | 'waiting' | 'sending' | 'retry'
+  cancelled: boolean
+  since: number
+  destination?: string
+  cleanup?: 'removed' | 'exact'
+}
+
+// After delivery only the one-shot composer guard can outlive the move.
+export type SentPrompt = { phase: 'sent'; text: string; cleanup?: 'exact' }
+
 declare module 'claude-code' {
   interface PluginState {
     'wipnote-orchestra': {
+      move: Move | SentPrompt | null
       prompt: PromptInfo | null
       agents: AgentRow[]
       items: string[]
