@@ -325,3 +325,53 @@ func processState(pid int) string {
 	}
 	return ""
 }
+
+// No spelling of a tool call may reach a vendor cloud beside the gate.
+func TestCloudGate_RefusesEveryOtherSpelling(t *testing.T) {
+	p, root, id := cloudFixture(t)
+	proveFixture(t, root)
+	reached := filepath.Join(p.base, "reached")
+	for _, tool := range []string{"codex", "claude", "ccx"} {
+		p.script(t, tool, `[ "$1" = --version ] || echo "$@" >>"`+reached+`"`)
+	}
+	for _, argv := range [][]string{
+		{"codex", "exec", "--json", "--cloud", "Review /home/bob/secret"},
+		{"codex", "exec", "--cloud", "--json", "Review /home/bob/secret"},
+		{"codex", "exec", "--env", "unproved", "--cloud", "Review"},
+		{"codex", "exec", "--cloud=true", "Review"},
+		{"codex", "--cloud", "exec", "Review"},
+		{"codex", "e", "--cloud", "-m", "x", "Review"},
+		{"codex", "exec", "resume", "--cloud", "thread-1", "Review"},
+		{"codex", "review", "--cloud", "Review"},
+		{"codex", "cloud", "exec", "--env", "unproved", "Review"},
+		{"codex", "exec", "--model", "--", "--cloud", "Review"},
+		{filepath.Join(p.base, "codex"), "exec", "--cloud", "Review"},
+		{"claude", "-p", "Review", "--cloud", "session_x"},
+		{"claude", "-p", "Review", "--cloud=session_x"},
+		{"claude", "-p", "--remote", "Review"},
+		{"ccx", "task", "--cloud", "Review"},
+	} {
+		if _, err := runCLI(t, append([]string{"delegate", "run", "--work-item", id, "--"}, argv...)...); err == nil {
+			t.Errorf("%v was not refused", argv)
+		}
+	}
+	if _, err := runCLI(t, "delegate", "spawn", "local", "--harness", "claude", "--work-item", id, "--", "--cloud", "Review"); err == nil || !strings.Contains(err.Error(), "--cloud") {
+		t.Errorf("spawn with --cloud after -- = %v", err)
+	}
+	if data, err := os.ReadFile(reached); err == nil {
+		t.Fatalf("a tool was reached:\n%s", data)
+	}
+}
+
+// A flag before the prompt is routed like the plain form, with the same checks.
+func TestCloudGate_RoutesAReview(t *testing.T) {
+	_, root, id := cloudFixture(t)
+	args := []string{"delegate", "run", "--work-item", id, "--", "codex", "exec", "--json", "--cloud", "Review"}
+	if _, err := runCLI(t, args...); err == nil || !strings.Contains(err.Error(), "cloud probe") {
+		t.Fatalf("an unproved environment = %v", err)
+	}
+	proveFixture(t, root)
+	if out := mustCLI(t, args...); !strings.Contains(out, "checked") {
+		t.Fatal(out)
+	}
+}

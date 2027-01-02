@@ -14,6 +14,7 @@ import (
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/hooks"
 	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/shakestzd/wipnote/internal/delegate/herdr"
 	"github.com/shakestzd/wipnote/internal/delegate/oneshot"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
@@ -92,11 +93,15 @@ func delegateRunCmd() *cobra.Command {
 		Long:  delegateRunLong,
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(args) >= 3 && args[0] == "codex" && args[1] == "exec" && args[2] == "--cloud" {
-				if len(args) != 4 || write || inContainer || progress {
-					return fmt.Errorf("use delegate run -- codex exec --cloud PROMPT for a review")
+			prompt, remote, err := cloud.ReviewPrompt(args)
+			if err != nil {
+				return err
+			}
+			if remote {
+				if write || inContainer || progress {
+					return fmt.Errorf("delegate run: a cloud review takes no --write, --container or --progress")
 				}
-				return reviewCloud(cmd, workItem, args[3])
+				return reviewCloud(cmd, workItem, prompt)
 			}
 			f := runFlags{noPane: noPane, write: write, container: inContainer}
 			if progress {
