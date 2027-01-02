@@ -61,6 +61,10 @@ func (n ProgressNote) String() string {
 	return fmt.Sprintf("%s %s: %s", n.Time.UTC().Format(time.RFC3339), n.Kind, strings.Join(strings.Fields(n.Text), " "))
 }
 
+// The handoff readiness check reads these markers in the rendered brief.
+const StateHeading = "## State of work"
+const NoteBullet = "- "
+
 // StateOfWork reserves space for state and next before filling a short brief
 // with the most recent decisions, attempts and checks.
 func (notes ProgressNotes) StateOfWork(lines int, shorten func(string) string) string {
@@ -87,12 +91,12 @@ func (notes ProgressNotes) StateOfWork(lines int, shorten func(string) string) s
 			n.Text = shorten(n.Text)
 		}
 		n.Text = noteMarkdown.Replace(html.EscapeString(n.Text))
-		rows = append(rows, "- "+n.String())
+		rows = append(rows, NoteBullet+n.String())
 	}
 	if len(rows) == 0 {
 		rows = []string{"no notes yet"}
 	}
-	return "## State of work\n" + strings.Join(rows, "\n") + "\n"
+	return StateHeading + "\n" + strings.Join(rows, "\n") + "\n"
 }
 
 var noteMarkdown = strings.NewReplacer(

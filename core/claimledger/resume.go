@@ -1,64 +1,89 @@
 package claimledger
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/filelock"
 )
 
-// OpenOwners returns the latest open holder for each item. ReadAll sorts
-// episodes oldest first, including claims in other sessions' shards.
+// OpenOwners returns the latest open holder of each item.
 func OpenOwners(rows []Episode) map[string]string {
+	return OwnersFor(rows, "")
+}
+
+// OwnersFor prefers the session's own open claim over a later co-owner.
+func OwnersFor(rows []Episode, session string) map[string]string {
 	owners := map[string]string{}
 	for _, e := range rows {
-		if e.IsOpen() {
+		if e.IsOpen() && (session == "" || owners[e.WorkItemID] != session) {
 			owners[e.WorkItemID] = e.SessionID
 		}
 	}
 	return owners
 }
 
-// Restore opens a fresh episode only if no session currently holds the item.
-func (s *Store) Restore(e Episode) (bool, error) {
-	_, opened, err := s.openItem(e.SessionID, e, true)
-	return opened, err
+// Foreign returns open owners outside the caller's family. The caller
+// supplies the liveness and delegation rules for its operation.
+func Foreign(rows []Episode, item, caller string) []Episode {
+	var out []Episode
+	for _, e := range rows {
+		if !e.IsOpen() || e.WorkItemID != item {
+			continue
+		}
+		if caller != "" && (e.SessionID == caller || e.RootSessionID == caller) {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
-// Every opener locks the item before its destination shard. Ordinary starts
-// allow deliberate sharing. A resume must recheck its snapshot under the lock.
-func (s *Store) openItem(root string, e Episode, requireFree bool) (Episode, bool, error) {
-	release, err := filelock.GuardStrict(filepath.Join(s.shardDir(), "item-"+slugify(e.WorkItemID)))
-	if err != nil {
-		return Episode{}, false, err
+// OpenFunc opens a claim under the item lock held by WithItems.
+type OpenFunc func(string, Episode) (Episode, bool, error)
+
+// WithItems holds the same locks through ownership checks, writes and rollback.
+// Sort and deduplicate lock paths so overlapping batches cannot deadlock.
+func (s *Store) WithItems(items []string, fn func(OpenFunc) error) error {
+	keys := make([]string, len(items))
+	for i, id := range items {
+		keys[i] = slugify(id)
 	}
-	defer release()
-	if requireFree {
-		rows, err := s.ReadAll()
+	slices.Sort(keys)
+	for _, key := range slices.Compact(keys) {
+		release, err := filelock.GuardStrict(filepath.Join(s.shardDir(), "item-"+key))
 		if err != nil {
-			return Episode{}, false, err
+			return err
 		}
-		if OpenOwners(rows)[e.WorkItemID] != "" {
-			return Episode{}, false, nil
-		}
+		defer release()
 	}
-	return s.openShard(root, e)
+	return fn(func(root string, e Episode) (Episode, bool, error) {
+		if !slices.Contains(items, e.WorkItemID) {
+			return Episode{}, false, fmt.Errorf("claim outside locked items: %s", e.WorkItemID)
+		}
+		return s.openShard(root, e)
+	})
 }
 
-// Restorable returns abandoned episodes in the original claim order. The
-// exit timestamp identifies one run. Even a sibling in the same shard may
-// have claimed an item since that exit.
-func (s *Store) Restorable(session string, exit time.Time) ([]Episode, error) {
-	rows, err := s.ReadAll()
+// Abandoned finds candidates in the root's shard and closed archive.
+// The live ownership check runs once under the entire batch's locks.
+func (s *Store) Abandoned(session string, exit time.Time) ([]Episode, error) {
+	rows, err := s.ReadShard(session)
 	if err != nil {
 		return nil, err
 	}
-	held := OpenOwners(rows)
+	archive, err := readShard(s.ArchivePath())
+	if err != nil {
+		return nil, err
+	}
 	var claims []Episode
-	for _, e := range rows {
-		if e.SessionID == session && e.Outcome == OutcomeAbandoned && e.EndedAt.Equal(exit) && held[e.WorkItemID] == "" {
+	for _, e := range append(rows, archive...) {
+		if e.SessionID == session && e.Outcome == OutcomeAbandoned && e.EndedAt.Equal(exit) {
 			claims = append(claims, e)
 		}
 	}
+	sortEpisodes(claims)
 	return claims, nil
 }

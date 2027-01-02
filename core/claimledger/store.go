@@ -116,7 +116,14 @@ func NewEpisodeID() string { return "ep-" + strings.ReplaceAll(uuid.NewString(),
 // back releases the older episode and appends its replacement in one locked
 // rewrite. Switches advance by at least one on-disk nanosecond, even on a tie.
 func (s *Store) Open(rootSessionID string, e Episode) (Episode, bool, error) {
-	return s.openItem(rootSessionID, e, false)
+	var result Episode
+	var opened bool
+	err := s.WithItems([]string{e.WorkItemID}, func(open OpenFunc) error {
+		var err error
+		result, opened, err = open(rootSessionID, e)
+		return err
+	})
+	return result, opened, err
 }
 
 func (s *Store) openShard(rootSessionID string, e Episode) (Episode, bool, error) {
@@ -402,32 +409,6 @@ func (s *Store) Files() ([]string, error) {
 	return files, nil
 }
 
-// ReadAll returns every episode across shards and the archive.
-func (s *Store) ReadAll() ([]Episode, error) {
-	files, err := s.Files()
-	if err != nil {
-		return nil, err
-	}
-	var out []Episode
-	for _, f := range files {
-		eps, readErr := ReadFile(f)
-		if readErr != nil {
-			if os.IsNotExist(readErr) {
-				continue
-			}
-			return nil, readErr
-		}
-		out = append(out, eps...)
-	}
-	sortEpisodes(out)
-	return out, nil
-}
-
-// ReadShard returns the episodes recorded for one root session.
-func (s *Store) ReadShard(rootSessionID string) ([]Episode, error) {
-	return readShard(s.ShardPath(rootSessionID))
-}
-
 // RootSessionOf returns the SLUGIFIED root session key encoded in a shard's
 // filename, or "" when the path is not a shard. It is a fallback identity only
 // — see rawRootSession, which prefers the unslugified ID recorded in the rows.
@@ -459,17 +440,6 @@ func rawRootSession(shardPath string, episodes []Episode) string {
 		}
 	}
 	return RootSessionOf(shardPath)
-}
-
-func readShard(path string) ([]Episode, error) {
-	eps, err := ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return eps, nil
 }
 
 // LatestOpen reads a shard in ledger order, newest first.
