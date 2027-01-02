@@ -4,6 +4,10 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { mock } from 'claude-code/testing'
 
+import { GO_COLD, GO_SWITCH } from './fixtures/replies'
+
+export { GO_COLD, GO_SWITCH }
+
 export const GAP = '2026-12-26T12:00:00Z'
 const ROW = {
   plugin: 'wipnote-orchestra',
@@ -36,10 +40,39 @@ export type Seen = {
   may: boolean
   calls: string[][]
   id: string
+  /** What Go would hold for delivery1 now: a later poll answers from it. */
+  record: 'held' | 'manual' | 'returned'
 }
 
-/** A cold session whose `usage cold --fresh-start` answers `reply`; `box` is the unsent text, `onFresh` runs during the call. */
-export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled', clearRuns = true, box = '', onFresh = (_seen: Seen) => {}) {
+/** A recorded Go reply as the object it prints, for a test that changes one field. */
+export const go = (recorded: string) => JSON.parse(recorded) as Record<string, unknown>
+
+/** The recorded reply of `wipnote usage switch` for argv. Go keeps the record, so the answer follows from what ran before. */
+function switchReply(seen: Seen, argv: readonly string[], first: string): string {
+  const has = (flag: string) => argv.includes(flag)
+  if (has('--attachment')) return GO_SWITCH.attachment
+  if (has('--pending')) {
+    if (seen.record === 'returned' || seen.returned) return GO_SWITCH.returned
+    if (seen.id === 'session-1') return seen.record === 'manual' ? GO_SWITCH.heldHere : GO_SWITCH.waiting
+    if (seen.id !== 'fresh') return GO_SWITCH.elsewhere
+    return seen.record === 'manual' ? GO_SWITCH.movedManual : GO_SWITCH.claimed
+  }
+  if (has('--cancel')) {
+    seen.record = 'returned'
+    return has('--may-switch') ? GO_SWITCH.mayCancel : GO_SWITCH.cancel
+  }
+  if (has('--manual')) {
+    seen.record = 'manual'
+    return GO_SWITCH.manual
+  }
+  const may = seen.may && seen.id === 'session-1'
+  if (has('--explicit')) return may ? GO_SWITCH.explicit : GO_SWITCH.explicitVetoed
+  if (has('--may-switch')) return may ? GO_SWITCH.may : GO_SWITCH.vetoed
+  return first
+}
+
+/** A cold session whose `usage cold --fresh-start` answers `reply`, or whose `usage switch` does when it is a recorded string; `box` is the unsent text, `onFresh` runs during the call. */
+export function engine(on: On, reply: object | string, clearRuns = true, box = '', onFresh = (_seen: Seen) => {}) {
   const seen: Seen = {
     fresh: [],
     timeouts: [],
@@ -53,7 +86,10 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
     refusesClear: false,
     onClear: () => {},
     drafts: [],
-    id: 'session-1', may: true, calls: [],
+    id: 'session-1',
+    may: true,
+    calls: [],
+    record: 'held',
   }
   const clock = mock.clock(on)
   let finalRead = false
@@ -73,15 +109,7 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
     if (e.argv[1] !== 'usage') return done(1, '')
     if (e.argv[2] === 'switch') {
       seen.calls.push([...e.argv])
-      if (e.argv.includes('--pending')) {
-        const prompt = { prompt: 'move me', id: 'delivery1' }
-        if (seen.returned) return done(0, JSON.stringify({ ...prompt, action: 'returned', notice: 'Switch cancelled. Prompt returned.' }))
-        if (seen.id === 'fresh') return done(0, JSON.stringify({ ...prompt, action: 'claimed' }))
-        if (seen.id === 'session-1') return done(0, JSON.stringify({ action: 'waiting', notice: 'Prompt held. Waiting for ownership before submitting.' }))
-        return done(0, JSON.stringify({ action: 'done' }))
-      }
-      if (e.argv.includes('--may-switch')) return done(0, JSON.stringify({ id: 'delivery1', action: seen.may && seen.id === 'session-1' && !e.argv.includes('--cancel') ? 'switch' : 'leave', notice: 'Switch cancelled.' }))
-      return done(0, JSON.stringify({ id: 'delivery1', ...(reply as object) }))
+      return done(0, switchReply(seen, e.argv, typeof reply === 'string' ? reply : GO_SWITCH.leave))
     }
     if (e.argv[2] === 'draft') {
       seen.drafts.push(e.argv.slice(3).join(' '))
@@ -96,12 +124,15 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
     if (reply === 'times out') throw new Error('timed out')
     if (reply === 'fails') return done(1, '')
     if (reply === 'garbled') return done(0, '{"handoff":')
-    return done(0, JSON.stringify({ warm_until: seen.gap, ...(reply as object) }))
+    return done(0, JSON.stringify({ ...(reply as object), warm_until: seen.gap }))
   })
   on('command.run', async (_$, e, next) => {
     if (e.command !== 'clear') return next(e)
     seen.commands.push('clear')
-    if (!clearRuns) { seen.onClear(); throw new Error('not from a mod') }
+    if (!clearRuns) {
+      seen.onClear()
+      throw new Error('not from a mod')
+    }
     seen.box = '' // the hard case: /clear empties the box
     seen.onClear()
     return { text: '' }
@@ -144,4 +175,4 @@ export async function offered($: Engine) {
 }
 
 // The tab may exist, so this conversation is never cleared and the prompt is not put back: the new session may send it.
-export const UNSURE = { handoff: '/p/handoff.md', prompt: 'keep going', opened: '', uncertain: true, open_error: 'herdr: call timed out' }
+export const UNSURE = go(GO_COLD.unsure)

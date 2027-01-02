@@ -20,10 +20,10 @@ import {
   hasAttachment,
   joinDrafts,
   parseCold,
-  switchThreshold,
   parseDraft,
   parseFresh,
   putBack,
+  switchThreshold,
 } from './cold'
 import { coldPoll, coldSignal } from './coldPoll'
 import { aboveRoom, belowRoom, hintOf, isBusy, promptInfo, trackIds, wantedMode, withHint, withTracks } from './glue'
@@ -236,29 +236,69 @@ async function payOwed($: EngineInterface) {
   }
 }
 
+// Prompts that Go gave back and the box does not hold yet. Go keeps no copy for the mod, so each one waits here
+// until the box of its conversation is empty. Without session it is for the next one: leaving is the conversation
+// that a /clear is about to end.
+type Returned = { text: string; session?: string; leaving?: string }
+let returned: Returned[] = []
+
+/** Puts returned prompts in the box once it is empty and no move is under way. Every tick tries again. */
+async function placeReturned($: EngineInterface) {
+  if (returned.length === 0 || restart.busy || owing.busy) return
+  const id = await sessionId($)
+  for (const o of returned) if (o.session === undefined && id !== o.leaving) o.session = id
+  const mine = returned.filter(o => o.session === id)
+  if (mine.length === 0 || (await $.prompt.read()).text !== '') return
+  returned = returned.filter(o => !mine.includes(o))
+  const put = await $.prompt.fill({ text: mine.map(o => o.text).join('\n\n'), mode: 'replace' })
+  if (!put.isFilled) returned = [...mine, ...returned]
+}
+
+/** Shows that a prompt came back, and why. The text waits for an empty box. */
+async function giveReturned($: EngineInterface, notice: string, text: string) {
+  $.ui.toast(notice, { timeoutMs: UNSURE_TOAST_MS })
+  if (text === '') return
+  returned.push({ text })
+  await placeReturned($)
+}
+
 // What a fresh start gives back once /clear has started the fresh session: the prompt the guard held and
-// the unsent text of the prompt box (draft). The next turn drops both, and the held prompt is kept for
-// GIVE_BACK_MS only, so an abandoned fresh start never fills an unrelated session. tookBox: this mod wrote /clear
-// over the draft, so the draft is given back whatever happens next. copy deletes the file that waits for a
-// new session that may not exist. openedGap is the idle gap whose fresh start opened a new session.
-const GIVE_BACK_MS = 120_000
+// the unsent text of the prompt box (draft). The next turn here ends that: the held prompt then comes back to
+// this box. isShown: it is in the box or waits for it already, and is kept only for a /clear typed next.
+// tookBox: this mod wrote /clear over the draft, so the draft is given back whatever happens next. copy deletes
+// the file that waits for a new session that may not exist. openedGap is the idle gap whose fresh start opened a
+// new session.
 /** Long enough to read and to look at the tabs. */
 const UNSURE_TOAST_MS = 15_000
-const restart = { interactive: false, busy: false, prompt: '', draft: '', copy: undefined as string[] | undefined, tookBox: false, at: 0, openedGap: '' }
+const restart = {
+  interactive: false,
+  busy: false,
+  prompt: '',
+  isShown: false,
+  draft: '',
+  copy: undefined as string[] | undefined,
+  tookBox: false,
+  openedGap: '',
+}
 
 /** leaving: the conversation that a /clear or a resume ends, when the texts are for the next one. */
 async function giveBackPrompt($: EngineInterface, leaving?: string) {
   const { prompt: held, draft, copy } = restart
-  const recent = (await $.clock.now()) - restart.at <= GIVE_BACK_MS
-  Object.assign(restart, { prompt: '', draft: '', copy: undefined, tookBox: false })
-  await owe($, { kept: [recent ? held : '', draft], leaving, afterwards: copy })
+  Object.assign(restart, { prompt: '', isShown: false, draft: '', copy: undefined, tookBox: false })
+  returned = returned.filter(o => o.text !== held)
+  await owe($, { kept: [held, draft], leaving, afterwards: copy })
 }
 
-/** The old session went on, or another one was resumed: the held prompt is dropped, and so is a draft the box never lost. */
+/** The old session went on, or another one was resumed: a draft the box never lost is dropped, and the held prompt stays with the old session. */
 async function dropPrompt($: EngineInterface, leaving?: string) {
-  restart.prompt = ''
+  const { prompt: held, isShown } = restart
+  Object.assign(restart, { prompt: '', isShown: false })
   if (restart.tookBox) await giveBackPrompt($, leaving)
   Object.assign(restart, { draft: '', copy: undefined })
+  if (held === '' || isShown) return
+  returned.push({ text: held, session: leaving })
+  if (leaving !== undefined) $.ui.toast(`Your held prompt stays with the last session: ${held}`, { timeoutMs: UNSURE_TOAST_MS })
+  await placeReturned($)
 }
 
 type Draft = { box: string; text: string; stays: boolean }
@@ -296,9 +336,9 @@ async function keepAttachment($: EngineInterface) {
 }
 
 async function mayClearHere($: EngineInterface, from?: string) {
-  const check = from && await wipnoteJSON($, [...switchArgv, '--may-switch', '--explicit', '--source', from])
+  const check = from && (await wipnoteJSON($, [...switchArgv, '--may-switch', '--explicit', '--source', from]))
   const answer = check && check.ok ? JSON.parse(check.stdout) : {}
-  if (!from || answer.action !== 'switch' || await sessionId($) !== from) {
+  if (!from || answer.action !== 'switch' || (await sessionId($)) !== from) {
     await giveBackPrompt($)
     $.ui.toast(answer.notice || 'Fresh start cancelled. Your conversation was kept.')
     return false
@@ -309,16 +349,18 @@ async function mayClearHere($: EngineInterface, from?: string) {
 async function reportLaunch($: EngineInterface, got: ReturnType<typeof parseFresh>, from: string | undefined, draft: Draft, kept: string) {
   if (got.uncertain) {
     // A /clear typed next means there was no tab: the held prompt and the draft then come back here.
-    if (got.prompt !== '') restart.prompt = got.prompt
+    if (got.prompt !== '') Object.assign(restart, { prompt: got.prompt, isShown: true })
     // The box may have changed while the request ran. An attachment in it cannot come back, so then the older text does.
     const later = await readDraft($, kept)
     const back = later.stays ? draft : later
     if (!back.stays) restart.draft = back.text
     restart.copy = from !== undefined && got.draftFile !== '' ? draftArgv(from, got.draftFile, '--unclaimed') : undefined
-    restart.at = await $.clock.now()
     // Without a handoff /clear would start from nothing, so only another press is offered.
     const next = got.handoff !== '' ? 'type /clear to start fresh here' : 'press the button again'
-    $.ui.toast(`Fresh start: the new session may have opened. Look for a new tab. If there is none, ${next}.`, {
+    // Go took the prompt away from the tab, so this box is the only place it can come back to.
+    const held = got.prompt === '' ? '' : ` A new tab does not have your held prompt. It comes back to this prompt when that is empty: ${got.prompt}`
+    if (got.prompt !== '') returned.push({ text: got.prompt })
+    $.ui.toast(`Fresh start: the new session may have opened. Look for a new tab. If there is none, ${next}.${held}`, {
       timeoutMs: UNSURE_TOAST_MS,
     })
     return
@@ -359,17 +401,15 @@ async function freshStart($: EngineInterface) {
         : await wipnoteJSON($, FRESH_DRAFT_ARGV, FRESH_TIMEOUT_MS, draft.text)
     // A failed or cut-off call reads as '': uncertain, like a tab.new that never answered.
     const got = parseFresh(r.ok ? r.stdout : '')
-    if (got.uncertain || got.opened !== '' || got.handoff === '')
-      return await reportLaunch($, got, from, draft, kept)
+    if (got.uncertain || got.opened !== '' || got.handoff === '') return await reportLaunch($, got, from, draft, kept)
     // A second press finds the prompt already taken: keep the one the first press took.
-    if (got.prompt !== '') restart.prompt = got.prompt
+    if (got.prompt !== '') Object.assign(restart, { prompt: got.prompt, isShown: false })
     // The box may have changed while the request ran, and again while /clear did.
     const now = await readDraft($, kept)
     if (now.stays) return await keepAttachment($)
     Object.assign(restart, { draft: now.text, copy: undefined }) // an earlier launch's copy is that launch's
-    restart.at = await $.clock.now()
     await update($, cold, () => null)
-    if (!await mayClearHere($, from)) return
+    if (!(await mayClearHere($, from))) return
     try {
       await $.command.run({ command: 'clear' })
     } catch {
@@ -391,6 +431,7 @@ async function freshStart($: EngineInterface) {
     $.ui.toast('Fresh start: the new session picks up the handoff.')
   } finally {
     restart.busy = false
+    await placeReturned($).catch(() => undefined)
   }
 }
 
@@ -704,7 +745,9 @@ function onSessionStart(on: On, pending: ReadonlyMap<string, Hint>) {
     let n = 0
     $.clock.every(1000, () => {
       n += 1
-      void payOwed($).catch(() => undefined)
+      void payOwed($)
+        .then(() => placeReturned($))
+        .catch(() => undefined)
       void tick($, n, pending).catch(() => undefined)
       void refreshRuns($, n).catch(() => undefined)
     })
@@ -801,9 +844,10 @@ async function returnPrompt($: EngineInterface, m: Move, notice: string) {
   if (move !== m) return
   move = undefined
   restart.busy = false
-  if (await sessionId($) === m.source && !(await $.prompt.read()).text)
-    await $.prompt.fill({ text: m.newer || m.text, mode: 'replace' })
-  $.ui.toast(notice)
+  const text = m.newer || m.text
+  let box = (await $.prompt.read()).text
+  if ((await sessionId($)) === m.source && box === '' && (await $.prompt.fill({ text, mode: 'replace' })).isFilled) box = text
+  $.ui.toast(box.includes(m.text) ? notice : `${notice} ${m.text}`)
 }
 
 function later($: EngineInterface, m: Move, delay: number) {
@@ -825,11 +869,11 @@ async function deliver($: EngineInterface, m: Move) {
   if (move !== m) return
   const result = r.ok ? JSON.parse(r.stdout) : {}
   if (result.action === 'returned' || result.action === 'manual' || result.action === 'done') {
-    if (result.action === 'returned' && result.id === m.id && result.prompt)
-      await owe($, { kept: [result.prompt] })
     move = undefined
     restart.busy = false
-    if (result.notice) $.ui.toast(result.notice)
+    await owe($, { kept: [m.newer ?? ''] }) // typed here while the move ran
+    if (result.action === 'returned') await giveReturned($, result.notice, result.prompt ?? '')
+    else if (result.notice) $.ui.toast(result.notice)
     return
   }
   if (result.action !== 'claimed' || result.id !== m.id || !result.prompt) {
@@ -849,7 +893,7 @@ async function deliver($: EngineInterface, m: Move) {
       return
     }
   }
-  if (move !== m || await sessionId($) !== current) return
+  if (move !== m || (await sessionId($)) !== current) return
   m.phase = 'sending'
   const sent = await $.prompt.submit({ text: result.prompt, asUser: true })
   if (move !== m) return
@@ -869,7 +913,7 @@ async function clearForSwitch($: EngineInterface, m: Move) {
   const response = await wipnoteJSON($, args)
   const answer = response.ok ? JSON.parse(response.stdout) : {}
   if (move !== m) return
-  if (m.cancelled || answer.action !== 'switch' || answer.id !== m.id || await sessionId($) !== m.source) {
+  if (m.cancelled || answer.action !== 'switch' || answer.id !== m.id || (await sessionId($)) !== m.source) {
     if (answer.action === 'switch') await wipnoteJSON($, moveArgs(m, '--cancel'))
     return returnPrompt($, m, answer.notice || 'Switch cancelled. Your prompt is held.')
   }
@@ -902,13 +946,10 @@ function onThreshold(on: On) {
   on('prompt.submit', async ($, e, next) => {
     if (!restart.interactive) return next(e)
     const active = move
-    if (active?.phase === 'sending' && e.origin?.kind === 'plugin' && e.origin.name === 'wipnote-orchestra' && e.origin.asUser)
-      return next(e)
+    if (active?.phase === 'sending' && e.origin?.kind === 'plugin' && e.origin.name === 'wipnote-orchestra' && e.origin.asUser) return next(e)
     if (active?.phase === 'timer') active.cancelled = true
-    if (e.attachments?.length && e.text && !hasAttachment(e.text))
-      await wipnoteJSON($, [...switchArgv, '--attachment'], CLI_TIMEOUT_MS, e.text)
-    if (!e.text || e.command || e.isMeta || e.text.trimStart().startsWith('/') || e.attachments?.length || hasAttachment(e.text))
-      return next(e)
+    if (e.attachments?.length && e.text && !hasAttachment(e.text)) await wipnoteJSON($, [...switchArgv, '--attachment'], CLI_TIMEOUT_MS, e.text)
+    if (!e.text || e.command || e.isMeta || e.text.trimStart().startsWith('/') || e.attachments?.length || hasAttachment(e.text)) return next(e)
     if (active && active.phase !== 'timer') return { drop: 'Your held prompt is moving. Wait before submitting another.' }
     if (restart.busy && !active) return { drop: 'A fresh start is in progress.' }
     if (!active && activeThreshold() > 0) {
@@ -919,7 +960,13 @@ function onThreshold(on: On) {
     if (!source) return next(e)
     const r = await wipnoteJSON($, switchArgv, CLI_TIMEOUT_MS, e.text)
     if (!r.ok) return next(e)
-    const { action, notice, id } = JSON.parse(r.stdout)
+    const { action, notice, id, prompt: old } = JSON.parse(r.stdout)
+    if (old) {
+      // An earlier prompt came back. The box still holds this one, so the text waits.
+      $.ui.toast(notice, { timeoutMs: UNSURE_TOAST_MS })
+      returned.push({ text: old })
+      $.clock.after(500, () => void placeReturned($).catch(() => undefined))
+    }
     if (action === 'ask' || action === 'held') return { drop: notice }
     if (action !== 'switch' || !id) return next(e)
     if (move) return { drop: 'A prompt is already waiting.' }
@@ -954,6 +1001,8 @@ function onTurnAndSwap(on: On) {
       restart.busy = false
     }
     if (e.reason === 'clear' || e.reason === 'resume') await checkSwap($)
+    // A prompt still waiting for an empty box moves on with a /clear. A resume leaves it with its conversation.
+    if (e.reason === 'clear') returned = returned.map(o => (o.session === e.sessionId ? { text: o.text, leaving: e.sessionId } : o))
     // The Enter path of a fresh start. A /clear that freshStart runs itself gives back when it is done.
     if (e.reason === 'clear' && !restart.busy) await giveBackPrompt($, e.sessionId)
     if (e.reason === 'resume') await dropPrompt($, e.sessionId) // another conversation: the held prompt is not its

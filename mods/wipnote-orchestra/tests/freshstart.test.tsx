@@ -1,9 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
-import { engine, offered, press, settle, UNSURE } from './freshkit'
+import { engine, GO_COLD, go, offered, press, settle, UNSURE } from './freshkit'
 
 test('opened: this conversation is kept, the row goes and stays gone for the same idle gap', async ($, on) => {
-  const { seen, clock } = engine(on, { handoff: '/p/handoff.md', prompt: 'keep going', opened: 't9' })
+  const { seen, clock } = engine(on, go(GO_COLD.opened))
   await press($)
   expect(seen.fresh).toEqual([['wipnote', 'usage', 'cold', '--fresh-start', '--new-session', '--json']])
   expect(seen.timeouts[0]).toBeGreaterThan(20_000)
@@ -24,21 +24,21 @@ test('opened: this conversation is kept, the row goes and stays gone for the sam
 })
 
 test('not opened: /clear runs and the held prompt comes back', async ($, on) => {
-  const { seen } = engine(on, { handoff: '/p/handoff.md', prompt: 'keep going', opened: '', open_error: 'not inside a herdr pane' })
+  const { seen } = engine(on, go(GO_COLD.notOpened))
   await press($)
   expect(seen.commands).toEqual(['clear'])
   expect(seen.fills).toEqual(['keep going'])
 })
 
 test('not opened and /clear refused: /clear waits in the prompt for one Enter', async ($, on) => {
-  const { seen } = engine(on, { handoff: '/p/handoff.md', prompt: 'keep going', opened: '' }, false)
+  const { seen } = engine(on, go(GO_COLD.notOpened), false)
   await press($)
   expect(seen.fills).toEqual(['/clear'])
   expect(seen.toasts[0]).toMatch(/Press Enter/)
 })
 
 test('no handoff: nothing is cleared and the held prompt comes back', async ($, on) => {
-  const { seen } = engine(on, { prompt: 'keep going', opened: '' })
+  const { seen } = engine(on, go(GO_COLD.noHandoff))
   await press($)
   expect(seen.commands).toEqual([])
   expect(seen.fills).toEqual(['keep going'])
@@ -56,7 +56,8 @@ for (const [name, reply, advice] of [
     await press($)
     expect(seen.fresh.length).toBe(1)
     expect(seen.commands).toEqual([])
-    expect(seen.fills).toEqual([])
+    // Go gives the prompt only to one side, so what it returned is in the box at once.
+    expect(seen.fills).toEqual(typeof reply === 'string' ? [] : ['keep going'])
     expect(seen.toasts.length).toBe(1)
     expect(seen.toasts[0]).toMatch(advice)
   })
@@ -66,23 +67,24 @@ test('an uncertain open and then a typed /clear: the held prompt comes back', as
   const { seen } = engine(on, UNSURE)
   on('session.end', (_$, e) => ({ sessionId: e.sessionId }))
   await press($)
-  expect(seen.fills).toEqual([])
+  expect(seen.box).toBe('keep going')
+  seen.box = ''
   await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } })
   await settle()
-  expect(seen.fills).toEqual(['keep going'])
+  expect(seen.box).toBe('keep going')
 })
 
-test('a refused fresh start shows all reasons and keeps the prompt', async ($, on) => {
-  const reasons = 'Answer the question.\nRecord the next action.'
-  const { seen } = engine(on, { not_ready: reasons, prompt: 'keep going', opened: '' })
+test('a refused fresh start shows the reason and takes nothing: Go still holds the prompt', async ($, on) => {
+  const { seen } = engine(on, go(GO_COLD.refused))
   await press($)
   expect(seen.commands).toEqual([])
-  expect(seen.fills).toEqual(['keep going'])
-  expect(seen.toasts).toEqual([reasons])
+  expect(seen.fills).toEqual([])
+  expect(seen.toasts).toEqual([String(go(GO_COLD.refused).not_ready)])
+  expect(await offered($)).toBe(true) // the row still says that the prompt is held
 })
 
 test('a late veto stops the explicit fresh-start button before clear', async ($, on) => {
-  const { seen } = engine(on, { handoff: '/p/handoff.md', prompt: 'keep going', opened: '' })
+  const { seen } = engine(on, go(GO_COLD.notOpened))
   seen.may = false
   await press($)
   expect(seen.commands).toEqual([])

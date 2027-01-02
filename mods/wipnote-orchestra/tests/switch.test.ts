@@ -1,9 +1,11 @@
 import { expect, test } from 'claude-code/testing'
-import { engine, settle } from './freshkit'
+import { engine, GO_SWITCH, settle } from './freshkit'
 
 test('drop, clear once, empty the box and retry a dropped submission after the turn', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' }, true, 'move me')
-  seen.onClear = () => { seen.id = 'fresh' }
+  const { seen, clock } = engine(on, GO_SWITCH.switch, true, 'move me')
+  seen.onClear = () => {
+    seen.id = 'fresh'
+  }
   const sent: string[] = []
   on('prompt.submit', async (_$, e) => {
     sent.push(e.text)
@@ -25,7 +27,7 @@ test('drop, clear once, empty the box and retry a dropped submission after the t
 })
 
 test('failed clear returns text and asks for a manual clear', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' }, false)
+  const { seen, clock } = engine(on, GO_SWITCH.switch, false)
   on('prompt.submit', async () => ({ drop: 'busy' }))
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'move me', wait: false, origin: { kind: 'composer' } })
@@ -36,8 +38,7 @@ test('failed clear returns text and asks for a manual clear', async ($, on) => {
 })
 
 test('ask holds without clearing and offers both choices', async ($, on) => {
-  const notice = 'Type /clear to switch or run wipnote usage keep.'
-  const { seen, clock } = engine(on, { action: 'ask', notice })
+  const { seen, clock } = engine(on, GO_SWITCH.ask)
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'move me', wait: false, origin: { kind: 'composer' } })
   await clock.advance(500)
@@ -46,7 +47,7 @@ test('ask holds without clearing and offers both choices', async ($, on) => {
 })
 
 test('an unconfirmed move keeps the prompt and retries after the next turn', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' })
+  const { seen, clock } = engine(on, GO_SWITCH.switch)
   on('prompt.submit', async () => ({ drop: 'busy' }))
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'move me', wait: false, origin: { kind: 'composer' } })
@@ -63,7 +64,7 @@ test('an unconfirmed move keeps the prompt and retries after the next turn', asy
 const typed = (text: string) => ({ text, wait: false, origin: { kind: 'composer' as const } })
 for (const reason of ['resume', 'keep', 'second', 'slash']) {
   test('the timer rechecks the exact delivery after ' + reason, async ($, on) => {
-    const { seen, clock } = engine(on, { action: 'switch' })
+    const { seen, clock } = engine(on, GO_SWITCH.switch)
     on('prompt.submit', async () => ({ drop: 'held' }))
     await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
     await $.prompt.submit(typed('move me'))
@@ -81,8 +82,11 @@ for (const reason of ['resume', 'keep', 'second', 'slash']) {
 
 for (const success of [true, false]) {
   test('new typing survives clear success=' + success, async ($, on) => {
-    const { seen, clock } = engine(on, { action: 'switch' }, success)
-    seen.onClear = () => { seen.id = 'fresh'; seen.box = 'newer' }
+    const { seen, clock } = engine(on, GO_SWITCH.switch, success)
+    seen.onClear = () => {
+      seen.id = 'fresh'
+      seen.box = 'newer'
+    }
     on('prompt.submit', async () => ({ drop: 'held' }))
     await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
     await $.prompt.submit(typed('move me'))
@@ -95,9 +99,12 @@ for (const success of [true, false]) {
 }
 
 test('attachments and commands pass through', async ($, on) => {
-  const { seen } = engine(on, { action: 'switch' })
+  const { seen } = engine(on, GO_SWITCH.switch)
   const sent: string[] = []
-  on('prompt.submit', async (_$, e) => { sent.push(e.text); return { drop: 'test' } })
+  on('prompt.submit', async (_$, e) => {
+    sent.push(e.text)
+    return { drop: 'test' }
+  })
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await $.prompt.submit(typed('[Image #1]'))
   await $.prompt.submit({ ...typed('explain'), attachments: [{ type: 'image' }] })
@@ -107,8 +114,10 @@ test('attachments and commands pass through', async ($, on) => {
 })
 
 test('identical composer Enter cannot bypass an active plugin delivery', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' })
-  seen.onClear = () => { seen.id = 'fresh' }
+  const { seen, clock } = engine(on, GO_SWITCH.switch)
+  seen.onClear = () => {
+    seen.id = 'fresh'
+  }
   let turns = 0
   on('prompt.submit', async () => {
     turns++
@@ -123,8 +132,10 @@ test('identical composer Enter cannot bypass an active plugin delivery', async (
 })
 
 test('restore newer typing if the engine emptied the composer during clear', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' }, true, 'move me')
-  seen.onClear = () => { seen.id = 'fresh' }
+  const { seen, clock } = engine(on, GO_SWITCH.switch, true, 'move me')
+  seen.onClear = () => {
+    seen.id = 'fresh'
+  }
   on('prompt.submit', async (_$, e) => ({ text: e.text }))
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await $.prompt.submit(typed('move me'))
@@ -136,10 +147,13 @@ test('restore newer typing if the engine emptied the composer during clear', asy
 })
 
 test('below threshold the composer stays available for both submissions', async ($, on) => {
-  const { seen } = engine(on, { action: 'leave' })
+  const { seen } = engine(on, GO_SWITCH.leave)
   on('session.usage', async () => ({ value: { context: { tokens: 200000, window: 1000000 }, rateLimits: [], startedAt: 0 } }))
   const sent: string[] = []
-  on('prompt.submit', async (_$, e) => { sent.push(e.text); return { text: e.text } })
+  on('prompt.submit', async (_$, e) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await settle()
   await Promise.all([$.prompt.submit(typed('one')), $.prompt.submit(typed('two'))])
@@ -148,7 +162,7 @@ test('below threshold the composer stays available for both submissions', async 
 })
 
 test('a cancel during the last session read vetoes the timer', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' })
+  const { seen, clock } = engine(on, GO_SWITCH.switch)
   seen.afterApprovalRead = async () => {
     seen.afterApprovalRead = undefined
     await $.prompt.submit(typed('another'))
@@ -161,8 +175,11 @@ test('a cancel during the last session read vetoes the timer', async ($, on) => 
 })
 
 test('preserve identical text retyped during clear', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' }, true, 'move me')
-  seen.onClear = () => { seen.id = 'fresh'; seen.box = 'move me' }
+  const { seen, clock } = engine(on, GO_SWITCH.switch, true, 'move me')
+  seen.onClear = () => {
+    seen.id = 'fresh'
+    seen.box = 'move me'
+  }
   on('prompt.submit', async () => ({ text: 'move me' }))
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await $.prompt.submit(typed('move me'))
@@ -172,10 +189,16 @@ test('preserve identical text retyped during clear', async ($, on) => {
 })
 
 test('poll returns a cancelled prompt without submitting it', async ($, on) => {
-  const { seen, clock } = engine(on, { action: 'switch' })
-  seen.onClear = () => { seen.id = 'fresh'; seen.returned = true }
+  const { seen, clock } = engine(on, GO_SWITCH.switch)
+  seen.onClear = () => {
+    seen.id = 'fresh'
+    seen.returned = true
+  }
   const sent: string[] = []
-  on('prompt.submit', async (_$, e) => { sent.push(e.text); return { text: e.text } })
+  on('prompt.submit', async (_$, e) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
   await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
   await $.prompt.submit(typed('move me'))
   await clock.advance(500)
@@ -183,4 +206,73 @@ test('poll returns a cancelled prompt without submitting it', async ($, on) => {
   expect(sent).toEqual([])
   expect(seen.box).toBe('move me')
   expect(seen.toasts.join(' ')).toMatch(/cancelled/)
+})
+
+test('a prompt that expired is shown, and waits for an empty box while this one is sent', async ($, on) => {
+  const { seen, clock } = engine(on, GO_SWITCH.expiredLeave, true, 'new request')
+  const sent: string[] = []
+  on('prompt.submit', async (_$, e) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('new request'))
+  expect(sent).toEqual(['new request'])
+  expect(seen.toasts.join(' ')).toMatch(/expired.*move me/)
+  await clock.advance(1000)
+  await settle()
+  expect(seen.box).toBe('new request') // never over what the person has there
+  seen.box = ''
+  await clock.advance(1000)
+  await settle()
+  expect(seen.box).toBe('move me')
+})
+
+test('a prompt that expired survives the switch of the next one', async ($, on) => {
+  const { seen, clock } = engine(on, GO_SWITCH.expiredSwitch.replace('delivery2', 'delivery1'), true, 'move me')
+  seen.onClear = () => {
+    seen.id = 'fresh'
+  }
+  on('prompt.submit', async (_$, e) => ({ text: e.text }))
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('move me'))
+  expect(seen.toasts.join(' ')).toMatch(/expired/)
+  await clock.advance(2000)
+  await settle()
+  expect(seen.commands).toEqual(['clear'])
+  expect(seen.box).toBe('move me')
+})
+
+test('a move that Go finished by hand says that the prompt is not sent', async ($, on) => {
+  const { seen, clock } = engine(on, GO_SWITCH.switch)
+  seen.onClear = () => {
+    seen.id = 'fresh'
+    seen.record = 'manual'
+  }
+  const sent: string[] = []
+  on('prompt.submit', async (_$, e) => {
+    sent.push(e.text)
+    return { text: e.text }
+  })
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('move me'))
+  await clock.advance(500)
+  await settle()
+  expect(sent).toEqual([])
+  expect(seen.toasts.join(' ')).toMatch(/not sent yet.*follow-up/)
+})
+
+test('a returned prompt does not take the box from newer typing, and the toast has its text', async ($, on) => {
+  const { seen, clock } = engine(on, GO_SWITCH.switch)
+  seen.onClear = () => {
+    seen.id = 'fresh'
+    seen.returned = true
+    seen.box = 'newer'
+  }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('move me'))
+  await clock.advance(1500)
+  await settle()
+  expect(seen.box).toBe('newer')
+  expect(seen.toasts.join(' ')).toMatch(/cancelled.*move me/)
 })
