@@ -1,7 +1,9 @@
 package hooks
 
 import (
+	"fmt"
 	"reflect"
+	"time"
 
 	"os"
 	"path/filepath"
@@ -140,5 +142,25 @@ func TestCompactPayloadDecoding(t *testing.T) {
 	ev, err = ParseEventForHarness(HarnessCodex, []byte(codexPre))
 	if err != nil || ev.Trigger != "auto" || ev.TurnID != "turn-1" {
 		t.Errorf("codex PreCompact: %+v %v", ev, err)
+	}
+}
+
+func TestPreCompactLimitsLongOpenActions(t *testing.T) {
+	dir := claimProject(t)
+	for i := range 9 {
+		id := fmt.Sprintf("feat-%08x", i+1)
+		notes := strings.Replace(exitNotes, "Run examples", strings.Repeat("x", 561), 1)
+		item := briefItemHTML(id, "Parser", nil, "", notes)
+		if err := os.WriteFile(filepath.Join(dir, ".wipnote", "features", id+".html"), []byte(item), 0644); err != nil {
+			t.Fatal(err)
+		}
+		holdRoot(t, dir, ledgerTestSessionID, id, time.Minute)
+	}
+	if brief := BuildResumeBrief(dir, ledgerTestSessionID); len(brief) <= 4000 {
+		t.Fatalf("fixture too short: %d bytes", len(brief))
+	}
+	got := PreCompact(resumeEvent(dir), dir)
+	if len(got) > 4000 || !strings.HasSuffix(got, "…") || !strings.HasPrefix(got, "Keep this work item state") {
+		t.Fatalf("PreCompact returned %d bytes, want clipped summary", len(got))
 	}
 }

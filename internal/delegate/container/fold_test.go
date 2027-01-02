@@ -430,7 +430,7 @@ func TestFold_ClaimsReachHostShards(t *testing.T) {
 	host := claimledger.NewStore(wipnoteDir)
 	t0 := time.Now().UTC().Add(-time.Hour)
 	open := func(s *claimledger.Store, root, item string, at time.Time) {
-		if _, _, err := s.Open(root, claimledger.Episode{WorkItemID: item, SessionID: root, AgentID: "claude", StartedAt: at}); err != nil {
+		if _, _, err := s.Open(root, claimledger.Episode{WorkItemID: item, SessionID: root, AgentID: "claude", StartedAt: at}, claimledger.Sharing{Family: "host-root"}); err != nil {
 			t.Fatal(err)
 		}
 	}

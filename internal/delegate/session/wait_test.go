@@ -302,7 +302,7 @@ func (e *env) claims() *claimledger.Store {
 func (e *env) claim(sid string) {
 	e.t.Helper()
 	ep := claimledger.Episode{WorkItemID: "feat-0a1b2c3d", SessionID: sid, AgentID: "__root__", StartedAt: time.Now().UTC()}
-	if _, _, err := e.claims().Open(sid, ep); err != nil {
+	if _, _, err := e.claims().Open(sid, ep, claimledger.Sharing{Forced: true}); err != nil {
 		e.t.Fatal(err)
 	}
 }

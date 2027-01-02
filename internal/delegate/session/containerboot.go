@@ -195,9 +195,11 @@ func termEnv() []string {
 }
 
 // foldContainer folds a container worker's own files into the host's
-// ledgers; a host worker has none. It never fails the caller.
+// ledgers; a host worker has none. It never fails the caller, which gets what
+// was not applied on Deps.Errors.
 func foldContainer(d Deps, rf *runstore.RunFolder, info Info) {
 	if info.Place == PlaceContainer && rf != nil {
-		_, _ = container.Fold(filepath.Dir(d.Store.Root()), rf.Dir())
+		_, err := container.Fold(filepath.Dir(d.Store.Root()), rf.Dir())
+		container.Report(d.Errors, err)
 	}
 }

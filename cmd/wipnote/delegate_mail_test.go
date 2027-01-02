@@ -53,6 +53,31 @@ func TestDelegateWait_TimeoutRequiredAndExit124(t *testing.T) {
 	}
 }
 
+// A watch must not repeat an end that wait already printed.
+func TestDelegateWait_LeavesReceipt(t *testing.T) {
+	dir, run := mailWorker(t)
+	ledger := delegationledger.NewStore(filepath.Join(dir, ".wipnote"))
+	if err := ledger.Close(run, delegationledger.CloseInfo{Reason: delegationledger.EndStop}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := delegateWaitCmd()
+	cmd.SetOut(failingWriter{})
+	if _, err := runDelegateWait(cmd, "w1", time.Second); err == nil {
+		t.Fatal("a failed print reported success")
+	}
+	if row, _, _ := ledger.Get(run); row.NotifiedTask != "" {
+		t.Fatalf("receipt %q without output", row.NotifiedTask)
+	}
+	var out strings.Builder
+	cmd.SetOut(&out)
+	if _, err := runDelegateWait(cmd, "w1", time.Second); err != nil || !strings.Contains(out.String(), "stopped") {
+		t.Fatalf("wait %q err %v", out.String(), err)
+	}
+	if row, _, _ := ledger.Get(run); row.NotifiedTask != run {
+		t.Fatalf("receipt %q, want %s", row.NotifiedTask, run)
+	}
+}
+
 func TestDelegateResultQuestionsInbox(t *testing.T) {
 	_, run := mailWorker(t)
 	out, err := execDelegate(t, "result", "w1")

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/claimledger"
@@ -23,6 +24,23 @@ import (
 // them all.
 func initClaimLedgerCommitSeam() {
 	claimledger.OnCommit = persistClaimLedgerWrite
+	claimledger.OnDamage = reportDamagedHolder
+}
+
+// damagedSeen keeps one process from repeating a report on every read.
+var damagedSeen sync.Map
+
+// reportDamagedHolder names a claim file that readers skip. A harness takes
+// any hook stderr as a hook error, so a hook logs it instead.
+func reportDamagedHolder(err error) {
+	if _, seen := damagedSeen.LoadOrStore(err.Error(), true); seen {
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "hook" {
+		hooks.LogError("claim-ledger", "", err.Error())
+		return
+	}
+	fmt.Fprintf(stderr, "Warning: the claims on one work item are unavailable: %v\n", err)
 }
 
 // persistClaimLedgerWrite records the claim ledger file for commit.
@@ -77,18 +95,22 @@ func rootSessionFor(database *sql.DB, sessionID string) string {
 }
 
 // recordOpen treats a failure to write claim history as non-fatal.
-func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, workItemID string, startedAt time.Time, open claimledger.OpenFunc) bool {
+func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, workItemID string, startedAt time.Time, open claimledger.OpenFunc, sharing ...claimledger.Sharing) bool {
 	if sessionID == "" || workItemID == "" {
 		return false
 	}
 	root := rootSessionFor(database, sessionID)
+	reportRefusedClaims(store)
+	if len(sharing) > 0 && sharing[0].TakeoverDead {
+		sharing[0].OnTakeover = func(owner string) { fmt.Fprintf(stderr, "Took over %s from ended session %s.\n", workItemID, owner) }
+	}
 	if _, _, err := open(root, claimledger.Episode{
 		WorkItemID:    workItemID,
 		SessionID:     sessionID,
 		RootSessionID: root,
 		AgentID:       dbpkg.NormaliseAgentID(agentID),
 		StartedAt:     startedAt.UTC(),
-	}); err != nil {
+	}, sharing...); err != nil {
 		rows, readErr := store.ReadShard(root)
 		current := "unknown"
 		if readErr == nil {
@@ -101,6 +123,14 @@ func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, 
 		return false
 	}
 	return true
+}
+
+// reportRefusedClaims tells a container worker, before it writes its next
+// claim, which of its proposals the host refused. The write replaces them.
+func reportRefusedClaims(store *claimledger.Store) {
+	for _, r := range store.Refused() {
+		fmt.Fprintf(stderr, "Warning: the host refused this worker's claim change on %s: %s.\n", r.Item, r.Reason)
+	}
 }
 
 // claimEpisodeOnStart returns the hook col.Start runs inside the item lock to
@@ -118,14 +148,15 @@ func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, 
 // which Start makes strictly later than the completion's.
 func (t *statusTransition) claimEpisodeOnStart(open claimledger.OpenFunc) workitem.LockedHook {
 	return func(prev models.NodeStatus, node *models.Node) {
+		var outcome claimledger.Outcome
 		if prev != models.StatusInProgress {
-			outcome := claimledger.OutcomeReleased
+			outcome = claimledger.OutcomeReleased
 			if prev == models.StatusDone {
 				outcome = claimledger.OutcomeCompleted
 			}
-			recordClaimEpisodeClose(nil, t.dir, t.sessionID, t.agentID, t.id, outcome)
 		}
-		t.claimRecorded = recordOpen(nil, claimLedgerStore(t.dir), t.sessionID, t.agentID, t.id, node.UpdatedAt, open)
+		family, _ := delegationFamily(t.dir, t.sessionID, os.Getenv(delegateRunEnv))
+		t.claimRecorded = recordOpen(nil, claimLedgerStore(t.dir), t.sessionID, t.agentID, t.id, node.UpdatedAt, open, claimledger.Sharing{Delegates: family, Forced: wiForceStart, Restart: outcome, TakeoverDead: true})
 	}
 }
 
@@ -166,7 +197,9 @@ func recordWorkItemClaimsClosed(wipnoteDir, workItemID string, outcome claimledg
 	if workItemID == "" {
 		return
 	}
-	if _, err := claimLedgerStore(wipnoteDir).CloseWorkItem(workItemID, outcome, time.Now().UTC(), startedBy); err != nil {
+	store := claimLedgerStore(wipnoteDir)
+	reportRefusedClaims(store)
+	if _, err := store.CloseWorkItem(workItemID, outcome, time.Now().UTC(), startedBy); err != nil {
 		claimLedgerWarn("close remaining claims for %s: %v", workItemID, err)
 	}
 }
@@ -209,10 +242,7 @@ func sessionsLedgerNotEnded(wipnoteDir string) func(sessionID string) bool {
 	if err != nil {
 		return func(string) bool { return true }
 	}
-	ended := make(map[string]bool, len(recs))
-	for _, r := range recs {
-		ended[r.SessionID] = !r.IsOpen()
-	}
+	ended := sessionledger.EndedIndex(recs)
 	return func(sessionID string) bool { return !ended[sessionID] }
 }
 
@@ -249,10 +279,7 @@ func liveForeignClaims(wipnoteDir, workItemID, callerSessionID string) (live []c
 	if err != nil {
 		return nil, false
 	}
-	ended := make(map[string]bool, len(sessions))
-	for _, r := range sessions {
-		ended[r.SessionID] = !r.IsOpen()
-	}
+	ended := sessionledger.EndedIndex(sessions)
 	for _, e := range candidates {
 		if family[e.SessionID] || family[e.RootSessionID] {
 			continue // a co-claim within one delegation, not a collision
@@ -272,7 +299,7 @@ func liveForeignClaims(wipnoteDir, workItemID, callerSessionID string) (live []c
 // caller's own session or root. ok is false when the claim ledger cannot be
 // read.
 func openForeignEpisodes(wipnoteDir, workItemID, callerSessionID string) ([]claimledger.Episode, bool) {
-	episodes, err := claimledger.NewStore(wipnoteDir).ReadAll()
+	episodes, err := claimledger.NewStore(wipnoteDir).CurrentClaims()
 	if err != nil {
 		return nil, false
 	}

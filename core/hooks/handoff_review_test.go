@@ -95,8 +95,8 @@ func TestReviewRestoreBatch(t *testing.T) {
 	})
 	defer fsprobe.Set(nil)
 	resumeClaims(dir, ledgerTestSessionID)
-	if reads != 1 || openIn(t, dir, ledgerTestSessionID) != 2 {
-		t.Fatalf("read unrelated shard %d times, want once for both claims", reads)
+	if reads != 0 || openIn(t, dir, ledgerTestSessionID) != 2 {
+		t.Fatalf("read unrelated shard %d times, want no shard reads for ownership", reads)
 	}
 
 }
@@ -123,5 +123,29 @@ func TestReviewFreshAfterRun(t *testing.T) {
 	}
 	if !maps.Equal(before, storeBytes(t, dir)) {
 		t.Error("changed the saved handoff")
+	}
+}
+
+func TestHolderReadinessAndMoveIgnoreUnrelatedAudit(t *testing.T) {
+	dir := claimProject(t, briefItemID)
+	holdRoot(t, dir, "old", briefItemID, time.Minute)
+	holdRoot(t, dir, "unrelated", "other", time.Hour)
+	path := claimledger.NewStore(usageStoreDir(dir)).ShardPath("unrelated")
+	reads := 0
+	fsprobe.Set(func(op fsprobe.Op, p string) {
+		if op == fsprobe.OpRead && p == path {
+			reads++
+		}
+	})
+	defer fsprobe.Set(nil)
+	check := checkHandoff(dir, "old", 100)
+	if check.item != briefItemID {
+		t.Fatal(check.item)
+	}
+	writeUsageHandoff(dir, "old", 100)
+	startupFrom(t, dir, "fresh", "old")
+	wantHeld(t, dir, "fresh", briefItemID)
+	if reads != 0 {
+		t.Fatalf("read unrelated session history %d times", reads)
 	}
 }

@@ -31,7 +31,7 @@ func readSessions(p *Project, lc *local) {
 // ended: the agents the ledgers know hold a work item. A session missing
 // from the sessions ledger counts as live, the rule claim reconcile uses.
 func ledgerAgents(p *Project, lc local) []Agent {
-	eps, err := claimledger.NewStore(lc.dir).ReadAll()
+	eps, err := claimledger.NewStore(lc.dir).CurrentClaims()
 	if err != nil {
 		p.Errors = append(p.Errors, "claims: "+err.Error())
 		return nil

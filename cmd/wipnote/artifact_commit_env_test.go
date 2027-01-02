@@ -222,7 +222,7 @@ func TestCompleteSweepsForeignClaimsOnlyAfterCompletionSticks(t *testing.T) {
 	if _, _, err := store.Open("foreign-root", claimledger.Episode{
 		WorkItemID: featID, SessionID: "foreign-session", AgentID: "other-agent",
 		StartedAt: time.Now().UTC().Add(-time.Hour),
-	}); err != nil {
+	}, claimledger.Sharing{Forced: true}); err != nil {
 		t.Fatalf("open foreign episode: %v", err)
 	}
 	foreignOpen := func() bool {

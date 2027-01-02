@@ -2,6 +2,7 @@ package delegationledger
 
 import (
 	"fmt"
+	"github.com/shakestzd/wipnote/core/sessionmove"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,7 +71,7 @@ func TestLedger_OpenCloseEnrichRoundTrip(t *testing.T) {
 	}
 
 	want := full
-	want.Ended, want.Exit, want.EndReason = end, intp(0), EndStop
+	want.Ended, want.Exit, want.EndReason, want.NoticeDue = end, intp(0), EndStop, true
 	want.WorkerSessions = []string{"sess-b", "sess-a"}
 	want.UsageInput, want.UsageCached, want.UsageOutput = 1200, 300, 45
 
@@ -506,9 +507,8 @@ func TestLedger_ReasoningTokensRoundTrip(t *testing.T) {
 	}
 }
 
-// TestLedger_AddCaller: a session that takes over becomes a caller of the
-// other one's open runs, through a chain of takeovers, and of no other run.
-func TestLedger_AddCaller(t *testing.T) {
+// A legacy move without a switch ID preserves earlier callers on open runs.
+func TestLedger_SwitchCaller(t *testing.T) {
 	s := testStore(t)
 	open := interactiveRow("dlg-000000000001", "feat-00000001", t0)
 	open.WorkerSessions = []string{"worker-1"}
@@ -522,8 +522,8 @@ func TestLedger_AddCaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, step := range [][2]string{{"caller-1", "caller-2"}, {"caller-1", "caller-2"}, {"caller-2", "caller-3"}, {"", "caller-4"}, {"caller-1", ""}} {
-		if err := s.AddCaller(step[0], step[1]); err != nil {
-			t.Fatalf("AddCaller%v: %v", step, err)
+		if err := s.SwitchCaller(sessionmove.Move{From: step[0], To: step[1]}); err != nil {
+			t.Fatalf("SwitchCaller%v: %v", step, err)
 		}
 	}
 	got, err := s.ReadAll()
@@ -543,7 +543,7 @@ func TestLedger_AddCaller(t *testing.T) {
 			t.Errorf("WorkersOf(%s) = %v, want worker-1", caller, w)
 		}
 	}
-	if err := s.AddCaller("caller-1", "/home/alice/s"); err == nil {
+	if err := s.SwitchCaller(sessionmove.Move{From: "caller-1", To: "/home/alice/s"}); err == nil {
 		t.Error("a host path was stored as a caller")
 	}
 }

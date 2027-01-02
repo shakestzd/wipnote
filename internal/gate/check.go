@@ -638,13 +638,15 @@ func ActiveWorkItemForGate(projectRoot, sessionID, agentID string) string {
 }
 
 // ActiveWorkItem is the item that the session has claimed, the agent's own
-// claim first, or "". An error means that the claims could not be read.
+// claim first, or "". An error means that the claims could not be read, or that
+// none was found and a holder that could not be read can have it.
 func ActiveWorkItem(projectRoot, sessionID, agentID string) (string, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return "", nil
 	}
 	normalisedAgent := dbpkg.NormaliseAgentID(agentID)
-	episodes, err := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote")).ReadAll()
+	store := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote"))
+	episodes, err := store.CurrentClaims()
 	if err != nil {
 		return "", fmt.Errorf("read the claimed work items: %w", err)
 	}
@@ -659,6 +661,11 @@ func ActiveWorkItem(projectRoot, sessionID, agentID string) (string, error) {
 		}
 		if session == "" {
 			session = e.WorkItemID
+		}
+	}
+	if session == "" {
+		if err := store.MissingClaimError(); err != nil {
+			return "", fmt.Errorf("read the claimed work items: %w", err)
 		}
 	}
 	return session, nil
