@@ -137,7 +137,7 @@ func TestHandoffClaim_PlainClearLeavesTheWorkers(t *testing.T) {
 
 func afterClear(dir, sid string) string {
 	res := &HookResult{}
-	fx := startEffects(&CloudEvent{Source: "clear", Harness: HarnessClaude}, dir, sid)
+	fx := startEffects(&CloudEvent{Source: "clear", Harness: HarnessClaude}, dir, sid, "")
 	fx.into(res)
 	if fx.settled {
 		return res.AdditionalContext

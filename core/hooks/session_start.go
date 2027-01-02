@@ -56,7 +56,7 @@ func SessionStart(event *CloudEvent, projectDir string) (*HookResult, error) {
 	if redirect != "" {
 		// The session can still hold prompts of its own, or have one returned.
 		res := &HookResult{AdditionalContext: "Work handed off to session " + redirect + "."}
-		startEffects(event, projectDir, sessionID).into(res)
+		startEffects(event, projectDir, sessionID, res.AdditionalContext).into(res)
 		return res, nil
 	}
 

@@ -3,6 +3,7 @@ package hooks
 import (
 	"crypto/sha256"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ const (
 	returned        = "returned"
 	approvalLease   = 30 * time.Second
 	waitingNotice   = "Prompt held. Waiting for ownership before submitting."
+	checkThere      = "Check there before you send it again."
 	moveFailed      = "Ownership transfer failed. The prompt is still held for retry."
 	cancelledNotice = "Switch cancelled. Prompt returned."
 	queuedNotice    = "Another prompt went first. Queued prompt returned."
@@ -37,22 +39,31 @@ var deliveryTransitions = map[string][]string{
 }
 
 type deliveryFacts struct {
-	Now, ModelAt                             time.Time // ModelAt: the destination's last model call
+	Now                                      time.Time
 	ClearTo, ReturnReason, Claim             string
 	Approve, Cancel, Withdraw, Resume, Owned bool
-	Attach, Submit, Manual, Wrote, Stopped   bool
+	Attach, Cut, Submit, Manual, Wrote       bool
 	SeenBySource, SeenByFresh                bool
+	// Turn is the id of the submission or of the turn that Stopped. Answered
+	// and Read come from the transcript, see turnProof.
+	Turn                    string
+	Stopped, Answered, Read bool
+	Recall, Resent          bool // the model was told, or the person sent it again
 }
 
 func (d delivery) terminal() bool { return d.State == delivered || d.State == returned }
 
 func (d delivery) expired(now time.Time) bool { return now.Sub(d.Created) > freshStartWindow }
 
-// ran reports proof that the prompt reached a turn: a submission carried it,
-// that response was written, and then a turn ended or the model answered.
-// Another plugin can still refuse a submission, so writing alone proves nothing.
+// ended reports that the turn id came to its own end. Another plugin can refuse
+// a submission after our hook let it through, and a background task's report
+// runs a turn of its own, so only the same id proves anything.
+func (f deliveryFacts) ended(turn string) bool { return f.Stopped && turn != "" && f.Turn == turn }
+
+// ran reports proof that the model has the whole prompt and that the turn it
+// was sent in is the one that ended or was answered.
 func (d delivery) ran(f deliveryFacts) bool {
-	return d.State == owned && d.Written && !d.Sent.IsZero() && (f.Stopped || f.ModelAt.After(d.Sent))
+	return d.State == owned && (d.Written || d.Cut && f.Read) && (f.Answered || f.ended(d.Turn))
 }
 
 func (d delivery) returnReason(f deliveryFacts) string {
@@ -60,15 +71,20 @@ func (d delivery) returnReason(f deliveryFacts) string {
 	switch {
 	case d.Digest != sha256.Sum256([]byte(d.Text)):
 		return "The held prompt changed. Check the source file."
-	case f.Submit && d.Written && !d.Automatic:
-		return "" // the fresh session already has the text, and this is its follow-up
-	case d.expired(f.Now):
-		reason = "The held prompt expired. Prompt returned."
 	case f.Cancel:
 		reason = cancelledNotice
+	case f.Submit && (d.Written || d.Cut) && !d.Automatic && (d.Turn != "" || d.Sent.IsZero()):
+		// The fresh session already has the text, and this is its follow-up.
+		// Without turn ids nothing can confirm it, so then it does expire.
+	case d.expired(f.Now):
+		reason = "The held prompt expired. Prompt returned."
 	}
-	if reason != "" && !d.Sent.IsZero() {
-		reason += " It was sent in session " + d.Destination + ". Check there before you send it again."
+	switch {
+	case reason == "":
+	case !d.Sent.IsZero():
+		reason += " It was sent in session " + d.Destination + ". " + checkThere
+	case d.Attached:
+		reason += " Session " + d.Destination + " already has its text. " + checkThere
 	}
 	return reason
 }
@@ -81,8 +97,7 @@ func reconcile(d delivery, f deliveryFacts) delivery {
 	switch {
 	case d.State == delivered:
 	case d.State == returned:
-		next.SeenBySource = d.SeenBySource || f.SeenBySource
-		next.SeenByFresh = d.SeenByFresh || f.SeenByFresh
+		next = d.afterReturn(f)
 	case d.State == "":
 		next.State = held
 		next.Created = f.Now
@@ -118,10 +133,23 @@ func reconcile(d delivery, f deliveryFacts) delivery {
 	return next
 }
 
+// afterReturn records who has heard that the prompt was taken back. The model
+// has when the turn that told it ran, or when the prompt's own turn had ended.
+func (d delivery) afterReturn(f deliveryFacts) delivery {
+	d.SeenBySource = d.SeenBySource || f.SeenBySource
+	d.SeenByFresh = d.SeenByFresh || f.SeenByFresh
+	d.Recalled = d.Recalled || f.Resent || f.Answered || f.ended(d.RecallTurn) || f.ended(d.Turn)
+	if f.Recall {
+		d.RecallTurn = f.Turn
+		d.Recalled = d.Recalled || f.Turn == "" // no id will ever confirm it
+	}
+	return d
+}
+
 func (d delivery) inHand(f deliveryFacts) delivery {
 	if f.ClearTo != "" && f.ClearTo != d.Destination {
 		d.State, d.From, d.Destination = cleared, d.Destination, f.ClearTo
-		d.Automatic, d.Written, d.Sent = false, false, time.Time{}
+		d.Automatic, d.Written, d.Cut, d.Sent, d.Turn = false, false, false, time.Time{}, ""
 		return d
 	}
 	if f.Resume || f.Manual {
@@ -129,10 +157,10 @@ func (d delivery) inHand(f deliveryFacts) delivery {
 	}
 	if f.Attach {
 		// An automatic prompt is first shown by its own submission.
-		d.Attached, d.Written = d.Attached || !d.Automatic || f.Submit, false
+		d.Attached, d.Written, d.Cut = d.Attached || !d.Automatic || f.Submit, false, f.Cut
 	}
 	if f.Submit {
-		d.Sent = f.Now
+		d.Sent, d.Turn = f.Now, f.Turn
 	}
 	return d
 }
@@ -167,6 +195,9 @@ func advanceLocked(dir string, d delivery, f deliveryFacts) (delivery, error) {
 	}
 	if err := next.save(dir); err != nil {
 		return d, err
+	}
+	if next.terminal() {
+		_ = os.Remove(next.textPath(dir)) // nothing may read a finished prompt and run it
 	}
 	return next, nil
 }

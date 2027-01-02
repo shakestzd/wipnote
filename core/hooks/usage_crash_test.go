@@ -118,6 +118,9 @@ func checkCrash(t *testing.T, state, first string) {
 	if side != "source" && !bound {
 		endByClear(t, dir, d.Source, false)
 	}
+	if side == "fresh" {
+		seen.turn = d.Turn // the turn that was running when it was killed
+	}
 	if side == "third" {
 		endByClear(t, dir, recoveryID, false)
 	}

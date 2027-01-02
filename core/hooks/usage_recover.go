@@ -4,10 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/sessionmove"
-	"github.com/shakestzd/wipnote/core/usage"
 )
 
 type deliveryHook int
@@ -28,6 +29,8 @@ type deliveryInput struct {
 	at                 deliveryHook
 	dir, sid           string
 	prompt, transcript string
+	turn               string // the id of this submission, or of the turn that stopped
+	used               string // what the response holds already
 	resume, cleared    bool   // how this session started, at a start
 	refusable          bool   // a prompt a person typed, without an attachment
 	system             bool   // a prompt Claude Code sent itself
@@ -67,7 +70,7 @@ func (r *recovery) asSource(d delivery) {
 	if d.ID == "" {
 		return
 	}
-	next, err := advance(r.dir, d, deliveryFacts{Now: r.now, Resume: r.resume && d.Destination == "", Cancel: keptSession(r.dir, d.Source)})
+	next, err := advance(r.dir, d, deliveryFacts{Now: r.now, Resume: r.resume && d.Destination == "", Cancel: r.kept(d)})
 	switch {
 	case err != nil:
 		LogError("recover-source", r.sid, err.Error())
@@ -94,7 +97,14 @@ func (r *recovery) show(d delivery, final bool) {
 	}
 	seen := deliveryFacts{SeenBySource: source, SeenByFresh: !source}
 	if source && (r.at == atPrompt || r.at == atOffer) && d.is(r.prompt) {
-		_, _ = advance(r.dir, d, seen) // the person sent it again
+		// The person sent it again. A warning waits for the prompt hook, because
+		// the mod shows no notice for a prompt that it lets through.
+		if warn := strings.Contains(d.Reason, checkThere); warn && r.at == atOffer {
+			return
+		} else if warn {
+			r.notice(d.Reason)
+		}
+		_, _ = advance(r.dir, d, seen)
 		return
 	}
 	r.notice(d.notice())
@@ -110,9 +120,11 @@ func (r *recovery) show(d delivery, final bool) {
 // Another hook or the poll can move the record first. Then it reads again.
 func (r *recovery) asFresh() {
 	before := r.fx
+	var d delivery
 	for range 3 {
 		r.fx = before
-		d, via := r.find()
+		var via string
+		d, via = r.find()
 		if d.ID == "" {
 			return
 		}
@@ -124,7 +136,7 @@ func (r *recovery) asFresh() {
 			return
 		}
 	}
-	r.stuck(delivery{}, waitingNotice)
+	r.stuck(d, waitingNotice)
 }
 
 func (r *recovery) find() (delivery, string) {
@@ -153,9 +165,9 @@ func (r *recovery) find() (delivery, string) {
 	return d, via
 }
 
-// open reports whether the fresh session still has something to do for d.
-func (d delivery) open() bool {
-	return d.ID != "" && (!d.terminal() || d.State == returned && !d.SeenByFresh)
+// open reports whether the fresh session sid still has something to do for d.
+func (d delivery) open(sid string) bool {
+	return d.ID != "" && (!d.terminal() || d.State == returned && !d.SeenByFresh || d.needsRecall(sid))
 }
 
 // findIncoming looks up the record for a fresh session by every key a crash can
@@ -163,7 +175,7 @@ func (d delivery) open() bool {
 // session left in this process. via is that cleared session when only the
 // marker leads here.
 func findIncoming(dir, sid string) (d delivery, via string) {
-	if d = incomingDelivery(dir, sid); d.open() {
+	if d = incomingDelivery(dir, sid); d.open(sid) {
 		return d, ""
 	}
 	routes, _ := sessionmove.Read(usageStoreDir(dir))
@@ -172,13 +184,13 @@ func findIncoming(dir, sid string) (d delivery, via string) {
 			continue
 		}
 		for _, d = range readDeliveries(dir, m.From) {
-			if d.Destination == sid && d.open() {
+			if d.Destination == sid && d.open(sid) {
 				return d, ""
 			}
 		}
 	}
 	d, via = readClearMarker(dir)
-	if via == sid || d.Source == sid || !d.open() {
+	if via == sid || d.Source == sid || !d.open(sid) {
 		return delivery{}, ""
 	}
 	return d, via
@@ -196,9 +208,8 @@ func (r *recovery) step(d delivery, via string) error {
 	// A prompt that reaches an unclaimed clear first means that no mod is
 	// moving it: the held text goes along with this prompt.
 	resume := r.resume || via != "" && r.at == atPrompt && !d.is(r.prompt)
-	follow := r.at == atPrompt && !r.system && d.State == owned && !d.Automatic && d.Written
-	next, err := advance(r.dir, d, deliveryFacts{Now: r.now, Resume: resume, Stopped: r.at == atStop, Submit: follow,
-		ModelAt: d.lastModelCall(r.transcript), Cancel: keptSession(r.dir, d.Source) || keptSession(r.dir, r.sid)})
+	follow := r.at == atPrompt && !r.system && d.State == owned && !d.Automatic && (d.Written || d.Cut)
+	next, err := advance(r.dir, d, r.withEvidence(d, r.transcript, deliveryFacts{Resume: resume, Submit: follow, Cancel: r.kept(d)}))
 	if err != nil {
 		return err
 	}
@@ -232,18 +243,6 @@ func (r *recovery) showQueue(head delivery) {
 	}
 }
 
-// lastModelCall is when the destination's model last answered, if that matters.
-func (d delivery) lastModelCall(transcript string) time.Time {
-	if d.Sent.IsZero() || transcript == "" {
-		return time.Time{}
-	}
-	tail, err := usage.Tail(transcript, usage.DefaultTailBudget)
-	if err != nil || !tail.Found {
-		return time.Time{}
-	}
-	return tail.Last.Time
-}
-
 func (r *recovery) finished(d delivery) {
 	_ = os.Remove(filepath.Join(sessionDirFor(r.dir, r.sid), "incoming-delivery"))
 	if r.at == atPrompt && r.refusable && d.is(r.prompt) {
@@ -254,14 +253,15 @@ func (r *recovery) finished(d delivery) {
 
 // giveUp ends a returned delivery here. The handoff outlives the prompt.
 func (r *recovery) giveUp(d delivery) {
-	if r.at == atPrompt && r.refusable && d.Automatic && d.is(r.prompt) && !d.SeenByFresh {
+	if r.at == atPrompt && r.refusable && d.Automatic && d.is(r.prompt) && !d.SeenByFresh && r.recent(d) {
 		r.fx.claimed = true // the mod submits it although it was taken back
 		r.fx.block = d.notice()
 		return
 	}
-	if r.at == atStart {
+	if r.at == atStart && !d.SeenByFresh && !d.needsRecall(r.sid) {
 		r.context(d.Reason)
 	}
+	r.recall(d)
 	if r.at == atStart || r.at == atPrompt {
 		r.takeHandoff(d)
 	}
@@ -269,14 +269,15 @@ func (r *recovery) giveUp(d delivery) {
 
 func (r *recovery) context(text string) { r.fx.context = joinSessionStartContext(r.fx.context, text) }
 
-// stuck reports a delivery that cannot go on yet. Nothing was lost.
+// stuck reports a delivery that cannot go on yet. Nothing was lost. It refuses
+// a prompt only until the record expires or the person takes it back.
 func (r *recovery) stuck(d delivery, why string) {
 	r.fx.claimed, r.fx.settled = true, true
 	r.notice(why)
 	switch {
 	case r.at == atStart:
 		r.context(why)
-	case r.at == atPrompt && r.refusable:
+	case r.at == atPrompt && r.refusable && !r.over(d):
 		r.fx.block = "Your held prompt " + quoted(d.Text) + " has not run, because the work has not moved to this session yet. Send this again to retry, or " + releaseNotice + "."
 	}
 }
@@ -304,29 +305,43 @@ func (r *recovery) hand(before, d delivery, follow bool) error {
 		}
 		return nil
 	case d.Automatic && !d.Sent.IsZero() && d.is(r.prompt):
+		if _, err := advance(r.dir, d, deliveryFacts{Now: r.now, Manual: true}); err != nil {
+			return err
+		}
 		r.fx.block = "This prompt was just sent here and its turn is not confirmed. Send it once more to run it again."
-		_, err := advance(r.dir, d, deliveryFacts{Now: r.now, Manual: true})
-		return err
+		return nil
 	case d.Written && before.Sent.IsZero(): // the session start gave the model everything
 		if follow {
 			return nil
 		}
-		_, err := advance(r.dir, d, deliveryFacts{Now: r.now, Submit: true})
+		_, err := advance(r.dir, d, deliveryFacts{Now: r.now, Submit: true, Turn: r.turn})
 		return err
 	}
 	return r.attach(d, deliveryFacts{Attach: true, Submit: true})
 }
 
 // attach puts the prompt in this response. The record keeps the text and
-// expects the response to be written.
+// expects the response to be written. A shortened text has no receipt: only
+// reading the file that holds all of it counts.
 func (r *recovery) attach(d delivery, f deliveryFacts) error {
-	f.Now = r.now
+	// An automatic prompt that is not sent yet arrives as the submission itself.
+	withPrompt := !(d.Automatic && d.Sent.IsZero()) && !d.is(r.prompt)
+	text := d.forModel(r.dir, r.at == atStart, withPrompt, promptEventContextCap-len([]rune(r.used))-laterContext)
+	if text.cut {
+		if err := filelock.WriteFileAtomic(d.textPath(r.dir), []byte(d.Text), 0o600); err != nil {
+			return err
+		}
+	}
+	f.Now, f.Turn, f.Cut = r.now, r.turn, text.cut
 	next, err := advance(r.dir, d, f)
 	if err != nil {
 		return err
 	}
-	waiting := d.Automatic && d.Sent.IsZero() // the submission itself is the prompt
-	r.context(d.forModel(r.dir, handoffBrief(r.dir, d.mover()), r.at == atStart, !waiting))
-	r.fx.receipts = append(r.fx.receipts, deliveryReceipt{dir: r.dir, source: d.Source, id: d.ID, version: next.Version, facts: deliveryFacts{Wrote: true}})
+	r.context(text.context)
+	if text.cut {
+		r.notice("Your held prompt is too long for a hook, so the model got a shortened copy. All of it is in " + d.textPath(r.dir) + ", and the model was told to read it there.")
+		return nil
+	}
+	r.fx.receipts = append(r.fx.receipts, deliveryReceipt{dir: r.dir, source: d.Source, id: d.ID, version: next.Version, text: text.proof, facts: deliveryFacts{Wrote: true}})
 	return nil
 }

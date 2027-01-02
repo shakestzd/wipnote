@@ -176,7 +176,8 @@ func TestDeliveryReplayAfterModelCall(t *testing.T) {
 	var seen audience
 	seen.start(t, dir, recoveryID, "clear")
 	seen.prompt(t, dir, recoveryID, d.Text)
-	seen.transcript = transcriptAt(t, t.TempDir(), 1000, time.Now().Add(time.Second))
+	seen.transcript = filepath.Join(t.TempDir(), "sess.jsonl")
+	record(t, seen.transcript, userLine(seen.turn, d.Text), answerLine("done"))
 	if r := seen.prompt(t, dir, recoveryID, d.Text); r.Decision != "block" || !strings.Contains(r.Reason, "already ran") {
 		t.Fatal(r)
 	}

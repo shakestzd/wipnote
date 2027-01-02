@@ -25,6 +25,7 @@ type deliveryEffects struct {
 type deliveryReceipt struct {
 	dir, source, id string
 	version         uint64
+	text            string // must be in the context the model gets, if set
 	facts           deliveryFacts
 }
 
@@ -81,8 +82,18 @@ func (fx deliveryEffects) answer(in deliveryInput) SwitchDecision {
 	return SwitchDecision{Action: "waiting", Notice: waitingNotice}
 }
 
-func (r *HookResult) redeem() {
+// redeem runs after wrote was written. A response that lost a text to the size
+// limit acknowledges nothing for it, and neither does a refusal: Claude Code
+// drops the context of a prompt that is refused.
+func (r *HookResult) redeem(wrote claudeResponse) {
+	given := ""
+	if r.Decision != "block" && wrote.HookSpecificOutput != nil {
+		given = wrote.HookSpecificOutput.AdditionalContext
+	}
 	for _, c := range r.receipts {
+		if !strings.Contains(given, c.text) {
+			continue
+		}
 		d := loadDelivery(c.dir, c.source, c.id)
 		if d.ID == "" || c.facts.Wrote && d.Version != c.version {
 			continue
@@ -96,7 +107,8 @@ func (r *HookResult) redeem() {
 const (
 	followUpNotice  = "Your held prompt is not sent yet. Send a follow-up to start the turn."
 	releaseNotice   = "run wipnote usage keep to take the prompt back"
-	longPromptRunes = 4000
+	longPromptRunes = 4000 // what a shortened prompt still shows
+	laterContext    = 300  // room for what other hooks' work adds after this
 )
 
 func quoted(text string) string { return `"` + strings.Join(strings.Fields(text), " ") + `"` }
@@ -117,21 +129,58 @@ func (d delivery) awayNotice() string {
 	return "Your held prompt " + quoted(d.Text) + " " + where + ". Continue there, or " + releaseNotice + "."
 }
 
-// forModel is the text a response attaches. The prompt comes before the brief:
-// a response over its size limit is cut at the end.
-func (d delivery) forModel(dir, brief string, start, withPrompt bool) string {
-	head := d.movedNotice()
-	if withPrompt {
-		if start {
-			head += " Send a follow-up to start the turn."
-		}
-		if d.Attached || !d.Sent.IsZero() {
-			head += " The prompt below was already shown in an earlier response, and its turn is not confirmed. If you have done or started it, do not run it again."
-		}
-		head += "\nUser prompt:\n" + d.Text
-		if utf8.RuneCountInString(d.Text) > longPromptRunes {
-			head += "\n(If this is cut off, read Text in " + d.path(dir) + ")"
-		}
+// modelText is what one response tells the model. proof is the part that must
+// have been written for the delivery to count. cut: the prompt is shortened.
+type modelText struct {
+	context, proof string
+	cut            bool
+}
+
+// forModel fits the prompt and the handoff in room characters. The prompt goes
+// first and whole if it can. Every pointer to a file comes before the text that
+// it completes, because a response over its limit is cut at the end.
+func (d delivery) forModel(dir string, start, withPrompt bool, room int) modelText {
+	head, brief := d.movedNotice(), handoffPart{dir: dir, from: d.mover()}
+	if !withPrompt {
+		return modelText{context: joinSessionStartContext(head, d.Claim, brief.within(room-utf8.RuneCountInString(head+d.Claim))), proof: head}
 	}
-	return joinSessionStartContext(head, d.Claim, brief)
+	if start {
+		head += " Send a follow-up to start the turn."
+	}
+	if d.Attached || !d.Sent.IsZero() {
+		head += " The prompt below was already shown in an earlier response, and its turn is not confirmed. If you have done or started it, do not run it again."
+	}
+	text, cut := strings.TrimSpace(d.Text), false
+	left := room - utf8.RuneCountInString(head+d.Claim) - handoffPointerRoom
+	if runes := []rune(text); len(runes) > left {
+		cut = true
+		text = string(runes[:max(0, min(longPromptRunes, left-pointerRoom))])
+		head += "\nThe prompt below is shortened. All of it is in " + d.textPath(dir) + ". Read that whole file before you start."
+	}
+	body := head + "\nUser prompt:\n" + text
+	if cut {
+		body += contextTruncMarker
+	}
+	return modelText{context: joinSessionStartContext(body, d.Claim, brief.within(room-utf8.RuneCountInString(body+d.Claim))), proof: text, cut: cut}
+}
+
+const (
+	pointerRoom        = 600 // for the sentence that names the prompt's file
+	handoffPointerRoom = 500 // for a handoff that does not fit
+)
+
+// handoffPart is the brief of the session the work came from.
+type handoffPart struct{ dir, from string }
+
+// within returns the brief if it fits in room characters. If it does not, its
+// path comes first and then as much of it as fits.
+func (h handoffPart) within(room int) string {
+	brief := handoffBrief(h.dir, h.from)
+	runes := []rune(brief)
+	if brief == "" || len(runes) <= room-4 { // blank lines between the parts
+		return brief
+	}
+	newest, _ := readHandoffLog(h.dir)
+	head := "The handoff below is shortened. All of it is in " + newest[h.from].Path + ".\n"
+	return head + string(runes[:max(0, min(len(runes), room-4-utf8.RuneCountInString(head+contextTruncMarker)))]) + contextTruncMarker
 }

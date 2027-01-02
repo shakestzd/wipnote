@@ -85,11 +85,11 @@ const unconfirmedClear = "Clear source unconfirmed. Prompt held."
 func (r *recovery) bind(d delivery, via string) (delivery, error) {
 	if via != "" {
 		note, ok := ReadSessionEndNote(r.dir, via)
+		check := r.follow
 		if !ok || note.Reason != "clear" || note.EndTime().Before(d.Created) {
-			r.stuck(d, unconfirmedClear)
-			return delivery{}, nil
+			check = r.unconfirmed
 		}
-		next, err := r.follow(d, via, note.TranscriptPath)
+		next, err := check(d, via, note.TranscriptPath)
 		if err != nil || next.ID == "" {
 			return next, err
 		}
@@ -112,6 +112,24 @@ func (r *recovery) bind(d delivery, via string) (delivery, error) {
 	return d, nil
 }
 
+// unconfirmed handles a marker whose session has ended in another way since.
+// The prompt may belong there now, so this session neither takes it nor refuses
+// anything for it. It only says where the prompt is, until the person takes it
+// back or it expires.
+func (r *recovery) unconfirmed(d delivery, via, transcript string) (delivery, error) {
+	next, err := advance(r.dir, d, r.withEvidence(d, transcript, deliveryFacts{Cancel: r.kept(d)}))
+	switch {
+	case err != nil || next.State == returned:
+		return next, err
+	case next.State == delivered:
+		_ = os.Remove(previousSessionPath(r.dir))
+		return delivery{}, nil
+	}
+	r.stuck(delivery{}, unconfirmedClear)
+	r.notice("Your held prompt " + quoted(d.Text) + " has not run here. Resume session " + via + " to send it, or " + releaseNotice + ".")
+	return delivery{}, nil
+}
+
 // follow moves a record on from a destination that was cleared in its turn.
 // That session's own move is finished first, so the work goes hop by hop.
 func (r *recovery) follow(d delivery, via, transcript string) (delivery, error) {
@@ -121,7 +139,7 @@ func (r *recovery) follow(d delivery, via, transcript string) (delivery, error) 
 	if d.Destination != via {
 		return delivery{}, nil
 	}
-	next, err := advance(r.dir, d, deliveryFacts{Now: r.now, ModelAt: d.lastModelCall(transcript)})
+	next, err := advance(r.dir, d, r.withEvidence(d, transcript, deliveryFacts{}))
 	if err == nil && next.State == cleared {
 		next, err = finishMove(r.dir, next, true)
 	}

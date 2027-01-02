@@ -47,16 +47,18 @@ func sessionSwitchFor(dir, sid string) (sessionmove.Move, string) {
 	return none, ""
 }
 
-func startEffects(event *CloudEvent, dir, sid string) deliveryEffects {
+// startEffects recovers deliveries at a session start. used is the text that
+// the response holds already, so a long prompt can leave room for it.
+func startEffects(event *CloudEvent, dir, sid, used string) deliveryEffects {
 	if event == nil || event.Harness != HarnessClaude || isSubagentEvent(event) {
 		return deliveryEffects{}
 	}
-	return recoverDeliveries(deliveryInput{at: atStart, dir: dir, sid: sid, transcript: event.TranscriptPath,
+	return recoverDeliveries(deliveryInput{at: atStart, dir: dir, sid: sid, transcript: event.TranscriptPath, used: used,
 		resume: event.Source == "resume", cleared: event.Source == "clear" || event.Source == "compact", now: time.Now()})
 }
 
 func startOrRecover(event *CloudEvent, dir, sid string, pending sessionmove.Move, res *HookResult) string {
-	fx := startEffects(event, dir, sid)
+	fx := startEffects(event, dir, sid, res.AdditionalContext)
 	fx.into(res)
 	if fx.settled {
 		if event.Source == "clear" {

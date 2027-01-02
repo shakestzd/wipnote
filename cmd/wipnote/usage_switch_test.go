@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/shakestzd/wipnote/core/hooks"
+	"github.com/shakestzd/wipnote/core/usage"
 )
 
 func TestSwitchKeep(t *testing.T) {
@@ -27,6 +28,33 @@ func TestSwitchKeep(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".wipnote", "sessions", handoffSID, "fresh-keep")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A refusal names `wipnote usage keep`. The command must free the session that
+// showed it: the cleared one and the fresh one.
+func TestSwitchKeepReleasesHere(t *testing.T) {
+	for _, sid := range []string{handoffSID, modFresh} {
+		r := &replyRecorder{t: t}
+		r.hold("")
+		r.ask(handoffSID, "--may-switch")
+		r.clear()
+		r.start()
+		submit := func() *hooks.HookResult {
+			res, err := hooks.UserPrompt(&hooks.CloudEvent{SessionID: sid, CWD: r.dir, Harness: hooks.HarnessClaude, Prompt: "hello",
+				TranscriptPath: findTranscript(usage.DefaultProjectsRoot(), sid)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res
+		}
+		if res := submit(); res.Decision != "block" || !strings.Contains(res.Reason, "wipnote usage keep") {
+			t.Fatalf("%s: %+v", sid, res)
+		}
+		r.run(sid, "", "keep")
+		if res := submit(); res.Decision == "block" || !strings.Contains(res.SystemMessage, "move me") {
+			t.Fatalf("%s: %+v", sid, res)
+		}
 	}
 }
 

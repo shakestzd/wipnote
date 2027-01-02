@@ -28,6 +28,13 @@ type CloudEvent struct {
 	// UserPromptSubmit
 	Prompt string `json:"prompt"`
 
+	// PromptID names one submission. Claude Code sends the same value to
+	// UserPromptSubmit and to the Stop of the turn that submission started, and
+	// writes it as promptId on the prompt's transcript line. A refused
+	// submission and a background task's report each have their own (live
+	// capture, Claude Code 2.1.358). Empty on older versions.
+	PromptID string `json:"prompt_id"`
+
 	// Harness turn correlation / final response fields.
 	TurnID         string `json:"turn_id"`
 	PromptResponse string `json:"prompt_response"`

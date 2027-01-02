@@ -73,29 +73,63 @@ A test reads the source and fails when a caller drops them.
 
 The text stays on the record until the prompt ran. Three facts prove that, in this order:
 
-1. A response with the text was written to Claude Code. The writer redeems a receipt after the write, never before.
-2. A prompt hook let a submission through with that text in the conversation.
-3. A turn ended, or the model answered after that submission.
+1. A response with the whole text was written to Claude Code. The writer checks the written bytes and redeems a receipt after the write, never before.
+2. A prompt hook let a submission through with that text in the conversation. The record keeps the id of that submission.
+3. That same turn ended, or the model answered it.
 
-Until then each prompt attaches the text again. A repeated attachment says that the text was shown before and must run only once.
+Claude Code gives each submission a `prompt_id`. It sends the id to `UserPromptSubmit` and to the `Stop` of the turn, and writes it as `promptId` on the prompt's transcript line.
+A live capture with Claude Code 2.1.358 on 2027-01-02 showed these cases:
+
+| Event | Its id |
+|---|---|
+| A prompt and the `Stop` of its turn | The same |
+| A prompt that another hook refused | Its own. No `Stop` and no transcript line with that id |
+| The report of a background task | Its own, in `UserPromptSubmit` and in `Stop` |
+
+So the turn of a background task, or of any other prompt, confirms nothing. An API error and a subagent's answer are no answers either.
+Without ids nothing can confirm a prompt. It then goes back to the person after ten minutes.
+
+Until the confirmation each prompt that a person types attaches the text again. A repeated attachment says that the text was shown before and must run only once.
+A background turn never gets the text. A prompt that is itself the held text is not attached a second time.
 An automatic prompt that was sent but not confirmed is blocked once. The message says to send it again to run it again.
+
+### Long prompts
+
+A hook response holds 8,000 characters. A prompt that does not fit is shortened, and never without saying so:
+
+1. The full text goes to a file next to the record. Its path comes before the shortened text.
+2. The model is told to read the whole file first. The person sees the same path in a notice.
+3. That response gets no receipt. The record keeps the text until the transcript shows that the model read every line of the file.
+4. The file goes away when the prompt ran or came back.
+
+The handoff comes after the prompt. When it does not fit, its own path comes first.
 
 ### Returned prompts
 
 | Cause | Who can cause it |
 |---|---|
 | Ten minutes passed | The source or the fresh session, also after the record was bound |
-| The person kept the session (`wipnote usage keep`) | Either session |
+| The person kept the session (`wipnote usage keep`) | Either session, also after the fresh session showed the prompt |
 | Another prompt went first | The fresh session |
 | The person cancelled the switch | The source or the mod |
 
 Both sessions show a returned prompt once. The mod also shows it and puts the text in the prompt box when that is empty.
 The text never enters the model context. A queued request comes back the same way, so it cannot run as a surprise turn.
-If the prompt was sent before it came back, the notice names the session to check first.
+If the fresh session has the text already, the notice names that session and says to check there first. Sending the same text again in the source repeats that warning.
+
+Taking a prompt back is final. No later turn can deliver a returned record.
+The model in the fresh session can hold the text already. Each turn there then says that the prompt was taken back and must not be started, until one of those turns is known to have run.
+Sending the text again is a new request and ends that notice.
 The handoff outlives the prompt. A `/clear` after expiry or a cancellation still gets the brief and the claim.
 
 When a move is not finished, the message says that the prompt has not run and names `wipnote usage keep`, which releases it.
 When another session took the work, no switch is offered.
+
+### Blocks
+
+Every refusal ends after ten minutes, or at once with `wipnote usage keep` in the session that shows it. Both hold even when the record cannot be written.
+A marker is unconfirmed when the cleared session has ended in another way since. The prompt may belong there, so the fresh session takes nothing and refuses nothing. It says where the prompt is.
+The mod gives a prompt back itself when Go has not answered for eleven minutes.
 
 ### Crashes and races
 

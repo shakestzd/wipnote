@@ -99,7 +99,7 @@ func preparePrompt(dir string, e *CloudEvent, sid string, mod bool, now time.Tim
 		return leave("")
 	}
 	d := delivery{Source: sid, ID: uuid.NewString(), Text: e.Prompt, Transcript: e.TranscriptPath, Digest: sha256.Sum256([]byte(e.Prompt))}
-	if first := activeDelivery(dir, sid); first.ID != "" {
+	if first := activeDelivery(dir, sid); first.mayBlock(now) {
 		if first.Destination != "" {
 			return SwitchDecision{Action: held, Notice: first.awayNotice()}
 		}
@@ -195,7 +195,7 @@ func guardPrompt(dir, sid string, e *CloudEvent, now time.Time, res *HookResult)
 	attached := consumeAttachment(dir, sid, e.Prompt) || attachedPrompt.MatchString(e.Prompt)
 	refusable := holdablePrompt(e.Prompt) && !attached
 	if e.Harness == HarnessClaude {
-		fx := recoverDeliveries(deliveryInput{at: atPrompt, dir: dir, sid: sid, prompt: e.Prompt, transcript: e.TranscriptPath,
+		fx := recoverDeliveries(deliveryInput{at: atPrompt, dir: dir, sid: sid, prompt: e.Prompt, turn: e.PromptID, transcript: e.TranscriptPath,
 			refusable: refusable, system: !refusable && !attached && !strings.HasPrefix(strings.TrimSpace(e.Prompt), "/"), now: now})
 		fx.into(res)
 		if fx.claimed {

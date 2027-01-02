@@ -31,9 +31,16 @@ type delivery struct {
 	// Attached: a response was built with the text and handoff in it.
 	// Written: the last such response reached stdout. Sent: a prompt hook let
 	// a submission with the text through.
-	Attached, Written         bool
+	// Turn: the id of that submission. Only evidence of this turn confirms it.
+	// Cut: the last response held only the start of a long text.
+	Attached, Written, Cut    bool
 	Sent                      time.Time
+	Turn                      string
 	SeenBySource, SeenByFresh bool // a returned prompt was shown there
+	// RecallTurn: the last turn that was told that the prompt was taken back.
+	// Recalled: that turn ran, so the model knows.
+	RecallTurn string
+	Recalled   bool
 }
 
 func (d delivery) mover() string {
@@ -128,7 +135,7 @@ func (d delivery) enqueue(dir string) SwitchDecision {
 	}
 	defer unlock()
 	first := activeDelivery(dir, d.Source)
-	if first.Destination != "" {
+	if first.Destination != "" && first.mayBlock(time.Now()) {
 		return SwitchDecision{Action: held, Notice: first.awayNotice()}
 	}
 	if _, err = advanceLocked(dir, d, deliveryFacts{}); err != nil {

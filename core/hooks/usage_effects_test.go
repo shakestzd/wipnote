@@ -9,12 +9,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shakestzd/wipnote/core/spawnqueue"
 )
 
 // person and model are everything each has been given so far, read from the
 // bytes a hook wrote. A response that was never written reaches neither.
-type audience struct{ person, model, transcript string }
+// turn is the id of the last submission that our hook let through. Claude Code
+// gives it to Stop. A refused one starts no turn.
+type audience struct{ person, model, transcript, turn string }
 
 func (a *audience) write(t *testing.T, event string, r *HookResult) {
 	t.Helper()
@@ -53,18 +56,20 @@ func (a *audience) start(t *testing.T, dir, sid, source string) *HookResult {
 func (a *audience) prompt(t *testing.T, dir, sid, text string) *HookResult {
 	t.Helper()
 	e := claudeEvent(dir, sid)
-	e.Prompt, e.TranscriptPath = text, a.transcript
+	e.Prompt, e.TranscriptPath, e.PromptID = text, a.transcript, uuid.NewString()
 	r := switchPrompt(t, e)
 	a.write(t, "UserPromptSubmit", r)
 	if r.Decision != "block" {
-		a.model += "\n" + text
+		a.model, a.turn = a.model+"\n"+text, e.PromptID
 	}
 	return r
 }
 
 func (a *audience) stop(t *testing.T, dir, sid string) *HookResult {
 	t.Helper()
-	r := thresholdStop(t, claudeEvent(dir, sid))
+	e := claudeEvent(dir, sid)
+	e.PromptID, e.TranscriptPath = a.turn, a.transcript
+	r := thresholdStop(t, e)
 	a.write(t, "Stop", r)
 	return r
 }

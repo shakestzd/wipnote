@@ -162,7 +162,7 @@ func sessionEdits(projectDir, sessionID string, limit int) ([]string, time.Time)
 func usageHandoffOnStop(event *CloudEvent, dir, session string) *HookResult {
 	result := thresholdOnStop(event, dir, session)
 	if event.Harness == HarnessClaude {
-		recoverDeliveries(deliveryInput{at: atStop, dir: dir, sid: session, transcript: event.TranscriptPath, now: time.Now()}).into(result)
+		recoverDeliveries(deliveryInput{at: atStop, dir: dir, sid: session, turn: event.PromptID, transcript: event.TranscriptPath, now: time.Now()}).into(result)
 	}
 	return result
 }

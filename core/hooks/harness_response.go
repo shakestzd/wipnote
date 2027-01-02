@@ -98,7 +98,7 @@ func emitClaudeResponseForEvent(w io.Writer, hookEventName string, result *HookR
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		return err
 	}
-	result.redeem()
+	result.redeem(resp)
 	return nil
 }
 
