@@ -56,8 +56,11 @@ func delegateSpawnCmd() *cobra.Command {
 				name = names[0]
 			}
 			if remote {
-				if inContainer || inWorktree || queue || resumeFrom != "" || model != "" || effort != "" || cmd.Flags().Changed("profile") || len(args) > len(names) || len(tools)+len(mcp)+len(plugins) > 0 || userRules || projectRules || cmd.Flags().Changed("cache-ttl") {
-					return errors.New("--cloud accepts NAME, --base, --work-item, --brief, --brief-file and --harness")
+				if err := refuseOtherFlags(cmd, "a cloud worker", cloudSpawnFlags); err != nil {
+					return err
+				}
+				if len(args) > len(names) {
+					return errors.New("delegate spawn: a cloud worker takes no flags after --")
 				}
 				return startCloud(cmd, cloud.WorkerRequest{Name: name, Harness: harness, WorkItem: workItem, Base: base}, text)
 			}

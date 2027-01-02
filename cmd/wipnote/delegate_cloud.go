@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/shakestzd/wipnote/core/hooks"
@@ -11,7 +12,29 @@ import (
 	"github.com/shakestzd/wipnote/core/workitem"
 	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
+
+// The flags that a cloud worker and a cloud review use. Any other one is refused.
+var (
+	cloudSpawnFlags  = []string{"cloud", "harness", "work-item", "base", "brief", "brief-file"}
+	cloudReviewFlags = []string{"work-item", "no-pane"} // a review never has a pane
+)
+
+// refuseOtherFlags refuses the command's own flags that were set and that call does
+// not use, so that none is dropped in silence.
+func refuseOtherFlags(cmd *cobra.Command, call string, used []string) error {
+	var other []string
+	cmd.LocalFlags().VisitAll(func(f *pflag.Flag) {
+		if f.Changed && !slices.Contains(used, f.Name) {
+			other = append(other, f.Name)
+		}
+	})
+	if len(other) == 0 {
+		return nil
+	}
+	return fmt.Errorf("delegate %s: --%s does not apply to %s. It accepts --%s", cmd.Name(), strings.Join(other, ", --"), call, strings.Join(used, ", --"))
+}
 
 // cloudBrief is the task alone: the item's own text, then the caller's. Package
 // cloud adds the rules for the kind of run.

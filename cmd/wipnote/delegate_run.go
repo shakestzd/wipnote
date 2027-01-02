@@ -97,8 +97,8 @@ func delegateRunCmd() *cobra.Command {
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if prompt, ok := cloud.ReviewPrompt(args); ok {
-				if write || inContainer || progress {
-					return fmt.Errorf("delegate run: a cloud review takes no --write, --container or --progress")
+				if err := refuseOtherFlags(cmd, "a cloud review", cloudReviewFlags); err != nil {
+					return err
 				}
 				return reviewCloud(cmd, workItem, prompt)
 			}

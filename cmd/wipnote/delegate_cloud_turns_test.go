@@ -7,11 +7,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
 )
@@ -386,5 +389,30 @@ func TestCloudReview_GetsNoWorkerRules(t *testing.T) {
 	brief := readText(t, filepath.Join(p.base, "args"))
 	if !strings.Contains(brief, "Review only") || strings.Contains(brief, "failing tests") || strings.Contains(brief, "Report changes") {
 		t.Fatalf("the review's brief:\n%s", brief)
+	}
+}
+
+// Every flag that a cloud call does not use is refused by name, so that a new flag
+// of spawn or run is never dropped in silence.
+func TestCloudFlags_RefusesWhatItDoesNotUse(t *testing.T) {
+	_, _, id := cloudFixture(t)
+	for _, tc := range []struct {
+		verb []string
+		tail []string
+		cmd  *cobra.Command
+		used []string
+	}{
+		{[]string{"spawn", "w", "--cloud"}, nil, delegateSpawnCmd(), cloudSpawnFlags},
+		{[]string{"run"}, []string{"--", "codex", "exec", "--cloud", "Review"}, delegateRunCmd(), cloudReviewFlags},
+	} {
+		for name, own := range flagArgs(tc.cmd) {
+			if name == "" || slices.Contains(tc.used, name) {
+				continue
+			}
+			_, err := runCLI(t, slices.Concat([]string{"delegate"}, tc.verb, []string{"--work-item", id}, own, tc.tail)...)
+			if err == nil || !strings.Contains(err.Error(), "--"+name+" ") || !strings.Contains(err.Error(), "--work-item") {
+				t.Errorf("%v with --%s = %v", tc.verb, name, err)
+			}
+		}
 	}
 }
