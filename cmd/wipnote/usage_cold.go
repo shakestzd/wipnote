@@ -47,8 +47,8 @@ the prompt the cold-resume guard held, if any.
                   handoff and the held prompt; this session is kept. "opened"
                   names the new terminal. It is empty when no tab was opened,
                   and then the result is the same as without this flag. With
-                  "uncertain" the tab may exist: look for it, and the held
-                  prompt stays where it is
+                  "uncertain" check for the tab. The result includes the
+                  prompt only if this command took it first
   --draft-stdin   with --new-session: read the unsent text of this session's
                   prompt box from stdin, for the new session's box. With
                   "draft_saved" and a tab that opened, it is on its way there

@@ -30,16 +30,15 @@ func UserPrompt(event *CloudEvent) (*HookResult, error) {
 	// The cold-resume note is user-only. The first prompt of an idle gap is
 	// held when usage.cold_resume_block is on, so it spends nothing.
 	now := time.Now()
-	coldNote := checkThreshold(event, projectDir, sessionID).missing
-	if coldNote == "" {
-		coldNote = usageColdResume(event, projectDir, sessionID, coldResumeInput{}, now)
-		if reason := usageColdBlock(event, projectDir, sessionID, now); reason != "" {
-			return &HookResult{Decision: "block", Reason: reason}, nil
-		}
+	var recovery HookResult
+	guardPrompt(projectDir, sessionID, event, now, &recovery)
+	if recovery.Decision == "block" {
+		return &recovery, nil
 	}
 	result, err := userPromptResult(event, projectDir, sessionID)
-	if result != nil && coldNote != "" {
-		result.SystemMessage = coldNote
+	if result != nil {
+		recovery.absorb(result)
+		result.AdditionalContext, result.SystemMessage, result.receipts = recovery.AdditionalContext, recovery.SystemMessage, recovery.receipts
 	}
 	return result, err
 }

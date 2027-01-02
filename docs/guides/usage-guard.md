@@ -113,7 +113,9 @@ The orchestra band's Fresh start button and `/fresh-start` run
   `open_error` says why. The button then runs `/clear`, as `--fresh-start` alone
   expects.
 - When Herdr does not say whether the tab opened, `uncertain` is true. The
-  button clears nothing and asks you to look for the tab.
+  button clears nothing and asks you to look for the tab. If it took the held
+  prompt back from the tab, it shows the text and puts it in the prompt box when
+  that is empty.
 
 Text you typed in the prompt box and did not send goes to the new session's box,
 still unsent. The button adds `--draft-stdin` and passes the text on stdin, so it

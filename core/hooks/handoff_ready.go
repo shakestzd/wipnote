@@ -22,7 +22,7 @@ func checkThreshold(event *CloudEvent, dir, session string) thresholdCheck {
 		return thresholdCheck{}
 	}
 	cfg := usage.LoadConfig(dir)
-	if !cfg.Handoff {
+	if !cfg.Handoff || cfg.FreshStart == "off" || keptSession(dir, session) {
 		return thresholdCheck{}
 	}
 	tail, err := usage.Tail(event.TranscriptPath, usage.DefaultTailBudget)
