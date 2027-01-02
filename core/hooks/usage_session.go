@@ -76,8 +76,9 @@ func writeUsageHandoff(projectDir, sessionID string, ctx int64) string {
 // writeHandoff is writeUsageHandoff; fresh marks a handoff that a fresh start
 // asked for.
 func writeHandoff(projectDir, sessionID string, ctx int64, fresh bool) string {
-	item := canonicalFamilyActiveWorkItem(projectDir, sessionID)
-	body := renderUsageHandoff(projectDir, sessionID, item, BuildResumeBrief(projectDir, sessionID), ctx)
+	st := loadResumeState(projectDir, sessionID, "")
+	item := st.ID
+	body := renderUsageHandoff(projectDir, sessionID, item, renderResumeBrief(st), ctx)
 	if err := writeSessionFile(projectDir, sessionID, usageHandoffFile, []byte(body)); err != nil {
 		LogError("usage-handoff", sessionID, fmt.Sprintf("write handoff: %v", err))
 		return ""
@@ -274,10 +275,7 @@ func consumeHandoff(projectDir, sessionID string, rec handoffRecord, named bool,
 	}
 	// Rendered before the claims move, and from the claim that moves: the
 	// source may have ended, and then it has no active item to render.
-	resume := BuildResumeBrief(projectDir, rec.Session)
-	if item := handover.activeItem(); item != "" {
-		resume = renderResumeBrief(resumeStateOf(projectDir, item))
-	}
+	resume := renderResumeBrief(loadResumeState(projectDir, rec.Session, handover.activeItem()))
 	body := renderUsageHandoff(projectDir, rec.Session, rec.Item, resume, rec.Context)
 	if writeSessionFile(projectDir, rec.Session, usageHandoffFile, []byte(body)) != nil {
 		data, _ := os.ReadFile(rec.Path)
