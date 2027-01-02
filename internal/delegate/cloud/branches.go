@@ -80,7 +80,7 @@ func hasCommit(ctx context.Context, dir, sha string) bool {
 func fetchMissing(ctx context.Context, dir string, commits ...string) {
 	for _, sha := range commits {
 		if sha != "" && !hasCommit(ctx, dir, sha) {
-			_, _ = git(ctx, dir, "fetch", "-q", "--no-tags", "origin", sha)
+			_ = fetch(ctx, dir, sha)
 		}
 	}
 }
@@ -92,6 +92,18 @@ func reportBranch(id string, turn int) string {
 	}
 	return branch
 }
+
+// reportRefs are the refspecs of the run's report branches that are in heads.
+func reportRefs(id string, turn int, heads map[string]string) []string {
+	var refs []string
+	for i := 1; i <= turn; i++ {
+		if branch := reportBranch(id, i); heads[branch] != "" {
+			refs = append(refs, "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+		}
+	}
+	return refs
+}
+
 func isReport(branch, id string, turn int) bool {
 	for i := 1; i <= turn; i++ {
 		if branch == reportBranch(id, i) {

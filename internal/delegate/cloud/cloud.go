@@ -118,7 +118,7 @@ var reasonTexts = map[Reason]string{
 	ReasonProcessGone: "the local Codex process ended before its turn did. The cloud session may still run",
 	ReasonHalted:      "wipnote ended the local Codex process. The cloud session may still run",
 
-	ReasonNotSent: "the turn was not sent, because wipnote was stopped first. Use delegate send to send it again, or delegate stop to release the slot",
+	ReasonNotSent: "the turn was not sent, because wipnote was stopped first. Use delegate send to send it again. If it was the first turn, use delegate stop to release the slot, and start again",
 
 	ReasonSending:         "the message was saved, and its send was not seen to end. It may have been sent",
 	ReasonSendCut:         "the send did not end in time. The message may have been sent",

@@ -13,8 +13,9 @@ import (
 	"github.com/shakestzd/wipnote/core/paths"
 )
 
-// gitTimeout bounds one git call, and slowGitTimeout the fetch and the checkout of
-// a clone, which take long once in a large project.
+// gitTimeout bounds one git call. slowGitTimeout bounds a fetch and the checkout of
+// a clone: git keeps nothing of a fetch that is cut off, so a short limit would cut
+// every later one too.
 var (
 	gitTimeout     = 30 * time.Second
 	slowGitTimeout = 10 * time.Minute
@@ -42,6 +43,12 @@ func gitWithin(ctx context.Context, limit time.Duration, dir string, args ...str
 		return "", fmt.Errorf("git %s in %s: %w: %s", args[0], dir, err, strings.TrimSpace(stderr.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// fetch gets refspecs or commits from origin. Ctrl-C and the end of ctx stop it.
+func fetch(ctx context.Context, dir string, refspecs ...string) error {
+	_, err := gitWithin(ctx, slowGitTimeout, dir, append([]string{"fetch", "-q", "--no-tags", "origin"}, refspecs...)...)
+	return err
 }
 
 // gitSays runs a git command that answers with its exit status: 0 is yes and

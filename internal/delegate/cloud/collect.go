@@ -65,12 +65,17 @@ func collect(ctx context.Context, dir, id string, s Session, report bool, run *r
 	if err != nil {
 		return out, err
 	}
-	if err := fetchBranches(ctx, dir); err != nil {
-		return out, err
+	out.Head = heads[out.Branch]
+	out.Missing = out.Head == ""
+	var reports []string
+	if report {
+		reports = reportRefs(id, s.turn(), heads)
 	}
-	fetchMissing(ctx, dir, s.Commit, s.DefaultCommit)
-	err = out.scanBranches(ctx, dir, id, heads, s)
-	if !report {
+	if err = fetchBranches(ctx, dir, reports); err == nil {
+		fetchMissing(ctx, dir, s.Commit, s.DefaultCommit)
+		err = out.scanBranches(ctx, dir, id, heads, s)
+	}
+	if !report || ctx.Err() != nil {
 		return out, err
 	}
 	err = errors.Join(err, out.takeReports(ctx, dir, id, heads, s, run))
@@ -80,17 +85,27 @@ func collect(ctx context.Context, dir, id string, s Session, report bool, run *r
 	return out, err
 }
 
-// fetchBranches updates the remote-tracking branches. It tries twice, because git
-// fails when another collector updates the same ones.
-func fetchBranches(ctx context.Context, dir string) error {
-	var err error
-	for range 2 {
-		_, err = git(ctx, dir, "fetch", "-q", "--no-tags", "origin", "+refs/heads/*:refs/remotes/origin/*")
-		if err == nil || errors.Is(err, context.DeadlineExceeded) {
-			break
+// fetchBranches updates the remote-tracking branches. It gets the small reports
+// first, so that a large branch that takes too long does not hide them. It tries
+// twice, because git fails when another collector updates the same branches.
+func fetchBranches(ctx context.Context, dir string, reports []string) error {
+	if len(reports) > 0 {
+		// Another collector may have removed one. The next fetch then decides.
+		if err := fetch(ctx, dir, reports...); stopped(err) {
+			return err
 		}
 	}
+	const all = "+refs/heads/*:refs/remotes/origin/*"
+	err := fetch(ctx, dir, all)
+	if err != nil && !stopped(err) {
+		err = fetch(ctx, dir, all)
+	}
 	return err
+}
+
+// stopped reports whether a call was cancelled or ran out of time.
+func stopped(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // takeReports reads the report of every turn and removes its branch, which is
@@ -249,10 +264,9 @@ func (o *Collection) scanBranches(ctx context.Context, dir, id string, heads map
 	defaultErr := o.checkDefault(ctx, dir, heads, s)
 	marked := map[string]bool{}
 	var workErr error
-	if tip := heads[o.Branch]; tip != "" {
-		o.Head, o.Missing = tip, false
+	if !o.Missing {
 		var commits string
-		commits, workErr = git(ctx, dir, "rev-list", "--reverse", s.Commit+".."+tip)
+		commits, workErr = git(ctx, dir, "rev-list", "--reverse", s.Commit+".."+o.Head)
 		o.Commits = strings.Fields(commits)
 		for _, sha := range o.Commits {
 			marked[sha] = true

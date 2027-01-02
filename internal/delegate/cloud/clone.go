@@ -225,7 +225,7 @@ func (c clone) fetch(ctx context.Context, project, branch string) (string, error
 	case !onGitHub:
 		return "", notPushed(project, branch)
 	}
-	if _, err := gitWithin(ctx, slowGitTimeout, c.dir, "fetch", "-q", "--no-tags", "origin", "+"+ref+":"+remoteRef); err != nil {
+	if err := fetch(ctx, c.dir, "+"+ref+":"+remoteRef); err != nil {
 		return "", err
 	}
 	if local != "" {

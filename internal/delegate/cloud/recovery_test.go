@@ -71,7 +71,7 @@ func TestGather_LeavesTheRecordFreeAndStopsWhenAsked(t *testing.T) {
 func TestGit_ACallHasAShortLimit(t *testing.T) {
 	e := newEnv(t, "created abc")
 	e.mustStart(StateStarted)
-	slowGitOnPath(t, "fetch")
+	slowGitOnPath(t, "ls-remote")
 	old := gitTimeout
 	gitTimeout = time.Second
 	defer func() { gitTimeout = old }()
