@@ -61,7 +61,7 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 	st.WarmUntil = tail.Last.Time.Add(usage.CacheTTL(tail.OneHour))
 	st.Cold = usage.ColdAfter(now.Sub(tail.Last.Time), tail.OneHour)
 	st.ResumeCost = usage.RewriteUnits(st.Context, tail.OneHour)
-	st.FreshCost = usage.RewriteUnits(int64(cfg.FreshSessionTokens), false)
+	st.FreshCost = freshEstimate(projectDir, sessionID, tail.OneHour, now).Units
 	// Without handoffs a fresh start has nothing to pick up, so none is offered.
 	st.FreshStart = st.Cold && cfg.ColdResume && cfg.Handoff && st.Context >= int64(cfg.ColdResumeMinContext)
 	st.Prompt = heldPrompt(projectDir, sessionID, tail.Last.Time)
@@ -69,6 +69,13 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 		st.Label = "cache cold · resuming ~" + usage.HumanTokens(st.ResumeCost) + " units · fresh start ~" + usage.HumanTokens(st.FreshCost)
 	}
 	return st
+}
+
+// freshEstimate is what every notice says a fresh session costs.
+func freshEstimate(projectDir, sessionID string, oneHour bool, now time.Time) usage.FreshEstimate {
+	est, bad := usage.EstimateFresh(usageStoreDir(projectDir), usage.DefaultProjectsRoot(), usage.LoadConfig(projectDir), oneHour, now)
+	logUnreadable("fresh-estimate", sessionID, bad)
+	return est
 }
 
 // PrepareFreshStart writes the handoff the next session picks up after
@@ -163,7 +170,7 @@ func usageColdBlock(event *CloudEvent, projectDir, sessionID string, now time.Ti
 		}
 	}
 	usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionColdBlock, Subject: usage.HumanTokens(float64(tail.Context()))})
-	return usage.ColdBlockMessage(tail.Context(), tail.OneHour, cfg.FreshSessionTokens, handoff, promptPath)
+	return usage.ColdBlockMessage(tail.Context(), tail.OneHour, freshEstimate(projectDir, sessionID, tail.OneHour, now), handoff, promptPath)
 }
 
 // holdablePrompt reports whether a prompt is one a person typed: not a

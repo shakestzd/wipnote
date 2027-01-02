@@ -187,7 +187,7 @@ func thresholdOnStop(event *CloudEvent, dir, session string) *HookResult {
 	}
 	if usageOnce(store, session, usage.HandoffKey(check.threshold)) {
 		if path := saveHandoff(dir, session, check.item, check.body, check.context, false); path != "" {
-			result.SystemMessage = usage.HandoffMessage(check.level, check.context, path)
+			result.SystemMessage = usage.HandoffMessage(check.level, check.context, freshEstimate(dir, session, check.oneHour, time.Now()), path)
 		}
 	}
 	return result
@@ -238,7 +238,7 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 		path = writeUsageHandoff(projectDir, sessionID, ctx)
 	}
 	usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionColdResume, Subject: usage.HumanTokens(float64(ctx))})
-	return usage.ColdResumeMessage(ctx, tail.OneHour, cfg.FreshSessionTokens, path)
+	return usage.ColdResumeMessage(ctx, tail.OneHour, freshEstimate(projectDir, sessionID, tail.OneHour, now), path)
 }
 
 // usageSessionStart is the model-visible context the usage levers add at a
