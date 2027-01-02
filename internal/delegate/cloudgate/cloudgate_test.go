@@ -2,6 +2,7 @@ package cloudgate
 
 import (
 	"bufio"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,10 +22,11 @@ var away = map[string][]string{
 
 type recordedFlag struct{ name, values string }
 
-// recordedFlags reads the flags that a real --help printed.
+// recordedFlags reads the recorded flags of a real tool. The files do not end in
+// .txt, which .gitignore drops.
 func recordedFlags(t *testing.T, tool string) []recordedFlag {
 	t.Helper()
-	f, err := os.Open(filepath.Join("testdata", tool+"-flags.txt"))
+	f, err := os.Open(filepath.Join("testdata", tool+"-flags.list"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +128,8 @@ func TestCheck_Refuses(t *testing.T) {
 		Worker("claude", []string{"Do the task", "ultrareview"}),
 		Worker("codex", []string{"Do the task", "--no-daemon", "cloud", "exec", "x y"}),
 		{"/bin/wipnote", "claude", "--in-place", "--cloud", "x"},
+		{"/bin/wipnote", "claude", "--in-place", "--resume", "session_01abc"},
+		{"/bin/wipnote", "claude", "--in-place", "--resume=https://claude.ai/code/session_01abc"},
 		{"/bin/wipnote", "delegate", "run"},
 	} {
 		if err := Check(argv); err == nil {
@@ -157,6 +161,25 @@ func TestCheck_StaysLocal(t *testing.T) {
 	} {
 		if err := Check(argv); err != nil {
 			t.Errorf("%q: %v", argv, err)
+		}
+	}
+}
+
+func TestCheckMessage(t *testing.T) {
+	for _, text := range []string{
+		"/ultrareview", "/teleport session_01abc", "/remote-control", " \n/rc", "/ultra", "/code-review ultra\nmain",
+		"\u200b/teleport", "\ufeff/teleport", "/", "!claude --cloud x", "& Review it",
+		"yes\r/teleport\r", "yes\x15/teleport", "\x1b[201~/teleport",
+	} {
+		if err := CheckMessage(text); !errors.Is(err, ErrRefused) {
+			t.Errorf("%q = %v, want a refusal", text, err)
+		}
+	}
+	for _, text := range []string{
+		"", "yes, proceed", "1", "Do not run /ultrareview", "/repo/main.go is the file", "/tmp/a", "- one\r\n- two\n\t/three", "Ja, größer & schneller!",
+	} {
+		if err := CheckMessage(text); err != nil {
+			t.Errorf("%q = %v", text, err)
 		}
 	}
 }

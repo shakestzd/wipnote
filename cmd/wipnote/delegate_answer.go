@@ -17,7 +17,9 @@ func delegateAnswerCmd() *cobra.Command {
 delegate questions) as an inbox note in reply to it, so the question drops out
 of questions, list and wait; then types the text into the worker's pane as a
 hint. The inbox is authoritative: a hint that fails leaves the answer there.
-Refused, writing nothing, for an id that is not pending. Prints
+Refused, writing nothing, for an id that is not pending, and for a text that the
+worker's tool could run as a command: one that starts with a slash command, ! or
+&, or that holds a control character. Prints
 {run, name, question, answer_id, hinted, hint_error}.`,
 		Args: cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {

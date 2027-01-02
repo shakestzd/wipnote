@@ -74,7 +74,7 @@ var cloudWords = map[string][]string{
 
 func recordedToolFlags(t *testing.T, tool string) (local, cloud []string) {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("..", "..", "internal", "delegate", "cloudgate", "testdata", tool+"-flags.txt"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "internal", "delegate", "cloudgate", "testdata", tool+"-flags.list"))
 	if err != nil {
 		t.Fatal(err)
 	}

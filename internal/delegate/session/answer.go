@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
@@ -25,8 +26,12 @@ type Answered struct {
 // Answer records the caller's answer to a pending question: an inbox note in
 // reply to the question id, which is what clears it from questions, list and
 // wait; then a herdr hint types the text for the worker. The inbox is
-// authoritative, like send's: a failed hint leaves the answer there.
+// authoritative, like send's: a failed hint leaves the answer there. The text is
+// typed as it is, so the cloud gate first refuses one that the tool could run.
 func Answer(ctx context.Context, d Deps, name, qid, text string) (Answered, error) {
+	if err := cloudgate.CheckMessage(text); err != nil {
+		return Answered{}, err
+	}
 	_, _, info, err := findWorker(d, name)
 	if err != nil {
 		return Answered{}, err

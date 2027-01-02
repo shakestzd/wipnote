@@ -140,8 +140,12 @@ func checkLauncher(harness string, args []string) error {
 	if i := slices.Index(args, "--"); i >= 0 {
 		own, rest = args[:i], args[i+1:]
 	}
-	if _, err := launcherFlags.parse(own); err != nil {
+	flags, err := launcherFlags.parse(own)
+	if err != nil {
 		return err
+	}
+	if slices.ContainsFunc(flags.values["--resume"], cloudSession.MatchString) {
+		return refuse("--resume names a cloud session")
 	}
 	if harness == "antigravity" {
 		rest = doubleDashes(rest)
@@ -155,6 +159,26 @@ func checkLauncher(harness string, args []string) error {
 	}
 	if harness == "claude" {
 		return checkClaudeWords(words)
+	}
+	return nil
+}
+
+// liveCommand is a text that a tool's input box can run: a slash command, a shell
+// line after !, or a prompt that & sends to the cloud. A path has a second slash.
+var liveCommand = regexp.MustCompile(`^(/[^/\s]*(\s|$)|[!&])`)
+
+// CheckMessage is the gate for text that wipnote types into a live worker with no
+// words of its own before it. It refuses every command and not only the known cloud
+// ones, because a tool completes a short name and adds new ones. It also refuses
+// control characters, which can clear the line or submit it early.
+func CheckMessage(text string) error {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	if strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
+		return fmt.Errorf("%w: the text holds a control character, which the worker's input box can read as a key", ErrRefused)
+	}
+	start := strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsGraphic(r) })
+	if liveCommand.MatchString(start) {
+		return fmt.Errorf("%w: the text starts with %c, which the worker's tool can run as a command. Start with a word", ErrRefused, start[0])
 	}
 	return nil
 }
