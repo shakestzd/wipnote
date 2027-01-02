@@ -194,7 +194,7 @@ func TestSwitchFailedClear(t *testing.T) {
 	if got := PrepareSwitch(dir, e); got.Action != "switch" {
 		t.Fatal(got)
 	}
-	if err := CancelSwitch(dir, e.SessionID, readDeliveries(dir, e.SessionID)[0].ID); err != nil {
+	if err := WithdrawSwitch(dir, e.SessionID, readDeliveries(dir, e.SessionID)[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	endByClear(t, dir, e.SessionID, false)

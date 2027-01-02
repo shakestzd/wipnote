@@ -80,3 +80,12 @@ test('a refused fresh start shows all reasons and keeps the prompt', async ($, o
   expect(seen.fills).toEqual(['keep going'])
   expect(seen.toasts).toEqual([reasons])
 })
+
+test('a late veto stops the explicit fresh-start button before clear', async ($, on) => {
+  const { seen } = engine(on, { handoff: '/p/handoff.md', prompt: 'keep going', opened: '' })
+  seen.may = false
+  await press($)
+  expect(seen.commands).toEqual([])
+  expect(seen.calls.some(a => a.includes('--may-switch') && a.includes('--explicit'))).toBe(true)
+  expect(seen.fills).toEqual(['keep going'])
+})

@@ -29,17 +29,44 @@ The test used a throwaway mod and a session started with `claude --plugin-dir`. 
 
 The mod's own `session.start` hook did not fire again after the clear. A mod that needs the new session id must read it another way.
 
-## What this means for the design
+## How delivery works
 
-- The switch belongs at prompt submission. A clear at the end of a turn removes the answer the person is still reading.
-- The prompt never needs to be held on disk for this path. The mod keeps it in memory for under a second. The held-prompt file stays as the fallback when the mod is absent or the clear fails.
-- Every session that `wipnote claude` starts loads the mods folder, so the method reaches those sessions. A session started with bare `claude` has hooks only.
-- wipnote's shipped mod already runs `/clear` this way for the cold-resume button. It also has a fallback that puts `/clear` in the prompt box for one Enter.
+Claude checks the next typed prompt at 250,000 tokens. The cold cache guard runs first.
+The mod asks Go to check readiness again before clearing. The fresh start button and command use the same check.
+Only an explicit manual `--force` can override a veto.
 
-## Not tested
+The source session stores one file per request. Each file holds the text, its digest, a delivery ID and a version.
+A source lock protects the version check and atomic replacement. The destination index points to that file.
+The index alone cannot authorize submission.
 
-- The desktop app and a Herdr pane.
-- A prompt with an attachment, and an interrupted submission.
-- A second Enter inside the 400 ms gap, and a clear that fails.
-- A blocked prompt in a terminal with no mod: whether anything returns it after a typed `/clear`.
-- Codex and Antigravity beyond their help text. No page read so far shows a switch inside a running session.
+### State transitions
+
+| State | Allowed next states | What happens |
+|---|---|---|
+| New request | held | Save the prompt before dropping the submission. |
+| held | approved, cleared, returned | Wait for approval or a typed `/clear`. |
+| approved | held, cleared, returned | Wait up to 30 seconds for the clear. Resume or a failed clear restores manual pickup. |
+| cleared | owned, returned | Bind one destination. Retry the existing ownership move until its receipt confirms that destination. |
+| owned | owned, delivered, returned | Resume switches to manual pickup. The prompt hook accepts the automatic text or a manual follow-up. |
+| delivered | None | Remove the text. Keep the digest to reject replay until the turn ends. |
+| returned | None | Give the text back to the person with a reason. Never submit it automatically. |
+
+Go runs `reconcile` at session start, turn end, prompt submission and each mod poll.
+It checks the current facts and writes only changes. Terminal records leave the queue.
+After ten minutes, an unfinished request goes back to the person. A changed digest triggers a warning instead of replay.
+
+The clear marker pairs the source session and delivery ID with the next clear in the same process.
+The fresh session writes its index before binding the destination. If ownership already moved, recovery checks the receipt and finishes delivery.
+An unchanged session ID means the mod must wait. A dropped submission can retry at turn end.
+
+A cancellation can cross the final check while the engine runs the clear.
+The fresh session shows the returned prompt to the person. It keeps that text out of the model context.
+The hook also returns queued requests as text so they cannot run as surprise turns.
+
+With hooks alone, type `/clear` once. The fresh session receives the prompt as context. Send a follow-up to start the turn.
+For an uncertain tab launch, the tab and the manual fallback compete for one file. Only the winner gets the prompt.
+
+## Limits of the terminal experiment
+
+The original experiment did not test the desktop app, Herdr, attachments, interruptions, repeated Enter or a failed clear.
+It checked only the help text for Codex and Antigravity.

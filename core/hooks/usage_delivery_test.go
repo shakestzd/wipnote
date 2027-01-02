@@ -20,7 +20,7 @@ func approvedSwitch(t *testing.T, dir string, e *CloudEvent) delivery {
 	if result := MaySwitch(dir, e.SessionID, e.SessionID, got.ID); result.Action != "switch" {
 		t.Fatal(result)
 	}
-	return readDeliveries(dir, e.SessionID)[0]
+	return loadDelivery(dir, e.SessionID, got.ID)
 }
 
 func TestDeliveryVeto(t *testing.T) {
@@ -84,7 +84,7 @@ func TestDeliveryIsolated(t *testing.T) {
 	if !strings.Contains(got, "deliver this once") || strings.Contains(got, "new request") || !strings.Contains(got, "follow-up") {
 		t.Fatal(got)
 	}
-	if current := readDeliveries(dir, e.SessionID); current[0].State != "claimed" || current[1].State != "held" {
+	if current := readDeliveries(dir, e.SessionID); current[0].State != "owned" || current[1].State != "returned" {
 		t.Fatal(current)
 	}
 }
@@ -120,10 +120,6 @@ func TestDeliveryManualBoundaries(t *testing.T) {
 				endByClear(t, dir, "unrelated", false)
 			}
 			if why == "failed move" {
-				p, _ := sessionFilePath(dir, "broken", "unused")
-				if err := os.MkdirAll(p, 0700); err != nil {
-					t.Fatal(err)
-				}
 				t.Setenv(DelegateRunEnv, "worker")
 			}
 			got := afterClear(dir, "new")
@@ -136,7 +132,8 @@ func TestDeliveryManualBoundaries(t *testing.T) {
 			if why == "failed move" && !strings.Contains(got, "Ownership") {
 				t.Fatal(got)
 			}
-			if ds := readDeliveries(dir, e.SessionID); ds[0].State != "held" {
+			want := map[string]string{"stale": "returned", "tampered": "returned", "unrelated": "approved", "failed move": "cleared"}[why]
+			if ds := readDeliveries(dir, e.SessionID); ds[0].State != want {
 				t.Fatal(ds)
 			}
 		})
@@ -224,7 +221,7 @@ func TestDeliveryVisibleNotice(t *testing.T) {
 			if strings.Contains(r.AdditionalContext, e.Prompt) {
 				t.Error("sent before ownership")
 			}
-			if ds := readDeliveries(dir, e.SessionID); ds[0].State != "held" {
+			if ds := readDeliveries(dir, e.SessionID); ds[0].State != "cleared" {
 				t.Error(ds)
 			}
 		}

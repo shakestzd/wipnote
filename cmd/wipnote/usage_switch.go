@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/hooks"
@@ -40,7 +41,7 @@ func usageKeepCmd() *cobra.Command {
 }
 
 func usageSwitchCmd() *cobra.Command {
-	var pending, manual, may, cancel, attachment bool
+	var pending, manual, may, cancel, attachment, explicit bool
 	var source, id string
 	cmd := &cobra.Command{Use: "switch", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(c *cobra.Command, _ []string) error {
@@ -56,10 +57,18 @@ func usageSwitchCmd() *cobra.Command {
 				return out.Encode(hooks.DeliveryStatus(dir, sid, source, id))
 			}
 			if manual || cancel {
-				if err := hooks.CancelSwitch(dir, source, id); err != nil {
+				change := hooks.CancelSwitch
+				if manual {
+					change = hooks.WithdrawSwitch
+				}
+				if err := change(dir, source, id); err != nil {
 					return err
 				}
 				return out.Encode(hooks.SwitchDecision{Action: "leave", Notice: "Switch cancelled. Your prompt is held."})
+			}
+			if may && explicit {
+				st := hooks.ColdResumeStatus(dir, sid, findTranscript(usage.DefaultProjectsRoot(), sid), time.Now())
+				return out.Encode(hooks.MaySwitch(dir, sid, source, id, &st))
 			}
 			if may {
 				return out.Encode(hooks.MaySwitch(dir, sid, source, id))
@@ -71,6 +80,7 @@ func usageSwitchCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&manual, "manual", false, "Wait for a typed clear")
 	cmd.Flags().StringVar(&source, "source", "", "Original session")
 	cmd.Flags().StringVar(&id, "delivery", "", "Delivery ID")
+	cmd.Flags().BoolVar(&explicit, "explicit", false, "Check an explicit fresh start")
 	cmd.Flags().BoolVar(&may, "may-switch", false, "Recheck immediately before clearing")
 	cmd.Flags().BoolVar(&cancel, "cancel", false, "Cancel the scheduled clear")
 	cmd.Flags().BoolVar(&attachment, "attachment", false, "Pass an attached prompt through the settings hook")

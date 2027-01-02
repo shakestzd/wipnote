@@ -113,15 +113,16 @@ func freshStart(projectDir, sessionID, transcript string, now time.Time, force b
 	st := ColdResumeStatus(projectDir, sessionID, transcript, now)
 	// WarmUntil is set when a last call was found; the size can be unknown.
 	if !st.WarmUntil.IsZero() && usage.LoadConfig(projectDir).Handoff {
-		check := checkHandoff(projectDir, sessionID, st.Context)
-		st.NotReady = check.missing
-		if st.NotReady != "" && !force {
+		if force {
+			check := checkHandoff(projectDir, sessionID, st.Context)
+			st.NotReady = check.missing
+			st.Handoff = saveHandoff(projectDir, sessionID, check.item, check.body, st.Context, true)
+		} else if answer := MaySwitch(projectDir, sessionID, sessionID, "", &st); answer.Action != "switch" {
+			st.NotReady = answer.Notice
 			st.FreshStart = false
 			st.Label = ""
 			st.Prompt = ""
-			return st
 		}
-		st.Handoff = saveHandoff(projectDir, sessionID, check.item, check.body, st.Context, true)
 	}
 	return st
 }

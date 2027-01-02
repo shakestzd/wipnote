@@ -48,6 +48,13 @@ func sessionSwitchFor(dir, sid string) (sessionmove.Move, string) {
 }
 
 func startOrRecover(event *CloudEvent, dir, sid string, pending sessionmove.Move, res *HookResult) string {
+	if event != nil && event.Harness == HarnessClaude {
+		resume := event.Source == "resume"
+		reportDelivery(res, recoverSource(dir, sid, resume))
+		if incomingDelivery(dir, sid).ID != "" {
+			return recoverIncoming(dir, sid, resume, res)
+		}
+	}
 	if pending.From == "" {
 		return usageStartContext(event, dir, sid, res)
 	}

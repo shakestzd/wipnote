@@ -53,7 +53,7 @@ test('an unconfirmed move keeps the prompt and retries after the next turn', asy
   await clock.advance(500)
   await settle()
   expect(seen.fills).toEqual([])
-  expect(seen.toasts).toEqual(['Move unconfirmed. Your prompt is held.'])
+  expect(seen.toasts).toEqual(['Prompt held. Waiting for ownership before submitting.'])
   seen.id = 'fresh'
   await clock.advance(1200)
   await settle()
@@ -145,4 +145,42 @@ test('below threshold the composer stays available for both submissions', async 
   await Promise.all([$.prompt.submit(typed('one')), $.prompt.submit(typed('two'))])
   expect(sent.length).toBe(2)
   expect(seen.calls.length).toBe(0)
+})
+
+test('a cancel during the last session read vetoes the timer', async ($, on) => {
+  const { seen, clock } = engine(on, { action: 'switch' })
+  seen.afterApprovalRead = async () => {
+    seen.afterApprovalRead = undefined
+    await $.prompt.submit(typed('another'))
+  }
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('move me'))
+  await clock.advance(500)
+  await settle()
+  expect(seen.commands).toEqual([])
+})
+
+test('preserve identical text retyped during clear', async ($, on) => {
+  const { seen, clock } = engine(on, { action: 'switch' }, true, 'move me')
+  seen.onClear = () => { seen.id = 'fresh'; seen.box = 'move me' }
+  on('prompt.submit', async () => ({ text: 'move me' }))
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('move me'))
+  await clock.advance(500)
+  await settle()
+  expect(seen.box).toBe('move me')
+})
+
+test('poll returns a cancelled prompt without submitting it', async ($, on) => {
+  const { seen, clock } = engine(on, { action: 'switch' })
+  seen.onClear = () => { seen.id = 'fresh'; seen.returned = true }
+  const sent: string[] = []
+  on('prompt.submit', async (_$, e) => { sent.push(e.text); return { text: e.text } })
+  await $.session.start({ cwd: '/tmp', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit(typed('move me'))
+  await clock.advance(500)
+  await settle()
+  expect(sent).toEqual([])
+  expect(seen.box).toBe('move me')
+  expect(seen.toasts.join(' ')).toMatch(/cancelled/)
 })

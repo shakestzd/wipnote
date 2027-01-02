@@ -295,11 +295,54 @@ async function keepAttachment($: EngineInterface) {
   )
 }
 
+async function mayClearHere($: EngineInterface, from?: string) {
+  const check = from && await wipnoteJSON($, [...switchArgv, '--may-switch', '--explicit', '--source', from])
+  const answer = check && check.ok ? JSON.parse(check.stdout) : {}
+  if (!from || answer.action !== 'switch' || await sessionId($) !== from) {
+    await giveBackPrompt($)
+    $.ui.toast(answer.notice || 'Fresh start cancelled. Your conversation was kept.')
+    return false
+  }
+  return true
+}
+
+async function reportLaunch($: EngineInterface, got: ReturnType<typeof parseFresh>, from: string | undefined, draft: Draft, kept: string) {
+  if (got.uncertain) {
+    // A /clear typed next means there was no tab: the held prompt and the draft then come back here.
+    if (got.prompt !== '') restart.prompt = got.prompt
+    // The box may have changed while the request ran. An attachment in it cannot come back, so then the older text does.
+    const later = await readDraft($, kept)
+    const back = later.stays ? draft : later
+    if (!back.stays) restart.draft = back.text
+    restart.copy = from !== undefined && got.draftFile !== '' ? draftArgv(from, got.draftFile, '--unclaimed') : undefined
+    restart.at = await $.clock.now()
+    // Without a handoff /clear would start from nothing, so only another press is offered.
+    const next = got.handoff !== '' ? 'type /clear to start fresh here' : 'press the button again'
+    $.ui.toast(`Fresh start: the new session may have opened. Look for a new tab. If there is none, ${next}.`, {
+      timeoutMs: UNSURE_TOAST_MS,
+    })
+    return
+  }
+  if (got.opened !== '') {
+    restart.openedGap = got.gap
+    await update($, cold, () => null)
+    const left = await draftLeft($, draft, got.draftSaved)
+    $.ui.toast(`Fresh start: the new session opened in a new tab, and this one is kept.${left}`)
+    return
+  }
+  if (got.handoff === '') {
+    // No handoff (usage.handoff off, or the write failed): never /clear into nothing.
+    await owe($, { kept: [got.prompt] })
+    $.ui.toast(got.notReady || 'Fresh start: no handoff was written, so the conversation was kept.')
+    return
+  }
+}
+
 /**
  * Fresh start: write the handoff and open a new session in its own tab (FRESH_ARGV). That session
  * takes the handoff and the held prompt, and this conversation is kept. It is also kept when the
- * command cannot say whether the tab opened. Only when no tab opened does the command give the held
- * prompt back, and /clear starts the next session here. Where /clear cannot run from a mod, it is put
+ * command cannot say whether the tab opened. The command returns a prompt only when it wins the file claim.
+ * A confirmed failure starts the next session here with /clear. Where /clear cannot run from a mod, it is put
  * in the prompt for one Enter. Unsent text in the prompt box goes along, still unsent. It leaves this
  * box only once the tab opened, and comes back after a /clear.
  */
@@ -316,35 +359,8 @@ async function freshStart($: EngineInterface) {
         : await wipnoteJSON($, FRESH_DRAFT_ARGV, FRESH_TIMEOUT_MS, draft.text)
     // A failed or cut-off call reads as '': uncertain, like a tab.new that never answered.
     const got = parseFresh(r.ok ? r.stdout : '')
-    if (got.uncertain) {
-      // A /clear typed next means there was no tab: the held prompt and the draft then come back here.
-      if (got.prompt !== '') restart.prompt = got.prompt
-      // The box may have changed while the request ran. An attachment in it cannot come back, so then the older text does.
-      const later = await readDraft($, kept)
-      const back = later.stays ? draft : later
-      if (!back.stays) restart.draft = back.text
-      restart.copy = from !== undefined && got.draftFile !== '' ? draftArgv(from, got.draftFile, '--unclaimed') : undefined
-      restart.at = await $.clock.now()
-      // Without a handoff /clear would start from nothing, so only another press is offered.
-      const next = got.handoff !== '' ? 'type /clear to start fresh here' : 'press the button again'
-      $.ui.toast(`Fresh start: the new session may have opened. Look for a new tab. If there is none, ${next}.`, {
-        timeoutMs: UNSURE_TOAST_MS,
-      })
-      return
-    }
-    if (got.opened !== '') {
-      restart.openedGap = got.gap
-      await update($, cold, () => null)
-      const left = await draftLeft($, draft, got.draftSaved)
-      $.ui.toast(`Fresh start: the new session opened in a new tab, and this one is kept.${left}`)
-      return
-    }
-    if (got.handoff === '') {
-      // No handoff (usage.handoff off, or the write failed): never /clear into nothing.
-      await owe($, { kept: [got.prompt] })
-      $.ui.toast(got.notReady || 'Fresh start: no handoff was written, so the conversation was kept.')
-      return
-    }
+    if (got.uncertain || got.opened !== '' || got.handoff === '')
+      return await reportLaunch($, got, from, draft, kept)
     // A second press finds the prompt already taken: keep the one the first press took.
     if (got.prompt !== '') restart.prompt = got.prompt
     // The box may have changed while the request ran, and again while /clear did.
@@ -353,6 +369,7 @@ async function freshStart($: EngineInterface) {
     Object.assign(restart, { draft: now.text, copy: undefined }) // an earlier launch's copy is that launch's
     restart.at = await $.clock.now()
     await update($, cold, () => null)
+    if (!await mayClearHere($, from)) return
     try {
       await $.command.run({ command: 'clear' })
     } catch {
@@ -785,7 +802,7 @@ async function returnPrompt($: EngineInterface, m: Move, notice: string) {
   move = undefined
   restart.busy = false
   if (await sessionId($) === m.source && !(await $.prompt.read()).text)
-    await $.prompt.fill({ text: m.newer ?? m.text, mode: 'replace' })
+    await $.prompt.fill({ text: m.newer || m.text, mode: 'replace' })
   $.ui.toast(notice)
 }
 
@@ -807,7 +824,9 @@ async function deliver($: EngineInterface, m: Move) {
   const r = await wipnoteJSON($, moveArgs(m, '--pending'))
   if (move !== m) return
   const result = r.ok ? JSON.parse(r.stdout) : {}
-  if (result.action === 'done' || result.action === 'failed') {
+  if (result.action === 'returned' || result.action === 'manual' || result.action === 'done') {
+    if (result.action === 'returned' && result.id === m.id && result.prompt)
+      await owe($, { kept: [result.prompt] })
     move = undefined
     restart.busy = false
     if (result.notice) $.ui.toast(result.notice)
@@ -822,7 +841,7 @@ async function deliver($: EngineInterface, m: Move) {
   if (!current || current === m.source || (m.destination && m.destination !== current)) return
   m.destination = current
   const box = (await $.prompt.read()).text
-  if (!box || box === m.text) {
+  if (!box && m.newer !== '') {
     const filled = await $.prompt.fill({ text: m.newer ?? '', mode: 'replace' })
     if (!filled.isFilled) {
       m.phase = 'retry'
@@ -851,13 +870,20 @@ async function clearForSwitch($: EngineInterface, m: Move) {
   const answer = response.ok ? JSON.parse(response.stdout) : {}
   if (move !== m) return
   if (m.cancelled || answer.action !== 'switch' || answer.id !== m.id || await sessionId($) !== m.source) {
-    if (answer.action === 'switch') await wipnoteJSON($, moveArgs(m, '--manual'))
+    if (answer.action === 'switch') await wipnoteJSON($, moveArgs(m, '--cancel'))
     return returnPrompt($, m, answer.notice || 'Switch cancelled. Your prompt is held.')
   }
   const before = (await $.prompt.read()).text
   if (before && before !== m.text) m.newer = before
-  if (m.cancelled || hasAttachment(before) || await sessionId($) !== m.source) {
-    await wipnoteJSON($, moveArgs(m, '--manual'))
+  // Empty the original before clear. Anything typed during clear belongs to the person.
+  if (before === m.text && !m.cancelled) {
+    const put = await $.prompt.fill({ text: '', mode: 'replace' })
+    if (put.isFilled) m.newer = ''
+    else m.cancelled = true
+  }
+  const current = await sessionId($)
+  if (move !== m || m.cancelled || hasAttachment(before) || current !== m.source) {
+    await wipnoteJSON($, moveArgs(m, '--cancel'))
     return returnPrompt($, m, 'Switch cancelled. Your prompt is held.')
   }
   m.phase = 'clear'

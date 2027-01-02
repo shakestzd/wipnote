@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -17,20 +16,12 @@ import (
 // after the destination accepts the prompt, with the original text removed.
 type delivery struct {
 	ID, Source, Destination, Transcript string
-	Text, State, Failure                string
-	Created                             time.Time
+	Text, State, Reason                 string
+	Created, Changed                    time.Time
+	Version                             uint64
 	Digest                              [32]byte
-	Approved, Cancelled, Automatic      bool
+	Automatic                           bool
 }
-
-const (
-	held          = "held"
-	claimed       = "claimed"
-	delivered     = "delivered"
-	expiredNotice = "The held prompt expired. Review it in the source session before resending."
-	waitingNotice = "Prompt held. Waiting for ownership before submitting."
-	moveFailed    = "Ownership transfer failed. The prompt is still held in the source session."
-)
 
 func deliveryDir(dir, sid string) string {
 	return filepath.Join(sessionDirFor(dir, sid), "deliveries")
@@ -88,22 +79,20 @@ func readDeliveries(dir, source string) []delivery {
 }
 
 func activeDelivery(dir, source string) delivery {
-	for _, d := range readDeliveries(dir, source) {
-		if d.State != delivered {
-			return d
-		}
+	if queue := pendingDeliveries(dir, source); len(queue) > 0 {
+		return queue[0]
 	}
 	return delivery{}
 }
 
-func (d delivery) problem() string {
-	if time.Since(d.Created) > freshStartWindow {
-		return expiredNotice
+func pendingDeliveries(dir, source string) []delivery {
+	var queue []delivery
+	for _, d := range readDeliveries(dir, source) {
+		if !d.terminal() {
+			queue = append(queue, d)
+		}
 	}
-	if sha256.Sum256([]byte(d.Text)) != d.Digest {
-		return "The held prompt changed. Delivery stopped."
-	}
-	return d.Failure
+	return queue
 }
 
 func (d delivery) enqueue(dir string) SwitchDecision {
@@ -113,79 +102,91 @@ func (d delivery) enqueue(dir string) SwitchDecision {
 	}
 	defer unlock()
 	first := activeDelivery(dir, d.Source)
-	if first.ID != "" {
-		first.Cancelled = true
-		first.Approved = false
-		if err := first.save(dir); err != nil {
-			return leave("Could not update the held prompt.")
-		}
-		d.Cancelled = true
+	if first.Destination != "" {
+		return SwitchDecision{Action: held, Notice: "Work moved to " + first.Destination + "."}
 	}
-	d.Created = time.Now().UTC()
-	if err := d.save(dir); err != nil {
+	if _, err = advanceLocked(dir, d, deliveryFacts{}); err != nil {
 		return leave("Could not hold this prompt. Continuing here.")
 	}
 	if first.ID != "" {
-		note := "A prompt is already waiting. This prompt was saved separately. " + heldNotice
-		if msg := first.problem(); msg != "" {
-			note = msg + " This prompt was saved separately."
-		}
-		return SwitchDecision{Action: "held", ID: d.ID, Notice: note}
+		return SwitchDecision{Action: held, ID: d.ID, Notice: "A prompt is already held. This prompt was saved separately. " + heldNotice}
 	}
 	return SwitchDecision{ID: d.ID}
 }
 
-func claimDelivery(dir string, expected delivery, to string) bool {
-	unlock, err := deliveryLock(dir, expected.Source)
-	if err != nil {
+// A destination index is a recovery hint. Only the source record may
+// authorize delivery. Persist the index before binding the destination.
+func claimDelivery(dir string, d delivery, to string) bool {
+	if !usableSessionID(to) || to == d.Source {
 		return false
 	}
-	defer unlock()
-	d := loadDelivery(dir, expected.Source, expected.ID)
-	if d.State != held || d.problem() != "" || d.Source == to || !usableSessionID(to) {
-		return false
-	}
-	d.State, d.Destination = claimed, to
-	// The pointer alone grants nothing. Readers also check the atomic receipt.
-	if err := writeSessionFile(dir, to, "incoming-delivery", []byte(d.Source+"\n"+d.ID)); err != nil {
-		return false
-	}
-	return d.save(dir) == nil
-}
-
-func (d delivery) accept(dir string) bool {
 	unlock, err := deliveryLock(dir, d.Source)
 	if err != nil {
 		return false
 	}
 	defer unlock()
-	current := loadDelivery(dir, d.Source, d.ID)
-	if current.State != claimed || current.Destination != d.Destination || current.problem() != "" {
+	if current := loadDelivery(dir, d.Source, d.ID); current != d || d.Destination != "" {
 		return false
 	}
-	current.State, current.Text = delivered, ""
-	return current.save(dir) == nil
+	if err = writeSessionFile(dir, to, "incoming-delivery", []byte(d.Source+"\n"+d.ID)); err != nil {
+		return false
+	}
+	next, err := advanceLocked(dir, d, deliveryFacts{ClearTo: to, Cancel: keptSession(dir, d.Source) || d.State == approved && len(pendingDeliveries(dir, d.Source)) > 1})
+	return err == nil && (next.State == cleared || next.State == returned)
 }
 
-// DeliveryStatus waits only for this clear. A timeout is not an empty receipt.
+// Give the person the other requests as text. Never silently run them as
+// later turns. A retry after interruption finds only unfinished entries.
+func returnQueue(dir string, head delivery) string {
+	var notes []string
+	for _, d := range pendingDeliveries(dir, head.Source) {
+		if d.ID == head.ID || d.Created.Before(head.Created) {
+			continue
+		}
+		next, err := advance(dir, d, deliveryFacts{ReturnReason: queuedNotice})
+		if err != nil {
+			LogError("return-queue", head.Source, err.Error())
+			continue
+		}
+		notes = append(notes, next.notice())
+	}
+	return joinSessionStartContext(notes...)
+}
+
 func DeliveryStatus(dir, sid, source, id string) SwitchDecision {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		d := loadDelivery(dir, source, id)
-		if d.ID == "" || d.Source == sid || d.State == delivered || d.Destination != "" && d.Destination != sid {
+		if d.ID == "" || d.Destination != "" && d.Destination != sid {
 			return SwitchDecision{Action: "done"}
 		}
-		if msg := d.problem(); msg != "" {
-			return SwitchDecision{Action: "failed", Notice: msg}
+		var notice string
+		if d.Destination == sid && d.State == cleared {
+			result := &HookResult{}
+			recoverIncoming(dir, sid, false, result)
+			d = loadDelivery(dir, source, id)
+			notice = result.SystemMessage
+		} else if !d.terminal() {
+			d, _ = advance(dir, d, deliveryFacts{Cancel: keptSession(dir, source)})
 		}
-		if d.State == claimed {
-			if !d.Approved {
+		switch d.State {
+		case returned:
+			return SwitchDecision{Action: returned, ID: id, Prompt: d.returnText(), Notice: d.Reason}
+		case delivered:
+			return SwitchDecision{Action: "done"}
+		case owned:
+			if !d.Automatic {
 				return SwitchDecision{Action: "done"}
 			}
-			return SwitchDecision{Action: claimed, ID: d.ID, Prompt: d.Text}
+			return SwitchDecision{Action: "claimed", ID: id, Prompt: d.Text}
+		case held:
+			return SwitchDecision{Action: "manual", Notice: heldNotice}
 		}
-		if !time.Now().Before(deadline) {
-			return SwitchDecision{Action: "waiting", Notice: waitingNotice}
+		if sid == source || time.Now().After(deadline) || notice != "" {
+			if notice == "" {
+				notice = waitingNotice
+			}
+			return SwitchDecision{Action: "waiting", Notice: notice}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

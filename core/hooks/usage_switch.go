@@ -35,17 +35,18 @@ func KeepSession(dir, sid string) error {
 }
 
 func CancelSwitch(dir, source, id string) error {
-	unlock, err := deliveryLock(dir, source)
-	if err != nil {
-		return err
-	}
-	defer unlock()
+	return changeSwitch(dir, source, id, deliveryFacts{Cancel: true})
+}
+func WithdrawSwitch(dir, source, id string) error {
+	return changeSwitch(dir, source, id, deliveryFacts{Withdraw: true})
+}
+func changeSwitch(dir, source, id string, f deliveryFacts) error {
 	d := loadDelivery(dir, source, id)
-	if d.State != held {
+	if d.ID == "" {
 		return nil
 	}
-	d.Cancelled, d.Approved = true, false
-	return d.save(dir)
+	_, err := advance(dir, d, f)
+	return err
 }
 
 const heldNotice = "Prompt held. Type /clear to switch or run wipnote usage keep and resend here."
@@ -57,6 +58,9 @@ func switchable(e *CloudEvent) bool {
 }
 
 func PrepareSwitch(dir string, e *CloudEvent) SwitchDecision {
+	if note := recoverSource(dir, e.SessionID, false); note != "" {
+		return leave(note)
+	}
 	return preparePrompt(dir, e, e.SessionID, true, time.Now())
 }
 
@@ -88,7 +92,7 @@ func preparePrompt(dir string, e *CloudEvent, sid string, mod bool, now time.Tim
 	if !switchable(e) || keptSession(dir, sid) {
 		return leave("")
 	}
-	d := delivery{Source: sid, ID: uuid.NewString(), State: held, Text: e.Prompt, Transcript: e.TranscriptPath, Digest: sha256.Sum256([]byte(e.Prompt))}
+	d := delivery{Source: sid, ID: uuid.NewString(), Text: e.Prompt, Transcript: e.TranscriptPath, Digest: sha256.Sum256([]byte(e.Prompt))}
 	if first := activeDelivery(dir, sid); first.ID != "" {
 		if first.Destination != "" {
 			return SwitchDecision{Action: held, Notice: "Work moved to session " + first.Destination + "."}
@@ -112,22 +116,26 @@ func preparePrompt(dir string, e *CloudEvent, sid string, mod bool, now time.Tim
 
 // MaySwitch is the last operation before command.run. Approval lasts for
 // this delivery only. A cancelled timer cannot approve a later submission.
-func MaySwitch(dir, current, source, id string) SwitchDecision {
+func MaySwitch(dir, current, source, id string, explicit ...*ColdStatus) SwitchDecision {
 	no := leave("Switch cancelled. Your prompt is held.")
+	if current != source || keptSession(dir, source) || !canTakeClaims() {
+		return no
+	}
+	if len(explicit) > 0 {
+		return approveExplicit(dir, source, explicit[0])
+	}
 	unlock, err := deliveryLock(dir, source)
 	if err != nil {
 		return no
 	}
 	defer unlock()
 	d := activeDelivery(dir, source)
-	if d.ID != id || d.State != held || d.Cancelled || !d.Automatic || d.Approved {
+	if d.ID != id || d.State != held || !d.Automatic {
 		return no
 	}
-	if msg := d.problem(); msg != "" {
-		return leave(msg)
-	}
+
 	note, ended := ReadSessionEndNote(dir, source)
-	if current != source || ended && !note.EndTime().Before(d.Created) || len(readDeliveries(dir, source)) != 1 {
+	if ended && !note.EndTime().Before(d.Created) || len(pendingDeliveries(dir, source)) != 1 {
 		return no
 	}
 	e := &CloudEvent{Harness: HarnessClaude, SessionID: source, Prompt: d.Text, TranscriptPath: d.Transcript}
@@ -141,18 +149,33 @@ func MaySwitch(dir, current, source, id string) SwitchDecision {
 	if saveHandoff(dir, source, check.item, check.body, check.context, true) == "" {
 		return no
 	}
-	d.Approved = true
-	if d.save(dir) != nil {
+	if next, err := advanceLocked(dir, d, deliveryFacts{Approve: true}); err != nil || next.State != approved {
 		return no
 	}
 	return SwitchDecision{Action: "switch", ID: id}
+}
+
+func approveExplicit(dir, source string, st *ColdStatus) SwitchDecision {
+	no := leave("Could not prepare a fresh start. Continuing here.")
+	if st.WarmUntil.IsZero() || !usage.LoadConfig(dir).Handoff {
+		return no
+	}
+	check := checkHandoff(dir, source, st.Context)
+	if check.missing != "" {
+		return leave(check.missing)
+	}
+	st.Handoff = saveHandoff(dir, source, check.item, check.body, st.Context, true)
+	if st.Handoff == "" {
+		return no
+	}
+	return SwitchDecision{Action: "switch"}
 }
 
 func incomingDelivery(dir, sid string) delivery {
 	data, _ := os.ReadFile(filepath.Join(sessionDirFor(dir, sid), "incoming-delivery"))
 	source, id, _ := strings.Cut(string(data), "\n")
 	d := loadDelivery(dir, source, id)
-	if d.Destination != sid {
+	if d.Destination != "" && d.Destination != sid {
 		return delivery{}
 	}
 	return d
@@ -170,26 +193,40 @@ func receivePrompt(dir, sid string, e *CloudEvent) (bool, string) {
 		}
 		return false, ""
 	}
-	if msg := d.problem(); msg != "" {
-		return true, msg
+	if d.State == returned {
+		return false, ""
 	}
-	if d.Approved && !same {
+	if d.State != owned || d.Automatic && !same {
 		return true, "Finish the held delivery before sending another prompt."
 	}
-	if !d.accept(dir) {
+	if next, err := advance(dir, d, deliveryFacts{Accept: true}); err != nil || next.State != delivered {
 		return true, "Prompt already claimed."
 	}
 	return true, ""
 }
 
-func guardPrompt(dir, sid string, e *CloudEvent, now time.Time) (string, string) {
-	if e.Harness == HarnessClaude {
-		if matched, reason := receivePrompt(dir, sid, e); matched {
-			return reason, ""
-		}
-	}
-	if attachedPrompt.MatchString(e.Prompt) || consumeAttachment(dir, sid, e.Prompt) {
+func guardPrompt(dir, sid string, e *CloudEvent, now time.Time, result *HookResult) (string, string) {
+	if !holdablePrompt(e.Prompt) || attachedPrompt.MatchString(e.Prompt) || consumeAttachment(dir, sid, e.Prompt) {
 		return "", ""
+	}
+	if e.Harness == HarnessClaude {
+		before := incomingDelivery(dir, sid)
+		context := recoverIncoming(dir, sid, false, result)
+		if before.ID != "" {
+			after := loadDelivery(dir, before.Source, before.ID)
+			if after.State == returned && before.Automatic && sha256.Sum256([]byte(e.Prompt)) == before.Digest {
+				return after.notice(), ""
+			}
+			if before.State != owned && after.State == owned {
+				result.AdditionalContext = context
+			}
+		}
+		if matched, reason := receivePrompt(dir, sid, e); matched {
+			return reason, result.SystemMessage
+		}
+		if note := joinSessionStartContext(result.SystemMessage, recoverSource(dir, sid, false)); note != "" {
+			return "", note
+		}
 	}
 	if activeDelivery(dir, sid).ID == "" {
 		if reason := usageColdBlock(e, dir, sid, now); reason != "" {

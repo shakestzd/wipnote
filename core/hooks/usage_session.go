@@ -160,9 +160,18 @@ func sessionEdits(projectDir, sessionID string, limit int) ([]string, time.Time)
 }
 
 func usageHandoffOnStop(event *CloudEvent, dir, session string) *HookResult {
+	result := thresholdOnStop(event, dir, session)
+	if event.Harness == HarnessClaude {
+		reportDelivery(result, recoverSource(dir, session, false))
+		recoverIncoming(dir, session, false, result)
+	}
 	if d := incomingDelivery(dir, session); d.State == delivered {
 		_ = os.Remove(filepath.Join(sessionDirFor(dir, session), "incoming-delivery"))
 	}
+	return result
+}
+
+func thresholdOnStop(event *CloudEvent, dir, session string) *HookResult {
 	check := checkThreshold(event, dir, session)
 	result := &HookResult{Continue: true}
 	if check.threshold == 0 {

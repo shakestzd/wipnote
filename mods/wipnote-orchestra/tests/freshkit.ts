@@ -29,8 +29,10 @@ export type Seen = {
   box: string
   refuses: boolean
   refusesClear: boolean
+  afterApprovalRead?: () => Promise<void>
   onClear: () => void
   drafts: string[]
+  returned?: boolean
   may: boolean
   calls: string[][]
   id: string
@@ -54,7 +56,14 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
     id: 'session-1', may: true, calls: [],
   }
   const clock = mock.clock(on)
-  on('session.id', async () => ({ value: seen.id }))
+  let finalRead = false
+  on('session.id', async () => {
+    if (finalRead) {
+      finalRead = false
+      await seen.afterApprovalRead?.()
+    }
+    return { value: seen.id }
+  })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('session.messages', async () => ({ value: [] }) as never)
   on('turn.complete', () => ({ text: 'done' }) as never)
@@ -64,7 +73,13 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
     if (e.argv[1] !== 'usage') return done(1, '')
     if (e.argv[2] === 'switch') {
       seen.calls.push([...e.argv])
-      if (e.argv.includes('--pending')) return done(0, JSON.stringify(seen.id === 'fresh' ? { action: 'claimed', prompt: 'move me', id: 'delivery1' } : { action: 'waiting' }))
+      if (e.argv.includes('--pending')) {
+        const prompt = { prompt: 'move me', id: 'delivery1' }
+        if (seen.returned) return done(0, JSON.stringify({ ...prompt, action: 'returned', notice: 'Switch cancelled. Prompt returned.' }))
+        if (seen.id === 'fresh') return done(0, JSON.stringify({ ...prompt, action: 'claimed' }))
+        if (seen.id === 'session-1') return done(0, JSON.stringify({ action: 'waiting', notice: 'Prompt held. Waiting for ownership before submitting.' }))
+        return done(0, JSON.stringify({ action: 'done' }))
+      }
       if (e.argv.includes('--may-switch')) return done(0, JSON.stringify({ id: 'delivery1', action: seen.may && seen.id === 'session-1' && !e.argv.includes('--cancel') ? 'switch' : 'leave', notice: 'Switch cancelled.' }))
       return done(0, JSON.stringify({ id: 'delivery1', ...(reply as object) }))
     }
@@ -91,7 +106,10 @@ export function engine(on: On, reply: object | 'fails' | 'times out' | 'garbled'
     seen.onClear()
     return { text: '' }
   })
-  on('prompt.read', async () => ({ value: { text: seen.box, cursor: 0 } }) as never)
+  on('prompt.read', async () => {
+    finalRead = seen.calls.some(a => a.includes('--may-switch'))
+    return { value: { text: seen.box, cursor: 0 } } as never
+  })
   on('prompt.fill', async (_$, e) => {
     if (e.text === '/clear' ? seen.refusesClear : seen.refuses) return { isFilled: false } as never
     seen.fills.push(e.text)
