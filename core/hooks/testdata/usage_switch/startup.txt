@@ -1,0 +1,2 @@
+Context is re-sent on every call, so keep it small: send exploration, log reading and browser QA to a subagent and bring back only a summary.
+Bound noisy commands yourself (`| tail -50`, `-n`, offset/limit on Read); wipnote may clip the rest to a file you can read.

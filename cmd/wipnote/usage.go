@@ -69,7 +69,7 @@ Burn and exhaustion estimates need snapshots at least 30 minutes apart.
 	cmd.Flags().IntVar(&o.top, "top", 10, "How many sessions and outputs to list")
 	cmd.Flags().StringVar(&o.root, "transcripts", "", "Transcript folder (default ~/.claude/projects)")
 	cmd.Flags().StringVar(&format, "format", "text", "Show only subscription limits in text or json")
-	cmd.AddCommand(usageColdCmd(), usageDraftCmd(), usageRefreshCmd(), usageRecordCmd())
+	cmd.AddCommand(usageKeepCmd(), usageSwitchCmd(), usageColdCmd(), usageDraftCmd(), usageRefreshCmd(), usageRecordCmd())
 	return cmd
 }
 

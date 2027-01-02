@@ -157,7 +157,7 @@ func TestHandoffReadyAfterEdit(t *testing.T) {
 	putResumeNotes(t, dir, briefItemID)
 	appendCanonicalToolEvent(dir, ledgerTestSessionID, canonicalToolEvent{Tool: "Edit", Summary: "main.go", TS: 1767398400})
 	ev := thresholdEvent(t, dir)
-	ev.TranscriptPath = transcriptAt(t, dir, 260000, time.Now().Add(-2*time.Hour))
+	ev.TranscriptPath = transcriptAt(t, dir, 260000, time.Now())
 	r, err := UserPrompt(ev)
 	if err != nil || r.Decision == "block" || !strings.Contains(r.SystemMessage, "next action") || strings.Contains(r.SystemMessage, "/clear") {
 		t.Fatalf("%+v %v", r, err)
