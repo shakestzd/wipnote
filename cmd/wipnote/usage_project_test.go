@@ -47,6 +47,15 @@ func TestUsageFreshStartReport_CountsTheWorktreesOfTheProject(t *testing.T) {
 	check("125k before (2 calls), 70k after (2 calls), change -44%", "in 5 calls across 2 sessions")
 }
 
+func TestUsageFreshStartReport_StoreThatIsOff(t *testing.T) {
+	_, f := freshReport(t, 4, switchedAt.Add(8*24*time.Hour))
+	f.write(filepath.Join(f.store, "config.json"), `{"usage":{"fresh_start":"off"}}`)
+	out, err := executeUsageCmd("--transcripts", f.root)
+	if want := "change -88% (the switch is off in this store now)\n"; err != nil || !strings.Contains(out, want) {
+		t.Errorf("%v: missing %q in\n%s", err, want, out)
+	}
+}
+
 // A launcher started through a symlink offers the session that Claude Code
 // filed under the real path, as the report counts it.
 func TestLatestClaudeTranscriptSession_ThroughASymlink(t *testing.T) {

@@ -281,7 +281,7 @@ Run `wipnote usage` after the due time and within 23 days of the switch, while t
 
 The comparison shows what changed, not why. It cannot tell the switch from other changes in those weeks. The first event comes when a session first reaches a threshold, so the version can be older than the switch time. Days between the two count as "before".
 
-A store with `fresh_start: "ask"` records events too, but it never switches by default. The report then says next to the figure that this store asks. It goes by the setting at the time of the report.
+A store with `fresh_start: "ask"` records events too, but it never switches by default. The report then says next to the figure that this store asks. It goes by the setting at the time of the report. With `fresh_start: "off"` it says that the switch is off now. The calls after the switch time can then come from both settings.
 
 ### Limits
 

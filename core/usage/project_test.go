@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -192,4 +193,20 @@ func TestUnitsPerCall_LeavesEveryOtherProjectOut(t *testing.T) {
 			f.session(f.linked(filepath.Join(f.base, "other")), 10_000, 300_000)
 		}, -60},
 	})
+}
+
+// The comparison says that the store does not switch now.
+func TestSwitchCost_SaysWhetherTheStoreIsOff(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // no user config
+	for mode, off := range map[string]bool{"auto": false, "off": true, "ask": false} {
+		store := filepath.Join(t.TempDir(), ".wipnote")
+		if err := AppendThreshold(store, opened("s", 250_000, 1, storeSwitch)); err != nil {
+			t.Fatal(err)
+		}
+		writeLines(t, filepath.Join(store, "config.json"), `{"usage":{"fresh_start":"`+mode+`"}}`)
+		data, err := json.Marshal(newAggregate().FreshStart(ReadFreshLog(store), storeSwitch, storeSwitch.Add(time.Hour)).Cost)
+		if err != nil || strings.Contains(string(data), `"store_off":true`) != off {
+			t.Errorf("fresh_start %s: %s %v, want store_off %v", mode, data, err, off)
+		}
+	}
 }

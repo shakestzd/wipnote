@@ -87,8 +87,11 @@ func switchCostText(c usage.SwitchCost) string {
 	case c.Compared:
 		text += fmt.Sprintf(", change %+.0f%%", c.Change*100)
 	}
-	if c.Asks {
+	switch {
+	case c.Asks:
 		text += " (this store asks, it does not switch by default)"
+	case c.Off:
+		text += " (the switch is off in this store now)"
 	}
 	return text
 }

@@ -141,7 +141,10 @@ type SwitchCost struct {
 	Compared bool      `json:"compared"`
 	// Asks: the store asks at the threshold, so its first event began no switch
 	// by default.
-	Asks   bool    `json:"store_asks"`
+	Asks bool `json:"store_asks"`
+	// Off: the switch is off in the store now. The figure is about the time when
+	// it was not.
+	Off    bool    `json:"store_off"`
 	Change float64 `json:"change"`
 }
 
@@ -278,7 +281,7 @@ func (a *Aggregate) switchCost(log FreshLog, since, now time.Time) SwitchCost {
 	if !ok {
 		return SwitchCost{Status: CompareNone}
 	}
-	c := SwitchCost{From: at.Add(-CompareSpan), Switched: at, Due: at.Add(CompareSpan), Status: CompareDone, Asks: log.Mode.Asks()}
+	c := SwitchCost{From: at.Add(-CompareSpan), Switched: at, Due: at.Add(CompareSpan), Status: CompareDone, Asks: log.Mode.Asks(), Off: log.Mode.Off()}
 	known := log.delegates()
 	for _, call := range a.ownCalls {
 		if log.Project.Owns(call.from.folder, call.from.cwd) && known.isRoot(call.session) {

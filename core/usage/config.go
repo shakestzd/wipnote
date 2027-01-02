@@ -42,7 +42,10 @@ func (m *FreshMode) UnmarshalJSON(data []byte) error {
 
 // Asks reports whether the store asks the person at the threshold. Any value
 // but auto and off means ask.
-func (m FreshMode) Asks() bool { return m != "auto" && m != "off" }
+func (m FreshMode) Asks() bool { return m != "auto" && !m.Off() }
+
+// Off reports whether the store switches no session.
+func (m FreshMode) Off() bool { return m == "off" }
 
 // Config holds one switch per lever plus its thresholds. Keys are flat so the
 // layered config merges them one by one. A missing key keeps its default.
