@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+
+	"github.com/shakestzd/wipnote/core/fsprobe"
 )
 
 // TestWriteFileAtomic_ReplacesAndCleansUp pins the success side: new and
@@ -88,5 +90,23 @@ func assertOnlyFile(t *testing.T, dir, name string) {
 			names = append(names, e.Name())
 		}
 		t.Errorf("dir holds %v, want only %s", names, name)
+	}
+}
+
+// The new name must reach the disk too, or a power cut brings the old file back.
+func TestWriteFileAtomic_SyncsTheFolder(t *testing.T) {
+	dir := t.TempDir()
+	var synced []string
+	fsprobe.Set(func(op fsprobe.Op, path string) {
+		if op == fsprobe.OpSync {
+			synced = append(synced, path)
+		}
+	})
+	defer fsprobe.Set(nil)
+	if err := WriteFileAtomic(filepath.Join(dir, "f"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if len(synced) != 1 || synced[0] != dir {
+		t.Fatalf("synced %q, want the folder", synced)
 	}
 }
