@@ -167,7 +167,7 @@ func dropReport(ctx context.Context, dir, ref, sha string) error {
 
 // keepReport is saveReport for a caller without the run's lock.
 func keepReport(run *runstore.RunFolder, r Report) error {
-	_, err := locked(run, func(s Session) (Session, error) { return s, saveReport(run, r) })
+	_, err := withRecord(run, func(s Session) (Session, error) { return s, saveReport(run, r) })
 	return err
 }
 

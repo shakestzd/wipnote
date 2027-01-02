@@ -186,9 +186,9 @@ func room(rows []delegationledger.Record, name string) error {
 	return nil
 }
 
-// locked runs fn under the one lock that sends and closes of a run share, so no
+// withTurnLock runs fn under the one lock that sends and closes of a run share, so no
 // turn starts on a closed row and no row closes under a turn that is being sent.
-func (svc *Service) locked(id string, fn func() error) error {
+func (svc *Service) withTurnLock(id string, fn func() error) error {
 	run, err := svc.Deps.Store.Run(id)
 	if err != nil { // no run folder: no start got far enough for a turn
 		return fn()
@@ -203,7 +203,7 @@ func (svc *Service) locked(id string, fn func() error) error {
 
 // end closes the row of a run that wipnote itself finished.
 func (svc *Service) end(id string, code int) error {
-	return svc.locked(id, func() error {
+	return svc.withTurnLock(id, func() error {
 		_, err := svc.Deps.Ledger.CloseIfOpen(id, delegationledger.CloseInfo{Exit: &code, Reason: delegationledger.EndExit})
 		return err
 	})
@@ -213,7 +213,7 @@ func (svc *Service) end(id string, code int) error {
 // it is unknown whether the message was sent.
 func (svc *Service) Send(ctx context.Context, r delegationledger.Record, text string) (Session, error) {
 	var s Session
-	err := svc.locked(r.ID, func() error {
+	err := svc.withTurnLock(r.ID, func() error {
 		now, ok, err := svc.Deps.Ledger.Get(r.ID)
 		if err != nil {
 			return err

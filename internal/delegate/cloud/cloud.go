@@ -223,7 +223,7 @@ func advance(run *runstore.RunFolder, decide func(Session) (Session, error)) (Se
 // run's lock. It returns the record that holds now, or the changed one with an
 // error when it could not be saved.
 func update(run *runstore.RunFolder, change func(Session) (Session, error)) (Session, error) {
-	return locked(run, func(s Session) (Session, error) {
+	return withRecord(run, func(s Session) (Session, error) {
 		next, err := change(s)
 		if err != nil || next == s {
 			return s, err
@@ -232,9 +232,9 @@ func update(run *runstore.RunFolder, change func(Session) (Session, error)) (Ses
 	})
 }
 
-// locked runs fn with the run's record under its lock, for a caller that saves
+// withRecord runs fn with the run's record under its lock, for a caller that saves
 // by itself. Nothing in fn may wait for the network: list and stop need the lock.
-func locked(run *runstore.RunFolder, fn func(Session) (Session, error)) (Session, error) {
+func withRecord(run *runstore.RunFolder, fn func(Session) (Session, error)) (Session, error) {
 	release, err := filelock.GuardStrict(filepath.Join(run.Dir(), runstore.FileCloud))
 	if err != nil {
 		return Session{}, err

@@ -181,7 +181,7 @@ func (svc *Service) Stop(ctx context.Context, r delegationledger.Record) (Stoppe
 	var halted bool
 	var lookErr, haltErr error
 	_, runErr := svc.Deps.Store.Run(r.ID)
-	err := svc.locked(r.ID, func() error {
+	err := svc.withTurnLock(r.ID, func() error {
 		if runErr != nil { // nothing to look at or to end
 			return session.StopCloud(svc.Deps, r)
 		}

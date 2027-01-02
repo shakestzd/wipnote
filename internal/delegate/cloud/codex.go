@@ -74,7 +74,7 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if r.Environment != "" {
 		args = append(args, "--env", r.Environment)
 	}
-	return locked(run, func(Session) (Session, error) {
+	return withRecord(run, func(Session) (Session, error) {
 		return startTurn(run, s, cl.dir, r.Pass, append([]string{bin}, append(args, brief)...))
 	})
 }
@@ -91,7 +91,7 @@ func (c *Codex) FollowUp(ctx context.Context, id, message string, pass cloudgate
 	if err != nil {
 		return Session{}, err
 	}
-	return locked(run, func(s Session) (Session, error) {
+	return withRecord(run, func(s Session) (Session, error) {
 		switch {
 		case s.State == StateRunning:
 			return s, ErrBusy
