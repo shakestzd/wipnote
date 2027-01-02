@@ -34,7 +34,7 @@ func (d delivery) turnInQuestion() string {
 
 // evidence reads the transcript of the session that the record was sent in.
 // The prompt's own line names its turn, and an answer belongs to the last
-// prompt before it. Lines of subagents and API errors are no answers.
+// prompt before it. An API error is no answer.
 func (d delivery) evidence(path, dir string) (proof turnProof) {
 	turn := d.turnInQuestion()
 	if turn == "" || path == "" {
@@ -43,8 +43,16 @@ func (d delivery) evidence(path, dir string) (proof turnProof) {
 	reader := fileReader{name: filepath.Base(d.textPath(dir)), calls: map[string]bool{}}
 	current := ""
 	eachTranscriptLine(path, func(l gjson.Result) {
-		switch l.Get("type").String() {
-		case "user":
+		switch classifyLine(l) {
+		case lineNone:
+		case lineAnswer:
+			if d.Cut {
+				reader.uses(l)
+			}
+			if current == turn && !l.Get("isApiErrorMessage").Bool() && l.Get("message.model").String() != "<synthetic>" {
+				proof.answered = true
+			}
+		default: // a user line of any kind
 			if id := l.Get("promptId").String(); id != "" {
 				current = id
 				proof.started = proof.started || id == turn
@@ -52,19 +60,14 @@ func (d delivery) evidence(path, dir string) (proof turnProof) {
 			if d.Cut {
 				reader.results(l)
 			}
-		case "assistant":
-			if d.Cut {
-				reader.uses(l)
-			}
-			if current == turn && !l.Get("isApiErrorMessage").Bool() && l.Get("message.model").String() != "<synthetic>" {
-				proof.answered = true
-			}
 		}
 	})
 	proof.read = d.Cut && reader.whole(d.Text)
 	return proof
 }
 
+// eachTranscriptLine skips lines that cannot be a message without parsing them.
+// What the others are is for classifyLine to say.
 func eachTranscriptLine(path string, see func(gjson.Result)) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -81,9 +84,7 @@ func eachTranscriptLine(path string, see func(gjson.Result)) {
 	for {
 		line, err := in.ReadBytes('\n')
 		if bytes.Contains(line, []byte(`"user"`)) || bytes.Contains(line, []byte(`"assistant"`)) {
-			if l := gjson.ParseBytes(line); !l.Get("isSidechain").Bool() {
-				see(l)
-			}
+			see(gjson.ParseBytes(line))
 		}
 		if err != nil {
 			return

@@ -212,7 +212,8 @@ func checkRunning(t *testing.T, ids bool, from string) {
 		fresh.older(t, dir, d.Text)
 		delete(begin, "promptId")
 	}
-	record(t, fresh.transcript, begin)
+	record(t, fresh.transcript, stamped(clearLine(), time.Now()), begin)
+	record(t, fresh.transcript, requestLines()...)
 	age(t, dir, d, 11*time.Minute)
 	if from == "source" {
 		source := &audience{transcript: d.Transcript}

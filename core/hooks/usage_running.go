@@ -3,7 +3,6 @@ package hooks
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/tidwall/gjson"
@@ -26,35 +25,31 @@ type turnLife struct {
 }
 
 func (t *turnLife) see(l gjson.Result) {
-	id, text := l.Get("promptId").String(), lineText(l)
+	kind := classifyLine(l)
 	switch {
-	case l.Get("type").String() == "assistant":
-		t.over = t.over || t.started && l.Get("isApiErrorMessage").Bool()
-	case t.started && strings.HasPrefix(text, "[Request interrupted"):
-		t.over = true
-	case t.turn != "" && id == t.turn:
+	case kind == lineNone:
+	case t.owns(l, kind):
 		t.started = true
-	case text == "" || l.Get("isMeta").Bool() || l.Get("isCompactSummary").Bool():
-		// A tool's result, or a line Claude Code wrote inside a turn.
-	case t.started:
-		t.over = true // the next prompt
-	case t.turn == "":
-		at := l.Get("timestamp").Time()
-		t.started = !at.IsZero() && !at.Before(t.sent.Add(-hookDelay))
+	case !t.started:
+		// Its turn did not begin yet.
+	case kind == linePrompt, kind == lineReport:
+		t.over = true
+	case kind == lineStopped, kind == lineAnswer && l.Get("isApiErrorMessage").Bool():
+		t.over = true
 	}
 }
 
-// lineText is the text of a transcript line, without tool calls and results.
-func lineText(l gjson.Result) string {
-	content := l.Get("message.content")
-	if !content.IsArray() {
-		return content.String()
+// owns reports that the line belongs to the turn by its id, or opens it.
+func (t *turnLife) owns(l gjson.Result, kind lineKind) bool {
+	if t.turn != "" {
+		return l.Get("promptId").String() == t.turn && !(t.started && kind == lineStopped)
 	}
-	var b strings.Builder
-	for _, part := range content.Array() {
-		b.WriteString(part.Get("text").String())
-	}
-	return b.String()
+	return !t.started && kind == linePrompt && t.inTime(l)
+}
+
+func (t *turnLife) inTime(l gjson.Result) bool {
+	at := l.Get("timestamp").Time()
+	return !at.IsZero() && !at.Before(t.sent.Add(-hookDelay))
 }
 
 // turnOver reports that the turn the prompt was sent in came to its end. With
@@ -79,17 +74,24 @@ func (r *recovery) running(d delivery) bool {
 	if note, ok := ReadSessionEndNote(r.dir, d.Destination); ok && note.EndTime().After(d.Sent) {
 		return false
 	}
+	life := r.life(d)
+	// Without an id the start can be missed. Then only its own session may wait
+	// for the Stop, which always comes there.
+	return !life.over && (life.started || here && d.Turn == "")
+}
+
+// life reads what became of the turn the prompt was sent in. A transcript that
+// was silent for too long tells nothing.
+func (r *recovery) life(d delivery) turnLife {
 	path := filepath.Join(filepath.Dir(d.Transcript), d.Destination+".jsonl")
-	if here && r.transcript != "" {
+	if r.sid == d.Destination && r.transcript != "" {
 		path = r.transcript
 	}
 	life := turnLife{turn: d.Turn, sent: d.Sent}
 	if info, err := os.Stat(path); err == nil && r.now.Sub(info.ModTime()) < turnSilence {
 		eachTranscriptLine(path, life.see)
 	}
-	// Without an id the start can be missed. Then only its own session may wait
-	// for the Stop, which always comes there.
-	return !life.over && (life.started || here && d.Turn == "")
+	return life
 }
 
 // facts completes f with what every change of d by a hook has to know.
