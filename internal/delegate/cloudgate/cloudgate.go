@@ -180,8 +180,9 @@ func CheckMessage(text string) error {
 	if strings.ContainsFunc(text, func(r rune) bool { return unicode.IsControl(r) && r != '\n' && r != '\t' }) {
 		return fmt.Errorf("%w: the text holds a control character, which the worker's input box can read as a key", ErrRefused)
 	}
+	// A visible format sign is skipped too, because a tool can drop it and run the rest.
 	start := strings.TrimLeftFunc(text, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsGraphic(r) || invisible(r) })
-	if strings.ContainsFunc(strings.TrimSuffix(text, start), invisible) {
+	if hides(strings.TrimSuffix(text, start), start) {
 		return fmt.Errorf("%w: the text starts with an invisible character, which can hide a command. Start with a word", ErrRefused)
 	}
 	if liveCommand.MatchString(start) {
@@ -190,10 +191,30 @@ func CheckMessage(text string) error {
 	return nil
 }
 
-// invisible reports whether r shows nothing and is no space: the format characters,
-// what Unicode calls default ignorable, and the empty braille pattern.
+// hides reports whether lead, the part of a text before its first visible character,
+// can hide a command in rest. Right-to-left text can start with a direction mark, so
+// that alone is no reason, unless a slash or nothing visible follows.
+func hides(lead, rest string) bool {
+	if strings.ContainsFunc(lead, func(r rune) bool { return invisible(r) && !directionMark(r) }) {
+		return true
+	}
+	return strings.ContainsFunc(lead, directionMark) && (rest == "" || rest[0] == '/')
+}
+
+// directionMark reports whether r only sets the direction of the text after it.
+func directionMark(r rune) bool {
+	return r == '\u200e' || r == '\u200f' || '\u2066' <= r && r <= '\u2069'
+}
+
+// invisible reports whether r shows nothing of its own at the start of a text and is
+// no space: the format characters, what Unicode calls default ignorable, the empty
+// braille pattern, and every combining mark, because it has no letter to sit on. The
+// signs that Unicode prepends to a number, such as U+06DD, are visible formats.
 func invisible(r rune) bool {
-	return r == '\u2800' || unicode.In(r, unicode.Cf, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
+	if unicode.Is(unicode.Prepended_Concatenation_Mark, r) {
+		return false
+	}
+	return r == '\u2800' || unicode.In(r, unicode.Cf, unicode.M, unicode.Other_Default_Ignorable_Code_Point)
 }
 
 // doubleDashes writes agy's one-dash flags with two.

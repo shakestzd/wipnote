@@ -2,12 +2,15 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/delegationledger"
+	"github.com/shakestzd/wipnote/internal/delegate/cloudgate"
 	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
@@ -103,6 +106,51 @@ func TestDelegateAnswer_ClearsQuestionAndRefusesStale(t *testing.T) {
 	}
 	if _, err := execDelegate(t, "answer", "w1", qid, "again"); err == nil {
 		t.Fatal("a second answer should be refused")
+	}
+}
+
+// A file saved on Windows can start with a byte order mark, which is no part of the answer.
+func TestDelegateAnswer_StripsOneByteOrderMark(t *testing.T) {
+	dir, run := mailWorker(t)
+	store, _ := runstore.New(dir)
+	mb, _ := store.Mailbox("w1")
+	t.Setenv(session.RunEnv, run)
+	answer := func(text string, asFile bool) error {
+		t.Helper()
+		task := runstore.NewMsgID()
+		if _, err := mb.Post(runstore.Inbox, runstore.Message{ID: task, Run: run, From: "caller", To: "w1", Type: runstore.TypeTask, Turn: 1, Body: "go"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := execDelegate(t, "reply", "--ask", "Proceed?"); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"answer", "w1", task + "-q1", text}
+		if asFile {
+			path := filepath.Join(t.TempDir(), "answer.txt")
+			if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args = append(args[:3], "--file", path)
+		}
+		_, err := execDelegate(t, args...)
+		return err
+	}
+	for _, asFile := range []bool{false, true} {
+		if err := answer("\ufeffyes, proceed", asFile); err != nil {
+			t.Errorf("file %v: %v", asFile, err)
+		}
+		msgs, err := mb.Read(runstore.Inbox)
+		if err != nil || len(msgs) == 0 || msgs[len(msgs)-1].Body != "yes, proceed" {
+			t.Errorf("file %v: inbox %+v, %v", asFile, msgs, err)
+		}
+		for _, text := range []string{"\ufeff/teleport", "\ufeff\ufeffyes"} {
+			if err := answer(text, asFile); !errors.Is(err, cloudgate.ErrRefused) {
+				t.Errorf("file %v: %+q = %v, want a refusal", asFile, text, err)
+			}
+		}
+		if err := answer("\ufeff", asFile); err == nil || !strings.Contains(err.Error(), "no answer text") {
+			t.Errorf("file %v: a mark alone = %v", asFile, err)
+		}
 	}
 }
 

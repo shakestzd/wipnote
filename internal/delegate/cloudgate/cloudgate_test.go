@@ -179,7 +179,7 @@ func TestCheck_StaysLocal(t *testing.T) {
 }
 
 func TestCheckMessage(t *testing.T) {
-	for _, r := range "\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180e\u180f\u200b\u200f\u2060\u2065\u2800\u3164\ufe00\ufe0f\ufeff\uffa0\ufff0\U000e0001\U000e0100\U000e01ef" {
+	for _, r := range "\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180e\u180f\u200b\u2060\u2065\u2800\u3164\ufe00\ufe0f\ufeff\uffa0\ufff0\U000e0001\U000e0100\U000e01ef\u0301\U0001107f\U00016fe4" {
 		for _, text := range []string{string(r) + "/teleport", " \n" + string(r) + " /teleport", "\ue000" + string(r) + "!x", string(r) + "yes", string(r)} {
 			if err := CheckMessage(text); !errors.Is(err, ErrRefused) {
 				t.Errorf("%+q = %v, want a refusal", text, err)
@@ -203,6 +203,38 @@ func TestCheckMessage(t *testing.T) {
 	} {
 		if err := CheckMessage(text); err != nil {
 			t.Errorf("%q = %v", text, err)
+		}
+	}
+}
+
+// Right-to-left text can start with a direction mark. The mark must not hide a command.
+func TestCheckMessage_DirectionMarks(t *testing.T) {
+	for _, r := range "\u200e\u200f\u2066\u2067\u2068\u2069" {
+		mark := string(r)
+		for _, text := range []string{mark + "نعم", mark + "כן, /teleport", " " + mark + mark + "yes", mark + "1"} {
+			if err := CheckMessage(text); err != nil {
+				t.Errorf("%+q = %v", text, err)
+			}
+		}
+		for _, text := range []string{
+			mark, mark + " \n", mark + "/teleport", mark + " \n/rc", mark + "/tmp/a", mark + "!x", mark + "& x",
+			mark + "\u200b/teleport", mark + "\u200byes", "\u0301" + mark + "yes", mark + "\U0001107f/teleport",
+		} {
+			if err := CheckMessage(text); !errors.Is(err, ErrRefused) {
+				t.Errorf("%+q = %v, want a refusal", text, err)
+			}
+		}
+	}
+}
+
+// Some format characters are visible signs, such as the Arabic end of ayah.
+func TestCheckMessage_VisibleFormatSigns(t *testing.T) {
+	for _, r := range "\u0600\u0605\u06dd\u08e2" {
+		if err := CheckMessage(string(r) + "نعم"); err != nil {
+			t.Errorf("%U before a letter = %v", r, err)
+		}
+		if err := CheckMessage(string(r) + "/teleport"); !errors.Is(err, ErrRefused) {
+			t.Errorf("%U before a command = %v, want a refusal", r, err)
 		}
 	}
 }

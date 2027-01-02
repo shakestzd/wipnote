@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -19,7 +20,8 @@ of questions, list and wait; then types the text into the worker's pane as a
 hint. The inbox is authoritative: a hint that fails leaves the answer there.
 Refused, writing nothing, for an id that is not pending, and for a text that the
 worker's tool could run as a command: one that starts with a slash command, ! or
-&, or that holds a control character. Prints
+&, that holds a control character, or that starts with an invisible character. One
+byte order mark at the start is removed first. Prints
 {run, name, question, answer_id, hinted, hint_error}.`,
 		Args: cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -31,6 +33,8 @@ worker's tool could run as a command: one that starts with a slash command, ! or
 			if err != nil {
 				return err
 			}
+			// A file saved on Windows can start with a byte order mark.
+			text = strings.TrimPrefix(text, "\ufeff")
 			if text == "" {
 				return errors.New("delegate answer: no answer text (pass TEXT or --file)")
 			}
