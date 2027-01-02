@@ -55,3 +55,19 @@ func TestClassifyLineWithoutOrigin(t *testing.T) {
 		}
 	}
 }
+
+// A report does not have to start with a tag that Claude Code is known to use,
+// so the origin alone has to tell.
+func TestClassifyLineByOrigin(t *testing.T) {
+	for origin, want := range map[string]lineKind{
+		"task-notification": lineReport,
+		"human":             linePrompt,
+		"plugin":            linePrompt,
+	} {
+		l := userLine("", "the build is done")
+		l["origin"] = line{"kind": origin}
+		if got := classifyLine(asJSON(t, l)); got != want {
+			t.Errorf("origin %s: %s, want %s", origin, got, want)
+		}
+	}
+}
