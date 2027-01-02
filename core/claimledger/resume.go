@@ -9,15 +9,20 @@ import (
 	"github.com/shakestzd/wipnote/core/filelock"
 )
 
-// OpenOwners returns the latest open holder of each item.
+// OpenOwners returns the latest open holder of each item, as the host decided
+// it. A worker's pending claim never counts.
 func OpenOwners(rows []Episode) map[string]string {
 	return OwnersFor(rows, "")
 }
 
-// OwnersFor prefers the session's own open claim over a later co-owner.
+// OwnersFor prefers the session's own open claim over a later co-owner. For a
+// container worker that includes its own pending claim.
 func OwnersFor(rows []Episode, session string) map[string]string {
 	owners := map[string]string{}
 	for _, e := range rows {
+		if e.Pending && (session == "" || e.SessionID != session) {
+			continue
+		}
 		if e.IsOpen() && (session == "" || owners[e.WorkItemID] != session) {
 			owners[e.WorkItemID] = e.SessionID
 		}

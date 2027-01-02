@@ -49,7 +49,17 @@ func checkYoloWorkItemGuard(toolName, featureID string, _ bool, sessionID string
 			return ""
 		}
 	}
-	return workItemRequiredMessage(sessionID)
+	return workItemRequiredMessage(sessionID) + refusedClaims(projectRoot)
+}
+
+// refusedClaims tells a container worker which of its claims the host refused,
+// so the block reason does not ask for the start it has just run.
+func refusedClaims(projectRoot string) string {
+	msg := ""
+	for _, r := range claimledger.NewStore(filepath.Join(projectRoot, ".wipnote")).Refused() {
+		msg += fmt.Sprintf("\nThe host refused this worker's claim on %s: %s. Start it again to propose it at the host's current version, or stop and report this.", r.Item, r.Reason)
+	}
+	return msg
 }
 
 // workItemRequiredMessage is checkYoloWorkItemGuard's block reason, naming the

@@ -84,6 +84,9 @@ func (s *Store) history(rows []Episode, root string) ([]Episode, error) {
 			}
 		}
 	}
+	if err := s.overlayPending(byID, hs, root); err != nil {
+		return nil, err
+	}
 	rows = nil
 	for _, e := range byID {
 		rows = append(rows, e)

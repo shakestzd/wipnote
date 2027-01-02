@@ -71,6 +71,9 @@ func ParseTime(v string) (time.Time, error) {
 // queryable as open-ended — correct while its session is alive, and closed to
 // OutcomeExpired by Reconcile once it is not (see store.go).
 type Episode struct {
+	// Pending marks a container worker's own row that the host has not accepted
+	// yet. It exists only in what that worker reads and is never stored.
+	Pending  bool `json:"-"`
 	SwitchID string
 	// Legacy transfer fields let migration recognize unpublished successors.
 	PreviousRoot, PreviousID string

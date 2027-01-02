@@ -34,7 +34,10 @@ func TestFoldSharesOnlyRegisteredFamily(t *testing.T) {
 	t.Setenv(containerwrite.PlaceEnv, "")
 	got, err := Fold(dir, run)
 	rows, _ := store.ReadShard("worker")
-	if err != nil || got.Claims != 1 || len(rows) != 1 || rows[0].WorkItemID != "parent" {
+	if err == nil || !strings.Contains(err.Error(), "stranger") || !claimledger.OnlyRefusals(err) {
+		t.Errorf("refused share not reported: %v", err)
+	}
+	if got.Claims != 1 || len(rows) != 1 || rows[0].WorkItemID != "parent" {
 		t.Fatalf("folded %v %v %v", got, rows, err)
 	}
 }

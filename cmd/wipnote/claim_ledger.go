@@ -89,6 +89,7 @@ func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, 
 		return false
 	}
 	root := rootSessionFor(database, sessionID)
+	reportRefusedClaims(store)
 	if len(sharing) > 0 && sharing[0].TakeoverDead {
 		sharing[0].OnTakeover = func(owner string) { fmt.Fprintf(stderr, "Took over %s from ended session %s.\n", workItemID, owner) }
 	}
@@ -111,6 +112,14 @@ func recordOpen(database *sql.DB, store *claimledger.Store, sessionID, agentID, 
 		return false
 	}
 	return true
+}
+
+// reportRefusedClaims tells a container worker, before it writes its next
+// claim, which of its proposals the host refused. The write replaces them.
+func reportRefusedClaims(store *claimledger.Store) {
+	for _, r := range store.Refused() {
+		fmt.Fprintf(stderr, "Warning: the host refused this worker's claim change on %s: %s.\n", r.Item, r.Reason)
+	}
 }
 
 // claimEpisodeOnStart returns the hook col.Start runs inside the item lock to
@@ -177,7 +186,9 @@ func recordWorkItemClaimsClosed(wipnoteDir, workItemID string, outcome claimledg
 	if workItemID == "" {
 		return
 	}
-	if _, err := claimLedgerStore(wipnoteDir).CloseWorkItem(workItemID, outcome, time.Now().UTC(), startedBy); err != nil {
+	store := claimLedgerStore(wipnoteDir)
+	reportRefusedClaims(store)
+	if _, err := store.CloseWorkItem(workItemID, outcome, time.Now().UTC(), startedBy); err != nil {
 		claimLedgerWarn("close remaining claims for %s: %v", workItemID, err)
 	}
 }

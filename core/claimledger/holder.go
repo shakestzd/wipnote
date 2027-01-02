@@ -17,9 +17,14 @@ import (
 // Active contains the identities and start times needed to reconstruct missing
 // audit rows. Closed is the previous write's bounded repair journal.
 type holder struct {
-	Proposal                     *proposal `json:",omitempty"`
-	Applied                      string    `json:",omitempty"`
-	host                         *holder
+	// Proposal is set in a worker's own file; AppliedRuns in the host's.
+	Proposal    *proposal          `json:",omitempty"`
+	AppliedRuns map[string]applied `json:",omitempty"`
+	// host is what the worker read. rebased means the proposal must be
+	// published again although its rows did not change.
+	host    *holder
+	rebased bool
+
 	Item, Root, SwitchID, Reason string
 	Version                      uint64
 	Sharers                      map[string]string
@@ -60,7 +65,7 @@ func (s *Store) publish(h *holder) error {
 		return fmt.Errorf("claim holder changed for %s", h.Item)
 	}
 	if h.Proposal != nil {
-		h.Proposal.ID = NewEpisodeID()
+		h.Proposal.renew()
 	}
 	h.Version++
 	data, err := json.Marshal(h)

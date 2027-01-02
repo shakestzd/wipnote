@@ -1,11 +1,14 @@
 package container
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/claimledger"
 )
 
 // A container worker's hooks can write after the last fold of its run (a
@@ -64,7 +67,8 @@ func ownFiles(runDir string) []string {
 
 // FoldPending folds every run folder under the project's run store that is
 // unfolded, and returns how many it folded. A folder that fails to fold is
-// left for the next pass; the first error is returned.
+// left for the next pass. The error joins what every folder reported, refused
+// claims included.
 func FoldPending(wipnoteDir string) (int, error) {
 	runs := filepath.Join(wipnoteDir, "delegate", "runs")
 	entries, err := os.ReadDir(runs)
@@ -75,19 +79,17 @@ func FoldPending(wipnoteDir string) (int, error) {
 		return 0, err
 	}
 	n := 0
-	var first error
+	var errs error
 	for _, e := range entries {
 		dir := filepath.Join(runs, e.Name())
 		if !e.IsDir() || !runFolderRe.MatchString(e.Name()) || !Unfolded(dir) {
 			continue
 		}
-		if _, err := Fold(wipnoteDir, dir); err != nil {
-			if first == nil {
-				first = err
-			}
-			continue
+		_, err := Fold(wipnoteDir, dir)
+		errs = errors.Join(errs, err)
+		if claimledger.OnlyRefusals(err) {
+			n++
 		}
-		n++
 	}
-	return n, first
+	return n, errs
 }

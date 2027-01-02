@@ -51,7 +51,7 @@ func TestReviewLocal(t *testing.T) {
 	mustOpen(t, s, "host", "host", "root", "item", time.Now())
 	t.Setenv(containerwrite.PlaceEnv, containerwrite.PlaceContainer)
 	rows, err := s.ReadActiveShards()
-	if err != nil || len(rows) != 2 || OpenOwners(rows)["item"] != "host" {
+	if err != nil || len(rows) != 3 || OpenOwners(rows)["item"] != "host" {
 		t.Fatal(rows, err)
 	}
 }

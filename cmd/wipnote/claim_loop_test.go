@@ -2,17 +2,24 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/db/dbtest"
+	"github.com/shakestzd/wipnote/core/hooks"
 )
 
 const (
@@ -28,6 +35,11 @@ func TestHelperClaimWorker(t *testing.T) {
 	if dir == "" {
 		t.Skip("helper process only")
 	}
+	// TestMain points these at a sandbox. The hook must find the project from
+	// the event's folder, as a harness's hook does.
+	for _, k := range []string{"WIPNOTE_PROJECT_DIR", "CLAUDE_PROJECT_DIR", "WIPNOTE_DB_PATH"} {
+		os.Unsetenv(k)
+	}
 	os.Setenv(containerwrite.PlaceEnv, containerwrite.PlaceContainer)
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
@@ -37,15 +49,35 @@ func TestHelperClaimWorker(t *testing.T) {
 	}
 }
 
+// claimWorkerDo runs one worker step: start the item, write a file through the
+// real PreToolUse hook, or end the session.
 func claimWorkerDo(dir, command, run string) error {
 	s, sid := claimledger.NewStore(dir), "w-"+run
 	e := claimledger.Episode{SessionID: sid, AgentID: "__root__", WorkItemID: loopItem}
 	switch command {
-	case "open":
+	case "start":
 		_, _, err := s.Open(sid, e, claimledger.Sharing{Forced: true})
+		return err
+	case "write":
+		return claimWorkerWrite(filepath.Dir(dir), sid, run)
+	case "end":
+		_, err := s.CloseAllForSession(sid, sid, claimledger.OutcomeAbandoned, time.Now())
 		return err
 	}
 	return fmt.Errorf("unknown command %q", command)
+}
+
+func claimWorkerWrite(project, sid, run string) error {
+	path := filepath.Join(project, run+".txt")
+	res, err := hooks.PreToolUse(&hooks.CloudEvent{SessionID: sid, CWD: project, HookEventName: "PreToolUse",
+		ToolName: "Write", ToolInput: map[string]any{"file_path": path, "content": run}})
+	if err != nil {
+		return err
+	}
+	if out, _ := json.Marshal(res); bytes.Contains(out, []byte("deny")) || bytes.Contains(out, []byte("block")) {
+		return fmt.Errorf("denied: %s", out)
+	}
+	return os.WriteFile(path, []byte(run), 0o600)
 }
 
 // claimWorker is the host's end of one worker process.
@@ -133,7 +165,7 @@ func TestProjectionDuringFold(t *testing.T) {
 	w := startClaimWorker(t, dir)
 	for i := range 16 {
 		id, run := loopRun(t, dir, i)
-		if got := w.do("open", id); got != "<nil>" {
+		if got := w.do("start", id); got != "<nil>" {
 			t.Fatal(got)
 		}
 		if n, _, err := s.FoldProposals(run, claimledger.Sharing{Transfer: e.ID}); err != nil || n != 1 {
@@ -144,5 +176,150 @@ func TestProjectionDuringFold(t *testing.T) {
 			t.Fatal(rows, err)
 		}
 		e = rows[0]
+	}
+}
+
+// ownershipLoop runs writers and readers of one item against each other.
+type ownershipLoop struct {
+	t    *testing.T
+	dir  string
+	s    *claimledger.Store
+	stop chan struct{}
+	wg   sync.WaitGroup
+
+	reads, transfers, lost, refused, folded, stale atomic.Int64
+}
+
+func (l *ownershipLoop) run(step func(i int)) {
+	l.wg.Add(1)
+	go func() {
+		defer l.wg.Done()
+		for i := 0; !l.t.Failed(); i++ {
+			select {
+			case <-l.stop:
+				return
+			default:
+				step(i)
+			}
+		}
+	}()
+}
+
+// owner reads the one open claim on the item and fails on any other count.
+func (l *ownershipLoop) owner() claimledger.Episode {
+	rows, err := l.s.ReadActiveShards()
+	l.reads.Add(1)
+	if err != nil || len(rows) != 1 {
+		l.t.Errorf("owners %+v, %v", rows, err)
+		return claimledger.Episode{}
+	}
+	return rows[0]
+}
+
+// transfer moves the item to a new host session, unless a writer got there
+// first, and then ends the session that lost it.
+func (l *ownershipLoop) transfer(i int) {
+	from, sid := l.owner(), fmt.Sprintf("host-%d", i)
+	_, _, err := l.s.Open(sid, claimledger.Episode{SessionID: sid, AgentID: "root", WorkItemID: loopItem}, claimledger.Sharing{Transfer: from.ID})
+	switch {
+	case errors.Is(err, claimledger.ErrHeld):
+		l.lost.Add(1)
+	case err != nil:
+		l.t.Error(err)
+	default:
+		l.transfers.Add(1)
+		if _, err := l.s.CloseAllForSession(from.SessionID, from.SessionID, claimledger.OutcomeAbandoned, time.Now()); err != nil {
+			l.t.Error(err)
+		}
+	}
+	time.Sleep(time.Duration(5+i%25) * time.Millisecond)
+}
+
+func (l *ownershipLoop) foreignOpen(i int) {
+	sid := fmt.Sprintf("foreign-%d", i)
+	_, _, err := l.s.Open(sid, claimledger.Episode{SessionID: sid, AgentID: "root", WorkItemID: loopItem})
+	if !errors.Is(err, claimledger.ErrHeld) {
+		l.t.Errorf("foreign start: %v", err)
+	}
+	l.refused.Add(1)
+	time.Sleep(3 * time.Millisecond)
+}
+
+// work is one container worker's run: start the item, write a file, fold. A
+// stale start blocks the next write, and starting again makes it current.
+func (l *ownershipLoop) work(w *claimWorker, i int) {
+	id, run := loopRun(l.t, l.dir, i)
+	for {
+		for _, step := range []string{"start", "write"} {
+			if got := w.do(step, id); got != "<nil>" {
+				l.t.Errorf("worker %s: %s", step, got)
+				return
+			}
+		}
+		_, _, err := l.s.FoldProposals(run, claimledger.Sharing{Transfer: l.owner().ID})
+		if err == nil {
+			break
+		}
+		if !claimledger.OnlyRefusals(err) {
+			l.t.Error(err)
+			return
+		}
+		l.stale.Add(1)
+		if got := w.do("write", id); !strings.Contains(got, "refused") {
+			l.t.Errorf("write after a refused claim: %s", got)
+			return
+		}
+	}
+	l.folded.Add(1)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(l.dir), id+".txt")); err != nil {
+		l.t.Error(err)
+	}
+	for l.owner().SessionID == "w-"+id && !l.t.Failed() {
+		select {
+		case <-l.stop:
+			return
+		case <-time.After(time.Millisecond):
+		}
+	}
+	// The item moved on. The worker's own end must not touch its new owner.
+	if got := w.do("end", id); got != "<nil>" {
+		l.t.Error(got)
+	}
+	if _, _, err := l.s.FoldProposals(run, claimledger.Sharing{}); err != nil {
+		l.t.Error(err)
+	}
+}
+
+// Transfers, foreign starts, session ends and a container worker that starts
+// the item, writes a file and folds all run at once. No reader, in the ledger
+// or the database, ever finds zero or two owners.
+func TestOwnershipLoop(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), ".wipnote")
+	l := &ownershipLoop{t: t, dir: dir, s: claimledger.NewStore(dir), stop: make(chan struct{})}
+	if _, _, err := l.s.Open("first", claimledger.Episode{SessionID: "first", AgentID: "root", WorkItemID: loopItem}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := dbtest.Open(filepath.Join(t.TempDir(), "p.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	w := startClaimWorker(t, dir)
+	l.run(l.transfer)
+	l.run(l.foreignOpen)
+	l.run(func(i int) { l.work(w, i) })
+	l.run(func(int) { l.owner() })
+	l.run(func(int) {
+		if _, err := currentProjection(db, dir); err != nil {
+			t.Error(err)
+		}
+	})
+	time.Sleep(5 * time.Second)
+	close(l.stop)
+	l.wg.Wait()
+	t.Logf("reads=%d transfers=%d lost=%d foreign refused=%d folded=%d stale then restarted=%d",
+		l.reads.Load(), l.transfers.Load(), l.lost.Load(), l.refused.Load(), l.folded.Load(), l.stale.Load())
+	if l.folded.Load() == 0 || l.stale.Load() == 0 || l.transfers.Load() == 0 {
+		t.Error("the loop missed a case it is meant to cover")
 	}
 }

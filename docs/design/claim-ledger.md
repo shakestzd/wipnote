@@ -42,12 +42,25 @@ The migration marker records that discovery finished. A crash before the marker 
 
 ## Container proposals
 
+A container worker never decides who owns an item. It proposes, with the host version it read.
 Workers read host holders. Before migration they read legacy host rows without writing to the host.
-Workers save proposals in their run folder. Each proposal names the host version the worker read.
-The host compares that version under the item lock and reports stale proposals.
+Workers save proposals in their run folder. The host compares the version under the item lock.
 It checks sharing permissions and applies closures and replacements in one write per item.
-The same write records the proposal ID so a retry can repair history without repeating the change.
-Independent items can still move when one proposal fails.
+It applies a whole proposal or none of it. The same write records the proposal ID for that run.
+A retry can then repair history without repeating the change, whatever other runs folded since.
+
+A worker also reads its own proposals, marked as pending, so its write guard sees the item it started.
+A pending claim never counts as an owner. Once the host applies or refuses the proposal, the worker reads only the host.
+
+The host refuses a proposal when the item moved to another version or when no sharing reason applies.
+It saves the reason as `refused-<item>.json` in the run folder and leaves its own holder unchanged.
+Every fold reports the refusal on standard error until the worker proposes again.
+The worker's write guard and its next claim command print the same reason.
+A refusal settles the proposal, so the folder counts as folded. Other items, gate results and sessions still fold.
+
+Each worker write reads the host version again. A settled or stale proposal restarts from that version.
+An unapplied proposal keeps its rows, so the worker's history survives. A claim the host ended stays ended.
+A start that the host's current owner does not permit fails at once, and the worker must give up or coordinate.
 
 ## Worker notices and damaged routes
 

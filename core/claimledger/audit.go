@@ -112,6 +112,9 @@ func (s *Store) openLocked(h *holder, e Episode, p Sharing) (Episode, bool, erro
 			return Episode{}, false, err
 		}
 		if p.Restart == "" && (latest.ID == prev.ID || e.SwitchID != "" && prev.SwitchID == e.SwitchID) {
+			if h.rebased {
+				return prev, true, s.commitHolder(h, nil)
+			}
 			return prev, false, nil
 		}
 		if !e.StartedAt.After(latest.StartedAt) {
