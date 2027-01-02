@@ -16,6 +16,7 @@ import (
 	"github.com/shakestzd/wipnote/core/gateledger"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/sessionledger"
+	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
 // Folded counts what one fold wrote: new session rows, resumed runs, ends,
@@ -72,7 +73,8 @@ func Fold(wipnoteDir, runDir string) (Folded, error) {
 // whatever the others did, and the error joins them. A part that failed (a
 // gate append under a transient lock or IO error) leaves the folder unfolded
 // and FoldPending retries it; what did fold is recorded and not folded again.
-// A refused claim is an answer, not a failure, so FoldedAt still advances.
+// A refused claim is an answer, not a failure, so FoldedAt still advances, but
+// the folder stays unfolded until the host holds the claim's history.
 func foldLocked(wipnoteDir, runDir string, f *Folded) error {
 	path := filepath.Join(runDir, FoldedFile)
 	// One project-wide lock for every fold of sessions and claims: two folds
@@ -128,12 +130,14 @@ func foldSessionFiles(wipnoteDir, runDir string, st *foldedState, f *Folded) err
 	return nil
 }
 
-// The host ledger verifies each proposal against the current item version.
+// The host ledger verifies each proposal against the current item version, and
+// finishes the last one of a run that ended.
 func foldClaims(wipnoteDir, runDir string, f *Folded) error {
 	store := claimledger.NewStore(wipnoteDir)
 	open, _ := delegationledger.NewStore(wipnoteDir).ReadOpen()
 	families, _ := agent.ReadSessionFamilyIndex(filepath.Dir(wipnoteDir))
 	sharing := claimledger.Sharing{Families: families, Delegates: open.Family("", filepath.Base(runDir))}
+	sharing.RunEnded, _ = runstore.EndedAt(runDir)
 	var err error
 	f.Claims, f.ClaimCloses, err = store.FoldProposals(runDir, sharing)
 	return err

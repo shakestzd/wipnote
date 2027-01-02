@@ -15,8 +15,13 @@ import (
 
 // Refusal is the host's answer to a proposal it did not apply. The host saves
 // it in the worker's run folder, where the worker reads it. It settles the
-// proposal: folding it again repeats the answer and changes nothing.
-type Refusal struct{ Item, Proposal, Reason string }
+// proposal for a worker that still runs: folding it again repeats the answer
+// and changes nothing. Recorded means the host holds every row of the proposal
+// as history, so the run folder is no longer the only copy.
+type Refusal struct {
+	Item, Proposal, Reason string
+	Recorded               bool
+}
 
 func (r *Refusal) Error() string {
 	return fmt.Sprintf("claim proposal for %s refused: %s", r.Item, r.Reason)
@@ -50,8 +55,8 @@ func savedRefusal(runDir, item, proposal string) *Refusal {
 	return &r
 }
 
-func refuse(runDir string, batch holder, reason string) error {
-	r := &Refusal{Item: batch.Item, Proposal: batch.Proposal.ID, Reason: reason}
+func refuse(runDir string, batch holder, reason string, recorded bool) error {
+	r := &Refusal{Item: batch.Item, Proposal: batch.Proposal.ID, Reason: reason, Recorded: recorded}
 	data, err := json.Marshal(r)
 	if err == nil {
 		err = filelock.WriteFileAtomic(refusalPath(runDir, r.Item), data, 0600)
@@ -90,45 +95,62 @@ func (s *Store) FoldProposals(runDir string, policy Sharing) (int, int, error) {
 	return n, closed, err
 }
 
+// foldItem answers one proposal under the item lock. A finished worker cannot
+// propose again, so a refusal that left rows unrecorded is decided once more
+// after the run ended (see itemFold).
 func (s *Store) foldItem(runDir string, batch holder, p Sharing) (n, closed int, err error) {
 	run, q := filepath.Base(runDir), batch.Proposal
 	err = s.lockHolders([]string{batch.Item}, func(records map[string]*holder) error {
 		h := records[batch.Item]
-		last := h.AppliedRuns[run]
-		if last.ID == q.ID {
+		if h.AppliedRuns[run].ID == q.ID {
 			return s.repair(*h, nil)
 		}
-		if r := savedRefusal(runDir, batch.Item, q.ID); r != nil {
-			return r
+		saved := savedRefusal(runDir, batch.Item, q.ID)
+		if saved != nil && (saved.Recorded || p.RunEnded.IsZero()) {
+			return saved
 		}
-		if !q.current(h, run) {
-			return refuse(runDir, batch, fmt.Sprintf("stale: proposed at version %d, host version %d", q.Base, h.Version))
+		if err := batch.validProposal(); err != nil {
+			return refuse(runDir, batch, err.Error(), false)
 		}
-		if err := s.prepare(h); err != nil {
-			return err
-		}
-		ops := q.Closes
-		if slices.Contains(q.Prior, last.ID) {
-			ops = ops[min(last.Closes, len(ops)):] // applied with the earlier form
-		}
-		if err := h.completeProposed(ops); err != nil {
-			return refuse(runDir, batch, err.Error())
-		}
-		rows, refusal, err := s.foldRows(h, batch, p)
+		f := &itemFold{s: s, h: h, batch: batch, p: p, run: run, saved: saved}
+		refusal, err := f.apply()
 		if err != nil {
 			return err
 		}
+		if refusal == "" {
+			h.markApplied(runDir, q)
+		}
+		if refusal == "" || f.changed {
+			if err := s.commitOpen(h, p); err != nil {
+				return err
+			}
+		}
+		n, closed = f.rows, f.ops
 		if refusal != "" {
-			return refuse(runDir, batch, refusal)
+			return refuse(runDir, batch, refusal, f.recorded)
 		}
-		h.markApplied(runDir, q)
-		if err := s.commitOpen(h, p); err != nil {
-			return err
-		}
-		n, closed = rows, len(ops)
 		return nil
 	})
 	return n, closed, err
+}
+
+// Unsettled reports whether runDir holds a proposal that the host neither
+// applied nor recorded as history, or cannot tell. Such a folder must stay.
+func (s *Store) Unsettled(runDir string) bool {
+	hs, damaged, err := scanHolders(filepath.Join(runDir, DirName))
+	if err != nil || len(damaged) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(hs, func(h holder) bool {
+		if h.Proposal == nil {
+			return true
+		}
+		if r := savedRefusal(runDir, h.Item, h.Proposal.ID); r != nil && r.Recorded {
+			return false
+		}
+		host, err := readHolder(holderPath(s.dir, h.Item))
+		return err != nil || host.AppliedRuns[filepath.Base(runDir)].ID != h.Proposal.ID
+	})
 }
 
 // markApplied also forgets runs whose folders are gone: they cannot fold again.
@@ -141,53 +163,4 @@ func (h *holder) markApplied(runDir string, q *proposal) {
 		h.AppliedRuns = map[string]applied{}
 	}
 	h.AppliedRuns[filepath.Base(runDir)] = applied{ID: q.ID, Version: h.Version + 1, Closes: len(q.Closes)}
-}
-
-func (h *holder) completeProposed(ops []PendingClose) error {
-	for _, op := range ops {
-		if op.WorkItemID != h.Item || !op.Outcome.valid() {
-			return errors.New("invalid proposed completion")
-		}
-		for i := len(h.Active) - 1; i >= 0; i-- {
-			if op.StartedBy.IsZero() || !h.Active[i].StartedAt.After(op.StartedBy) {
-				h.finish(i, op.Outcome, op.EndedAt, "")
-			}
-		}
-	}
-	return nil
-}
-
-// foldRows applies the worker's rows to h in memory. A non-empty refusal says
-// why the whole proposal must not be published.
-func (s *Store) foldRows(h *holder, batch holder, p Sharing) (n int, refusal string, err error) {
-	for _, e := range append(batch.Closed, batch.Active...) {
-		if e.WorkItemID != h.Item || e.RootSessionID == "" {
-			return 0, "invalid folded item or root", nil
-		}
-		if err := e.Validate(); err != nil {
-			return 0, err.Error(), nil
-		}
-		ended, err := s.endedOnHost(h, e)
-		if err != nil {
-			return 0, "", err
-		}
-		i := slices.IndexFunc(h.Active, func(a Episode) bool { return a.ID == e.ID })
-		if ended || i >= 0 && e.IsOpen() {
-			continue // the host already holds this row
-		}
-		n++
-		switch {
-		case i >= 0:
-			h.finish(i, e.Outcome, e.EndedAt, e.SwitchID)
-		case !e.IsOpen():
-			h.Closed = append(h.Closed, e)
-		default:
-			reasons := s.permissions(h.Active, h.Item, e.RootSessionID, []Sharing{p})
-			if reasons == nil {
-				return 0, fmt.Sprintf("held by session %s, with no sharing reason for session %s", h.Root, e.SessionID), nil
-			}
-			h.add(e, h.replaceOwners(e, p, reasons))
-		}
-	}
-	return n, "", nil
 }

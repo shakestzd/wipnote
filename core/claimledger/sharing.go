@@ -2,6 +2,7 @@ package claimledger
 
 import (
 	"errors"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/sessionledger"
 )
@@ -10,6 +11,7 @@ var ErrHeld = errors.New("claim held by another session")
 
 // Sharing names intentional co-owners. Transfer replaces an exact episode.
 // TakeoverDead permits expiring a confirmed dead owner before opening.
+// RunEnded is when the folded run ended, or zero while it can propose again.
 type Sharing struct {
 	Family, Launcher, Transfer    string
 	Families                      map[string]string
@@ -18,6 +20,7 @@ type Sharing struct {
 	Restart                       Outcome
 	After                         func(string) error
 	OnTakeover                    func(string)
+	RunEnded                      time.Time
 }
 
 func (p Sharing) reason(root string, e Episode) string {

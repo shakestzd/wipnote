@@ -187,7 +187,7 @@ type ownershipLoop struct {
 	stop chan struct{}
 	wg   sync.WaitGroup
 
-	reads, transfers, lost, refused, folded, stale atomic.Int64
+	reads, transfers, lost, refused, folded, stale, finished atomic.Int64
 }
 
 func (l *ownershipLoop) run(step func(i int)) {
@@ -265,6 +265,10 @@ func (l *ownershipLoop) work(w *claimWorker, i int) {
 			return
 		}
 		l.stale.Add(1)
+		if l.stale.Load()%2 == 0 {
+			l.endRefused(run)
+			return
+		}
 		if got := w.do("write", id); !strings.Contains(got, "refused") {
 			l.t.Errorf("write after a refused claim: %s", got)
 			return
@@ -288,6 +292,19 @@ func (l *ownershipLoop) work(w *claimWorker, i int) {
 	if _, _, err := l.s.FoldProposals(run, claimledger.Sharing{}); err != nil {
 		l.t.Error(err)
 	}
+}
+
+// endRefused ends a run whose last start the host refused. The host finishes
+// the proposal, and the finished worker never becomes an owner.
+func (l *ownershipLoop) endRefused(run string) {
+	_, _, err := l.s.FoldProposals(run, claimledger.Sharing{Transfer: l.owner().ID, RunEnded: time.Now()})
+	if err == nil || !claimledger.OnlyRefusals(err) || l.s.Unsettled(run) {
+		l.t.Errorf("last proposal not finished: %v", err)
+	}
+	if sid := l.owner().SessionID; sid == "w-"+filepath.Base(run) {
+		l.t.Errorf("finished worker %s owns the item", sid)
+	}
+	l.finished.Add(1)
 }
 
 // Transfers, foreign starts, session ends and a container worker that starts
@@ -315,11 +332,19 @@ func TestOwnershipLoop(t *testing.T) {
 		}
 	})
 	time.Sleep(5 * time.Second)
+	for limit := time.Now().Add(25 * time.Second); !l.covered() && !t.Failed() && time.Now().Before(limit); {
+		time.Sleep(50 * time.Millisecond) // a slow machine
+	}
 	close(l.stop)
 	l.wg.Wait()
-	t.Logf("reads=%d transfers=%d lost=%d foreign refused=%d folded=%d stale then restarted=%d",
-		l.reads.Load(), l.transfers.Load(), l.lost.Load(), l.refused.Load(), l.folded.Load(), l.stale.Load())
-	if l.folded.Load() == 0 || l.stale.Load() == 0 || l.transfers.Load() == 0 {
+	t.Logf("reads=%d transfers=%d lost=%d foreign refused=%d folded=%d stale=%d finished by the host=%d",
+		l.reads.Load(), l.transfers.Load(), l.lost.Load(), l.refused.Load(), l.folded.Load(), l.stale.Load(), l.finished.Load())
+	if !l.covered() {
 		t.Error("the loop missed a case it is meant to cover")
 	}
+}
+
+// covered reports whether every case happened at least once.
+func (l *ownershipLoop) covered() bool {
+	return l.folded.Load() > 0 && l.stale.Load() > l.finished.Load() && l.finished.Load() > 0 && l.transfers.Load() > 0
 }

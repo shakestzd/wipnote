@@ -28,9 +28,11 @@ var runFolderRe = regexp.MustCompile(`^dlg-[0-9a-f]{12,64}$`)
 
 // Unfolded reports whether runDir holds a container worker's own file (its
 // session, gate, pending-close or claim-shard files) written after the last
-// fold that folded it, or never folded.
+// fold that folded it, or never folded, or a claim proposal that the host has
+// neither applied nor recorded as history.
 func Unfolded(runDir string) bool {
-	return unfoldedSince(runDir, readFolded(filepath.Join(runDir, FoldedFile)).FoldedAt)
+	wipnoteDir := filepath.Dir(filepath.Dir(filepath.Dir(runDir)))
+	return claimledger.NewStore(wipnoteDir).Unsettled(runDir) || unfoldedSince(runDir, readFolded(filepath.Join(runDir, FoldedFile)).FoldedAt)
 }
 
 func unfoldedSince(runDir string, foldedAt time.Time) bool {

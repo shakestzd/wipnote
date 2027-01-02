@@ -61,17 +61,29 @@ A container worker never decides who owns an item. It proposes, with the host ve
 Workers read host holders. Before migration they read legacy host rows without writing to the host.
 Workers save proposals in their run folder. The host compares the version under the item lock.
 It checks sharing permissions and applies closures and replacements in one write per item.
-It applies a whole proposal or none of it. The same write records the proposal ID for that run.
+An accepted proposal is applied in that one write, which also records the proposal ID for that run.
 A retry can then repair history without repeating the change, whatever other runs folded since.
 
 A worker also reads its own proposals, marked as pending, so its write guard sees the item it started.
 A pending claim never counts as an owner. Once the host applies or refuses the proposal, the worker reads only the host.
 
-The host refuses a proposal when the item moved to another version or when no sharing reason applies.
-It saves the reason as `refused-<item>.json` in the run folder and leaves its own holder unchanged.
+The host can have moved to another version since the worker proposed. The host then rebases the proposal itself.
+Ends apply at any version, by episode ID: they are history and cannot make an owner.
+A completion ends the claims that began before it, and never a later one.
+A start needs a sharing reason against the current holder. At a newer version it also needs a current holder:
+if the item is free again, someone may have finished it, so the start is stale.
+
+The host refuses the starts of a proposal, all of them, when one has no such reason.
+It also refuses a completion that found only later claims. The ends in a refused proposal still reach the host.
+It saves the reason as `refused-<item>.json` in the run folder.
 Every fold reports the refusal on standard error until the worker proposes again.
 The worker's write guard and its next claim command print the same reason.
-A refusal settles the proposal, so the folder counts as folded. Other items, gate results and sessions still fold.
+Other items, gate results and sessions still fold.
+
+A finished worker cannot propose again. Once its run has an exit file, the host decides a refused start for the last time.
+It records the claim as expired history and never opens it, so a finished worker cannot become an owner by a rebase.
+A sweep keeps a run folder until the host applied each proposal or recorded every row of it.
+A damaged or invalid proposal cannot be recorded, so its folder stays and every fold reports it.
 
 Each worker write reads the host version again. A settled or stale proposal restarts from that version.
 An unapplied proposal keeps its rows, so the worker's history survives. A claim the host ended stays ended.

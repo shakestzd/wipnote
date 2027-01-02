@@ -2,6 +2,8 @@ package container
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -9,6 +11,7 @@ import (
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/gateledger"
+	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
 // staleClaim has the worker propose item, then a host session take it.
@@ -26,8 +29,9 @@ func staleClaim(t *testing.T, dir, item string) {
 	}
 }
 
-// A refused claim keeps nothing else off the host, and it settles: the folder
-// counts as folded, so a sweep can remove it.
+// A refused claim keeps nothing else off the host. The folder stays unfolded
+// while it holds the only copy of that claim, and settles once the run ended
+// and the host recorded it, so a sweep can remove it.
 func TestFold_RefusedClaimStillFoldsGates(t *testing.T) {
 	dir, run := foldProject(t)
 	workerWrites(t, dir, "ffffffff-1111-2222-3333-444444444444", time.Now().Add(-2*time.Hour))
@@ -42,6 +46,13 @@ func TestFold_RefusedClaimStillFoldsGates(t *testing.T) {
 	if gates, _ := gateledger.NewStore(dir).ReadAll(); len(gates) != 1 {
 		t.Errorf("%d gate rows on the host, want 1", len(gates))
 	}
+	if !Unfolded(run) {
+		t.Error("a folder with an unrecorded claim counts as folded")
+	}
+	if err := os.WriteFile(filepath.Join(run, runstore.FileExit), []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, _ = FoldPending(dir)
 	if n != 1 || Unfolded(run) {
 		t.Errorf("a settled folder is still unfolded (folded %d)", n)
 	}
