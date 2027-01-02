@@ -1,6 +1,8 @@
 package hooks
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +119,33 @@ func TestTakenBackThenSentAgain(t *testing.T) {
 	fresh.prompt(t, dir, recoveryID, "more")
 	if strings.Contains(fresh.model, "taken back") {
 		t.Fatal(fresh.model)
+	}
+}
+
+// A crash between the save and the removal leaves a copy. The next hook in
+// either session removes it.
+func TestLeftoverCopyIsRemoved(t *testing.T) {
+	for _, from := range []string{"source", "fresh"} {
+		t.Run(from, func(t *testing.T) {
+			dir, d, fresh := freshWith(t, "manual")
+			fresh.start(t, dir, recoveryID, "clear")
+			fresh.prompt(t, dir, recoveryID, "continue")
+			index := filepath.Join(sessionDirFor(dir, recoveryID), "incoming-delivery")
+			data, err := os.ReadFile(index)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fresh.stop(t, dir, recoveryID)
+			for path, text := range map[string]string{index: string(data), d.textPath(dir): d.Text} {
+				if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sid := map[string]string{"source": d.Source, "fresh": recoveryID}[from]
+			new(audience).stop(t, dir, sid)
+			if _, err := os.Stat(d.textPath(dir)); err == nil {
+				t.Fatal("the copy is still there")
+			}
+		})
 	}
 }

@@ -119,6 +119,7 @@ func (r *recovery) show(d delivery, final bool) {
 // asFresh continues the delivery bound, or about to be bound, to this session.
 // Another hook or the poll can move the record first. Then it reads again.
 func (r *recovery) asFresh() {
+	incomingDelivery(r.dir, r.sid).dropCopy(r.dir) // a finished record takes no step
 	before := r.fx
 	var d delivery
 	for range 3 {

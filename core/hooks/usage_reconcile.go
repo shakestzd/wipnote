@@ -188,6 +188,7 @@ func advanceLocked(dir string, d delivery, f deliveryFacts) (delivery, error) {
 	f.Now = f.Now.UTC().Round(0) // as it reads back, so the result compares equal
 	next := reconcile(d, f)
 	if next == d {
+		d.dropCopy(dir) // a crash can have left it
 		return d, nil
 	}
 	if !slices.Contains(deliveryTransitions[d.State], next.State) {
@@ -196,10 +197,16 @@ func advanceLocked(dir string, d delivery, f deliveryFacts) (delivery, error) {
 	if err := next.save(dir); err != nil {
 		return d, err
 	}
-	if next.terminal() {
-		_ = os.Remove(next.textPath(dir)) // nothing may read a finished prompt and run it
-	}
+	next.dropCopy(dir)
 	return next, nil
+}
+
+// dropCopy removes the plain text of a finished prompt, so that nothing reads
+// it and runs it.
+func (d delivery) dropCopy(dir string) {
+	if d.terminal() {
+		_ = os.Remove(d.textPath(dir))
+	}
 }
 
 func (d delivery) returnText() string {
