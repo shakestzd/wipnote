@@ -32,6 +32,17 @@ type proof struct {
 	Failure string `json:"failure,omitempty"`
 }
 
+// check is the one rule for a proof that holds for the definition with this hash.
+func (p proof) check(hash string) error {
+	switch {
+	case !p.Passed || p.Failure != "":
+		return errors.New("cloud environment is unproved")
+	case p.Hash != hash:
+		return errors.New("cloud environment proof is stale")
+	}
+	return nil
+}
+
 var environmentID = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
 
 func (svc *Service) readSetup(harness string) (setup, error) {
@@ -64,12 +75,10 @@ func (svc *Service) provedEnvironment(harness string) (string, error) {
 	if err == nil {
 		data, readErr := os.ReadFile(e.path)
 		var p proof
-		switch {
-		case readErr != nil || json.Unmarshal(data, &p) != nil || !p.Passed || p.Failure != "":
-			err = errors.New("cloud environment is unproved")
-		case p.Hash != e.hash:
-			err = errors.New("cloud environment proof is stale")
-		default:
+		if readErr != nil || json.Unmarshal(data, &p) != nil {
+			p = proof{} // no proof, or one that cannot be read
+		}
+		if err = p.check(e.hash); err == nil {
 			return e.id, nil
 		}
 	}
@@ -95,7 +104,7 @@ func (svc *Service) Probe(ctx context.Context, harness, projectDir, base string)
 			return resetErr
 		}
 		var p proof
-		if json.Unmarshal([]byte(strings.TrimSpace(body)), &p) != nil || p.Hash != e.hash || !p.Passed || p.Failure != "" {
+		if json.Unmarshal([]byte(strings.TrimSpace(body)), &p) != nil || p.check(e.hash) != nil {
 			return fmt.Errorf("cloud probe failed or returned invalid proof: %s", p.Failure)
 		}
 		data, err := json.Marshal(p)
