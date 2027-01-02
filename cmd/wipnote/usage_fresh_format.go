@@ -11,7 +11,12 @@ import (
 // The fresh-start section of `wipnote usage`. core/usage computes and defines
 // every figure; this file only words them.
 
-const reportDate = "2006-01-02"
+// reportTime is how a report names a moment. The check is due at a time of
+// day, so a date alone would name a day on which it can still be missing.
+const reportTime = "2006-01-02 15:04 UTC"
+
+// rootSessionNote says what the figure above it cannot tell apart.
+const rootSessionNote = "    Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too"
 
 func printFreshStart(w io.Writer, r *usage.FreshReport, days int) {
 	if r == nil {
@@ -20,7 +25,7 @@ func printFreshStart(w io.Writer, r *usage.FreshReport, days int) {
 	fmt.Fprintf(w, "Fresh start at the context threshold, last %d days\n", days)
 	fmt.Fprintln(w, "  Threshold events by outcome: "+outcomesText(r))
 	fmt.Fprintln(w, "  Pick-up rate of ready handoffs: "+pickUpText(r))
-	fmt.Fprintf(w, "  Units per call, %d days before and after %s: %s\n", usage.CompareDays, r.Cost.Switched.Format(reportDate), switchCostText(r.Cost))
+	printSwitchCost(w, r.Cost)
 	fmt.Fprintln(w, "  First-call cost of fresh sessions, median: "+firstCallText(r))
 	fmt.Fprintf(w, "  Reads in the first %d calls of a fresh session: %s\n", r.ReadCalls, readsText(r.Reads))
 	if r.NoTranscript > 0 {
@@ -51,14 +56,23 @@ func pickUpText(r *usage.FreshReport) string {
 	return fmt.Sprintf("%.0f%% (%d of %d, root sessions)", r.PickUp.Rate*100, r.PickUp.Taken, r.PickUp.Ready)
 }
 
+func printSwitchCost(w io.Writer, c usage.SwitchCost) {
+	if c.Status == usage.CompareNone {
+		fmt.Fprintln(w, "  Units per call: no comparison, no switch was seen in this store")
+		return
+	}
+	fmt.Fprintf(w, "  Units per call, %d days before and after %s: %s\n", usage.CompareDays, c.Switched.UTC().Format(reportTime), switchCostText(c))
+	fmt.Fprintln(w, rootSessionNote)
+}
+
 func switchCostText(c usage.SwitchCost) string {
 	if c.Status == usage.CompareCut {
-		return "not shown, --days does not reach back to " + c.From.Format(reportDate)
+		return "not shown, --days does not reach back to " + c.From.UTC().Format(reportTime)
 	}
 	text := spanText(c.Before, "before") + ", " + spanText(c.After, "after")
 	switch {
 	case c.Status == usage.CompareRunning:
-		text += ", the check is due on " + c.Due.Format(reportDate)
+		text += ", the check is due on " + c.Due.UTC().Format(reportTime)
 	case c.Compared:
 		text += fmt.Sprintf(", change %+.0f%%", c.Change*100)
 	}

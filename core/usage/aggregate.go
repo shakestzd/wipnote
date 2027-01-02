@@ -20,9 +20,9 @@ type Aggregate struct {
 	calls    int
 	images   map[string]*ImageRow
 	// The fresh-start figures, see freshstart.go.
-	heads         map[string]*sessionHead
-	before, after SpanCost
-	unreadable    []Unreadable
+	heads      map[string]*sessionHead
+	ownCalls   []sessionCall
+	unreadable []Unreadable
 }
 
 // TokenUnits is units by token type.
@@ -123,7 +123,7 @@ func (a *Aggregate) session(m fileMeta) *sessionAgg {
 	return s
 }
 
-// head returns the head of a root transcript.
+// head returns the head of a top-level transcript.
 func (a *Aggregate) head(m fileMeta) *sessionHead {
 	h, ok := a.heads[m.session]
 	if !ok {

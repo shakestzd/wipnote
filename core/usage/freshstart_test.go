@@ -57,7 +57,7 @@ func TestPickUp_RootReadyEventsAboveTheMinimum(t *testing.T) {
 func TestSwitchCost_SevenDaysEachSide(t *testing.T) {
 	day := 24 * time.Hour
 	root := t.TempDir()
-	s := SwitchDefaultAt
+	s := eventT0.Add(90 * time.Minute)
 	writeLines(t, filepath.Join(root, "-p", "a.jsonl"),
 		assistantLine("x0", s.Add(-8*day), 9_000_000, 0, 0, 0, 0, false), // too early
 		assistantLine("x1", s.Add(-7*day), 40_000, 0, 0, 0, 0, false),
@@ -67,25 +67,30 @@ func TestSwitchCost_SevenDaysEachSide(t *testing.T) {
 		assistantLine("e1", s.Add(time.Hour), 0, 0, 0, 0, 0, false),     // an API error, no call
 		assistantLine("x4", s.Add(7*day), 9_000_000, 0, 0, 0, 0, false)) // too late
 	writeLines(t, filepath.Join(root, "-p", "a", "subagents", "agent-1.jsonl"), assistantLine("sub", s, 500, 0, 0, 0, 0, false))
-	cost := func(since, now time.Time) SwitchCost {
+	// The switch is the earliest event of the store, whatever the order of the log.
+	log := FreshLog{Thresholds: []ThresholdRecord{opened("later", 250_000, 1, s.Add(time.Hour)), opened("a", 250_000, 1, s)}}
+	cost := func(log FreshLog, since, now time.Time) SwitchCost {
 		agg, err := Scan(ScanOptions{Root: root, Since: since})
 		if err != nil {
 			t.Fatal(err)
 		}
-		return agg.FreshStart(FreshLog{}, since, now).Cost
+		return agg.FreshStart(log, since, now).Cost
 	}
-	got := cost(s.Add(-20*day), s.Add(8*day))
+	got := cost(log, s.Add(-20*day), s.Add(8*day))
 	if got.Before.Calls != 2 || got.Before.UnitsPerCall != 30_000 || got.After.Calls != 1 || got.After.UnitsPerCall != 10_000 {
 		t.Errorf("cost = %+v", got)
 	}
 	if got.Status != CompareDone || got.Change > -0.66 || got.Change < -0.67 {
 		t.Errorf("status %q change %v", got.Status, got.Change)
 	}
-	if got = cost(s.Add(-20*day), s.Add(2*day)); got.Status != CompareRunning || got.Change != 0 || !got.Due.Equal(s.Add(7*day)) {
+	if got = cost(log, s.Add(-20*day), s.Add(2*day)); got.Status != CompareRunning || got.Change != 0 || !got.Due.Equal(s.Add(7*day)) {
 		t.Errorf("before the check is due: %+v", got)
 	}
-	if got = cost(s.Add(-3*day), s.Add(8*day)); got.Status != CompareCut || got.Change != 0 {
+	if got = cost(log, s.Add(-3*day), s.Add(8*day)); got.Status != CompareCut || got.Change != 0 {
 		t.Errorf("a shorter look-back cuts the first week: %+v", got)
+	}
+	if got = cost(FreshLog{}, s.Add(-20*day), s.Add(8*day)); got.Status != "none" || got.Compared || got.Before.Calls+got.After.Calls != 0 || !got.Switched.IsZero() {
+		t.Errorf("a store without an event saw no switch: %+v", got)
 	}
 }
 

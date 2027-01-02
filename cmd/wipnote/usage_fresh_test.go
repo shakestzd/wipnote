@@ -9,8 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/usage"
 )
+
+// switchedAt is when the store of the fixture recorded its first threshold event.
+var switchedAt = time.Date(2027, 1, 1, 23, 37, 47, 0, time.UTC)
 
 // freshFixture is a store and a transcript folder in which sessions sessions
 // reached the threshold before now: every second one stayed held, the others
@@ -49,7 +53,7 @@ func (freshFixture) call(id string, at time.Time, tokens int, file string) strin
 }
 
 func (f freshFixture) fill(sessions int, now time.Time) {
-	before, after := usage.SwitchDefaultAt.Add(-24*time.Hour), usage.SwitchDefaultAt.Add(24*time.Hour)
+	before, after := switchedAt.Add(-24*time.Hour), switchedAt
 	var events, handoffs []any
 	for i := range sessions {
 		old, fresh := fmt.Sprintf("old%d", i), fmt.Sprintf("fresh%d", i)
@@ -82,11 +86,12 @@ func freshReport(t *testing.T, sessions int, now time.Time, args ...string) (str
 }
 
 func TestUsageFreshStartReport(t *testing.T) {
-	out, _ := freshReport(t, 20, usage.SwitchDefaultAt.Add(8*24*time.Hour))
+	out, _ := freshReport(t, 20, switchedAt.Add(8*24*time.Hour))
 	want := `Fresh start at the context threshold, last 30 days
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
-  Units per call, 7 days before and after 2027-01-01: 250k before (20 calls), 31k after (20 calls), change -88%
+  Units per call, 7 days before and after 2027-01-01 23:37 UTC: 250k before (20 calls), 31k after (20 calls), change -88%
+    Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
 `
@@ -96,10 +101,10 @@ func TestUsageFreshStartReport(t *testing.T) {
 }
 
 func TestUsageFreshStartReport_BelowTheMinimumAndNotDue(t *testing.T) {
-	out, _ := freshReport(t, 4, usage.SwitchDefaultAt.Add(2*24*time.Hour))
+	out, _ := freshReport(t, 4, switchedAt.Add(2*24*time.Hour))
 	for _, want := range []string{
 		"Pick-up rate of ready handoffs: not shown, 4 ready is below the minimum of 10\n",
-		"31k after (4 calls), the check is due on 2027-01-08\n",
+		"31k after (4 calls), the check is due on 2027-01-08 23:37 UTC\n",
 		"median: 61k units (2 sessions, below the minimum of 10: notices use the configured value)\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -109,14 +114,14 @@ func TestUsageFreshStartReport_BelowTheMinimumAndNotDue(t *testing.T) {
 }
 
 func TestUsageFreshStartReport_ShortLookBack(t *testing.T) {
-	out, _ := freshReport(t, 4, usage.SwitchDefaultAt.Add(8*24*time.Hour), "--days", "9")
-	if want := "not shown, --days does not reach back to 2026-12-25\n"; !strings.Contains(out, want) {
+	out, _ := freshReport(t, 4, switchedAt.Add(8*24*time.Hour), "--days", "9")
+	if want := "not shown, --days does not reach back to 2026-12-25 23:37 UTC\n"; !strings.Contains(out, want) {
 		t.Errorf("missing %q in\n%s", want, out)
 	}
 }
 
 func TestUsageReportNamesUnreadableRecords(t *testing.T) {
-	now := usage.SwitchDefaultAt.Add(8 * 24 * time.Hour)
+	now := switchedAt.Add(8 * 24 * time.Hour)
 	_, f := freshReport(t, 2, now)
 	torn := filepath.Join(f.root, "-p", "torn.jsonl")
 	f.write(torn, `{"type":"assis`)
@@ -134,5 +139,36 @@ func TestUsageReportNamesUnreadableRecords(t *testing.T) {
 	var rep usage.Report
 	if err != nil || json.Unmarshal([]byte(js), &rep) != nil || len(rep.Unreadable) != 2 || rep.FreshStart == nil {
 		t.Errorf("json: %v %s", err, js)
+	}
+}
+
+func TestUsageFreshStartReport_NoSwitchInThisStore(t *testing.T) {
+	_, f := freshReport(t, 4, switchedAt.Add(8*24*time.Hour))
+	if err := os.Remove(usage.ThresholdsPath(f.store)); err != nil {
+		t.Fatal(err)
+	}
+	out, err := executeUsageCmd("--transcripts", f.root)
+	if want := "  Units per call: no comparison, no switch was seen in this store\n"; err != nil || !strings.Contains(out, want) {
+		t.Errorf("%v: missing %q in\n%s", err, want, out)
+	}
+	if strings.Contains(out, "before (") || strings.Contains(out, "due on") {
+		t.Errorf("a comparison is shown\n%s", out)
+	}
+}
+
+// One delegate run with three cheap calls changes nothing for the person.
+func TestUsageFreshStartReport_WorkerIsNoRootSession(t *testing.T) {
+	_, f := freshReport(t, 0, switchedAt.Add(8*24*time.Hour))
+	f.write(usage.ThresholdsPath(f.store), usage.ThresholdRecord{Event: usage.EventID("person", 250_000, 1), Time: switchedAt, Session: "person",
+		Threshold: 250_000, Ordinal: 1, Root: true, Outcome: usage.OutcomeReached})
+	f.write(filepath.Join(f.root, "-p", "person.jsonl"), f.call("a", switchedAt.Add(-time.Hour), 200_000, "/a"), f.call("b", switchedAt.Add(time.Hour), 200_000, "/a"))
+	at := switchedAt.Add(2 * time.Hour)
+	f.write(filepath.Join(f.root, "-p", "worker.jsonl"), f.call("w1", at, 10_000, "/a"), f.call("w2", at, 10_000, "/a"), f.call("w3", at, 10_000, "/a"))
+	if _, err := delegationledger.NewStore(f.store).Open(delegationledger.Record{Mode: delegationledger.ModeOneshot, Harness: "claude-print", Started: at, WorkerSessions: []string{"worker"}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := executeUsageCmd("--transcripts", f.root)
+	if want := "200k before (1 calls), 200k after (1 calls), change +0%\n"; err != nil || !strings.Contains(out, want) {
+		t.Errorf("%v: missing %q in\n%s", err, want, out)
 	}
 }

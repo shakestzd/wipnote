@@ -1,6 +1,9 @@
 package usage
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // The fresh-start figures. Each one is defined here and nowhere else: the
 // report and the notices only format them. docs/design/fresh-start.md explains
@@ -16,30 +19,40 @@ const (
 	MinSample = 10
 	// FreshReadCalls is how many calls of a fresh session the Read count covers.
 	FreshReadCalls = 20
-	// CompareDays is how many days are compared on each side of SwitchDefaultAt.
+	// CompareDays is how many days are compared on each side of the switch.
 	CompareDays = 7
 	CompareSpan = CompareDays * 24 * time.Hour
 )
 
-// SwitchDefaultAt is when the switch at the threshold became the default: the
-// commit that set fresh_start to auto.
-var SwitchDefaultAt = time.Date(2027, 1, 1, 23, 37, 47, 0, time.UTC)
-
-// FreshLog is what the hooks recorded about thresholds and handoffs.
+// FreshLog is what the store recorded about thresholds, handoffs and workers.
 type FreshLog struct {
 	Thresholds []ThresholdRecord
 	Handoffs   []HandoffRecord
+	Delegates  map[string]bool // the sessions that run inside a delegate worker
 	Unreadable []Unreadable
 }
 
-// ReadFreshLog reads both logs of a store. Without a store both are empty.
+// ReadFreshLog reads the records of a store. Without a store all are empty.
 func ReadFreshLog(storeDir string) FreshLog {
 	if storeDir == "" {
 		return FreshLog{}
 	}
 	t, badT := ReadThresholds(storeDir)
 	h, badH := ReadHandoffs(storeDir)
-	return FreshLog{Thresholds: t, Handoffs: h, Unreadable: append(badT, badH...)}
+	d, badD := readDelegates(storeDir)
+	return FreshLog{Thresholds: t, Handoffs: h, Delegates: d, Unreadable: slices.Concat(badT, badH, badD)}
+}
+
+// SwitchedAt is when this store got the version that switches by default: the
+// time of its first threshold event, which only that version records. ok is
+// false while the store has none.
+func (l FreshLog) SwitchedAt() (at time.Time, ok bool) {
+	for _, r := range l.Thresholds {
+		if !r.Time.IsZero() && (!ok || r.Time.Before(at)) {
+			at, ok = r.Time.UTC(), true
+		}
+	}
+	return at, ok
 }
 
 // FreshReport holds the figures of one window.
@@ -94,8 +107,9 @@ type FreshReads struct {
 	SourceMissing int `json:"sessions_without_source_transcript"`
 }
 
-// How far the comparison around SwitchDefaultAt is.
+// How far the comparison around the switch is.
 const (
+	CompareNone    = "none" // the store recorded no threshold event, so no switch was seen
 	CompareDone    = "done"
 	CompareRunning = "running" // the second span has not ended
 	CompareCut     = "cut"     // the report does not look back to the first span
@@ -105,9 +119,9 @@ const (
 // Compared says that Change is set: Status is CompareDone and both sides have
 // calls.
 type SwitchCost struct {
-	From     time.Time `json:"from"`
-	Switched time.Time `json:"switched"`
-	Due      time.Time `json:"due"`
+	From     time.Time `json:"from,omitzero"`
+	Switched time.Time `json:"switched,omitzero"`
+	Due      time.Time `json:"due,omitzero"`
 	Status   string    `json:"status"`
 	Before   SpanCost  `json:"before"`
 	After    SpanCost  `json:"after"`
@@ -122,17 +136,17 @@ type SpanCost struct {
 	UnitsPerCall float64 `json:"units_per_call"`
 }
 
-func (s *SpanCost) add(c Call) {
+func (s *SpanCost) add(units float64) {
 	s.Calls++
-	s.Units += c.Units()
+	s.Units += units
 	s.UnitsPerCall = s.Units / float64(s.Calls)
 }
 
 // FreshStart computes the figures from log and the scanned transcripts.
 func (a *Aggregate) FreshStart(log FreshLog, since, now time.Time) FreshReport {
-	r := FreshReport{Since: since, Until: now, MinSample: MinSample, ReadCalls: FreshReadCalls, Cost: a.switchCost(since, now)}
-	r.countEvents(ThresholdEvents(log.Thresholds, log.Handoffs))
-	sources := FreshSessions(log.Handoffs, since, now)
+	r := FreshReport{Since: since, Until: now, MinSample: MinSample, ReadCalls: FreshReadCalls, Cost: a.switchCost(log, since, now)}
+	r.countEvents(ThresholdEvents(log.Thresholds, log.Handoffs), log.delegates())
+	sources := log.freshSessions(since, now)
 	var firsts []Call
 	var reads []int64
 	for id, source := range sources {
@@ -150,7 +164,7 @@ func (a *Aggregate) FreshStart(log FreshLog, since, now time.Time) FreshReport {
 	return r
 }
 
-func (r *FreshReport) countEvents(events []ThresholdEvent) {
+func (r *FreshReport) countEvents(events []ThresholdEvent, known delegates) {
 	by := map[Outcome]int{}
 	for _, e := range events {
 		if e.Time.Before(r.Since) || e.Time.After(r.Until) {
@@ -158,7 +172,7 @@ func (r *FreshReport) countEvents(events []ThresholdEvent) {
 		}
 		r.Events++
 		by[e.Outcome]++
-		if !e.Root {
+		if !known.isRoot(e.Session) {
 			r.DelegateEvents++
 			continue
 		}
@@ -179,12 +193,13 @@ func (r *FreshReport) countEvents(events []ThresholdEvent) {
 	}
 }
 
-// FreshSessions maps each session that took a handoff in the window to the
+// freshSessions maps each root session that took a handoff in the window to the
 // session it came from. A handoff taken again by the same session counts once.
-func FreshSessions(handoffs []HandoffRecord, since, now time.Time) map[string]string {
+func (l FreshLog) freshSessions(since, now time.Time) map[string]string {
 	out := map[string]string{}
-	for _, h := range handoffs {
-		if h.Consumed == "" || h.Time.Before(since) || h.Time.After(now) {
+	known := l.delegates()
+	for _, h := range l.Handoffs {
+		if h.Consumed == "" || !known.isRoot(h.Consumed) || h.Time.Before(since) || h.Time.After(now) {
 			continue
 		}
 		if _, ok := out[h.Consumed]; !ok {
@@ -217,9 +232,20 @@ func (f *FreshReads) add(head, source *sessionHead) {
 	}
 }
 
-// switchCost says what the comparison is worth in a report of [since, now].
-func (a *Aggregate) switchCost(since, now time.Time) SwitchCost {
-	c := SwitchCost{From: SwitchDefaultAt.Add(-CompareSpan), Switched: SwitchDefaultAt, Due: SwitchDefaultAt.Add(CompareSpan), Status: CompareDone, Before: a.before, After: a.after}
+// switchCost compares the calls of root sessions on both sides of the switch,
+// as far as a report of [since, now] can.
+func (a *Aggregate) switchCost(log FreshLog, since, now time.Time) SwitchCost {
+	at, ok := log.SwitchedAt()
+	if !ok {
+		return SwitchCost{Status: CompareNone}
+	}
+	c := SwitchCost{From: at.Add(-CompareSpan), Switched: at, Due: at.Add(CompareSpan), Status: CompareDone}
+	known := log.delegates()
+	for _, call := range a.ownCalls {
+		if isRootCall(call, known) {
+			c.add(call)
+		}
+	}
 	switch {
 	case since.After(c.From):
 		c.Status = CompareCut
@@ -232,17 +258,18 @@ func (a *Aggregate) switchCost(since, now time.Time) SwitchCost {
 	return c
 }
 
-// addSwitchSpan counts a root call towards its side of the switch.
-func (a *Aggregate) addSwitchSpan(c Call) {
-	switch gap := c.Time.Sub(SwitchDefaultAt); {
-	case gap >= -CompareSpan && gap < 0:
-		a.before.add(c)
-	case gap >= 0 && gap < CompareSpan:
-		a.after.add(c)
+// add counts a call towards its side of the switch.
+func (c *SwitchCost) add(call sessionCall) {
+	switch {
+	case call.at.Before(c.From) || !call.at.Before(c.Due):
+	case call.at.Before(c.Switched):
+		c.Before.add(call.units)
+	default:
+		c.After.add(call.units)
 	}
 }
 
-// sessionHead is what the figures need of one root transcript.
+// sessionHead is what the figures need of one top-level transcript.
 type sessionHead struct {
 	first Call
 	found bool
@@ -251,13 +278,23 @@ type sessionHead struct {
 	files map[string]bool // every file it read
 }
 
-// isRootCall reports whether c is an API call of the session itself. Claude
+// sessionCall is one API call that a session made itself.
+type sessionCall struct {
+	session string
+	at      time.Time
+	units   float64
+}
+
+// isOwnCall reports whether c is an API call of the session itself. Claude
 // Code writes an API error as an answer without tokens; that is no call.
-func isRootCall(c Call, subagent bool) bool {
+func isOwnCall(c Call, subagent bool) bool {
 	return !subagent && !c.Sidechain && c.Context() > 0
 }
 
-// add folds in one transcript line of a root call. again: the line is another
+// isRootCall reports whether c is an API call of a root session.
+func isRootCall(c sessionCall, known delegates) bool { return known.isRoot(c.session) }
+
+// add folds in one transcript line of the session's own call. again: the line is another
 // block of a call that was counted already.
 func (h *sessionHead) add(c Call, again bool, files []string) {
 	if !again {

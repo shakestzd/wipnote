@@ -33,8 +33,9 @@ func EstimateFresh(storeDir, root string, cfg Config, oneHour bool, now time.Tim
 	if storeDir == "" {
 		return configured, nil
 	}
-	handoffs, bad := ReadHandoffs(storeDir)
-	fresh := FreshSessions(handoffs, now.Add(-Window), now)
+	log := ReadFreshLog(storeDir)
+	bad := log.Unreadable
+	fresh := log.freshSessions(now.Add(-Window), now)
 	if len(fresh) < MinSample {
 		return configured, bad
 	}
@@ -60,7 +61,7 @@ func EstimateFresh(storeDir, root string, cfg Config, oneHour bool, now time.Tim
 const firstCallReach = 8 << 20
 
 // firstCall finds session's transcript in the project folders of root and
-// returns its first root call.
+// returns the first call of its own.
 func firstCall(root string, folders []os.DirEntry, session string) (Call, bool, *Unreadable) {
 	for _, d := range folders {
 		path := filepath.Join(root, d.Name(), session+".jsonl")
@@ -75,7 +76,7 @@ func firstCall(root string, folders []os.DirEntry, session string) (Call, bool, 
 		br := bufio.NewReaderSize(io.LimitReader(f, firstCallReach), 64<<10)
 		for {
 			line, err := br.ReadBytes('\n')
-			if c, ok := ParseCall(line); ok && isRootCall(c, false) {
+			if c, ok := ParseCall(line); ok && isOwnCall(c, false) {
 				return c, true, nil
 			}
 			if errors.Is(err, io.EOF) {

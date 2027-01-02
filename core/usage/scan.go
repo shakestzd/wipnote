@@ -150,8 +150,8 @@ func (a *Aggregate) scanLine(fs *fileScan, line []byte, since time.Time) {
 	if c, ok := ParseCall(line); ok {
 		files := noteToolUses(fs, line)
 		again := c.ID != "" && fs.seen[c.ID]
-		root := isRootCall(c, fs.meta.subagent)
-		if root {
+		own := isOwnCall(c, fs.meta.subagent)
+		if own {
 			a.head(fs.meta).add(c, again, files)
 		}
 		if again {
@@ -160,8 +160,8 @@ func (a *Aggregate) scanLine(fs *fileScan, line []byte, since time.Time) {
 		fs.seen[c.ID] = true
 		if !c.Time.Before(since) {
 			a.addCall(fs, c)
-			if root {
-				a.addSwitchSpan(c)
+			if own {
+				a.ownCalls = append(a.ownCalls, sessionCall{fs.meta.session, c.Time, c.Units()})
 			}
 		}
 		fs.prev, fs.hasPrev = c, true
