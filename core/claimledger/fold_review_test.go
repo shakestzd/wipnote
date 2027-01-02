@@ -2,7 +2,6 @@ package claimledger
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,29 +9,32 @@ import (
 )
 
 func TestReviewFold(t *testing.T) {
-	s := testStore(t)
+	dir, run, _ := claimProject(t)
+	s := NewStore(dir)
 	a := mustOpen(t, s, "a", "a", "root", "item", time.Now())
-	b := Episode{ID: "b", SessionID: "b", RootSessionID: "b", AgentID: "root", WorkItemID: "item", StartedAt: time.Now()}
-	path := filepath.Base(s.ShardPath("b"))
-	if n, err := s.MergeOwnShard(path, []Episode{b}, Sharing{Transfer: a.ID}); err != nil || n != 1 {
+	var b, next Episode
+	inWorker(t, func() { b = mustOpen(t, s, "b", "b", "root", "item", time.Now()) })
+	if n, _, err := s.FoldProposals(run, Sharing{Transfer: a.ID}); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
 	h, err := s.loadHolder("item")
-	if err != nil || h.Root != "b" || len(h.Active) != 1 {
+	if err != nil || h.Root != "b" || len(h.Active) != 1 || h.Active[0].ID != b.ID {
 		t.Error(h, err)
 	}
-	closed := b
-	closed.EndedAt, closed.Outcome = time.Now(), OutcomeReleased
-	next := b
-	next.ID = "next"
-	if n, err := s.MergeOwnShard(path, []Episode{closed, next}); n != 2 || err != nil {
+	inWorker(t, func() {
+		if _, err := s.Close("b", "b", "root", "item", OutcomeReleased, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		next = mustOpen(t, s, "b", "b", "root", "item", time.Now())
+	})
+	if n, _, err := s.FoldProposals(run, Sharing{}); n != 2 || err != nil {
 		t.Fatal(n, err)
 	}
 	got, err := s.loadHolder("item")
-	if err != nil || got.Version != h.Version+1 || len(got.Active) != 1 || got.Active[0].ID != "next" {
+	if err != nil || got.Version != h.Version+1 || len(got.Active) != 1 || got.Active[0].ID != next.ID {
 		t.Error(got, err)
 	}
-	if _, err := s.MergeOwnShard(path, []Episode{next}, Sharing{Restore: true}); err == nil {
+	if _, _, err := s.FoldProposals(run, Sharing{Restore: true}); err == nil {
 		t.Error("accepted unsupported fold policy")
 	}
 }

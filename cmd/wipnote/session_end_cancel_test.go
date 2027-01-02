@@ -147,11 +147,8 @@ func (p *cancelProject) readNoteLines(t *testing.T) (notes []hooks.SessionEndNot
 func (p *cancelProject) assertCanonicalFilesParse(t *testing.T) (open int) {
 	t.Helper()
 	store := claimledger.NewStore(p.wipnoteDir)
-	shards, _ := store.Shards()
-	for _, sh := range shards {
-		if _, err := claimledger.ReadFile(sh); err != nil {
-			t.Fatalf("claim shard %s does not parse: %v", filepath.Base(sh), err)
-		}
+	if _, err := store.ReadAll(); err != nil {
+		t.Fatalf("claim ledger does not parse: %v", err)
 	}
 	if _, err := sessionledger.ReadFile(sessionledger.NewStore(p.wipnoteDir).Path()); err != nil {
 		t.Fatalf("sessions ledger does not parse: %v", err)
@@ -216,9 +213,13 @@ func (p *cancelProject) checkAfterCancel(t *testing.T) {
 			t.Errorf("catch-up left ledger open=%v ended=%v, want closed at the note's %v", row.IsOpen(), row.EndedAt, end)
 		}
 		store := claimledger.NewStore(p.wipnoteDir)
-		eps, err := claimledger.ReadFile(store.ShardPath(cancelSession))
+		eps, err := store.ReadShard(cancelSession)
 		if err != nil || len(eps) != 2 {
 			t.Fatalf("audit repair %v %v", eps, err)
+		}
+		// ReadShard answers from the holder, so check the audit rows too.
+		if raw, err := os.ReadFile(store.ShardPath(cancelSession)); err != nil || bytes.Contains(raw, []byte(`data-end=""`)) {
+			t.Fatalf("audit rows still open (%v)", err)
 		}
 		for _, e := range eps {
 			if e.IsOpen() || e.Outcome != claimledger.OutcomeAbandoned || e.EndedAt.Sub(end).Abs() > time.Second {

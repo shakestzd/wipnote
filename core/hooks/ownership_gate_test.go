@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +9,7 @@ import (
 )
 
 func TestForeignOwnerAtOpen(t *testing.T) {
-	for _, kind := range []string{"restore", "start", "transfer", "launcher", "fold", "switch"} {
+	for _, kind := range []string{"restore", "start", "transfer", "launcher", "switch"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := claimProject(t, briefItemID)
 			s := claimledger.NewStore(usageStoreDir(dir))
@@ -39,10 +38,6 @@ func TestForeignOwnerAtOpen(t *testing.T) {
 				t.Setenv(LaunchWorkItemEnv, briefItemID)
 				t.Setenv(LaunchSessionEnv, "launcher")
 				ClaimLaunchWorkItem(dir, "fresh")
-			case "fold":
-				if n, err := s.MergeOwnShard(filepath.Base(s.ShardPath("fresh")), []claimledger.Episode{e}); n != 0 || err != nil {
-					t.Fatalf("fold %d %v", n, err)
-				}
 			case "switch":
 				checkSkippedAssignment(t, dir)
 			}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/shakestzd/wipnote/core/containerwrite"
@@ -80,49 +79,6 @@ func ReadPendingCloses(runDir string) ([]PendingClose, error) {
 		}
 	}
 	return out, err
-}
-
-// MergeOwnShard applies a host-supplied batch with one decision per item.
-func (s *Store) MergeOwnShard(name string, own []Episode, sharing ...Sharing) (int, error) {
-	if containerwrite.Active() {
-		return 0, ErrContainerWorker
-	}
-	if name != filepath.Base(name) || !strings.HasPrefix(name, shardPrefix) || !strings.HasSuffix(name, ".html") {
-		return 0, fmt.Errorf("invalid claim shard %q", name)
-	}
-	var policy Sharing
-	if len(sharing) > 0 {
-		policy = sharing[0]
-	}
-	if len(sharing) > 1 || !policy.foldable() {
-		return 0, errors.New("unsupported fold policy")
-	}
-	batches := map[string]holder{}
-	for _, e := range own {
-		if e.RootSessionID == "" {
-			e.RootSessionID = e.SessionID
-		}
-		if filepath.Base(s.ShardPath(e.RootSessionID)) != name {
-			return 0, errors.New("claim root differs from folded shard")
-		}
-		h := batches[e.WorkItemID]
-		h.Item = e.WorkItemID
-		if e.IsOpen() {
-			h.Active = append(h.Active, e)
-		} else {
-			h.Closed = append(h.Closed, e)
-		}
-		batches[h.Item] = h
-	}
-	n := 0
-	for _, batch := range batches {
-		changed, _, err := s.foldItem(batch, policy)
-		if err != nil {
-			return n, err
-		}
-		n += changed
-	}
-	return n, nil
 }
 
 func (p Sharing) foldable() bool { return !p.Restore && p.Restart == "" && p.After == nil }

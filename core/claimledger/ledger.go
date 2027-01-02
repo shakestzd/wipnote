@@ -90,20 +90,13 @@ func marshalRow(e Episode) []byte {
 	return buf.Bytes()
 }
 
-// ReadFile parses one claim-ledger file into episodes, ordered by start time.
+// readRows parses one claim-ledger file into episodes, ordered by start time.
 // A missing file reports os.IsNotExist so callers can treat it as empty.
 //
 // Rows are read leniently: a row missing its required fields is skipped rather
 // than failing the whole file, so one bad row can never hide a session's other
-// episodes. This matches the archive ledger's behaviour.
-func ReadFile(path string) ([]Episode, error) {
-	rows, err := readRows(path)
-	if err != nil {
-		return nil, err
-	}
-	return visibleShard(path, rows)
-}
-
+// episodes. This matches the archive ledger's behaviour. An open row here is
+// audit history and never says who holds an item: the holder file does.
 func readRows(path string) ([]Episode, error) {
 	fsprobe.Touch(fsprobe.OpRead, path)
 	var episodes []Episode

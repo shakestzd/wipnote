@@ -75,9 +75,6 @@ func TestHolderRequiresNamedTakeover(t *testing.T) {
 	if _, _, err := s.Open("second", e); err != ErrHeld {
 		t.Fatalf("automatic takeover %v", err)
 	}
-	if n, err := s.MergeOwnShard(filepath.Base(s.ShardPath("second")), []Episode{e}); n != 0 || err != nil {
-		t.Fatal(n, err)
-	}
 	if _, _, err := s.Open("second", e, Sharing{TakeoverDead: true}); err != nil {
 		t.Fatal(err)
 	}

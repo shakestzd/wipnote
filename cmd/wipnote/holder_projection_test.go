@@ -59,49 +59,6 @@ func TestReviewProjection(t *testing.T) {
 	}
 }
 
-func TestProjectionDuringFold(t *testing.T) {
-	dir := t.TempDir()
-	s := claimledger.NewStore(dir)
-	db, err := dbtest.Open(filepath.Join(t.TempDir(), "p.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	e, _, err := s.Open("a", claimledger.Episode{SessionID: "a", AgentID: "root", WorkItemID: "item"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop, done := make(chan struct{}), make(chan struct{})
-	defer func() { close(stop); <-done }()
-	go func() {
-		defer close(done)
-		for {
-			if _, err := currentProjection(db, dir); err != nil {
-				t.Error(err)
-				return
-			}
-			rows, err := s.ReadActiveShards()
-			if err != nil || len(rows) != 1 {
-				t.Error(rows, err)
-				return
-			}
-			select {
-			case <-stop:
-				return
-			default:
-			}
-		}
-	}()
-	for i := 0; i < 16; i++ {
-		sid := fmt.Sprintf("worker-%d", i)
-		next := claimledger.Episode{ID: sid, SessionID: sid, RootSessionID: sid, AgentID: "root", WorkItemID: "item", StartedAt: time.Now()}
-		if n, err := s.MergeOwnShard(filepath.Base(s.ShardPath(sid)), []claimledger.Episode{next}, claimledger.Sharing{Transfer: e.ID}); err != nil || n != 1 {
-			t.Fatal(n, err)
-		}
-		e = next
-	}
-}
-
 func TestStartReportsTakeover(t *testing.T) {
 	dir := newDelegateClaimDir(t)
 	s := claimledger.NewStore(dir)

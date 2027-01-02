@@ -129,25 +129,8 @@ func readShard(path string) ([]Episode, error) {
 	return eps, nil
 }
 
-// Internal writers retain staged rows. Readers see only the source until
-// its atomic release, even if the transferring process stops between writes.
-func visibleShard(path string, rows []Episode) ([]Episode, error) {
-	var sources []Episode
-	seen := map[string]bool{}
-	for _, e := range rows {
-		if !e.IsOpen() || e.PreviousID == "" || seen[e.PreviousRoot] {
-			continue
-		}
-		seen[e.PreviousRoot] = true
-		prior, err := readShard(filepath.Join(filepath.Dir(path), shardPrefix+slugify(e.PreviousRoot)+".html"))
-		if err != nil {
-			return nil, err
-		}
-		sources = append(sources, prior...)
-	}
-	return visibleClaims(rows, sources), nil
-}
-
+// A legacy transfer staged its successor row before it released the source.
+// Migration sees only the source until that release.
 func visibleClaims(rows, sources []Episode) []Episode {
 	open := map[string]bool{}
 	for _, e := range sources {
