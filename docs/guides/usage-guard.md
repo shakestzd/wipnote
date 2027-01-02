@@ -3,9 +3,8 @@
 Every API call re-sends the whole context, so most usage is cache reads of
 context that is already there. wipnote measures that and pulls five levers to
 keep context small. Each lever is visible, has its own switch and keeps
-anything it trims in a file. One lever holds a prompt: the first prompt sent
-to a cold session, once per idle gap, which it saves and gives back (sending
-it again goes through).
+anything it trims in a file. At a threshold, wipnote can block a turn ending once to request missing handoff details.
+A readiness warning takes priority over the first cold prompt hold.
 
 Units below are tokens weighted by API price ratios: input ×1, cache read ×0.1,
 5-minute cache write ×1.25, 1-hour cache write ×2, output ×5. Plan limits are
@@ -20,9 +19,9 @@ API-price-weighted.
 | Bash clip | PreToolUse on a known-noisy command | head and tail of the output plus a footer naming `.wipnote/clips/<id>.log` | `clip_bash`, `clip_commands`, `clip_head_lines`, `clip_tail_lines`, `clip_max_lines`, `clip_max_bytes` |
 | Read limit | PreToolUse on a Read of a large file with no offset/limit | one line telling the model how to read further | `read_limit`, `read_limit_bytes`, `read_limit_lines` |
 | MCP and browser clip | PostToolUse on `mcp__*` tools | the result's head and tail plus a footer naming the saved file | `clip_mcp`, `clip_mcp_chars` |
-| Handoff | end of a turn, first time context reaches 250k, then 500k | "Handoff saved. /clear and the next session picks it up." (user-only) | `handoff`, `handoff_thresholds` |
+| Handoff | at 250k and 500k | Check [readiness](#handoff-readiness) before saving a handoff. | `handoff`, `handoff_thresholds` |
 | Cold resume | resume or prompt after the cache expired, context ≥ 100k | what resuming costs against a fresh session (user-only) | `cold_resume`, `cold_resume_min_context`, `fresh_session_tokens` |
-| Cold-resume hold | first prompt of an idle gap after the cache expired, context ≥ 100k | holds the prompt (no tokens spent) and saves it; send again to resume, or press Fresh start in the orchestra band to start fresh with the handoff and the prompt (see [Fresh start](#fresh-start)) | `cold_resume_block` |
+| Cold-resume hold | first prompt after cache expiry at ≥ 100k without a readiness warning | Save the prompt without spending tokens. Resend it to resume or choose [Fresh start](#fresh-start). | `cold_resume_block` |
 | Delegation hint | once at startup or /clear | two lines asking the agent to send noisy work to a subagent | `delegate_hint` |
 
 `WIPNOTE_USAGE_GUARD=off` turns every lever off at once.
@@ -96,6 +95,17 @@ wipnote usage --item feat-1234   # what one work item cost
 wipnote usage --actions          # what wipnote did: clipped N outputs, saved X chars, wrote N handoffs
 ```
 
+## Handoff readiness
+
+At each threshold, wipnote checks the handoff at turn end and on later prompts. It blocks Stop once per threshold if details are missing.
+Resolve open owner questions, finish session tasks, repair unreadable records and retry pending task moves. Delegates and queued starts can continue.
+Record a next action for each claim after edits and other notes. Without claims, record one on an item this session touched.
+Run `wipnote note <id> --kind next "what to do next"` last. Keep the entire action short enough to fit the brief.
+
+Fresh start checks readiness at any size. A refusal keeps the conversation and names the missing facts.
+Only a manual `wipnote usage cold --fresh-start --force` can override this check. Omit `--new-session` when forcing a switch.
+Cold resume can save a fallback brief without checking readiness.
+
 ## Fresh start
 
 The orchestra band's Fresh start button and `/fresh-start` run
@@ -110,8 +120,7 @@ The orchestra band's Fresh start button and `/fresh-start` run
   the tab opens in the linked worktree the session last worked in, or else at
   the project's root.
 - Anywhere else, or when Herdr refuses the tab, `opened` is empty and
-  `open_error` says why. The button then runs `/clear`, as `--fresh-start` alone
-  expects.
+  `open_error` says why. The button runs `/clear` only with a saved handoff.
 - When Herdr does not say whether the tab opened, `uncertain` is true. The
   button clears nothing and asks you to look for the tab.
 
