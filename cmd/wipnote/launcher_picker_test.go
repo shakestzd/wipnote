@@ -12,6 +12,7 @@ import (
 
 	dbpkg "github.com/shakestzd/wipnote/core/db"
 	"github.com/shakestzd/wipnote/core/db/dbtest"
+	"github.com/shakestzd/wipnote/core/usage"
 	"github.com/shakestzd/wipnote/internal/launcher"
 )
 
@@ -39,8 +40,8 @@ func TestClaudeProjectDirName(t *testing.T) {
 		"/home/café/日本":          "-home-caf----", // one '-' per character, not per byte
 		"/x/a😀b":                 "-x-a--b",       // a character outside the BMP is two UTF-16 units
 	} {
-		if got := claudeProjectDirName(in); got != want {
-			t.Fatalf("claudeProjectDirName(%q) = %q, want %q", in, got, want)
+		if got := usage.ProjectFolderName(in); got != want {
+			t.Fatalf("usage.ProjectFolderName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }
@@ -62,9 +63,9 @@ func TestLatestClaudeTranscriptSession_NewestAcrossRootAndWorktrees(t *testing.T
 		}
 	}
 	now := time.Now()
-	rootDir := filepath.Join(projects, claudeProjectDirName(root))
-	wtDir := filepath.Join(projects, claudeProjectDirName(wt))
-	otherDir := filepath.Join(projects, claudeProjectDirName(base+"/application"))
+	rootDir := filepath.Join(projects, usage.ProjectFolderName(root))
+	wtDir := filepath.Join(projects, usage.ProjectFolderName(wt))
+	otherDir := filepath.Join(projects, usage.ProjectFolderName(base+"/application"))
 
 	writeTranscript(t, rootDir, "old", []string{userLine(root, "older work")}, now.Add(-3*time.Hour))
 	writeTranscript(t, wtDir, "wt", []string{
@@ -78,7 +79,7 @@ func TestLatestClaudeTranscriptSession_NewestAcrossRootAndWorktrees(t *testing.T
 	// repository whose folder shares the prefix, a subagent file, and an
 	// aborted session with no prompt.
 	writeTranscript(t, otherDir, "other", []string{userLine(base+"/application", "not this project")}, now)
-	writeTranscript(t, filepath.Join(projects, claudeProjectDirName(sibling)), "sibling", []string{userLine(sibling, "other repo")}, now.Add(time.Minute))
+	writeTranscript(t, filepath.Join(projects, usage.ProjectFolderName(sibling)), "sibling", []string{userLine(sibling, "other repo")}, now.Add(time.Minute))
 	writeTranscript(t, rootDir, "agent-sub", []string{userLine(root, "subagent")}, now)
 	writeTranscript(t, rootDir, "aborted", []string{fmt.Sprintf(`{"type":"attachment","cwd":%q}`, root)}, now.Add(2*time.Minute))
 
@@ -100,9 +101,9 @@ func TestLatestClaudeTranscriptSession_FallsBackPastUnusable(t *testing.T) {
 	}
 	gone := filepath.Join(root, ".claude", "worktrees", "removed") // never created
 	now := time.Now()
-	writeTranscript(t, filepath.Join(projects, claudeProjectDirName(root)), "good", []string{userLine(sub, "real work")}, now.Add(-time.Hour))
-	writeTranscript(t, filepath.Join(projects, claudeProjectDirName(root)), "nocwd", []string{`{"type":"user","message":{"content":"no cwd"}}`}, now)
-	writeTranscript(t, filepath.Join(projects, claudeProjectDirName(gone)), "gone", []string{userLine(gone, "worktree deleted")}, now.Add(time.Minute))
+	writeTranscript(t, filepath.Join(projects, usage.ProjectFolderName(root)), "good", []string{userLine(sub, "real work")}, now.Add(-time.Hour))
+	writeTranscript(t, filepath.Join(projects, usage.ProjectFolderName(root)), "nocwd", []string{`{"type":"user","message":{"content":"no cwd"}}`}, now)
+	writeTranscript(t, filepath.Join(projects, usage.ProjectFolderName(gone)), "gone", []string{userLine(gone, "worktree deleted")}, now.Add(time.Minute))
 	got := latestClaudeTranscriptSession(projects, root)
 	if got == nil || got.ID != "good" {
 		t.Fatalf("got %+v, want the older session in a directory that still exists", got)

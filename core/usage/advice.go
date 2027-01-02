@@ -32,9 +32,9 @@ func switchHint(mode FreshMode) string {
 
 // HandoffMessage is the user-facing note after a handoff was written. The
 // first threshold says what to do; later ones add the cost of not doing it.
-func HandoffMessage(level int, ctx int64, path string, mode FreshMode) string {
-	msg := fmt.Sprintf("wipnote: context is %s tokens. Handoff saved to %s. %s Run wipnote usage keep to stay here. Set usage.fresh_start to off to disable threshold switches.",
-		HumanTokens(float64(ctx)), path, switchHint(mode))
+func HandoffMessage(level int, ctx int64, fresh FreshEstimate, path string, mode FreshMode) string {
+	msg := fmt.Sprintf("wipnote: context is %s tokens. Handoff saved to %s. A fresh first call costs %s. %s Run wipnote usage keep to stay here. Set usage.fresh_start to off to disable threshold switches.",
+		HumanTokens(float64(ctx)), path, fresh, switchHint(mode))
 	if level > 0 {
 		msg += fmt.Sprintf(" Each call now costs at least ~%s units.", HumanTokens(WarmCallUnits(ctx)))
 	}
@@ -43,9 +43,9 @@ func HandoffMessage(level int, ctx int64, path string, mode FreshMode) string {
 
 // ColdResumeMessage compares resuming a cold session with starting fresh
 // from the handoff.
-func ColdResumeMessage(ctx int64, oneHour bool, freshTokens int, handoffPath string) string {
-	msg := fmt.Sprintf("wipnote: the prompt cache has expired. Resuming rewrites %s tokens (~%s units). A fresh session with the handoff costs ~%s.",
-		HumanTokens(float64(ctx)), HumanTokens(RewriteUnits(ctx, oneHour)), HumanTokens(RewriteUnits(int64(freshTokens), false)))
+func ColdResumeMessage(ctx int64, oneHour bool, fresh FreshEstimate, handoffPath string) string {
+	msg := fmt.Sprintf("wipnote: the prompt cache has expired. Resuming rewrites %s tokens (~%s units). A fresh session with the handoff costs %s.",
+		HumanTokens(float64(ctx)), HumanTokens(RewriteUnits(ctx, oneHour)), fresh)
 	if handoffPath != "" {
 		msg += " Handoff: " + handoffPath + "."
 	}
@@ -54,9 +54,9 @@ func ColdResumeMessage(ctx int64, oneHour bool, freshTokens int, handoffPath str
 
 // ColdBlockMessage is the reason shown when the first prompt to a cold
 // session is held. promptPath is where the held prompt was saved.
-func ColdBlockMessage(ctx int64, oneHour bool, freshTokens int, handoffPath, promptPath string) string {
-	msg := fmt.Sprintf("wipnote held this prompt: the prompt cache has expired, so sending it rewrites %s tokens (~%s units). A fresh session with the handoff costs ~%s.",
-		HumanTokens(float64(ctx)), HumanTokens(RewriteUnits(ctx, oneHour)), HumanTokens(RewriteUnits(int64(freshTokens), false)))
+func ColdBlockMessage(ctx int64, oneHour bool, fresh FreshEstimate, handoffPath, promptPath string) string {
+	msg := fmt.Sprintf("wipnote held this prompt: the prompt cache has expired, so sending it rewrites %s tokens (~%s units). A fresh session with the handoff costs %s.",
+		HumanTokens(float64(ctx)), HumanTokens(RewriteUnits(ctx, oneHour)), fresh)
 	msg += " Press Fresh start in the orchestra band or type /clear: the new session picks up the handoff"
 	if handoffPath != "" {
 		msg += " (" + handoffPath + ")"
