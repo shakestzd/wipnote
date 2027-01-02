@@ -69,13 +69,18 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 }
 
 func readResumeState(projectDir, sessionID, item string) *resumeState {
+	if item == "" && projectDir != "" && sessionID != "" {
+		item = canonicalFamilyActiveWorkItem(projectDir, sessionID)
+	}
+	return readAssignment(projectDir, sessionID, item)
+}
+
+func readAssignment(projectDir, sessionID, item string) *resumeState {
 	st := &resumeState{}
 	if projectDir == "" || sessionID == "" {
 		return st
 	}
-	if item == "" {
-		item = canonicalFamilyActiveWorkItem(projectDir, sessionID)
-	}
+
 	dir := filepath.Join(projectDir, ".wipnote")
 	reader := resumeReader{dir, sessionID, st}
 	if item != "" {
@@ -146,10 +151,62 @@ func renderResumeBrief(st *resumeState) string {
 			var b strings.Builder
 			b.WriteString(out)
 			writeResumeHistory(&b, st.History, limits)
+			if b.Len() >= resumeBriefMaxChars && len(st.History) > 0 {
+				return compactActions(st)
+			}
 			return clip(b.String(), resumeBriefMaxChars-1)
 		}
 		limits = briefLimits{text: limits.text * 2 / 3, steps: max(limits.steps-2, 3), questions: max(limits.questions-1, 1)}
 	}
+}
+
+const compactDetails = "For details run `wipnote context-pack <id>`."
+
+// Reserve every open action first. If those lines alone exceed the normal
+// budget, omit optional context and keep the complete action list.
+func compactActions(st *resumeState) string {
+	var b, open, done, extra strings.Builder
+	b.WriteString(compactDetails + "\n")
+	if st.ID != "" {
+		fmt.Fprintf(&b, "%s — # Resume: %s\n", itemAction(st.resumeItem), st.ID)
+	}
+	for _, it := range st.History {
+		if it.Done {
+			fmt.Fprintf(&done, "%s — (done)\n", it.ID)
+			continue
+		}
+		fmt.Fprintf(&open, "%s — %s\n", it.ID, itemAction(it))
+	}
+	budget := resumeBriefMaxChars - 1 - b.Len() - open.Len()
+	for _, w := range st.Workers {
+		if extra.Len() >= budget {
+			break
+		}
+		fmt.Fprintf(&extra, "%s %s (%s)\n", w.State, clip(oneLine(w.Name), 60), w.Item)
+	}
+	writeBriefSteps(&extra, st.Tasks, briefLimits{text: 60, steps: 3}, "Unfinished family tasks")
+	if extra.Len() <= budget {
+		b.WriteString(extra.String())
+	}
+	b.WriteString(open.String())
+	if left := resumeBriefMaxChars - 1 - b.Len(); left > 0 {
+		b.WriteString(clip(done.String(), left))
+	}
+	return b.String()
+}
+
+func itemAction(it resumeItem) string {
+	for i := len(it.Notes) - 1; i >= 0; i-- {
+		if it.Notes[i].Kind == "next" {
+			return oneLine(it.Notes[i].Text)
+		}
+	}
+	for _, step := range it.Steps {
+		if !step.Done {
+			return oneLine(step.Text)
+		}
+	}
+	return "Review item"
 }
 
 func renderBriefWith(st *resumeState, l briefLimits) string {
@@ -311,7 +368,7 @@ func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	if n <= 1 {
+	if n < len("…") {
 		return ""
 	}
 	cut := n - len("…")

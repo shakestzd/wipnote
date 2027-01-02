@@ -178,6 +178,23 @@ func (s TaskStore) MoveUnfinished() error {
 	return s.recoverFamily()
 }
 
+// HasUnfinishedFamilyTasks is a read-only check, also safe under changeFamily's lock.
+func (s TaskStore) HasUnfinishedFamilyTasks() (bool, error) {
+	n, err := s.family.Get(s.root)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, step := range n.Steps {
+		if !step.Completed {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // A first writer holds the lock before it creates the family file.
 func (s TaskStore) HasFamilyTasks() (bool, error) {
 	path := s.family.nodePath(s.root)

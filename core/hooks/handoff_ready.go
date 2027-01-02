@@ -104,7 +104,7 @@ func missingActions(items []resumeItem, body, session string, edited time.Time) 
 		}
 		claimed = true
 		if section == "" {
-			missing = append(missing, "Shorten the brief to include "+it.ID+".")
+			missing = append(missing, "Review the omitted item with wipnote context-pack "+it.ID+".")
 		}
 		if !currentAction(it, section, "", edited) {
 			missing = append(missing, actionLine(it.ID))
@@ -130,11 +130,17 @@ func itemSection(body, id string) string {
 	if before, _, ok := strings.Cut(body, "\n# Resume: "+id); ok {
 		return before
 	}
+	if before, _, ok := strings.Cut(body, " — # Resume: "+id+"\n"); ok {
+		return before[strings.LastIndex(before, "\n")+1:]
+	}
 	_, after, ok := strings.Cut(body, "\n"+id+" — ")
 	if !ok {
 		return ""
 	}
-	_, after, _ = strings.Cut(after, "\n")
+	heading, after, _ := strings.Cut(after, "\n")
+	if strings.Contains(body, compactDetails) {
+		return heading
+	}
 	var lines []string
 	for line := range strings.SplitSeq(after, "\n") {
 		if line != "## State of work" && !strings.HasPrefix(line, "- ") {
@@ -165,5 +171,5 @@ func currentAction(it resumeItem, body, session string, edited time.Time) bool {
 
 func fullAction(section string, next models.ProgressNote) bool {
 	_, line, _ := strings.Cut((models.ProgressNotes{next}).StateOfWork(1, nil), "\n")
-	return strings.Contains("\n"+section+"\n", "\n"+line)
+	return section == oneLine(next.Text) || strings.Contains("\n"+section+"\n", "\n"+line)
 }

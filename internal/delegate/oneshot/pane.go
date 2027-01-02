@@ -188,10 +188,11 @@ func RunPane(ctx context.Context, po PaneOptions) int {
 	info, _ := rf.Read()
 	fmt.Fprintf(po.Out, "\033]0;%s\007\033[H\033[2J", info.Label)
 	done := make(chan int, 1)
+	var foldErr error // printed once the viewer has stopped writing
 	go func() {
 		exit := Execute(ctx, rf, job)
 		if job.Container != nil { // fold the tool's own files before the close
-			_, _ = container.Fold(filepath.Dir(po.Store.Root()), rf.Dir())
+			_, foldErr = container.Fold(filepath.Dir(po.Store.Root()), rf.Dir())
 		}
 		closeOwnRow(ctx, po.Ledger, rf, exit)
 		done <- exit
@@ -200,6 +201,7 @@ func RunPane(ctx context.Context, po PaneOptions) int {
 		fmt.Fprintln(po.Out, err)
 	}
 	exit := <-done
+	container.Report(po.Out, foldErr)
 	closeOwnPane(ctx, po.Herdr, job, exit)
 	return exit
 }

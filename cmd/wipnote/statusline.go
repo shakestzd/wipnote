@@ -151,7 +151,7 @@ func statuslineItem(dir, sessionID string) (string, string) {
 
 func activeClaimForStatusline(wipnoteDir, sessionID, agentID string) (string, error) {
 	agentID = normaliseStatuslineAgentID(agentID)
-	episodes, err := claimledger.NewStore(wipnoteDir).ReadAll()
+	episodes, err := claimledger.NewStore(wipnoteDir).ReadActiveShards()
 	if err != nil {
 		return "", err
 	}

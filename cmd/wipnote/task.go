@@ -60,11 +60,11 @@ func taskScope() (workitem.TaskStore, error) {
 	if err != nil {
 		return workitem.TaskStore{}, fmt.Errorf("%w. Run wipnote who to check your session, then start the item again", err)
 	}
-	var id string
-	if identity != nil {
-		id = identity.WorkItemID
-	}
 	p, err := workitem.Open(dir, resolveWhoHarness(identity))
+	if err != nil {
+		return workitem.TaskStore{}, err
+	}
+	id, err := taskDestination(p, family, identity)
 	if err != nil {
 		return workitem.TaskStore{}, err
 	}
@@ -76,11 +76,23 @@ func taskScope() (workitem.TaskStore, error) {
 		if current != family {
 			return "", errors.New("session family changed, retry the task")
 		}
-		if claim == nil {
-			return "", nil
-		}
-		return claim.WorkItemID, nil
+		return taskDestination(p, family, claim)
 	}), nil
+}
+
+// An inherited claim does not start a family task transfer. An explicit
+// start still uses moveSessionTasks and its existing transfer receipts.
+func taskDestination(p *workitem.Project, family string, claim *dbpkg.ClaimIdentity) (string, error) {
+	if claim == nil {
+		return "", nil
+	}
+	if claim.SwitchID != "" {
+		open, err := p.Tasks(family, "").HasUnfinishedFamilyTasks()
+		if err != nil || open {
+			return "", err
+		}
+	}
+	return claim.WorkItemID, nil
 }
 
 func moveSessionTasks(p *workitem.Project, session, agentID, id string) error {
@@ -118,12 +130,17 @@ func resolveItemScope(dir, session, agentID string) (string, *dbpkg.ClaimIdentit
 	if family == "" {
 		family = session
 	}
-	rows, err := claimLedgerStore(dir).ReadShard(session)
+	store := claimLedgerStore(dir)
+	rows, err := store.ReadActiveShards()
 	if err != nil {
 		return family, nil, fmt.Errorf("read session claims: %w", err)
 	}
 	e := dbpkg.CurrentClaim(rows, session, agentID)
 	if e.ID == "" {
+		// The session's claim can be in a holder the read had to skip.
+		if err := errors.Join(store.Damaged()...); err != nil {
+			return family, nil, fmt.Errorf("read session claims: %w", err)
+		}
 		return family, nil, nil
 	}
 	row, ok, err := sessionledger.NewStore(dir).Get(session)
@@ -137,7 +154,7 @@ func resolveItemScope(dir, session, agentID string) (string, *dbpkg.ClaimIdentit
 		return family, nil, fmt.Errorf("current claim item %s is missing", e.WorkItemID)
 	}
 	return family, &dbpkg.ClaimIdentity{
-		ClaimID: dbpkg.LedgerClaimIDPrefix + e.ID, WorkItemID: e.WorkItemID, OwnerSessionID: session,
+		SwitchID: e.SwitchID, ClaimID: dbpkg.LedgerClaimIDPrefix + e.ID, WorkItemID: e.WorkItemID, OwnerSessionID: session,
 		AgentID: e.AgentID, Harness: row.Harness, ClaimStatus: models.ClaimInProgress, LeasedAt: e.StartedAt,
 		SessionFamilyID: family, ExecutionRoot: e.RootSessionID, IsSubagent: e.RootSessionID != session,
 	}, nil

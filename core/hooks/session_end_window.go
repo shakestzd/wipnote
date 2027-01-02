@@ -7,7 +7,6 @@ import (
 
 	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/claimledger"
-	"github.com/shakestzd/wipnote/core/fsprobe"
 )
 
 // This file holds the writes SessionEnd makes INSIDE the harness's window
@@ -17,11 +16,11 @@ import (
 // closeSessionClaimsAndLedger stamps the end on the session's ledger row and
 // closes its open claim episodes, using the END TIME AND OUTCOME FROM THE NOTE.
 // Catch-up calls it too, so a cancelled hook and a finished one record the same
-// interval. Returns whether any candidate claim shard existed.
+// interval. Returns whether all session claims have closed.
 func closeSessionClaimsAndLedger(projectDir string, note SessionEndNote) bool {
 	end := note.EndTime()
 	recordSessionLedgerClose(projectDir, note.SessionID, end)
-	return closeClaimEpisodesCheap(projectDir, note.SessionID, note.ClaimOutcome(), end)
+	return closeClaimEpisodesCheap(projectDir, note.SessionID, note.ClaimOutcome(), end, note.Reason == "clear")
 }
 
 // cheapClaimRoots lists the root sessions whose shard may hold sessionID's
@@ -46,19 +45,15 @@ func cheapClaimRoots(projectDir, sessionID string) []string {
 	return roots
 }
 
-// closeClaimEpisodesCheap closes sessionID's open episodes in each candidate
-// root shard that exists. A shard that does not exist costs one stat and no
-// read. Closing is scoped to this session's rows, never its siblings'.
-func closeClaimEpisodesCheap(projectDir, sessionID string, outcome claimledger.Outcome, endedAt time.Time) bool {
+// Close from holder records even when a crash prevented the first audit write.
+// An unmatched live root still needs the deep catch-up pass.
+func closeClaimEpisodesCheap(projectDir, sessionID string, outcome claimledger.Outcome, endedAt time.Time, intentional ...bool) bool {
+	clear := len(intentional) > 0 && intentional[0]
 	wipnoteDir := filepath.Join(projectDir, ".wipnote")
 	store := claimledger.NewStore(wipnoteDir)
-	found := false
 	for _, root := range cheapClaimRoots(projectDir, sessionID) {
-		if !claimShardExists(wipnoteDir, root) {
-			continue
-		}
-		found = true
-		n, err := store.CloseAllForSession(root, sessionID, outcome, endedAt)
+
+		n, err := store.CloseSession(root, sessionID, outcome, endedAt, clear)
 		if err != nil {
 			debugLog(projectDir, "[claim-ledger] close episodes for %s: %v", sessionID[:minLen(sessionID, 8)], err)
 			continue
@@ -67,7 +62,13 @@ func closeClaimEpisodesCheap(projectDir, sessionID string, outcome claimledger.O
 			debugLog(projectDir, "[claim-ledger] closed %d episode(s) as %s for session %s", n, outcome, sessionID[:minLen(sessionID, 8)])
 		}
 	}
-	return found
+	rows, err := store.ReadActiveShards()
+	for _, e := range rows {
+		if e.SessionID == sessionID && (!clear || e.SwitchID == "") {
+			return false
+		}
+	}
+	return err == nil
 }
 
 // termCollector sends the session's collector one SIGTERM and moves on. It does
@@ -79,12 +80,4 @@ func termCollector(projectDir, sessionID string) {
 		filepath.Base(launcher) == launcher && launcher != ".." && launcher != "." {
 		signalCollectorDirWait(projectDir, launcher, 0, false)
 	}
-}
-
-// claimShardExists reports whether root has a claim shard, as one stat.
-func claimShardExists(wipnoteDir, root string) bool {
-	path := claimledger.NewStore(wipnoteDir).ShardPath(root)
-	fsprobe.Touch(fsprobe.OpRead, path)
-	_, err := os.Stat(path)
-	return err == nil
 }

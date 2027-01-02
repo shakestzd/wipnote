@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/internal/delegate/spawnqueue"
 )
@@ -97,6 +98,23 @@ func (w WaitResult) ExitCode() int {
 // timeout changes nothing.
 func Wait(ctx context.Context, d Deps, name string, o WaitOptions) (WaitResult, error) {
 	return lookLoop(ctx, d, name, o, func(_ WaitResult, settled bool) bool { return settled })
+}
+
+// AckWait records that the caller printed res, so a later watch does not print
+// it again. Only a final outcome counts: a worker that is ready, blocked or
+// asking still owes its caller a result.
+func AckWait(d Deps, res WaitResult) error {
+	switch res.Outcome {
+	case OutcomeDone, OutcomeGone, OutcomeStopped:
+	default:
+		return nil
+	}
+	if res.Run == "" {
+		return nil
+	}
+	sid, _ := agent.CallerSessionID("")
+	task := withNewestTask(d, res).Task
+	return d.Ledger.DeliverNotice(res.Run, sid, task, true, func() error { return nil })
 }
 
 // lookLoop is the one blocking loop under wait and watch. A name whose start

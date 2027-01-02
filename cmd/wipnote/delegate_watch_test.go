@@ -61,3 +61,20 @@ func TestDelegateWatchCmd_FlushesEachLineBeforeExit(t *testing.T) {
 		t.Fatalf("last line %q", last)
 	}
 }
+
+func TestReviewWatchReportsPrintFailure(t *testing.T) {
+	mailWorker(t)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	w.Close()
+	for _, name := range []string{"w1", ""} {
+		cmd := delegateWatchCmd()
+		cmd.SetOut(w)
+		if _, err := runDelegateWatch(cmd, name, 100*time.Millisecond); err == nil {
+			t.Errorf("ignored output failure for watch %q", name)
+		}
+	}
+}

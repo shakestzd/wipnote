@@ -26,7 +26,7 @@ func rootSessionForClaimLedger(wipnoteDir, sessionID string) string {
 	if wipnoteDir == "" || sessionID == "" {
 		return ""
 	}
-	episodes, err := claimledger.NewStore(wipnoteDir).ReadAll()
+	episodes, err := claimledger.NewStore(wipnoteDir).ReadActiveShards()
 	if err != nil {
 		return ""
 	}
@@ -56,7 +56,7 @@ func CloseClaimEpisodesForSession(wipnoteDir, sessionID string, outcome claimled
 		return 0, nil
 	}
 	store := claimledger.NewStore(wipnoteDir)
-	episodes, err := store.ReadAll()
+	episodes, err := store.ReadActiveShards()
 	if err != nil {
 		return 0, err
 	}

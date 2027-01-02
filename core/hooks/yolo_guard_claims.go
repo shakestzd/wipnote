@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -49,7 +50,22 @@ func checkYoloWorkItemGuard(toolName, featureID string, _ bool, sessionID string
 			return ""
 		}
 	}
-	return workItemRequiredMessage(sessionID)
+	return workItemRequiredMessage(sessionID) + unusableClaims(projectRoot)
+}
+
+// unusableClaims names the claims that may be this session's but do not count:
+// a container worker's that the host refused, and items whose claim file is
+// damaged. Without it the block reason asks for a start that was already run.
+func unusableClaims(projectRoot string) string {
+	msg := ""
+	store := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote"))
+	for _, err := range store.Damaged() {
+		msg += fmt.Sprintf("\nThe claims on one item are unavailable: %v.", err)
+	}
+	for _, r := range store.Refused() {
+		msg += fmt.Sprintf("\nThe host refused this worker's claim on %s: %s. Start it again to propose it at the host's current version, or stop and report this.", r.Item, r.Reason)
+	}
+	return msg
 }
 
 // workItemRequiredMessage is checkYoloWorkItemGuard's block reason, naming the
@@ -126,22 +142,33 @@ func scanOpenClaims(wipnoteDir, sessionID string, accepts func(e claimledger.Epi
 	}
 
 	store := claimledger.NewStore(wipnoteDir)
-	consulted := false
+	episodes, err := store.ReadActiveShards()
+	if err != nil {
+		return claimledger.Episode{}, false
+	}
 	for _, root := range roots {
-		episodes, err := store.ReadShard(root)
-		if err != nil {
-			continue // unreadable shard: cannot verify via this one
-		}
-		consulted = true
 		// Newest-first: a session that re-claimed should resolve to its most
 		// recent open episode.
 		for i := len(episodes) - 1; i >= 0; i-- {
-			if e := episodes[i]; e.IsOpen() && e.WorkItemID != "" && accepts(e, root) {
+			if e := episodes[i]; e.RootSessionID == root && e.WorkItemID != "" && accepts(e, root) {
 				return e, true
 			}
 		}
 	}
-	return claimledger.Episode{}, consulted
+	return claimledger.Episode{}, !holderUnread(store)
+}
+
+// holderUnread reports whether the system refused to read some holder. The
+// session's claim can be in it, so "no claim" would be a guess. A holder whose
+// content is damaged does not count: unusableClaims names it in the block, and
+// one bad merge must not turn the guard off for everyone.
+func holderUnread(store *claimledger.Store) bool {
+	for _, err := range store.Damaged() {
+		if !errors.Is(err, claimledger.ErrDamagedHolder) {
+			return true
+		}
+	}
+	return false
 }
 
 // yoloSubagentGracePeriod is the window after session start during which a

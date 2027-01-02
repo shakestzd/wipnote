@@ -71,3 +71,12 @@ test('an uncertain open and then a typed /clear: the held prompt comes back', as
   await settle()
   expect(seen.fills).toEqual(['keep going'])
 })
+
+test('a refused fresh start shows all reasons and keeps the prompt', async ($, on) => {
+  const reasons = 'Answer the question.\nRecord the next action.'
+  const { seen } = engine(on, { not_ready: reasons, prompt: 'keep going', opened: '' })
+  await press($)
+  expect(seen.commands).toEqual([])
+  expect(seen.fills).toEqual(['keep going'])
+  expect(seen.toasts).toEqual([reasons])
+})

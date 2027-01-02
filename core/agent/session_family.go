@@ -26,6 +26,7 @@ type sessionFamilyIndex struct {
 
 // familyOrderEntry is one timestamped registration in the family index.
 type familyOrderEntry struct {
+	SwitchID  string `json:"switch_id,omitempty"`
 	SessionID string `json:"session_id"`
 	FamilyID  string `json:"family_id"`
 	TS        int64  `json:"ts"` // unix nanoseconds at registration
@@ -91,6 +92,10 @@ func withFamilyFileLock(projectDir string, fn func() error) error {
 // index. Multiple sessions may share the same familyID (resumed continuations).
 // The write is atomic (temp+rename) so concurrent processes cannot corrupt it.
 func RegisterSessionFamily(projectDir, sessionID, familyID string) error {
+	return RegisterSessionFamilyForSwitch(projectDir, sessionID, familyID, "")
+}
+
+func RegisterSessionFamilyForSwitch(projectDir, sessionID, familyID, switchID string) error {
 	if containerwrite.Active() {
 		// A container worker never writes the shared index; the host folds
 		// the entry in from the worker's own session file (slice 21).
@@ -115,9 +120,9 @@ func RegisterSessionFamily(projectDir, sessionID, familyID string) error {
 			}
 		}
 		idx.Order = append(filtered, familyOrderEntry{
-			SessionID: sessionID,
-			FamilyID:  familyID,
-			TS:        time.Now().UnixNano(),
+			SwitchID: switchID, SessionID: sessionID,
+			FamilyID: familyID,
+			TS:       time.Now().UnixNano(),
 		})
 		return writeFamilyIndexLocked(projectDir, idx)
 	})
@@ -201,6 +206,7 @@ func writeFamilyIndexLocked(projectDir string, idx sessionFamilyIndex) error {
 // session identity and family linkage, allowing each session to have its own
 // fallback without the last-writer-wins collisions of .active-session.
 type SessionStateFile struct {
+	SwitchID        string `json:"switch_id,omitempty"`
 	SessionID       string `json:"session_id"`
 	AgentID         string `json:"agent_id"`
 	SessionFamilyID string `json:"session_family_id"`
@@ -216,6 +222,10 @@ func sessionStatePath(projectDir, sessionID string) string {
 // Unlike .active-session, each session has its own file so parallel sessions
 // cannot overwrite each other.
 func WriteSessionState(projectDir, sessionID, agentID, familyID string) error {
+	return WriteSessionStateForSwitch(projectDir, sessionID, agentID, familyID, "")
+}
+
+func WriteSessionStateForSwitch(projectDir, sessionID, agentID, familyID, switchID string) error {
 	if projectDir == "" || sessionID == "" {
 		return nil
 	}
@@ -224,7 +234,7 @@ func WriteSessionState(projectDir, sessionID, agentID, familyID string) error {
 		return err
 	}
 	state := SessionStateFile{
-		SessionID:       sessionID,
+		SwitchID: switchID, SessionID: sessionID,
 		AgentID:         agentID,
 		SessionFamilyID: familyID,
 		Timestamp:       time.Now().Unix(),

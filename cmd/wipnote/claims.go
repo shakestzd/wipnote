@@ -55,7 +55,7 @@ its time, and this returns what to charge it to.
 
 With no --agent, prints every episode covering the instant.`,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			at := time.Now().UTC()
+			var at time.Time
 			if atStr != "" {
 				parsed, err := claimledger.ParseTime(atStr)
 				if err != nil {
@@ -74,6 +74,9 @@ With no --agent, prints every episode covering the instant.`,
 			}
 			defer database.Close()
 
+			if atStr == "" {
+				at = time.Now().UTC()
+			}
 			if agentID != "" {
 				workItem, qErr := dbpkg.WorkItemForSessionAgentAt(database, sessionID, dbpkg.NormaliseAgentID(agentID), at)
 				if qErr != nil {

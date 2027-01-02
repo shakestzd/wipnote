@@ -50,7 +50,8 @@ func TestOpen_ContainerWorkerReplacesShardByRename(t *testing.T) {
 		if renamed != (place == containerwrite.PlaceContainer) {
 			t.Errorf("place %q: shard replaced by rename = %v", place, renamed)
 		}
-		if eps, err := s.ReadShard("root-1"); err != nil || len(eps) != 2 {
+		// This check inspects both physical audit rows, including proposals.
+		if eps, err := readRows(s.ShardPath("root-1")); err != nil || len(eps) != 2 {
 			t.Errorf("place %q: %d episodes, %v; want 2", place, len(eps), err)
 		}
 	}

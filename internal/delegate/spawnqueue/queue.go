@@ -1,7 +1,6 @@
 package spawnqueue
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -116,21 +115,7 @@ func (q *Queue) read(pick func([]Entry) int) (Request, bool, error) {
 
 // write replaces the file with entries. The mode is the run folder's: the
 // brief of a request is the caller's text.
-func (q *Queue) write(entries []Entry) error {
-	var buf bytes.Buffer
-	for _, e := range entries {
-		line := e.Raw
-		if !e.Unknown {
-			var err error
-			if line, err = json.Marshal(e.Request); err != nil {
-				return fmt.Errorf("spawn queue: %w", err)
-			}
-		}
-		buf.Write(line)
-		buf.WriteByte('\n')
-	}
-	return filelock.WriteFileAtomic(q.Path(), buf.Bytes(), 0o600)
-}
+func (q *Queue) write(entries []Entry) error { return queue.WriteLocked(q.Path(), entries) }
 
 // Add saves a new waiting request. One worker has at most one request that
 // is not stopped. A request larger than MaxRequestBytes is refused.

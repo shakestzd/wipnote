@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -10,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/containerwrite"
+	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/sessionledger"
 	"github.com/shakestzd/wipnote/internal/delegate/codex"
 	"github.com/shakestzd/wipnote/internal/delegate/container"
@@ -431,5 +434,31 @@ func TestSpawn_ContainerRefusesCodexReview(t *testing.T) {
 	}
 	if rows, _ := e.deps.Ledger.ReadAll(); len(rows) != 0 || hasCall(e.herdr.Calls(), "tab") || hasCall(e.herdr.Calls(), "split") {
 		t.Errorf("refused review wrote %d rows or opened a pane", len(rows))
+	}
+}
+
+// A claim the host refuses while it ends or lists a worker reaches the caller.
+func TestFoldContainer_ReportsRefusedClaim(t *testing.T) {
+	e, _, _ := containerEnv(t)
+	s, err := Spawn(context.Background(), e.deps, e.containerOpts("w1", HarnessClaude))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(containerwrite.RunEnv, s.Run)
+	open := func(id, place string) {
+		t.Setenv(containerwrite.PlaceEnv, place)
+		if _, _, err := e.claims().Open(id, claimledger.Episode{SessionID: id, AgentID: "root", WorkItemID: "item"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open("w", containerwrite.PlaceContainer)
+	open("stranger", "")
+	var out bytes.Buffer
+	e.deps.Errors = &out
+	if _, err := closeWorkerRow(e.deps, s.Run, delegationledger.EndStop); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "item refused") || !strings.Contains(out.String(), s.Run) {
+		t.Fatalf("caller not told: %q", out.String())
 	}
 }

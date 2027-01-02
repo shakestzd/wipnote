@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/agent"
+	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
 // DefaultWatchTimeout stays under Claude Code's Monitor cap of 30 minutes.
@@ -24,21 +27,87 @@ const stateWorking = "working"
 // state=queued, then its worker's lines once it started. Unlike wait, a pending
 // question is not terminal: Watch prints it and keeps watching. Every other
 // settled outcome, and the timeout, ends the watch; its result carries the
-// exit status. Like wait it writes no run state.
+// exit status. A switched run records its last delivered task.
 func Watch(ctx context.Context, d Deps, name string, o WaitOptions, emit func(line string)) (WaitResult, error) {
+	return WatchTo(ctx, d, name, o, func(line string) error { emit(line); return nil })
+}
+
+// WatchTo waits for a successful write before acknowledging a switched task.
+func WatchTo(ctx context.Context, d Deps, name string, o WaitOptions, write func(string) error) (WaitResult, error) {
+	sid, _ := agent.CallerSessionID("")
+	out := watchOutput{d, sid, write}
+	if name == "" {
+		return watchAll(ctx, d, o, out)
+	}
+	if stop, err := watchHandedOff(d); stop || err != nil {
+		return WaitResult{Outcome: OutcomeStopped}, err
+	}
+	var deliveryErr error
 	last := ""
 	res, err := lookLoop(ctx, d, name, o, func(res WaitResult, settled bool) bool {
 		if key := watchKey(res, settled); key != last {
 			last = key
-			emit(WatchLine(res, settled))
+			deliveryErr = out.worker(res, settled)
+			if deliveryErr != nil {
+				return true
+			}
 		}
 		return settled && res.Outcome != OutcomeAsks
 	})
+	if deliveryErr != nil {
+		return res, deliveryErr
+	}
 	if err == nil && res.Outcome == OutcomeTimeout {
-		emit(watchSubject(res) + " state=timeout")
-		emit(WatchRerun)
+		err = out.lines(watchSubject(res)+" state=timeout", WatchRerun)
 	}
 	return res, err
+}
+
+func watchHandedOff(d Deps) (bool, error) {
+	sid, _ := agent.CallerSessionID("")
+	routes, err := sessionmove.Read(d.Ledger.Dir())
+	return routes[sid].To != "", err
+}
+
+type watchOutput struct {
+	deps  Deps
+	sid   string
+	write func(string) error
+}
+
+// withNewestTask names the newest task of a closed worker, whose wait outcome
+// names only its run. An earlier receipt then cannot hide a follow-up.
+func withNewestTask(d Deps, res WaitResult) WaitResult {
+	if res.Run == "" || res.Task != "" {
+		return res
+	}
+	if t, ok := newestTask(d.Store, res.Name, res.Run); ok {
+		res.Task = t.msg.ID
+		if _, answered, _ := t.mb.Result(res.Task); answered {
+			res.Outcome = OutcomeDone
+		}
+	}
+	return res
+}
+
+func (out watchOutput) worker(res WaitResult, settled bool) error {
+	if settled {
+		res = withNewestTask(out.deps, res)
+	}
+	return out.deps.Ledger.DeliverNotice(res.Run, out.sid, res.Task, settled && res.Outcome != OutcomeAsks, func() error {
+		return out.write(WatchLine(res, settled))
+	})
+}
+
+func (out watchOutput) lines(lines ...string) error {
+	return out.deps.Ledger.DeliverNotice("", out.sid, "", false, func() error {
+		for _, line := range lines {
+			if err := out.write(line); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // watchKey identifies the observed state: the outcome, and for asks the
@@ -61,6 +130,16 @@ func WatchLine(res WaitResult, settled bool) string {
 		state = res.Outcome
 	}
 	line := watchSubject(res) + " state=" + state
+	id := res.Task
+	if id == "" {
+		id = res.Run
+	}
+	if id == "" {
+		id = res.Queue
+	}
+	if id != "" {
+		line = "task=" + id + " " + line
+	}
 	if settled && res.Outcome == OutcomeAsks && len(res.Asks) > 0 {
 		line += fmt.Sprintf(" asks=%d q=%q", len(res.Asks), boundText(res.Asks[0].Text))
 	}

@@ -65,6 +65,7 @@ func (s Spec) Label() string {
 // end is not known yet: it is saved here before the start and passed to the
 // delegations ledger, which refuses a second row with the same id.
 type Request struct {
+	SwitchID string    `json:"switch_id,omitempty"`
 	Version  int       `json:"version"`
 	ID       string    `json:"id"`
 	Spec     Spec      `json:"spec"`

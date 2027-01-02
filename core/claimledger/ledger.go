@@ -68,6 +68,13 @@ func marshalRow(e Episode) []byte {
 		endStr = FormatTime(e.EndedAt)
 	}
 	htmlledger.WriteAttr(&buf, "data-end", endStr)
+	if e.SwitchID != "" {
+		htmlledger.WriteAttr(&buf, "data-switch-id", e.SwitchID)
+	}
+	if e.PreviousID != "" {
+		htmlledger.WriteAttr(&buf, "data-previous-root", e.PreviousRoot)
+		htmlledger.WriteAttr(&buf, "data-previous-id", e.PreviousID)
+	}
 	htmlledger.WriteAttr(&buf, "data-outcome", string(e.Outcome))
 	buf.WriteString(">")
 
@@ -83,13 +90,14 @@ func marshalRow(e Episode) []byte {
 	return buf.Bytes()
 }
 
-// ReadFile parses one claim-ledger file into episodes, ordered by start time.
+// readRows parses one claim-ledger file into episodes, ordered by start time.
 // A missing file reports os.IsNotExist so callers can treat it as empty.
 //
 // Rows are read leniently: a row missing its required fields is skipped rather
 // than failing the whole file, so one bad row can never hide a session's other
-// episodes. This matches the archive ledger's behaviour.
-func ReadFile(path string) ([]Episode, error) {
+// episodes. This matches the archive ledger's behaviour. An open row here is
+// audit history and never says who holds an item: the holder file does.
+func readRows(path string) ([]Episode, error) {
 	fsprobe.Touch(fsprobe.OpRead, path)
 	var episodes []Episode
 	err := ledgerFormat.ReadRows(path, func(row *goquery.Selection) {
@@ -111,6 +119,9 @@ func parseRow(row *goquery.Selection) (Episode, bool) {
 		SessionID:     strings.TrimSpace(htmlledger.Attr(row, "data-session")),
 		RootSessionID: strings.TrimSpace(htmlledger.Attr(row, "data-root-session")),
 		AgentID:       strings.TrimSpace(htmlledger.Attr(row, "data-agent")),
+		SwitchID:      htmlledger.Attr(row, "data-switch-id"),
+		PreviousRoot:  htmlledger.Attr(row, "data-previous-root"),
+		PreviousID:    htmlledger.Attr(row, "data-previous-id"),
 		Outcome:       Outcome(strings.TrimSpace(htmlledger.Attr(row, "data-outcome"))),
 	}
 	started, err := ParseTime(htmlledger.Attr(row, "data-start"))

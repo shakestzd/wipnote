@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/shakestzd/wipnote/core/containerwrite"
-	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/fsprobe"
 )
 
@@ -115,59 +114,15 @@ func NewEpisodeID() string { return "ep-" + strings.ReplaceAll(uuid.NewString(),
 // the newest open claim for this session and agent writes nothing. Switching
 // back releases the older episode and appends its replacement in one locked
 // rewrite. Switches advance by at least one on-disk nanosecond, even on a tie.
-func (s *Store) Open(rootSessionID string, e Episode) (Episode, bool, error) {
+func (s *Store) Open(rootSessionID string, e Episode, sharing ...Sharing) (Episode, bool, error) {
 	var result Episode
 	var opened bool
 	err := s.WithItems([]string{e.WorkItemID}, func(open OpenFunc) error {
 		var err error
-		result, opened, err = open(rootSessionID, e)
+		result, opened, err = open(rootSessionID, e, sharing...)
 		return err
 	})
 	return result, opened, err
-}
-
-func (s *Store) openShard(rootSessionID string, e Episode) (Episode, bool, error) {
-	if e.ID == "" {
-		e.ID = NewEpisodeID()
-	}
-	if e.RootSessionID == "" {
-		e.RootSessionID = rootSessionID
-	}
-	if e.StartedAt.IsZero() {
-		e.StartedAt = time.Now().UTC()
-	}
-	e.EndedAt = time.Time{}
-	e.Outcome = ""
-	if err := e.Validate(); err != nil {
-		return Episode{}, false, err
-	}
-
-	path := s.ShardPath(rootSessionID)
-	release := filelock.Guard(path)
-	defer release()
-
-	existing, err := readShard(path)
-	if err != nil {
-		return Episode{}, false, err
-	}
-	if i := latestOpen(existing, e.SessionID, e.AgentID, &e.WorkItemID); i >= 0 {
-		last := LatestOpen(existing, e.SessionID, e.AgentID)
-		if last.ID == existing[i].ID {
-			return last, false, nil
-		}
-		if !e.StartedAt.After(last.StartedAt) {
-			e.StartedAt = last.StartedAt.Add(time.Nanosecond)
-		}
-		existing[i].EndedAt, existing[i].Outcome = e.StartedAt, OutcomeReleased
-		err = writeAllLocked(path, append(existing, e))
-	} else {
-		err = openRowLocked(path, existing, e)
-	}
-	if err != nil {
-		return Episode{}, false, err
-	}
-	s.notify(path, "claim")
-	return e, true, nil
 }
 
 // Close records the END of the open episode for (session, agent, work item).
@@ -179,171 +134,7 @@ func (s *Store) openShard(rootSessionID string, e Episode) (Episode, bool, error
 //
 // Returns ErrNoOpenEpisode when nothing matched.
 func (s *Store) Close(rootSessionID, sessionID, agentID, workItemID string, outcome Outcome, endedAt time.Time) (Episode, error) {
-	if !outcome.valid() {
-		return Episode{}, fmt.Errorf("claimledger: invalid outcome %q", outcome)
-	}
-	if endedAt.IsZero() {
-		endedAt = time.Now().UTC()
-	}
-
-	path := s.ShardPath(rootSessionID)
-	release := filelock.Guard(path)
-	defer release()
-
-	episodes, err := readShard(path)
-	if err != nil {
-		return Episode{}, err
-	}
-	idx := latestOpen(episodes, sessionID, agentID, &workItemID)
-	if idx < 0 {
-		return Episode{}, ErrNoOpenEpisode
-	}
-
-	if endedAt.Before(episodes[idx].StartedAt) {
-		endedAt = episodes[idx].StartedAt
-	}
-	episodes[idx].EndedAt = endedAt
-	episodes[idx].Outcome = outcome
-	if err := writeAllLocked(path, episodes); err != nil {
-		return Episode{}, err
-	}
-	s.notify(path, "release")
-	return episodes[idx], nil
-}
-
-// CloseAllForSession closes every open episode in a root session's shard in ONE
-// read-modify-write.
-//
-// This is the answer to "what happens to an episode whose session dies without
-// releasing": SessionEnd calls it with OutcomeAbandoned, and the stale-session
-// reaper calls it with OutcomeExpired, so a crashed agent's interval still gets
-// an end.
-//
-// onlySessionID, when non-empty, restricts the close to that session's rows. A
-// shard is keyed by ROOT session and can hold rows from several sessions in the
-// same tree, so an ending CHILD session must not close its parent's or its
-// siblings' episodes. Empty means every open episode in the shard, which is what
-// Reconcile wants once the whole tree is dead.
-//
-// Returns the number of episodes closed.
-func (s *Store) CloseAllForSession(rootSessionID, onlySessionID string, outcome Outcome, endedAt time.Time) (int, error) {
-	if !outcome.valid() {
-		return 0, fmt.Errorf("claimledger: invalid outcome %q", outcome)
-	}
-	if endedAt.IsZero() {
-		endedAt = time.Now().UTC()
-	}
-
-	path := s.ShardPath(rootSessionID)
-	release := filelock.Guard(path)
-	defer release()
-
-	episodes, err := readShard(path)
-	if err != nil {
-		return 0, err
-	}
-	closed := 0
-	for i := range episodes {
-		if !episodes[i].IsOpen() {
-			continue
-		}
-		if onlySessionID != "" && episodes[i].SessionID != onlySessionID {
-			continue
-		}
-		// Catch-up can replay the prior exit after a resume opened new episodes.
-		if outcome == OutcomeAbandoned && episodes[i].StartedAt.After(endedAt) {
-			continue
-		}
-		end := endedAt
-		if end.Before(episodes[i].StartedAt) {
-			end = episodes[i].StartedAt
-		}
-		episodes[i].EndedAt = end
-		episodes[i].Outcome = outcome
-		closed++
-	}
-	if closed == 0 {
-		return 0, nil
-	}
-	if err := writeAllLocked(path, episodes); err != nil {
-		return 0, err
-	}
-	s.notify(path, "release")
-	return closed, nil
-}
-
-// CloseWorkItem closes every open episode on workItemID, in whichever shard
-// holds it, and returns how many it closed.
-//
-// Close matches the exact (session, agent, work item) triple, which is right
-// for a session ending its own claim but wrong for completion: finishing an item
-// is a fact about the item, not about who finishes it. An item started by one
-// session and completed by another (orchestrator hand-off, a rotated session, a
-// shell with no session ID) otherwise keeps its episode open forever, and the
-// interval never gets an end. Shards are locked one at a time, never together.
-//
-// startedBy, when non-zero, bounds the sweep to episodes that began no later
-// than that instant. A caller passes the moment its completion transition began,
-// so a claim another session opens after the transition (a legitimate fresh
-// start on a reopened item) is left alone instead of being marked completed.
-func (s *Store) CloseWorkItem(workItemID string, outcome Outcome, endedAt, startedBy time.Time) (int, error) {
-	if !outcome.valid() {
-		return 0, fmt.Errorf("claimledger: invalid outcome %q", outcome)
-	}
-	if endedAt.IsZero() {
-		endedAt = time.Now().UTC()
-	}
-	paths, err := s.Shards()
-	if err != nil {
-		return 0, err
-	}
-	if containerwrite.Active() {
-		return s.closeWorkItemInside(paths, workItemID, outcome, endedAt, startedBy)
-	}
-	total := 0
-	var firstErr error
-	for _, path := range paths {
-		n, err := closeWorkItemInShard(s, path, workItemID, outcome, endedAt, startedBy)
-		total += n
-		if err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	return total, firstErr
-}
-
-func closeWorkItemInShard(s *Store, path, workItemID string, outcome Outcome, endedAt, startedBy time.Time) (int, error) {
-	release := filelock.Guard(path)
-	defer release()
-
-	episodes, err := readShard(path)
-	if err != nil {
-		return 0, err
-	}
-	closed := 0
-	for i := range episodes {
-		if !episodes[i].IsOpen() || episodes[i].WorkItemID != workItemID {
-			continue
-		}
-		if !startedBy.IsZero() && episodes[i].StartedAt.After(startedBy) {
-			continue
-		}
-		end := endedAt
-		if end.Before(episodes[i].StartedAt) {
-			end = episodes[i].StartedAt
-		}
-		episodes[i].EndedAt = end
-		episodes[i].Outcome = outcome
-		closed++
-	}
-	if closed == 0 {
-		return 0, nil
-	}
-	if err := writeAllLocked(path, episodes); err != nil {
-		return 0, err
-	}
-	s.notify(path, "release")
-	return closed, nil
+	return s.CloseForSwitch(rootSessionID, sessionID, agentID, workItemID, outcome, endedAt, "")
 }
 
 // Shards returns the per-session shard paths, sorted, excluding the archive.
