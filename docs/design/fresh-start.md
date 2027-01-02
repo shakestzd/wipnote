@@ -180,7 +180,8 @@ If the fallback wins, the mod shows the prompt and puts it in the prompt box whe
 Fresh start at the context threshold, last 30 days
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
-  Units per call, 7 days before and after 2027-01-01: 250k before (20 calls), 31k after (20 calls), change -88%
+  Units per call, 7 days before and after 2027-01-01 23:37 UTC: 250k before (20 calls), 31k after (20 calls), change -88%
+    Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
 ```
@@ -198,6 +199,11 @@ Its id is `<session>:<threshold>:<ordinal>`. Every record of the event carries t
 
 The outcome of an event is the furthest step it got to. Within one row of this table the latest record counts.
 
+One session can open several events:
+
+- **Two thresholds.** A session that passes 250k and then 500k opens an event at each. A handoff belongs to the highest event that is open. A session that saves a handoff at both and then moves has two ready events and one taken, so the rate shows 1 of 2 for one session that did move. The rate is per event, not per session, and this lowers it.
+- **One threshold, several times.** A context that moves around the threshold, such as 250.2k, 249.9k and 250.1k, opens an event at each crossing. There is no margin. The event count goes up. The rate changes only when a handoff was saved for the later events too.
+
 | Step | Outcome | Meaning |
 |---|---|---|
 | 5 | taken | A later session took the handoff |
@@ -206,28 +212,50 @@ The outcome of an event is the furthest step it got to. Within one row of this t
 | 2 | ready, not ready, failed | A handoff was saved, missed something, or could not be written |
 | 1 | reached | Nothing else happened yet |
 
+### A root session
+
+Every figure below covers root sessions, and all of them use one rule (`core/usage/rootsession.go`). A root session has its own top-level transcript and is not known to this store as a delegate. The store knows a delegate from any of these:
+
+- its session id is in the delegation ledger
+- its hooks wrote into a run folder under `.wipnote/delegate/runs/`. This also covers a harness that a worker started itself
+- its threshold event was recorded with `root: false`
+
+The store cannot tell these from a person's session, so they count as root sessions:
+
+- a headless run, such as `claude -p`, that no delegate run started
+- a worker of another project, because the scan covers all projects unless you pass `--this-project`
+- a harness that a worker started, once the run folder is swept. That is 7 days after the run ended
+
+More of such runs in one of the two weeks moves the units per call. The report says so below the figure.
+
 ### The figures
 
 | Figure | Definition |
 |---|---|
 | Pick-up rate | Events whose handoff was taken, over events with a ready handoff. Only events that opened in the window, in root sessions. A subagent never opens an event, and a delegate worker's events are left out of the rate. A handoff that still waits counts as ready. Shown from 10 ready handoffs |
-| Units per call | Units over calls of root sessions, in the 7 days before and the 7 days after 2027-01-01 23:37 UTC. That is the commit that made the switch the default |
-| First-call cost | Median units of the first API call of each session that took a handoff in the window, whatever led to that handoff. An API error is no call |
-| Reads | Read calls in the first 20 API calls of those sessions. A repeat names a file that the source session itself read. Files that only its subagents read do not count, and neither do sessions whose source has no transcript |
+| Units per call | Units over calls of root sessions, in the 7 days before and the 7 days after the switch. The switch is the time of the first threshold event in this store, because only the version that switches by default records one |
+| First-call cost | Median units of the first API call of each root session that took a handoff in the window, whatever led to that handoff. An API error is no call |
+| Reads | Read calls in the first 20 API calls of those sessions. A repeat is a file that the source session itself read before the fresh session took over. Files that only its subagents read do not count, and neither do sessions whose source has no transcript |
 
-The minimum sample, the windows and the switch time are named values in `core/usage/freshstart.go`.
+The minimum sample and the windows are named values in `core/usage/freshstart.go`. `SwitchedAt` in that file returns the switch time.
+
+Two Reads name the same file when their paths lead to the same file after resolving symlinks. A file that is gone is compared by the path alone. A copy in a worktree is a different file, so work that moves between a checkout and a worktree shows fewer repeats.
 
 ### The estimate in the notices
 
-The notice at the threshold and the cold-cache notices use the same first-call median, always over the last 30 days. Below 10 measured sessions they use `usage.fresh_session_tokens`, priced as a cache write at the rate that the session pays. Each notice says which of the two it shows.
+The notice at the threshold and the cold-cache notices use the same first-call median, always over the last 30 days. Below 10 measured sessions they use `usage.fresh_session_tokens`, priced as a cache write at the rate that the session pays. Each notice says which of the two it shows, and so does the band: `fresh start ~61k (measured)` or `(configured)`.
+
+One measurement serves every notice and the band for up to an hour (`estimateMaxAge`). It is saved in `.wipnote/usage/fresh-estimate.jsonl`. A measurement opens one transcript per fresh session, and the median of 30 days hardly moves in an hour. So the notices can switch from the configured to the measured value up to an hour late. When the file cannot be read or written, the value is measured again and the hook goes on. A prompt that shows no cost does not ask for the estimate.
 
 Until this change the notices always showed 30,000 tokens at the 5-minute rate, which is the 38k units that people saw.
 
 ### The 7-day comparison is a later check
 
-The second week ends on 2027-01-08. Until then the report prints the calls so far and the due date, and no change. Run `wipnote usage` on or after 2027-01-08 and before 2027-01-24, while the default 30 days still cover both weeks. After that pass a larger `--days`. Claude Code deletes old transcripts, so a late check can miss part of the first week.
+The switch time is different in each store. The check is due 7 days after it, and the report prints that moment with its time, in UTC. Until then it prints the calls so far and no change. In a store without a threshold event it prints that no switch was seen, and no comparison.
 
-The comparison shows what changed, not why. It cannot tell the switch from other changes in those weeks. A machine that got the new default later than that commit has old behavior in its second week.
+Run `wipnote usage` after the due time and within 23 days of the switch, while the default 30 days still cover both weeks. After that pass a larger `--days`. Claude Code deletes old transcripts, so a late check can miss part of the first week.
+
+The comparison shows what changed, not why. It cannot tell the switch from other changes in those weeks. The first event comes when a session first reaches a threshold, so the version can be older than the switch time. Days between the two count as "before".
 
 ### Limits
 
