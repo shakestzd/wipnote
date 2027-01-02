@@ -247,6 +247,8 @@ The notice at the threshold and the cold-cache notices use the same first-call m
 
 One measurement serves every notice and the band for up to an hour (`estimateMaxAge`). It is saved in `.wipnote/usage/fresh-estimate.jsonl`. A measurement opens one transcript per fresh session, and the median of 30 days hardly moves in an hour. So the notices can switch from the configured to the measured value up to an hour late. When the file cannot be read or written, the value is measured again and the hook goes on. A prompt that shows no cost does not ask for the estimate.
 
+The file is replaced in one step. A kill in the middle can leave a temporary file next to it. Git ignores that file through the managed `.wipnote/.gitignore`, which a store gets or updates at the next session start. The next measurement removes it once it is over an hour old.
+
 Until this change the notices always showed 30,000 tokens at the 5-minute rate, which is the 38k units that people saw.
 
 ### The 7-day comparison is a later check

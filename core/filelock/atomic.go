@@ -3,11 +3,14 @@ package filelock
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/shakestzd/wipnote/core/fsprobe"
 )
@@ -16,13 +19,16 @@ import (
 // goroutines writing the same path never share a temp file.
 var atomicWriteSeq atomic.Int64
 
+// tempMark is between the name of a file and what makes its temp name unique.
+const tempMark = ".tmp."
+
 // WriteFileAtomic replaces path with data so readers see either the old or
 // the new content, never a partial file. It writes "<path>.tmp.<pid>.<seq>"
 // in the same directory with perm, fsyncs it, renames it over path and syncs
 // the directory; the temp file is removed on any failure. It takes no lock: callers that need
 // writers serialised hold a Guard. The parent directory must exist.
 func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp := fmt.Sprintf("%s.tmp.%d.%d", path, os.Getpid(), atomicWriteSeq.Add(1))
+	tmp := fmt.Sprintf("%s%d.%d", path+tempMark, os.Getpid(), atomicWriteSeq.Add(1))
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return fmt.Errorf("open temp file: %w", err)
@@ -46,6 +52,30 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("rename temp to target: %w", err)
 	}
 	return nil
+}
+
+// RemoveStaleTemps removes the temp files that killed writers of path left,
+// those last changed before limit. A younger one can still be in use.
+func RemoveStaleTemps(path string, limit time.Time) error {
+	dir, name := filepath.Split(path)
+	entries, err := os.ReadDir(filepath.Clean(dir))
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), name+tempMark) {
+			continue
+		}
+		info, err := e.Info()
+		if err == nil && info.ModTime().Before(limit) {
+			err = os.Remove(filepath.Join(dir, e.Name()))
+		}
+		if err != nil && !errors.Is(err, fs.ErrNotExist) { // another writer can be first
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Replace renames tmp, whose content is already synced, over path and syncs

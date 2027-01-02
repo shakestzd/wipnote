@@ -113,7 +113,8 @@ func loadCost(path string) (savedCost, error) {
 	return c, err
 }
 
-// saveCost replaces the saved measurement in one step. A container worker
+// saveCost replaces the saved measurement in one step, and removes what a killed
+// writer left more than estimateMaxAge before c was measured. A container worker
 // writes only files it alone owns. A store without a usage folder has no fresh
 // sessions, so there is nothing worth saving and no folder is made for it.
 func saveCost(path string, c savedCost) error {
@@ -127,7 +128,9 @@ func saveCost(path string, c savedCost) error {
 	if err != nil {
 		return err
 	}
-	return filelock.WriteFileAtomic(path, append(data, '\n'), 0o644)
+	return errors.Join(
+		filelock.RemoveStaleTemps(path, c.Measured.Add(-estimateMaxAge)),
+		filelock.WriteFileAtomic(path, append(data, '\n'), 0o644))
 }
 
 // measureFirstCall reads the start of each fresh session's transcript under
