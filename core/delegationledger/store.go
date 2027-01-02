@@ -377,3 +377,13 @@ func (s *Store) notify(action string) {
 		OnCommit(s.wipnoteDir, s.RelPath(), action)
 	}
 }
+
+// CloudName reports whether an open cloud run holds the worker name.
+func (o OpenRuns) CloudName(name string) bool {
+	for _, r := range o.rows {
+		if r.Mode == ModeCloud && r.Name == name {
+			return true
+		}
+	}
+	return false
+}
