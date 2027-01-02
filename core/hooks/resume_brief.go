@@ -1,10 +1,17 @@
 package hooks
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/shakestzd/wipnote/core/agent"
+	"github.com/shakestzd/wipnote/core/htmlparse"
 	"github.com/shakestzd/wipnote/core/models"
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/question"
 )
 
@@ -13,8 +20,18 @@ import (
 // small so it re-orients an agent without crowding the fresh summary.
 const resumeBriefMaxChars = 2500
 
-// resumeState is what the brief says about the active work item.
 type resumeState struct {
+	resumeItem
+	Workers    []resumeWorker
+	Incomplete bool
+	History    []resumeItem
+	Tasks      []resumeStep
+}
+
+type resumeItem struct {
+	Owner     string
+	Touched   time.Time
+	Done      bool
 	ID        string
 	Title     string
 	Why       string
@@ -39,26 +56,48 @@ func (s *resumeState) nextOpenStep() string {
 	return ""
 }
 
-// loadResumeState reads the work item the session family holds a claim on,
-// resolved the way UserPrompt resolves its ACTIVE line. It returns nil when
-// there is no active item.
-func loadResumeState(projectDir, sessionID string) *resumeState {
-	id := canonicalFamilyActiveWorkItem(projectDir, sessionID)
-	if id == "" {
-		return nil
-	}
-	return resumeStateOf(projectDir, id)
-}
-
-// resumeStateOf reads what the brief says about work item id.
-func resumeStateOf(projectDir, id string) *resumeState {
-	st := &resumeState{ID: id}
-	node := canonicalWorkItemNode(projectDir, id)
-	if node == nil {
+// A handover may already know which claim will move to the new session.
+func loadResumeState(projectDir, sessionID, item string) *resumeState {
+	st := &resumeState{}
+	if projectDir == "" || sessionID == "" {
 		return st
 	}
+	if item == "" {
+		item = canonicalFamilyActiveWorkItem(projectDir, sessionID)
+	}
+	dir := filepath.Join(projectDir, ".wipnote")
+	reader := resumeReader{dir, sessionID, st}
+	if item != "" {
+		st.resumeItem = reader.activeItem(item, canonicalWorkItemNode(projectDir, item))
+	}
+	reader.history()
+	reader.workers()
+	family := agent.SessionFamilyFor(projectDir, sessionID)
+	if family == "" {
+		family = sessionID
+	}
+	// Reading through the task command can finish a pending transfer.
+	if tasks, err := htmlparse.ParseFile(filepath.Join(dir, "tasks", paths.FamilyTaskID(family)+".html")); err == nil {
+		st.Tasks = openResumeSteps(tasks)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		reader.failed("family tasks", err)
+	}
+	return st
+}
+
+func (r resumeReader) activeItem(id string, node *models.Node) resumeItem {
+	st := resumeItem{ID: id}
+	if node == nil {
+		r.failed(id, errors.New("active item missing or unreadable"))
+		return st
+	}
+	st.Done = node.Status == models.StatusDone
 	st.Title = node.Title
-	st.Notes, _ = node.ProgressNotes()
+	var err error
+	st.Notes, err = node.ProgressNotes()
+	if err != nil {
+		r.failed(id, err)
+	}
 	st.Why = contentSection(node.Content, "why")
 	st.DoneWhen = contentSection(node.Content, "acceptance criteria", "done when", "done-when")
 	for _, s := range node.Steps {
@@ -72,16 +111,9 @@ func resumeStateOf(projectDir, id string) *resumeState {
 	return st
 }
 
-// BuildResumeBrief is the short markdown an agent needs after its context was
-// compacted: the active work item, why it exists, when it is done, where the
-// steps stand and what to do next. It is empty when the session has no active
-// item, and always under resumeBriefMaxChars.
+// BuildResumeBrief keeps current work or session history under the context cap.
 func BuildResumeBrief(projectDir, sessionID string) string {
-	st := loadResumeState(projectDir, sessionID)
-	if st == nil {
-		return ""
-	}
-	return renderResumeBrief(st)
+	return renderResumeBrief(loadResumeState(projectDir, sessionID, ""))
 }
 
 // briefLimits are the per-part ceilings renderResumeBrief shrinks until the
@@ -98,10 +130,10 @@ func renderResumeBrief(st *resumeState) string {
 	for {
 		out := renderBriefWith(st, limits)
 		if len(out) < resumeBriefMaxChars || limits.text <= 40 {
-			if len(out) >= resumeBriefMaxChars {
-				out = clip(out, resumeBriefMaxChars-1)
-			}
-			return out
+			var b strings.Builder
+			b.WriteString(out)
+			writeResumeHistory(&b, st.History, limits)
+			return clip(b.String(), resumeBriefMaxChars-1)
 		}
 		limits = briefLimits{text: limits.text * 2 / 3, steps: max(limits.steps-2, 3), questions: max(limits.questions-1, 1)}
 	}
@@ -109,44 +141,89 @@ func renderResumeBrief(st *resumeState) string {
 
 func renderBriefWith(st *resumeState, l briefLimits) string {
 	var b strings.Builder
+	if st.Incomplete {
+		b.WriteString("Some records could not be read. This list may be incomplete.\n")
+	}
+	if st.ID != "" {
+		writeActiveBrief(&b, st, l)
+	}
+	for _, worker := range st.Workers {
+		fmt.Fprintf(&b, "\n- %s: %s (%s)", worker.State, clip(oneLine(worker.Name), 100), worker.Item)
+	}
+	writeBriefSteps(&b, st.Tasks, l, "Unfinished family tasks")
+	return b.String()
+}
+
+func writeActiveBrief(b *strings.Builder, st *resumeState, l briefLimits) {
+	notes := st.Notes.Visible()
+	lines := 12
+	for i, n := range notes {
+		if n.Kind == "next" {
+			next := (models.ProgressNotes{n}).StateOfWork(1, func(s string) string { return clip(s, l.text) })
+			_, line, _ := strings.Cut(next, "\n")
+			b.WriteString(line)
+			lines--
+			notes = append(notes[:i], notes[i+1:]...)
+			break
+		}
+	}
 	head := "# Resume: " + st.ID
 	if st.Title != "" {
 		head += " — " + clip(st.Title, 120)
 	}
 	b.WriteString(head + "\n")
 	b.WriteString("Your context was compacted. Keep working on this item; this is your current assignment.\n")
-	b.WriteString("\n" + st.Notes.StateOfWork(12, func(s string) string { return clip(s, l.text) }))
+	if len(notes) > 0 || len(st.Notes) == 0 {
+		b.WriteString("\n" + notes.StateOfWork(lines, func(s string) string { return clip(s, l.text) }))
+	}
 	if st.Why != "" {
-		fmt.Fprintf(&b, "\n**Why:** %s\n", clip(st.Why, l.text))
+		fmt.Fprintf(b, "\n**Why:** %s\n", clip(st.Why, l.text))
 	}
 	if st.DoneWhen != "" {
-		fmt.Fprintf(&b, "\n**Done when:** %s\n", clip(st.DoneWhen, l.text))
+		fmt.Fprintf(b, "\n**Done when:** %s\n", clip(st.DoneWhen, l.text))
 	}
-	writeBriefSteps(&b, st.Steps, l)
+	writeBriefSteps(b, st.Steps, l, "Steps")
 	if len(st.Questions) > 0 {
 		b.WriteString("\n**Open questions:**\n")
 		for i, q := range st.Questions {
 			if i == l.questions {
-				fmt.Fprintf(&b, "- … %d more\n", len(st.Questions)-i)
+				fmt.Fprintf(b, "- … %d more\n", len(st.Questions)-i)
 				break
 			}
-			fmt.Fprintf(&b, "- %s\n", clip(q, l.text/2))
+			fmt.Fprintf(b, "- %s\n", clip(q, l.text/2))
 		}
 	}
 	if next := st.nextOpenStep(); next != "" {
-		fmt.Fprintf(&b, "\nNext step: %s\n", clip(next, l.text/2))
+		fmt.Fprintf(b, "\nNext step: %s\n", clip(next, l.text/2))
 	}
-	fmt.Fprintf(&b, "\nRun `wipnote context-pack %s` for the full brief.", st.ID)
-	return b.String()
+	fmt.Fprintf(b, "\nRun `wipnote context-pack %s` for the full brief.", st.ID)
+}
+
+func writeResumeHistory(b *strings.Builder, history []resumeItem, l briefLimits) {
+	for _, it := range history {
+		if b.Len() >= resumeBriefMaxChars {
+			return
+		}
+		fmt.Fprintf(b, "\n%s — %s", it.ID, clip(oneLine(it.Title), 120))
+		if it.Done {
+			b.WriteString(" (done)\n")
+			continue
+		}
+		if it.Owner != "" {
+			fmt.Fprintf(b, " (held by session %s)", oneLine(it.Owner))
+		}
+		b.WriteString("\n" + it.Notes.StateOfWork(2, func(s string) string { return clip(s, l.text) }))
+		writeBriefSteps(b, it.Steps, l, "Open steps")
+	}
 }
 
 // writeBriefSteps lists the steps, keeping every open step ahead of finished
 // ones when the limit bites, and says how many it left out.
-func writeBriefSteps(b *strings.Builder, steps []resumeStep, l briefLimits) {
+func writeBriefSteps(b *strings.Builder, steps []resumeStep, l briefLimits, heading string) {
 	if len(steps) == 0 {
 		return
 	}
-	b.WriteString("\n**Steps:**\n")
+	fmt.Fprintf(b, "\n**%s:**\n", heading)
 	shown, omitted := 0, 0
 	for _, wantDone := range []bool{false, true} {
 		for _, s := range steps {
