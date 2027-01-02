@@ -3,8 +3,10 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/internal/delegate/spawnqueue"
 )
@@ -107,6 +109,22 @@ func Wait(ctx context.Context, d Deps, name string, o WaitOptions) (WaitResult, 
 	return lookLoop(ctx, d, name, o, func(_ WaitResult, settled bool) bool { return settled })
 }
 
+func (w WaitResult) final() bool {
+	return w.Outcome == OutcomeDone || w.Outcome == OutcomeGone || w.Outcome == OutcomeStopped
+}
+
+// AckWait records that the caller printed res, so a later watch does not print
+// it again. Only a final outcome counts: a worker that is ready, blocked or
+// asking still owes its caller a result.
+func AckWait(d Deps, res WaitResult) error {
+	if !res.final() || res.Run == "" {
+		return nil
+	}
+	sid, _ := agent.CallerSessionID("")
+	task := withNewestTask(d, res).Task
+	return d.Ledger.DeliverNotice(res.Run, sid, task, true, func() error { return nil })
+}
+
 // lookLoop is the one blocking loop under wait and watch. A name whose start
 // is queued waits for that start first, within the same timeout. It takes a look
 // every poll and hands it to onLook; the loop returns when onLook says stop,
@@ -175,7 +193,11 @@ func waitOnce(ctx context.Context, d Deps, runID, name string) (WaitResult, bool
 	case !r.IsOpen():
 		return closedOutcome(res, r), true
 	case r.Mode == delegationledger.ModeCloud && d.CloudLook != nil:
-		return d.CloudLook(ctx, r, true)
+		look, settled := d.CloudLook(ctx, r, true)
+		if look.Turn > 1 {
+			look.Task = fmt.Sprintf("%s-%d", r.ID, look.Turn)
+		}
+		return look, settled
 	}
 	rf, info, err := loadInfo(d.Store, runID)
 	if err != nil {

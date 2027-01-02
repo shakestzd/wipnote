@@ -54,6 +54,10 @@ func (s *Store) SweepExcept(now time.Time, maxAge time.Duration, keep func(runDi
 	return removed, nil
 }
 
+// EndedAt is when the run of runDir ended, as a sweep sees it; ok is false for
+// a live run.
+func EndedAt(runDir string) (time.Time, bool) { return (&RunFolder{dir: runDir}).endedAt() }
+
 // endedAt is when a finished run ended; ok is false for a live run.
 func (r *RunFolder) endedAt() (time.Time, bool) {
 	fi, err := os.Lstat(filepath.Join(r.dir, FileExit))

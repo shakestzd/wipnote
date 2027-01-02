@@ -65,7 +65,7 @@ func (r resumeReader) workers() {
 func (r resumeReader) history() {
 	touched := map[string]time.Time{}
 
-	rows, err := claimledger.NewStore(r.dir).ReadAll()
+	rows, err := claimledger.NewStore(r.dir).ForSession(r.session)
 	if err != nil {
 		r.failed("claim episodes", err)
 	}

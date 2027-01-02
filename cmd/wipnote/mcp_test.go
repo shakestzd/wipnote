@@ -94,7 +94,7 @@ func seedProject(t *testing.T) string {
 		_, _, err := store.Open(root, claimledger.Episode{
 			ID: fmt.Sprintf("ep-%d", i), WorkItemID: "feat-aaaa0002", SessionID: root,
 			RootSessionID: root, AgentID: "__root__", StartedAt: mcpTestNow.Add(-time.Hour),
-		})
+		}, claimledger.Sharing{Forced: true})
 		if err != nil {
 			t.Fatal(err)
 		}

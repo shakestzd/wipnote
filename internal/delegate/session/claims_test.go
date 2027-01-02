@@ -35,7 +35,7 @@ func withClaims(e *env) *claimledger.Store {
 func claim(t *testing.T, s *claimledger.Store, sid, item string) {
 	t.Helper()
 	if _, _, err := s.Open(sid, claimledger.Episode{WorkItemID: item, SessionID: sid, RootSessionID: sid,
-		AgentID: "__root__", StartedAt: time.Now().UTC().Add(-time.Minute)}); err != nil {
+		AgentID: "__root__", StartedAt: time.Now().UTC().Add(-time.Minute)}, claimledger.Sharing{Forced: true}); err != nil {
 		t.Fatal(err)
 	}
 }

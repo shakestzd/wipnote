@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -49,7 +50,22 @@ func checkYoloWorkItemGuard(toolName, featureID string, _ bool, sessionID string
 			return ""
 		}
 	}
-	return workItemRequiredMessage(sessionID)
+	return workItemRequiredMessage(sessionID) + unusableClaims(projectRoot)
+}
+
+// unusableClaims names the claims that may be this session's but do not count:
+// a container worker's that the host refused, and items whose claim file is
+// damaged. Without it the block reason asks for a start that was already run.
+func unusableClaims(projectRoot string) string {
+	msg := ""
+	store := claimledger.NewStore(filepath.Join(projectRoot, ".wipnote"))
+	for _, err := range store.Damaged() {
+		msg += fmt.Sprintf("\nThe claims on one item are unavailable: %v.", err)
+	}
+	for _, r := range store.Refused() {
+		msg += fmt.Sprintf("\nThe host refused this worker's claim on %s: %s. Start it again to propose it at the host's current version, or stop and report this.", r.Item, r.Reason)
+	}
+	return msg
 }
 
 // workItemRequiredMessage is checkYoloWorkItemGuard's block reason, naming the
@@ -78,22 +94,10 @@ func workItemRequiredMessage(sessionID string) string {
 //
 // The claim ledger is the canonical record that `wipnote feature start` writes,
 // so consulting it restores what this guard was actually built to assert
-// instead of deleting the guard. This mirrors rootSessionForClaimLedger, which
-// replaced an equivalent dead agent_lineage_trace lookup for the same reason.
+// instead of deleting the guard.
 //
-// COST. Two direct shard reads, never ReadAll: shards are keyed by ROOT
-// session, so a Claude Code session (whose subagents share the root's session
-// ID) resolves on the first read, and a Codex subagent — which owns a distinct
-// session ID but is recorded inside the root's shard — resolves on the
-// family-root read. That keeps the work bounded per tool call, which matters
-// because this runs on every Write/Edit.
-//
-// RETURN CONTRACT. ok reports whether the ledger was successfully consulted.
-// A MISSING shard is a successful read of zero episodes (readShard maps
-// os.IsNotExist to nil, nil) and therefore authoritative "no claim" — the guard
-// must still block there, which is the case it exists to catch. Only a genuine
-// read error yields ok=false, which callers must treat as "cannot verify" and
-// fail open.
+// Read all item holders. A missing claim blocks the write. A malformed
+// holder names the damaged file, while a system read error fails open.
 func canonicalOpenClaim(wipnoteDir, sessionID string) (workItem string, ok bool) {
 	ep, ok := canonicalOpenClaimEpisode(wipnoteDir, sessionID)
 	return ep.WorkItemID, ok
@@ -126,22 +130,33 @@ func scanOpenClaims(wipnoteDir, sessionID string, accepts func(e claimledger.Epi
 	}
 
 	store := claimledger.NewStore(wipnoteDir)
-	consulted := false
+	episodes, err := store.CurrentClaims()
+	if err != nil {
+		return claimledger.Episode{}, false
+	}
 	for _, root := range roots {
-		episodes, err := store.ReadShard(root)
-		if err != nil {
-			continue // unreadable shard: cannot verify via this one
-		}
-		consulted = true
 		// Newest-first: a session that re-claimed should resolve to its most
 		// recent open episode.
 		for i := len(episodes) - 1; i >= 0; i-- {
-			if e := episodes[i]; e.IsOpen() && e.WorkItemID != "" && accepts(e, root) {
+			if e := episodes[i]; e.RootSessionID == root && e.WorkItemID != "" && accepts(e, root) {
 				return e, true
 			}
 		}
 	}
-	return claimledger.Episode{}, consulted
+	return claimledger.Episode{}, !holderUnread(store)
+}
+
+// holderUnread reports whether the system refused to read some holder. The
+// session's claim can be in it, so "no claim" would be a guess. A holder whose
+// content is damaged does not count: unusableClaims names it in the block, and
+// one bad merge must not turn the guard off for everyone.
+func holderUnread(store *claimledger.Store) bool {
+	for _, err := range store.Damaged() {
+		if !errors.Is(err, claimledger.ErrDamagedHolder) {
+			return true
+		}
+	}
+	return false
 }
 
 // yoloSubagentGracePeriod is the window after session start during which a

@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"io"
-	"maps"
 
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/delegationledger"
@@ -33,19 +32,7 @@ func delegationFamily(wipnoteDir, callerSessionID, runID string) (map[string]boo
 	if !ok {
 		return nil, false
 	}
-	family := open.WorkersOf(callerSessionID)
-	if r, found := open.ByRunID(runID); runID != "" && found && r.Mode == delegationledger.ModeInteractive {
-		for _, sid := range r.WorkerSessions {
-			family[sid] = true
-		}
-		for _, caller := range r.Callers() {
-			family[caller] = true
-			// With spawn --worktree two workers of one caller can hold one item,
-			// and neither may be refused by the other's claim.
-			maps.Copy(family, open.WorkersOf(caller))
-		}
-	}
-	return family, true
+	return open.Family(callerSessionID, runID), true
 }
 
 // warnLiveDelegation warns, without refusing, that completing workItemID

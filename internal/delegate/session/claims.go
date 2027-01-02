@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,6 +93,11 @@ func checkLive(ctx context.Context, d Deps, o SpawnOptions) ([]lostWorker, error
 	if open.CloudName(o.Name) {
 		return nil, fmt.Errorf("%w: %s is a cloud worker", ErrLiveName, o.Name)
 	}
+	for _, r := range open.InteractiveForItem(o.WorkItem) {
+		if r.Mode == delegationledger.ModeCloud && !o.parallel() {
+			return nil, fmt.Errorf("%w: %s is held by cloud worker %s", ErrLiveWorker, o.WorkItem, r.Name)
+		}
+	}
 	var lost []lostWorker
 	for _, r := range open.Interactive() {
 		sameName, sameItem := r.Name == o.Name, r.WorkItem == o.WorkItem && !o.parallel() // own checkouts may share an item
@@ -165,7 +171,7 @@ func closeWorkerClaims(d Deps, r delegationledger.Record, rf *runstore.RunFolder
 	if d.CloseClaims == nil && d.Claims == nil {
 		return
 	}
-	sessions := r.WorkerSessions
+	sessions := r.ClaimSessions()
 	if rf != nil {
 		sessions = readRun(rf, infoOf(rf, r)).sessions(sessions)
 	}
@@ -188,7 +194,39 @@ func ReserveCloud(d Deps, row delegationledger.Record, check func([]delegationle
 	if err := check(rows, row.Name); err != nil {
 		return err
 	}
+	if d.Claims != nil && row.WorkItem != "" {
+		family := map[string]bool{}
+		// Cloud siblings have separate checkouts. A standalone CLI has no caller ID.
+		for _, other := range rows {
+			if other.IsOpen() && other.Mode == delegationledger.ModeCloud && slices.Equal(other.Callers(), row.Callers()) {
+				family[other.ID] = true
+			}
+		}
+		if row.CallerSession != "" {
+			family[row.CallerSession] = true
+		}
+		_, _, err = d.Claims.Open(row.ID, claimledger.Episode{
+			WorkItemID: row.WorkItem, SessionID: row.ID, RootSessionID: row.ID,
+			AgentID: "__root__", StartedAt: d.now(),
+		}, claimledger.Sharing{Delegates: family})
+		if err != nil {
+			return err
+		}
+	}
 	_, err = d.Ledger.Open(row)
+	if err != nil {
+		closeWorkerClaims(d, row, nil, claimledger.OutcomeAbandoned)
+	}
+	return err
+}
+
+// EndCloud finishes a command-owned cloud run under the same lock as stop.
+func EndCloud(d Deps, row delegationledger.Record, reason string, code int) error {
+	outcome := claimledger.OutcomeReleased
+	if reason == delegationledger.EndGone {
+		outcome = claimledger.OutcomeExpired
+	}
+	_, err := closeRowAndClaims(d, row, nil, reason, &code, outcome)
 	return err
 }
 

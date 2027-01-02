@@ -55,7 +55,7 @@ func resumeBeforeClaimsClose(t *testing.T, e *env, claims *claimledger.Store, si
 				}
 				// The resumed worker's `start`: it reuses an episode still open.
 				if _, _, err := claims.Open(sid, claimledger.Episode{WorkItemID: item, SessionID: sid,
-					RootSessionID: sid, AgentID: "__root__"}); err != nil {
+					RootSessionID: sid, AgentID: "__root__"}, claimledger.Sharing{Delegates: map[string]bool{"sess-caller": true}}); err != nil {
 					t.Errorf("resumed claim: %v", err)
 				}
 			}()

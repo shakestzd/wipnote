@@ -171,7 +171,7 @@ func claimsFor(run delegationledger.Record, eps []claimledger.Episode) []lineage
 		if e.IsOpen() {
 			c.Outcome = "open"
 		}
-		if callerOverlaps(run.Callers(), e, eps) {
+		if callerOverlaps(run.CallerHistory(), e, eps) {
 			c.CoClaim = run.ID
 		}
 		out = append(out, c)

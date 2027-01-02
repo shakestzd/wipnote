@@ -85,10 +85,8 @@ func (svc *Service) releaseDead(r delegationledger.Record) (bool, error) {
 			return false, err
 		}
 	}
-	code := 1
 	err := svc.withTurnLock(r.ID, func() error {
-		_, err := svc.Deps.Ledger.CloseIfOpen(r.ID, delegationledger.CloseInfo{Exit: &code, Reason: delegationledger.EndGone})
-		return err
+		return session.EndCloud(svc.Deps, r, delegationledger.EndGone, 1)
 	})
 	if err != nil {
 		return false, err

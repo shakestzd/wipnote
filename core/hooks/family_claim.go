@@ -26,21 +26,15 @@ func canonicalFamilyActiveWorkItem(projectDir, sessionID string) string {
 		return ""
 	}
 	store := claimledger.NewStore(filepath.Join(projectDir, ".wipnote"))
-	rows, _ := store.ReadShard(sessionID)
+	rows, _ := store.CurrentClaims()
 	if e := db.CurrentClaim(rows, sessionID, sessionRootAgent(projectDir, sessionID)); e.ID != "" {
 		return e.WorkItemID
 	}
 	members := sessionFamilyMembers(projectDir, sessionID)
 	var newest claimledger.Episode
-	for shard := range members {
-		episodes := rows
-		if shard != sessionID {
-			episodes, _ = store.ReadShard(shard)
-		}
-		for _, e := range episodes {
-			if e.IsOpen() && e.WorkItemID != "" && members[e.SessionID] && e.StartedAt.After(newest.StartedAt) {
-				newest = e
-			}
+	for _, e := range rows {
+		if members[e.RootSessionID] && members[e.SessionID] && e.StartedAt.After(newest.StartedAt) {
+			newest = e
 		}
 	}
 	return newest.WorkItemID

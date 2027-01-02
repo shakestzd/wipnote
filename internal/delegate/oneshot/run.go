@@ -120,7 +120,8 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if o.Container {
 		// The tool's hooks inside wrote only their own files: fold them
 		// in before the row closes.
-		_, _ = container.Fold(filepath.Dir(o.Store.Root()), rf.Dir())
+		_, err := container.Fold(filepath.Dir(o.Store.Root()), rf.Dir())
+		container.Report(o.Stderr, err)
 	}
 	closeRow(o.Ledger, rf, res)
 	sweep(o)
@@ -282,7 +283,8 @@ func sweep(o Options) {
 	now := time.Now()
 	// A container run's late own files are folded first; a folder still
 	// holding unfolded ones is kept.
-	_, _ = container.FoldPending(filepath.Dir(o.Store.Root()))
+	_, err := container.FoldPending(filepath.Dir(o.Store.Root()))
+	container.Report(o.Stderr, err)
 	_, _ = o.Store.SweepExcept(now, keep, container.Unfolded)
 	sweepClaims(keep, now)
 }

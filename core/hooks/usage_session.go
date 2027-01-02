@@ -13,6 +13,8 @@ import (
 
 	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/containerwrite"
+	"github.com/shakestzd/wipnote/core/filelock"
+	"github.com/shakestzd/wipnote/core/fsprobe"
 	"github.com/shakestzd/wipnote/core/usage"
 )
 
@@ -31,6 +33,8 @@ const (
 // handoffRecord is one line of usage/handoffs.jsonl: a handoff written, or
 // (Consumed set) one picked up by a later session.
 type handoffRecord struct {
+	// SwitchID links records for people tracing a session switch.
+	SwitchID string    `json:"switch_id,omitempty"`
 	Time     time.Time `json:"ts"`
 	Session  string    `json:"session"`
 	Family   string    `json:"family,omitempty"`
@@ -47,6 +51,8 @@ func handoffsLog(projectDir string) string {
 	return filepath.Join(usageStoreDir(projectDir), "usage", usageHandoffsName)
 }
 
+// appendHandoffRecord returns once the record is on disk. A receipt ends a
+// switch, so it is written last and must not be lost after the caller moved on.
 func appendHandoffRecord(projectDir string, r handoffRecord) error {
 	if containerwrite.Active() {
 		return nil // a container worker writes only its own files; this log is shared
@@ -64,7 +70,14 @@ func appendHandoffRecord(projectDir string, r handoffRecord) error {
 		return err
 	}
 	_, err = f.Write(append(data, '\n'))
-	return errors.Join(err, f.Close())
+	if err == nil {
+		fsprobe.Touch(fsprobe.OpSync, p)
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return filelock.SyncDir(filepath.Dir(p)) // the log may be new
 }
 
 const handoffFileLimit = 20
@@ -113,6 +126,9 @@ func handoffBody(sessionID, item, brief string, ctx int64, files []string) strin
 		b.WriteString("\n")
 	} else if item == "" {
 		b.WriteString("No active work item. Check `wipnote wip` for what was in progress.\n")
+	}
+	if strings.HasPrefix(brief, compactDetails) && b.Len() >= usageHandoffMax {
+		return b.String()
 	}
 	if len(files) > 0 {
 		b.WriteString("\n**Files touched:**\n")
@@ -226,7 +242,13 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 // launcher named) and the delegation hint.
 // Resume and compact are left alone (their injected text is pinned).
 func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
-	if event == nil || event.Harness != HarnessClaude || isSubagentEvent(event) || (event.Source != "startup" && event.Source != "clear" && event.Source != "") {
+	if event == nil || isSubagentEvent(event) {
+		return ""
+	}
+	if event.Source != "startup" && event.Source != "clear" && event.Source != "" {
+		return ""
+	}
+	if event.Harness != HarnessClaude && handoffFromEnv(event) == "" && event.Source != "clear" {
 		return ""
 	}
 	cfg := usage.LoadConfig(projectDir)
@@ -234,7 +256,7 @@ func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
 	if h := startupHandoff(event, projectDir, sessionID, cfg, time.Now()); h != "" {
 		parts = append(parts, h)
 	}
-	if cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
+	if event.Harness == HarnessClaude && cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
 		usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionDelegate})
 		parts = append(parts, usage.DelegateHint)
 	}
@@ -269,29 +291,20 @@ func handoffPointer(from string, rec handoffRecord) string {
 	return fmt.Sprintf("A handoff from %s is at %s. Read it instead of re-reading files if you continue that work.", from, rec.Path)
 }
 
-// consumeHandoff marks rec consumed by sessionID and moves the source's work
-// item claims to it. named says that the launcher named the source session. It
-// returns the sentence about the claims, or "", and rec's brief in full,
-// re-rendered so work done since it was written is in it. When another session
-// took rec first, it returns only a pointer to the brief.
+// consumeHandoff returns claim context and the brief. If another session
+// took the handoff, return only a pointer to the original file.
 func consumeHandoff(projectDir, sessionID string, rec handoffRecord, named bool, now time.Time) (claim, brief string) {
-	err := consumeOnce(projectDir, sessionID, rec, now)
+	tx := ownershipSwitch{dir: projectDir, to: sessionID, rec: rec, named: named, now: now}
+	claim, brief, err := tx.run()
 	if errors.Is(err, errHandoffTaken) {
 		return "", handoffPointer("session "+rec.Session, rec)
 	}
-	var handover claimHandover
-	if err == nil {
-		handover = planClaimHandover(projectDir, sessionID, rec, named)
-	}
-	// Rendered before the claims move, and from the claim that moves: the
-	// source may have ended, and then it has no active item to render.
-	resume := renderResumeBrief(loadResumeState(projectDir, rec.Session, handover.activeItem()))
-	body := renderUsageHandoff(projectDir, rec.Session, rec.Item, resume, rec.Context)
-	if writeSessionFile(projectDir, rec.Session, usageHandoffFile, []byte(body)) != nil {
+	if err != nil {
+		LogError("handoff-claim", sessionID, err.Error())
 		data, _ := os.ReadFile(rec.Path)
-		body = string(data)
+		return "", "Ownership transfer pending. Retry on session start.\n" + clip(string(data), usageHandoffMax)
 	}
-	return handover.move(), clip(body, usageHandoffMax)
+	return claim, brief
 }
 
 // readHandoffLog returns each session's newest handoff and when a handoff

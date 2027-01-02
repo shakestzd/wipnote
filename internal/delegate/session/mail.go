@@ -231,7 +231,7 @@ func findRow(d Deps, name string) (delegationledger.Record, error) {
 		return delegationledger.Record{}, err
 	}
 	for i := len(recs) - 1; i >= 0; i-- {
-		if (recs[i].Mode == delegationledger.ModeInteractive || recs[i].Mode == delegationledger.ModeCloud) && recs[i].Name == name {
+		if recs[i].IsWorker() && recs[i].Name == name {
 			return recs[i], nil
 		}
 	}

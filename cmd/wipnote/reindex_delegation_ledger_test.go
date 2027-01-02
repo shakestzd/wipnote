@@ -58,10 +58,24 @@ func TestReindex_DelegationLedgerRows(t *testing.T) {
 	if err := hydrateCompatibilityDB(fresh, wipnoteDir); err != nil {
 		t.Fatalf("hydrateCompatibilityDB: %v", err)
 	}
-	want, _ := store.ReadAll()
+	want := indexedRows(t, store)
 	if got, err := dbpkg.ListDelegationRuns(fresh); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("hydrated index = %+v (%v), want %+v", got, err, want)
 	}
+}
+
+// indexedRows are the ledger rows without the notice mark, which only a watch
+// reads and the index does not store.
+func indexedRows(t *testing.T, store *delegationledger.Store) []delegationledger.Record {
+	t.Helper()
+	rows, err := store.ReadAll()
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	for i := range rows {
+		rows[i].NoticeDue = false
+	}
+	return rows
 }
 
 func assertIndexMatchesLedger(t *testing.T, database *sql.DB, store *delegationledger.Store, wantRows int) {
@@ -70,10 +84,7 @@ func assertIndexMatchesLedger(t *testing.T, database *sql.DB, store *delegationl
 	if errs != 0 || inserted != wantRows {
 		t.Fatalf("reindexDelegationRuns = (%d, %d errors), want (%d, 0)", inserted, errs, wantRows)
 	}
-	want, err := store.ReadAll()
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	want := indexedRows(t, store)
 	got, err := dbpkg.ListDelegationRuns(database)
 	if err != nil {
 		t.Fatalf("ListDelegationRuns: %v", err)

@@ -199,8 +199,11 @@ func (svc *Service) withTurnLock(id string, fn func() error) error {
 // end closes the row of a run that wipnote itself finished.
 func (svc *Service) end(id string, code int) error {
 	return svc.withTurnLock(id, func() error {
-		_, err := svc.Deps.Ledger.CloseIfOpen(id, delegationledger.CloseInfo{Exit: &code, Reason: delegationledger.EndExit})
-		return err
+		r, ok, err := svc.Deps.Ledger.Get(id)
+		if err != nil || !ok {
+			return err
+		}
+		return session.EndCloud(svc.Deps, r, delegationledger.EndExit, code)
 	})
 }
 

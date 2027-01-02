@@ -3,14 +3,15 @@ package delegationledger
 import (
 	"errors"
 	"fmt"
-	"github.com/shakestzd/wipnote/core/containerwrite"
 	"os"
 	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/containerwrite"
 	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/paths"
+	"github.com/shakestzd/wipnote/core/sessionmove"
 )
 
 // ErrNoRow is returned by Close and Enrich when no row has the run id.
@@ -154,7 +155,7 @@ func (s *Store) CloseIfOpen(runID string, c CloseInfo) (bool, error) {
 		if c.Ended.Before(r.Started) {
 			c.Ended = r.Started
 		}
-		r.Ended, r.Exit, r.EndReason = c.Ended, c.Exit, c.Reason
+		r.Ended, r.Exit, r.EndReason, r.NoticeDue = c.Ended, c.Exit, c.Reason, true
 		closed = true
 		return true
 	})
@@ -215,9 +216,12 @@ func applyEnrichment(r *Record, e Enrichment) bool {
 	return changed
 }
 
-// AddCaller records that next took over from caller: it becomes a caller of
-// every open run that works for caller. Closed runs keep their history.
-func (s *Store) AddCaller(caller, next string) error {
+func (s *Store) Dir() string { return s.current().wipnoteDir }
+
+// SwitchCaller moves open runs and runs that closed after the switch began.
+func (s *Store) SwitchCaller(m sessionmove.Move) error {
+	s = s.current()
+	caller, next := m.From, m.To
 	if caller == "" || next == "" || caller == next {
 		return nil
 	}
@@ -235,10 +239,14 @@ func (s *Store) AddCaller(caller, next string) error {
 	for i := range records {
 		r := &records[i]
 		callers := r.Callers()
-		if !r.IsOpen() || !slices.Contains(callers, caller) || slices.Contains(callers, next) {
+		if !r.IsOpen() && (m.At.IsZero() || r.Ended.Before(m.At)) {
+			continue
+		}
+		if !slices.Contains(callers, caller) || slices.Contains(callers, next) {
 			continue
 		}
 		r.LaterCallers = append(r.LaterCallers, next)
+		r.SwitchID = m.ID
 		if err := r.Validate(); err != nil {
 			return err
 		}
@@ -314,12 +322,12 @@ func (s *Store) ReadOpen() (OpenRuns, bool) {
 	return OpenRuns{rows: open}, true
 }
 
-// InteractiveForItem returns the open interactive rows for workItem, ordered
+// InteractiveForItem returns the open worker rows for workItem, ordered
 // by start.
 func (o OpenRuns) InteractiveForItem(workItem string) []Record {
 	var out []Record
 	for _, r := range o.rows {
-		if r.Mode == ModeInteractive && workItem != "" && r.WorkItem == workItem {
+		if r.IsWorker() && workItem != "" && r.WorkItem == workItem {
 			out = append(out, r)
 		}
 	}
@@ -337,18 +345,18 @@ func (o OpenRuns) Interactive() []Record {
 	return out
 }
 
-// WorkersOf returns the sessions of callerSession's open interactive workers,
+// WorkersOf returns the sessions of callerSession's open workers,
 // those it took over by a fresh start included.
 // They share the caller's work item, so their claims are no collision with the
 // caller's. The feature start gate and the fresh start handover both ask here,
 // so the two cannot disagree on who is family.
 func (o OpenRuns) WorkersOf(callerSession string) map[string]bool {
 	workers := map[string]bool{}
-	for _, r := range o.Interactive() {
-		if callerSession == "" || !slices.Contains(r.Callers(), callerSession) {
+	for _, r := range o.rows {
+		if !r.IsWorker() || callerSession == "" || !slices.Contains(r.Callers(), callerSession) {
 			continue
 		}
-		for _, sid := range r.WorkerSessions {
+		for _, sid := range r.ClaimSessions() {
 			workers[sid] = true
 		}
 	}

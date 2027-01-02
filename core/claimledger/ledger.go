@@ -68,6 +68,9 @@ func marshalRow(e Episode) []byte {
 		endStr = FormatTime(e.EndedAt)
 	}
 	htmlledger.WriteAttr(&buf, "data-end", endStr)
+	if e.SwitchID != "" {
+		htmlledger.WriteAttr(&buf, "data-switch-id", e.SwitchID)
+	}
 	htmlledger.WriteAttr(&buf, "data-outcome", string(e.Outcome))
 	buf.WriteString(">")
 
@@ -83,13 +86,14 @@ func marshalRow(e Episode) []byte {
 	return buf.Bytes()
 }
 
-// ReadFile parses one claim-ledger file into episodes, ordered by start time.
+// readRows parses one claim-ledger file into episodes, ordered by start time.
 // A missing file reports os.IsNotExist so callers can treat it as empty.
 //
 // Rows are read leniently: a row missing its required fields is skipped rather
 // than failing the whole file, so one bad row can never hide a session's other
-// episodes. This matches the archive ledger's behaviour.
-func ReadFile(path string) ([]Episode, error) {
+// episodes. This matches the archive ledger's behaviour. An open row here is
+// audit history and never says who holds an item: the holder file does.
+func readRows(path string) ([]Episode, error) {
 	fsprobe.Touch(fsprobe.OpRead, path)
 	var episodes []Episode
 	err := ledgerFormat.ReadRows(path, func(row *goquery.Selection) {
@@ -111,7 +115,9 @@ func parseRow(row *goquery.Selection) (Episode, bool) {
 		SessionID:     strings.TrimSpace(htmlledger.Attr(row, "data-session")),
 		RootSessionID: strings.TrimSpace(htmlledger.Attr(row, "data-root-session")),
 		AgentID:       strings.TrimSpace(htmlledger.Attr(row, "data-agent")),
-		Outcome:       Outcome(strings.TrimSpace(htmlledger.Attr(row, "data-outcome"))),
+		SwitchID:      htmlledger.Attr(row, "data-switch-id"),
+
+		Outcome: Outcome(strings.TrimSpace(htmlledger.Attr(row, "data-outcome"))),
 	}
 	started, err := ParseTime(htmlledger.Attr(row, "data-start"))
 	if err != nil {
@@ -169,11 +175,7 @@ func openRowLocked(path string, existing []Episode, e Episode) error {
 	return appendRowLocked(path, e)
 }
 
-// writeAllLocked rewrites path with exactly the given episodes, atomically via
-// temp-then-rename. This is the CLOSE path: recording an end on an existing row
-// is inherently a read-modify-write, so it pays the full serialize cost. Opens
-// that switch back also release an older row and use this path.
-//
+// writeAllLocked atomically replaces session history after holder updates.
 // The caller must already hold the write guard for path.
 func writeAllLocked(path string, episodes []Episode) error {
 	fsprobe.Touch(fsprobe.OpWrite, path)

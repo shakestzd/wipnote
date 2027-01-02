@@ -11,10 +11,12 @@ import (
 	"github.com/shakestzd/wipnote/core/agent"
 	"github.com/shakestzd/wipnote/core/claimledger"
 	"github.com/shakestzd/wipnote/core/containerwrite"
+	"github.com/shakestzd/wipnote/core/delegationledger"
 	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/gateledger"
 	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/sessionledger"
+	"github.com/shakestzd/wipnote/internal/delegate/runstore"
 )
 
 // Folded counts what one fold wrote: new session rows, resumed runs, ends,
@@ -42,8 +44,6 @@ type foldedSession struct {
 
 type foldedState struct {
 	Sessions map[string]foldedSession `json:"sessions"`
-	// ClaimCloses are the worker's pending claim closes already applied.
-	ClaimCloses map[string]bool `json:"claim_closes,omitempty"`
 	// FoldedAt is when the last fold that found anything to fold began: an
 	// own file written after it is unfolded (Unfolded).
 	FoldedAt time.Time `json:"folded_at,omitzero"`
@@ -56,6 +56,9 @@ type foldedState struct {
 // recorded is not appended again. A resumed run is a new run folder whose
 // file holds only its own runs of the session; those are added to the
 // host's row as resumed runs.
+//
+// Callers give the error to Report. It repeats a refused claim on every fold
+// until the worker proposes again, so a second caller also hears of it.
 func Fold(wipnoteDir, runDir string) (Folded, error) {
 	if containerwrite.Active() {
 		return Folded{}, ErrFoldInside
@@ -66,10 +69,12 @@ func Fold(wipnoteDir, runDir string) (Folded, error) {
 
 // foldLocked reads the worker's session files, claim files, gate runs and
 // folded.json under the fold lock, so a fold never works from a snapshot
-// another fold has already moved past, and folds them. FoldedAt advances
-// only when every part succeeded, so a part that failed (a gate append
-// under a transient lock or IO error) leaves the folder unfolded and
-// FoldPending retries it; what did fold is recorded and not folded again.
+// another fold has already moved past, and folds them. Each part runs
+// whatever the others did, and the error joins them. A part that failed (a
+// gate append under a transient lock or IO error) leaves the folder unfolded
+// and FoldPending retries it; what did fold is recorded and not folded again.
+// A refused claim is an answer, not a failure, so FoldedAt still advances, but
+// the folder stays unfolded until the host holds the claim's history.
 func foldLocked(wipnoteDir, runDir string, f *Folded) error {
 	path := filepath.Join(runDir, FoldedFile)
 	// One project-wide lock for every fold of sessions and claims: two folds
@@ -84,23 +89,18 @@ func foldLocked(wipnoteDir, runDir string, f *Folded) error {
 	st := readFolded(path)
 	stale := unfoldedSince(runDir, st.FoldedAt)
 	before := fmt.Sprint(st)
-	ferr := foldSessionFiles(wipnoteDir, runDir, &st, f)
-	if ferr == nil {
-		ferr = foldClaims(wipnoteDir, runDir, &st, f)
-	}
-	if ferr == nil {
-		ferr = foldGates(wipnoteDir, runDir, f)
-	}
-	if ferr == nil && stale {
+	ferr := errors.Join(
+		foldSessionFiles(wipnoteDir, runDir, &st, f),
+		foldClaims(wipnoteDir, runDir, f),
+		foldGates(wipnoteDir, runDir, f))
+	if stale && claimledger.OnlyRefusals(ferr) {
 		st.FoldedAt = start
 	}
 	if fmt.Sprint(st) != before {
 		data, _ := json.MarshalIndent(st, "", "  ")
-		if err := filelock.WriteFileAtomic(path, append(data, '\n'), 0o600); err != nil && ferr == nil {
-			ferr = err
-		}
+		ferr = errors.Join(ferr, filelock.WriteFileAtomic(path, append(data, '\n'), 0o600))
 	}
-	return ferr
+	return labelRun(filepath.Base(runDir), ferr)
 }
 
 func readFolded(path string) foldedState {
@@ -110,9 +110,6 @@ func readFolded(path string) foldedState {
 	}
 	if st.Sessions == nil {
 		st.Sessions = map[string]foldedSession{}
-	}
-	if st.ClaimCloses == nil {
-		st.ClaimCloses = map[string]bool{}
 	}
 	return st
 }
@@ -133,41 +130,17 @@ func foldSessionFiles(wipnoteDir, runDir string, st *foldedState, f *Folded) err
 	return nil
 }
 
-// foldClaims merges the worker's own claim shards into the shared ones and
-// applies each of its pending closes once (folded.json records them), each
-// under the shard's lock in the claim store.
-func foldClaims(wipnoteDir, runDir string, st *foldedState, f *Folded) error {
+// The host ledger verifies each proposal against the current item version, and
+// finishes the last one of a run that ended.
+func foldClaims(wipnoteDir, runDir string, f *Folded) error {
 	store := claimledger.NewStore(wipnoteDir)
-	shards, err := claimledger.OwnShards(runDir)
-	if err != nil {
-		return err
-	}
-	for _, path := range shards {
-		eps, err := claimledger.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		n, err := store.MergeOwnShard(filepath.Base(path), eps)
-		if err != nil {
-			return err
-		}
-		f.Claims += n
-	}
-	ops, err := claimledger.ReadPendingCloses(runDir)
-	if err != nil {
-		return err
-	}
-	for _, op := range ops {
-		if st.ClaimCloses[op.ID] {
-			continue
-		}
-		if _, err := store.CloseWorkItem(op.WorkItemID, op.Outcome, op.EndedAt, op.StartedBy); err != nil {
-			return err
-		}
-		st.ClaimCloses[op.ID] = true
-		f.ClaimCloses++
-	}
-	return nil
+	open, _ := delegationledger.NewStore(wipnoteDir).ReadOpen()
+	families, _ := agent.ReadSessionFamilyIndex(filepath.Dir(wipnoteDir))
+	sharing := claimledger.Sharing{Families: families, Delegates: open.Family("", filepath.Base(runDir))}
+	sharing.RunEnded, _ = runstore.EndedAt(runDir)
+	var err error
+	f.Claims, f.ClaimCloses, err = store.FoldProposals(runDir, sharing)
+	return err
 }
 
 // foldSession opens, in order, each of the session's runs this folder has
