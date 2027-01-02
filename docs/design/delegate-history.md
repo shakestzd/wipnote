@@ -82,10 +82,9 @@ fixed.
   - the caller is a worker (`WIPNOTE_DELEGATE_RUN` names an open row) and the episode is held by that
     row's `caller_session` or its root (the worker can claim beside the orchestrator).
 
-  A fresh start adds the new session to `later_callers` of the old session's open rows. The rules
-  above treat each later caller as they treat `caller_session`. The old session stays a caller too.
+  A switch replaces the caller. The former caller loses access to worker notices.
+  If the delegation ledger fails, the start gate allows the attempt. The [claim store](claim-ledger.md) still requires proof of sharing.
 
-  An unrelated live session is still refused. An unreadable delegations ledger fails open.
 - **Concurrency (q-concurrent-workers: one worker per item in v1; `spawn --worktree` lifts it, since each worker has its own checkout).** `spawn` refuses when an open
   interactive row for the item has a live worker (its pane lives, or its run folder cannot be
   read). A row whose pane is gone goes through the worker-loss path first. One-shot runs do not
@@ -151,7 +150,7 @@ Claude Code 2.1.310, codex-cli 0.164.0).
 |---|---|---|---|
 | One row per run | `.wipnote/delegations-ledger.html` | yes, canonical | `delegate run`, `run-pane`, `import-orch`; later spawn, stop, wait and list |
 | Run folders, events, mailbox | `.wipnote/delegate/` | no, gitignored | the caller, the pane worker and the worker's hooks |
-| Claim episodes | `.wipnote/claims/` | yes, unchanged format | each session for itself |
+| Claim episodes | `.wipnote/claims/` | [per-item holders](claim-ledger.md) | host, including worker proposals |
 | Tool and prompt events | `agent_events` | as today | wipnote hooks; not copied |
 
 No absolute host path, user name or home folder enters a ledger row. The writer refuses one.
