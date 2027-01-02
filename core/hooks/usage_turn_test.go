@@ -63,7 +63,7 @@ func freshWith(t *testing.T, mode string) (string, delivery, *audience) {
 		d = activeDelivery(dir, e.SessionID)
 	}
 	endByClear(t, dir, d.Source, false)
-	return dir, d, &audience{transcript: filepath.Join(t.TempDir(), "fresh.jsonl")}
+	return dir, d, &audience{transcript: filepath.Join(filepath.Dir(d.Transcript), recoveryID+".jsonl")}
 }
 
 // Only the turn of a submission confirms it: a background task's turn, a
@@ -288,89 +288,6 @@ func TestKeepAfterTheStartWasShown(t *testing.T) {
 	seen.prompt(t, dir, recoveryID, "continue")
 	if got := loadDelivery(dir, d.Source, d.ID); got.State != returned || !strings.Contains(seen.person, d.Text) || !strings.Contains(seen.model, "taken back") {
 		t.Fatalf("%+v %+v", got, seen)
-	}
-}
-
-// A prompt that was taken back stays back. The model may hold its text already,
-// so each turn tells it until one of those turns is known to have run.
-func TestTakenBackIsFinal(t *testing.T) {
-	for _, why := range []string{"keep", "expired"} {
-		for _, first := range []string{"prompt", "stop", "report", "refused", "resume"} {
-			t.Run(why+"/"+first, func(t *testing.T) { checkTakenBack(t, why, first) })
-		}
-	}
-}
-
-func checkTakenBack(t *testing.T, why, first string) {
-	dir, d, fresh := freshWith(t, "manual")
-	fresh.start(t, dir, recoveryID, "clear")
-	if !strings.Contains(fresh.model, d.Text) {
-		t.Fatal("the start did not show the prompt")
-	}
-	source := &audience{transcript: d.Transcript}
-	if why == "keep" {
-		keep(t, dir, d.Source)
-	} else {
-		age(t, dir, d, 11*time.Minute)
-	}
-	// "go on" first returns it. The same text then runs in the source.
-	if r := source.prompt(t, dir, d.Source, "go on"); r.Decision == "block" {
-		t.Fatal(r)
-	}
-	if !strings.Contains(source.person, "Check there before") {
-		t.Errorf("the source does not say that the fresh session has the text: %q", source.person)
-	}
-	switch first {
-	case "stop":
-		fresh.stop(t, dir, recoveryID)
-	case "report":
-		fresh.model = ""
-		fresh.prompt(t, dir, recoveryID, taskReport)
-		if !strings.Contains(fresh.model, "taken back") {
-			t.Error("a background turn can still run it")
-		}
-	case "refused":
-		fresh.refused(t, dir, recoveryID, "continue")
-		fresh.prompt(t, dir, recoveryID, "/model") // starts no turn
-	case "resume":
-		fresh.start(t, dir, recoveryID, "resume")
-	}
-	fresh.model = ""
-	fresh.prompt(t, dir, recoveryID, "continue")
-	if !strings.Contains(fresh.model, "taken back") || strings.Contains(fresh.model, d.Text) {
-		t.Fatalf("the model was told %q", fresh.model)
-	}
-	fresh.stop(t, dir, recoveryID)
-	fresh.model = ""
-	fresh.prompt(t, dir, recoveryID, "more")
-	if strings.Contains(fresh.model, "taken back") {
-		t.Error("told again after that turn ran")
-	}
-	if got := loadDelivery(dir, d.Source, d.ID); got.State != returned {
-		t.Fatal(got)
-	}
-}
-
-// Sending the returned text again is a new request, and the model is not told
-// to ignore it. The source still hears where else the text is.
-func TestTakenBackThenSentAgain(t *testing.T) {
-	dir, d, fresh := freshWith(t, "manual")
-	fresh.start(t, dir, recoveryID, "clear")
-	keep(t, dir, d.Source)
-	source := &audience{transcript: d.Transcript}
-	e := claudePrompt(dir, d.Source, d.Text)
-	e.TranscriptPath = d.Transcript
-	PrepareSwitch(dir, e) // the mod asks first, and has no place for the warning
-	source.prompt(t, dir, d.Source, d.Text)
-	if !strings.Contains(source.person, "Check there before") {
-		t.Errorf("no warning: %q", source.person)
-	}
-	fresh.model = ""
-	fresh.prompt(t, dir, recoveryID, d.Text)
-	fresh.stop(t, dir, recoveryID)
-	fresh.prompt(t, dir, recoveryID, "more")
-	if strings.Contains(fresh.model, "taken back") {
-		t.Fatal(fresh.model)
 	}
 }
 

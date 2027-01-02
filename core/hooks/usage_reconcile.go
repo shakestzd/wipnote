@@ -83,7 +83,7 @@ func (d delivery) returnReason(f deliveryFacts) string {
 	case reason == "":
 	case !d.Sent.IsZero():
 		reason += " It was sent in session " + d.Destination + ". " + checkThere
-	case d.Attached:
+	case d.modelMayHold():
 		reason += " Session " + d.Destination + " already has its text. " + checkThere
 	}
 	return reason

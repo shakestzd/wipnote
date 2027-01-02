@@ -165,10 +165,17 @@ func (r *recovery) over(d delivery) bool {
 // can fail, and then it ends by itself.
 func (r *recovery) recent(d delivery) bool { return r.now.Sub(d.Changed) <= freshStartWindow }
 
+// modelMayHold is the one rule for whether the model in the destination may
+// have the prompt's text. It gets there in a response of ours (Attached, set
+// before the response is written, so also when the output is lost) or as the
+// submission itself (Sent). Written alone is no way: the start response of an
+// automatic move holds only the handoff, and one with the text is Attached.
+func (d delivery) modelMayHold() bool { return d.Attached || !d.Sent.IsZero() }
+
 // needsRecall: the model in sid may hold the text of a prompt that was taken
 // back, and no turn is known to have told it so.
 func (d delivery) needsRecall(sid string) bool {
-	return d.State == returned && d.Attached && !d.Recalled && d.Destination == sid
+	return d.State == returned && d.modelMayHold() && !d.Recalled && d.Destination == sid
 }
 
 const recallNotice = "The held prompt that wipnote showed in this session was taken back. Do not start it or go on with it, even if this message says to continue. Run it only if the person sends its text again."
