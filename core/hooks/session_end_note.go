@@ -115,6 +115,7 @@ func RecordSessionEndNote(event *CloudEvent, projectDir string) bool {
 		return false
 	}
 	noteWritten[key] = true
+	rememberSessionEnd(projectDir, sessionID, event.Reason)
 	return true
 }
 

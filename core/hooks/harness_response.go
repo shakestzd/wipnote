@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
@@ -66,10 +67,8 @@ func emitClaudeResponseForEvent(w io.Writer, hookEventName string, result *HookR
 		hso = &c
 	}
 	event := hookEventName
-	if hso != nil && hso.HookEventName != "" {
-		event = hso.HookEventName
-	}
 	if hso != nil {
+		event = cmp.Or(hso.HookEventName, event)
 		hso.AdditionalContext = capContext(hso.AdditionalContext, contextCapForEvent(event))
 	}
 	if ctx := capContext(result.AdditionalContext, contextCapForEvent(event)); ctx != "" {
@@ -96,7 +95,11 @@ func emitClaudeResponseForEvent(w io.Writer, hookEventName string, result *HookR
 		}
 		resp.HookSpecificOutput = hso
 	}
-	return json.NewEncoder(w).Encode(resp)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		return err
+	}
+	result.redeem(resp)
+	return nil
 }
 
 // codexHookSpecificOutput is the wire-format shape of Codex's

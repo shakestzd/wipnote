@@ -22,7 +22,8 @@ const coldPromptFile = "cold-prompt.md"
 
 // ColdStatus is a session's cold-resume state as `wipnote usage cold` reports it.
 type ColdStatus struct {
-	Session string `json:"session"`
+	SwitchAt int    `json:"switch_at,omitempty"`
+	Session  string `json:"session"`
 	// Cold: the next call finds the prompt cache expired.
 	Cold bool `json:"cold"`
 	// FreshStart: cold, the context is large enough and the lever is on, so
@@ -53,6 +54,9 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 		return st
 	}
 	cfg := usage.LoadConfig(projectDir)
+	if len(cfg.HandoffThresholds) > 0 {
+		st.SwitchAt = cfg.HandoffThresholds[0]
+	}
 	st.Context = tail.Context()
 	st.WarmUntil = tail.Last.Time.Add(usage.CacheTTL(tail.OneHour))
 	st.Cold = usage.ColdAfter(now.Sub(tail.Last.Time), tail.OneHour)
@@ -72,14 +76,14 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 func ManualFreshStart(projectDir, sessionID, transcript string, now time.Time, force bool) ColdStatus {
 	st := freshStart(projectDir, sessionID, transcript, now, force)
 	if st.Handoff != "" {
-		DropReturnedPrompt(projectDir, st)
+		dropReturnedPrompt(projectDir, st)
 	}
 	return st
 }
 
-// DropReturnedPrompt removes the held prompt that st gives back. A prompt st
+// dropReturnedPrompt removes the held prompt that st gives back. A prompt st
 // does not contain stays on disk: nobody has it yet.
-func DropReturnedPrompt(projectDir string, st ColdStatus) {
+func dropReturnedPrompt(projectDir string, st ColdStatus) {
 	if st.Prompt == "" {
 		return
 	}
@@ -103,15 +107,16 @@ func freshStart(projectDir, sessionID, transcript string, now time.Time, force b
 	st := ColdResumeStatus(projectDir, sessionID, transcript, now)
 	// WarmUntil is set when a last call was found; the size can be unknown.
 	if !st.WarmUntil.IsZero() && usage.LoadConfig(projectDir).Handoff {
-		check := checkHandoff(projectDir, sessionID, st.Context)
-		st.NotReady = check.missing
-		if st.NotReady != "" && !force {
+		if force {
+			check := checkHandoff(projectDir, sessionID, st.Context)
+			st.NotReady = check.missing
+			st.Handoff = saveHandoff(projectDir, sessionID, check.item, check.body, st.Context, true)
+		} else if answer := ApproveExplicit(projectDir, sessionID, sessionID, &st); answer.Action != "switch" {
+			st.NotReady = answer.Notice
 			st.FreshStart = false
 			st.Label = ""
 			st.Prompt = ""
-			return st
 		}
-		st.Handoff = saveHandoff(projectDir, sessionID, check.item, check.body, st.Context, true)
 	}
 	return st
 }

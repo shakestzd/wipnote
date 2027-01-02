@@ -23,15 +23,22 @@ func HandoffKey(threshold int) string { return "usage-handoff-" + strconv.Itoa(t
 // HandoffBlockKey limits retries independently of the saved handoff.
 func HandoffBlockKey(threshold int) string { return HandoffKey(threshold) + "-block" }
 
+func switchHint(mode FreshMode) string {
+	if mode == FreshAuto {
+		return "The terminal mod can switch automatically. Otherwise type /clear when prompted."
+	}
+	return "Type /clear to switch after wipnote holds your prompt."
+}
+
 // HandoffMessage is the user-facing note after a handoff was written. The
 // first threshold says what to do; later ones add the cost of not doing it.
-func HandoffMessage(level int, ctx int64, path string) string {
-	msg := fmt.Sprintf("wipnote: context is %s tokens. Handoff saved to %s. /clear and the next session picks it up.",
-		HumanTokens(float64(ctx)), path)
+func HandoffMessage(level int, ctx int64, path string, mode FreshMode) string {
+	msg := fmt.Sprintf("wipnote: context is %s tokens. Handoff saved to %s. %s Run wipnote usage keep to stay here. Set usage.fresh_start to off to disable threshold switches.",
+		HumanTokens(float64(ctx)), path, switchHint(mode))
 	if level > 0 {
 		msg += fmt.Sprintf(" Each call now costs at least ~%s units.", HumanTokens(WarmCallUnits(ctx)))
 	}
-	return msg + " (switch off: usage.handoff=false)"
+	return msg
 }
 
 // ColdResumeMessage compares resuming a cold session with starting fresh
