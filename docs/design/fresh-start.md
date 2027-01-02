@@ -47,24 +47,70 @@ The index alone cannot authorize submission.
 | held | approved, cleared, returned | Wait for approval or a typed `/clear`. |
 | approved | held, cleared, returned | Wait up to 30 seconds for the clear. Resume or a failed clear restores manual pickup. |
 | cleared | owned, returned | Bind one destination. Retry the existing ownership move until its receipt confirms that destination. |
-| owned | owned, delivered, returned | Resume switches to manual pickup. The prompt hook accepts the automatic text or a manual follow-up. |
-| delivered | None | Remove the text. Keep the digest to reject replay until the turn ends. |
-| returned | None | Give the text back to the person with a reason. Never submit it automatically. |
+| owned | owned, cleared, delivered, returned | Show the prompt and record what was written. A `/clear` of the destination starts the next hop. |
+| delivered | None | The prompt ran. Remove the text. Keep the digest to reject replay until the turn ends. |
+| returned | returned | Give the text back to the person with a reason. Record which session showed it. Never submit it automatically. |
 
-Go runs `reconcile` at session start, turn end, prompt submission and each mod poll.
-It checks the current facts and writes only changes. Terminal records leave the queue.
-After ten minutes, an unfinished request goes back to the person. A changed digest triggers a warning instead of replay.
+### One entry function
 
-The clear marker pairs the source session and delivery ID with the next clear in the same process.
-The fresh session writes its index before binding the destination. If ownership already moved, recovery checks the receipt and finishes delivery.
-An unchanged session ID means the mod must wait. A dropped submission can retry at turn end.
+`recoverDeliveries` runs at session start, prompt submission and turn end, for each mod poll, and when the mod asks about a new prompt.
+It finds the record, calls `reconcile` with the current facts and writes only changes.
 
-A cancellation can cross the final check while the engine runs the clear.
-The fresh session shows the returned prompt to the person. It keeps that text out of the model context.
-The hook also returns queued requests as text so they cannot run as surprise turns.
+It finds the record by every key that can exist:
+
+1. The index in the fresh session.
+2. The ownership route to the fresh session.
+3. The clear marker of this process, which names the source and the delivery ID.
+4. The source session's own records.
+
+A fresh session that lost its `SessionStart` therefore finds its record at the next prompt or turn end.
+A poll waits ten seconds before it binds such a record, because the start hook can also give the model the handoff.
+
+The function returns effects: text for the model, a notice for the person, a block and receipts.
+A test reads the source and fails when a caller drops them.
+
+### Acknowledgement
+
+The text stays on the record until the prompt ran. Three facts prove that, in this order:
+
+1. A response with the text was written to Claude Code. The writer redeems a receipt after the write, never before.
+2. A prompt hook let a submission through with that text in the conversation.
+3. A turn ended, or the model answered after that submission.
+
+Until then each prompt attaches the text again. A repeated attachment says that the text was shown before and must run only once.
+An automatic prompt that was sent but not confirmed is blocked once. The message says to send it again to run it again.
+
+### Returned prompts
+
+| Cause | Who can cause it |
+|---|---|
+| Ten minutes passed | The source or the fresh session, also after the record was bound |
+| The person kept the session (`wipnote usage keep`) | Either session |
+| Another prompt went first | The fresh session |
+| The person cancelled the switch | The source or the mod |
+
+Both sessions show a returned prompt once. The mod also shows it and puts the text in the prompt box when that is empty.
+The text never enters the model context. A queued request comes back the same way, so it cannot run as a surprise turn.
+If the prompt was sent before it came back, the notice names the session to check first.
+The handoff outlives the prompt. A `/clear` after expiry or a cancellation still gets the brief and the claim.
+
+When a move is not finished, the message says that the prompt has not run and names `wipnote usage keep`, which releases it.
+When another session took the work, no switch is offered.
+
+### Crashes and races
+
+The fresh session writes its index before it binds the destination. If ownership already moved, recovery checks the receipt and finishes the move.
+An unchanged session ID means that the mod must wait. A dropped submission can retry at turn end.
+A changed digest triggers a warning instead of replay.
+A cancellation can cross the final check while the engine runs the clear. The fresh session then shows the returned prompt.
 
 With hooks alone, type `/clear` once. The fresh session receives the prompt as context. Send a follow-up to start the turn.
 For an uncertain tab launch, the tab and the manual fallback compete for one file. Only the winner gets the prompt.
+If the fallback wins, the mod shows the prompt and puts it in the prompt box when that is empty.
+
+### Settings
+
+`fresh_start: "off"` turns off the switch. It also turns off the handoff at the threshold and the readiness check.
 
 ## Limits of the terminal experiment
 

@@ -31,18 +31,14 @@ func UserPrompt(event *CloudEvent) (*HookResult, error) {
 	// held when usage.cold_resume_block is on, so it spends nothing.
 	now := time.Now()
 	var recovery HookResult
-	reason, coldNote := guardPrompt(projectDir, sessionID, event, now, &recovery)
-	if reason != "" {
-		return &HookResult{Decision: "block", Reason: reason}, nil
+	guardPrompt(projectDir, sessionID, event, now, &recovery)
+	if recovery.Decision == "block" {
+		return &recovery, nil
 	}
 	result, err := userPromptResult(event, projectDir, sessionID)
 	if result != nil {
-		if recovery.AdditionalContext != "" {
-			result.AdditionalContext = joinSessionStartContext(recovery.AdditionalContext, result.AdditionalContext)
-		}
-		if coldNote != "" {
-			result.SystemMessage = coldNote
-		}
+		recovery.absorb(result)
+		result.AdditionalContext, result.SystemMessage, result.receipts = recovery.AdditionalContext, recovery.SystemMessage, recovery.receipts
 	}
 	return result, err
 }

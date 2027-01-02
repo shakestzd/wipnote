@@ -57,14 +57,14 @@ func usageSwitchCmd() *cobra.Command {
 				return out.Encode(hooks.DeliveryStatus(dir, sid, source, id))
 			}
 			if manual || cancel {
-				change := hooks.CancelSwitch
+				change, notice := hooks.CancelSwitch, "Switch cancelled. Your prompt goes back to you."
 				if manual {
-					change = hooks.WithdrawSwitch
+					change, notice = hooks.WithdrawSwitch, "Prompt held. Type /clear to switch or run wipnote usage keep."
 				}
 				if err := change(dir, source, id); err != nil {
 					return err
 				}
-				return out.Encode(hooks.SwitchDecision{Action: "leave", Notice: "Switch cancelled. Your prompt is held."})
+				return out.Encode(hooks.SwitchDecision{Action: "leave", Notice: notice})
 			}
 			if may && explicit {
 				st := hooks.ColdResumeStatus(dir, sid, findTranscript(usage.DefaultProjectsRoot(), sid), time.Now())

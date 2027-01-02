@@ -2,7 +2,6 @@ package hooks
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -147,92 +146,6 @@ func TestRecoveryQueue(t *testing.T) {
 	}
 	if got := readDeliveries(dir, e.SessionID); len(got) != 2 || got[1].State != "returned" {
 		t.Fatal(got)
-	}
-}
-
-func TestRecoveryCrashChild(t *testing.T) {
-	if target := os.Getenv("TEST_FRESH_DELIVERY_CRASH"); target != "" {
-		dir := os.Getenv("TEST_FRESH_DELIVERY_DIR")
-		e := resumeEvent(dir)
-		e.Prompt = "recover me"
-		e.TranscriptPath = os.Getenv("TEST_FRESH_DELIVERY_TRANSCRIPT")
-		r := PrepareSwitch(dir, e)
-		if target != "held" {
-			if got := MaySwitch(dir, e.SessionID, e.SessionID, r.ID); got.Action != "switch" {
-				t.Fatal(got)
-			}
-		}
-		if target == "returned" {
-			if err := CancelSwitch(dir, e.SessionID, r.ID); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if target == "cleared" || target == "owned" || target == "delivered" {
-			endByClear(t, dir, e.SessionID, false)
-			if target == "cleared" {
-				if err := os.MkdirAll(filepath.Join(dir, ".wipnote", "delegate", spawnqueue.FileName), 0700); err != nil {
-					t.Fatal(err)
-				}
-			}
-			afterClear(dir, recoveryID)
-			if target == "delivered" {
-				e.SessionID = recoveryID
-				e.TranscriptPath = ""
-				switchPrompt(t, e)
-			}
-		}
-		if d := readDeliveries(dir, ledgerTestSessionID); len(d) != 1 || d[0].State != target {
-			t.Fatal(d)
-		}
-		p, _ := os.FindProcess(os.Getpid())
-		_ = p.Kill()
-		t.Fatal("kill failed")
-	}
-}
-func TestRecoveryCrash(t *testing.T) {
-	for _, state := range []string{"held", "approved", "cleared", "owned", "delivered", "returned"} {
-		t.Run(state, func(t *testing.T) { checkCrash(t, state) })
-	}
-}
-
-func checkCrash(t *testing.T, state string) {
-	dir, e := switchEvent(t, "")
-	cmd := exec.Command(os.Args[0], "-test.run=^TestRecoveryCrashChild$")
-	cmd.Env = append(os.Environ(), "TEST_FRESH_DELIVERY_CRASH="+state, "TEST_FRESH_DELIVERY_DIR="+dir, "TEST_FRESH_DELIVERY_TRANSCRIPT="+e.TranscriptPath)
-	if data, err := cmd.CombinedOutput(); err == nil || cmd.ProcessState.ExitCode() != -1 {
-		t.Fatalf("%s: %s %v", state, data, err)
-	}
-	before := readDeliveries(dir, e.SessionID)[0]
-	if state == "cleared" {
-		if err := os.Remove(filepath.Join(dir, ".wipnote", "delegate", spawnqueue.FileName)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sid := e.SessionID
-	if state == "cleared" || state == "owned" || state == "delivered" {
-		sid = recoveryID
-	}
-	r := restartDelivery(t, dir, sid, "resume")
-	want := map[string]string{"held": "held", "approved": "held", "cleared": "owned", "owned": "owned", "delivered": "delivered", "returned": "returned"}[state]
-	d := readDeliveries(dir, e.SessionID)[0]
-	if d.State != want {
-		t.Fatalf("%s want %s", d.State, want)
-	}
-	if want == "owned" && !strings.Contains(r.AdditionalContext, "recover me") {
-		t.Fatal(r)
-	}
-	if want == "held" && !strings.Contains(r.SystemMessage, "held") {
-		t.Fatal(r)
-	}
-	if want == "delivered" && strings.Contains(r.AdditionalContext, "recover me") {
-		t.Fatal(r)
-	}
-	if d.ID != before.ID {
-		t.Fatal("delivery replaced")
-	}
-	restartDelivery(t, dir, sid, "resume")
-	if next := readDeliveries(dir, e.SessionID)[0]; next != d {
-		t.Fatal("recovery was not idempotent")
 	}
 }
 

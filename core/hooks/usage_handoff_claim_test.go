@@ -102,10 +102,6 @@ func endByClear(t *testing.T, dir, sid string, cancelled bool) {
 	closeSessionClaimsAndLedger(dir, note)
 }
 
-func afterClear(dir, sid string) string {
-	return usageSessionStart(&CloudEvent{Source: "clear"}, dir, sid)
-}
-
 func TestHandoffClaim_NewTabTakesItFromARunningSource(t *testing.T) {
 	dir := claimProject(t, "feat-aaaa0001")
 	holdRoot(t, dir, "old", "feat-aaaa0001", time.Hour)

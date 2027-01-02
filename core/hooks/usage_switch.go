@@ -57,11 +57,14 @@ func switchable(e *CloudEvent) bool {
 	return mainSessionTranscript(e) && holdablePrompt(e.Prompt) && !attachedPrompt.MatchString(e.Prompt) && interactiveSession() && canTakeClaims()
 }
 
+// PrepareSwitch answers the mod before the prompt hook sees the prompt.
 func PrepareSwitch(dir string, e *CloudEvent) SwitchDecision {
-	if note := recoverSource(dir, e.SessionID, false); note != "" {
-		return leave(note)
+	in := deliveryInput{at: atOffer, dir: dir, sid: e.SessionID, prompt: e.Prompt, now: time.Now()}
+	fx := recoverDeliveries(in)
+	if d, _ := findIncoming(dir, e.SessionID); d.ID != "" {
+		return fx.offer(leave("")) // the prompt hook delivers that one first
 	}
-	return preparePrompt(dir, e, e.SessionID, true, time.Now())
+	return fx.offer(preparePrompt(dir, e, e.SessionID, true, in.now))
 }
 
 // Both the original submission and the last check before clear use this rule.
@@ -70,6 +73,9 @@ func decideSwitch(dir string, e *CloudEvent, sid string, now time.Time) (SwitchD
 	cfg := usage.LoadConfig(dir)
 	if !switchable(e) || !cfg.Handoff || cfg.FreshStart == "off" || keptSession(dir, sid) {
 		return leave(""), check
+	}
+	if workOwner(dir, sid) != "" {
+		return leave(""), check // its work is elsewhere, so a clear moves nothing
 	}
 	if cfg.ColdResumeBlock && ColdResumeStatus(dir, sid, e.TranscriptPath, now).FreshStart {
 		return leave(""), check
@@ -95,7 +101,7 @@ func preparePrompt(dir string, e *CloudEvent, sid string, mod bool, now time.Tim
 	d := delivery{Source: sid, ID: uuid.NewString(), Text: e.Prompt, Transcript: e.TranscriptPath, Digest: sha256.Sum256([]byte(e.Prompt))}
 	if first := activeDelivery(dir, sid); first.ID != "" {
 		if first.Destination != "" {
-			return SwitchDecision{Action: held, Notice: "Work moved to session " + first.Destination + "."}
+			return SwitchDecision{Action: held, Notice: first.awayNotice()}
 		}
 		return d.enqueue(dir)
 	}
@@ -119,6 +125,9 @@ func preparePrompt(dir string, e *CloudEvent, sid string, mod bool, now time.Tim
 func MaySwitch(dir, current, source, id string, explicit ...*ColdStatus) SwitchDecision {
 	no := leave("Switch cancelled. Your prompt is held.")
 	if current != source || keptSession(dir, source) || !canTakeClaims() {
+		if len(explicit) > 0 {
+			return leave("Fresh start not available here. This session was kept with wipnote usage keep, or it has changed.")
+		}
 		return no
 	}
 	if len(explicit) > 0 {
@@ -181,66 +190,38 @@ func incomingDelivery(dir, sid string) delivery {
 	return d
 }
 
-func receivePrompt(dir, sid string, e *CloudEvent) (bool, string) {
-	d := incomingDelivery(dir, sid)
-	if d.ID == "" {
-		return false, ""
-	}
-	same := sha256.Sum256([]byte(e.Prompt)) == d.Digest
-	if d.State == delivered {
-		if same && time.Since(d.Created) < freshStartWindow {
-			return true, "This prompt was already delivered."
-		}
-		return false, ""
-	}
-	if d.State == returned {
-		return false, ""
-	}
-	if d.State != owned || d.Automatic && !same {
-		return true, "Finish the held delivery before sending another prompt."
-	}
-	if next, err := advance(dir, d, deliveryFacts{Accept: true}); err != nil || next.State != delivered {
-		return true, "Prompt already claimed."
-	}
-	return true, ""
-}
-
-func guardPrompt(dir, sid string, e *CloudEvent, now time.Time, result *HookResult) (string, string) {
-	if !holdablePrompt(e.Prompt) || attachedPrompt.MatchString(e.Prompt) || consumeAttachment(dir, sid, e.Prompt) {
-		return "", ""
-	}
+// guardPrompt delivers, holds or passes a prompt. What it decides is in res.
+func guardPrompt(dir, sid string, e *CloudEvent, now time.Time, res *HookResult) {
+	attached := consumeAttachment(dir, sid, e.Prompt) || attachedPrompt.MatchString(e.Prompt)
+	refusable := holdablePrompt(e.Prompt) && !attached
 	if e.Harness == HarnessClaude {
-		before := incomingDelivery(dir, sid)
-		context := recoverIncoming(dir, sid, false, result)
-		if before.ID != "" {
-			after := loadDelivery(dir, before.Source, before.ID)
-			if after.State == returned && before.Automatic && sha256.Sum256([]byte(e.Prompt)) == before.Digest {
-				return after.notice(), ""
-			}
-			if before.State != owned && after.State == owned {
-				result.AdditionalContext = context
-			}
-		}
-		if matched, reason := receivePrompt(dir, sid, e); matched {
-			return reason, result.SystemMessage
-		}
-		if note := joinSessionStartContext(result.SystemMessage, recoverSource(dir, sid, false)); note != "" {
-			return "", note
+		fx := recoverDeliveries(deliveryInput{at: atPrompt, dir: dir, sid: sid, prompt: e.Prompt, transcript: e.TranscriptPath,
+			refusable: refusable, system: !refusable && !attached && !strings.HasPrefix(strings.TrimSpace(e.Prompt), "/"), now: now})
+		fx.into(res)
+		if fx.claimed {
+			return
 		}
 	}
+	cold := ""
 	if activeDelivery(dir, sid).ID == "" {
+		// An unready handoff is not written. The cold guard runs first and names the written one.
+		if checkThreshold(e, dir, sid).missing == "" {
+			cold = usageColdResume(e, dir, sid, coldResumeInput{}, now)
+		}
 		if reason := usageColdBlock(e, dir, sid, now); reason != "" {
-			return reason, ""
+			res.Decision, res.Reason = "block", reason
+			return
 		}
 	}
-	d := preparePrompt(dir, e, sid, false, now)
-	if d.Action != "leave" {
-		return d.Notice, ""
+	if refusable {
+		d := preparePrompt(dir, e, sid, false, now)
+		if d.Action != "leave" {
+			res.Decision, res.Reason = "block", d.Notice
+			return
+		}
+		cold = joinSessionStartContext(cold, d.Notice)
 	}
-	if d.Notice != "" {
-		return "", strings.TrimSpace(d.Notice)
-	}
-	return "", usageColdResume(e, dir, sid, coldResumeInput{}, now)
+	res.SystemMessage = joinSessionStartContext(res.SystemMessage, cold)
 }
 
 // The mod can see structured attachments that the settings hook receives

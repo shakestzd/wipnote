@@ -203,6 +203,9 @@ type HookResult struct {
 	// "allow" | "deny"); other controlling events continue to use the top-level
 	// Decision/Reason fields.
 	HookSpecificOutput *HookSpecificOutput `json:"hookSpecificOutput,omitempty"`
+
+	// receipts are redeemed by the response writer, and only after it wrote.
+	receipts []deliveryReceipt
 }
 
 // HookSpecificOutput is Claude Code's per-event structured response envelope.

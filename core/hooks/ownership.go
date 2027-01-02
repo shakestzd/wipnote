@@ -47,16 +47,25 @@ func sessionSwitchFor(dir, sid string) (sessionmove.Move, string) {
 	return none, ""
 }
 
+func startEffects(event *CloudEvent, dir, sid string) deliveryEffects {
+	if event == nil || event.Harness != HarnessClaude || isSubagentEvent(event) {
+		return deliveryEffects{}
+	}
+	return recoverDeliveries(deliveryInput{at: atStart, dir: dir, sid: sid, transcript: event.TranscriptPath,
+		resume: event.Source == "resume", cleared: event.Source == "clear" || event.Source == "compact", now: time.Now()})
+}
+
 func startOrRecover(event *CloudEvent, dir, sid string, pending sessionmove.Move, res *HookResult) string {
-	if event != nil && event.Harness == HarnessClaude {
-		resume := event.Source == "resume"
-		reportDelivery(res, recoverSource(dir, sid, resume))
-		if incomingDelivery(dir, sid).ID != "" {
-			return recoverIncoming(dir, sid, resume, res)
+	fx := startEffects(event, dir, sid)
+	fx.into(res)
+	if fx.settled {
+		if event.Source == "clear" {
+			return delegateHint(event, dir, sid)
 		}
+		return ""
 	}
 	if pending.From == "" {
-		return usageStartContext(event, dir, sid, res)
+		return usageSessionStart(event, dir, sid)
 	}
 	newest, _ := readHandoffLog(dir)
 	rec := newest[pending.From]

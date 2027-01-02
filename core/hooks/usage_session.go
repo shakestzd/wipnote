@@ -162,11 +162,7 @@ func sessionEdits(projectDir, sessionID string, limit int) ([]string, time.Time)
 func usageHandoffOnStop(event *CloudEvent, dir, session string) *HookResult {
 	result := thresholdOnStop(event, dir, session)
 	if event.Harness == HarnessClaude {
-		reportDelivery(result, recoverSource(dir, session, false))
-		recoverIncoming(dir, session, false, result)
-	}
-	if d := incomingDelivery(dir, session); d.State == delivered {
-		_ = os.Remove(filepath.Join(sessionDirFor(dir, session), "incoming-delivery"))
+		recoverDeliveries(deliveryInput{at: atStop, dir: dir, sid: session, transcript: event.TranscriptPath, now: time.Now()}).into(result)
 	}
 	return result
 }
@@ -246,10 +242,6 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 // launcher named) and the delegation hint.
 // Resume and compact are left alone (their injected text is pinned).
 func usageSessionStart(event *CloudEvent, projectDir, sessionID string) string {
-	return usageStartContext(event, projectDir, sessionID, &HookResult{})
-}
-
-func usageStartContext(event *CloudEvent, projectDir, sessionID string, result *HookResult) string {
 	if event == nil || isSubagentEvent(event) {
 		return ""
 	}
@@ -261,14 +253,19 @@ func usageStartContext(event *CloudEvent, projectDir, sessionID string, result *
 	}
 	cfg := usage.LoadConfig(projectDir)
 	var parts []string
-	if h := startupHandoff(event, projectDir, sessionID, cfg, time.Now(), result); h != "" {
+	if h := startupHandoff(event, projectDir, sessionID, cfg, time.Now()); h != "" {
 		parts = append(parts, h)
 	}
-	if event.Harness == HarnessClaude && cfg.DelegateHint && usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
-		usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionDelegate})
-		parts = append(parts, usage.DelegateHint)
-	}
+	parts = append(parts, delegateHint(event, projectDir, sessionID))
 	return joinSessionStartContext(parts...)
+}
+
+func delegateHint(event *CloudEvent, projectDir, sessionID string) string {
+	if event.Harness != HarnessClaude || !usage.LoadConfig(projectDir).DelegateHint || !usageOnce(usageStoreDir(projectDir), sessionID, "usage-delegate-hint") {
+		return ""
+	}
+	usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionDelegate})
+	return usage.DelegateHint
 }
 
 // pickUpHandoff returns a handoff an ended session wrote, so a session that
@@ -357,8 +354,8 @@ func latestHandoff(projectDir, sessionID, family string, afterClear bool, now ti
 		if sid == sessionID || !consumed[sid].Before(r.Time) || now.Sub(r.Time) > handoffPickupAge {
 			continue // a handoff consumed after it was written is used up
 		}
-		if r.Fresh && activeDelivery(projectDir, sid).ID != "" {
-			continue
+		if d := activeDelivery(projectDir, sid); d.ID != "" && !d.expired(now) {
+			continue // reserved for the session after its clear
 		}
 		note, ok := ReadSessionEndNote(projectDir, sid)
 		end := note.EndTime()

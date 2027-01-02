@@ -117,7 +117,7 @@ func TestDeliveryManualBoundaries(t *testing.T) {
 			}
 			endByClear(t, dir, e.SessionID, false)
 			if why == "unrelated" {
-				endByClear(t, dir, "unrelated", false)
+				RecordSessionEndNote(&CloudEvent{SessionID: "unrelated", Reason: "resume"}, dir)
 			}
 			if why == "failed move" {
 				t.Setenv(DelegateRunEnv, "worker")
@@ -148,22 +148,40 @@ func TestDeliveryReplay(t *testing.T) {
 	if got := DeliveryStatus(dir, "fresh", d.Source, d.ID); got.Prompt != e.Prompt {
 		t.Fatal(got)
 	}
-	e.SessionID = "fresh"
-	e.TranscriptPath = ""
-	saved := e.Prompt
-	e.Prompt = "unrelated"
-	if r := switchPrompt(t, e); r.Decision != "block" {
+	var seen audience
+	if r := seen.prompt(t, dir, "fresh", "unrelated"); r.Decision != "block" {
 		t.Fatal(r)
 	}
-	e.Prompt = saved
-	if r := switchPrompt(t, e); r.Decision == "block" {
+	if r := seen.prompt(t, dir, "fresh", d.Text); r.Decision == "block" {
 		t.Fatal(r)
 	}
-	if r := switchPrompt(t, e); r.Decision != "block" {
-		t.Fatal("duplicate ran")
+	if got := DeliveryStatus(dir, "fresh", d.Source, d.ID); got.Action != "done" || got.Prompt != "" || got.Notice == "" {
+		t.Fatal(got)
 	}
+	if r := seen.prompt(t, dir, "fresh", d.Text); r.Decision != "block" || !strings.Contains(r.Reason, "once more") {
+		t.Fatal("duplicate ran", r)
+	}
+	seen.stop(t, dir, "fresh")
 	if ds := readDeliveries(dir, d.Source); ds[0].State != "delivered" {
 		t.Fatal(ds)
+	}
+}
+
+// The model answered after the submission, so a replay is refused once even
+// when the turn was interrupted before its Stop.
+func TestDeliveryReplayAfterModelCall(t *testing.T) {
+	dir, e := switchEvent(t, "")
+	d := approvedSwitch(t, dir, e)
+	endByClear(t, dir, e.SessionID, false)
+	var seen audience
+	seen.start(t, dir, recoveryID, "clear")
+	seen.prompt(t, dir, recoveryID, d.Text)
+	seen.transcript = transcriptAt(t, t.TempDir(), 1000, time.Now().Add(time.Second))
+	if r := seen.prompt(t, dir, recoveryID, d.Text); r.Decision != "block" || !strings.Contains(r.Reason, "already ran") {
+		t.Fatal(r)
+	}
+	if r := seen.prompt(t, dir, recoveryID, d.Text); r.Decision == "block" || loadDelivery(dir, d.Source, d.ID).State != delivered {
+		t.Fatal(r)
 	}
 }
 
@@ -230,16 +248,15 @@ func TestDeliveryVisibleNotice(t *testing.T) {
 
 func TestDeliveryReceiptEndsWithTurn(t *testing.T) {
 	dir, e := switchEvent(t, "")
-	approvedSwitch(t, dir, e)
+	d := approvedSwitch(t, dir, e)
 	endByClear(t, dir, e.SessionID, false)
-	afterClear(dir, "fresh")
-	e.SessionID = "fresh"
-	e.TranscriptPath = ""
-	if r := switchPrompt(t, e); r.Decision == "block" {
+	var seen audience
+	seen.start(t, dir, recoveryID, "clear")
+	if r := seen.prompt(t, dir, recoveryID, d.Text); r.Decision == "block" {
 		t.Fatal(r)
 	}
-	thresholdStop(t, e)
-	if r := switchPrompt(t, e); r.Decision == "block" {
+	seen.stop(t, dir, recoveryID)
+	if r := seen.prompt(t, dir, recoveryID, d.Text); r.Decision == "block" {
 		t.Fatal("legitimate repeat after completed turn")
 	}
 }

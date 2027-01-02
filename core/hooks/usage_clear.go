@@ -9,6 +9,8 @@ import (
 
 	"github.com/shakestzd/wipnote/core/filelock"
 	"github.com/shakestzd/wipnote/core/procid"
+	"github.com/shakestzd/wipnote/core/sessionmove"
+	"github.com/shakestzd/wipnote/core/usage"
 )
 
 var switchHarness = procid.Harness
@@ -29,13 +31,32 @@ func rememberSessionEnd(dir, sid, reason string) {
 		return
 	}
 	d := clearHead(dir, sid)
+	if d.ID == "" {
+		// This session was itself a destination: the next one takes its place.
+		d, _ = findIncoming(dir, sid)
+	}
 	if reason != "clear" || d.ID == "" {
 		_ = os.Remove(path)
 		return
 	}
-	if err := filelock.WriteFileAtomic(path, []byte(sid+"\n"+d.ID), 0600); err != nil {
+	if err := filelock.WriteFileAtomic(path, []byte(d.Source+"\n"+d.ID+"\n"+sid), 0600); err != nil {
 		LogError("clear-source", sid, err.Error())
 	}
+}
+
+// readClearMarker returns the record that the clear just before this session
+// was for, and the session that was cleared. The marker holds until another
+// session ends in this process.
+func readClearMarker(dir string) (delivery, string) {
+	data, err := os.ReadFile(previousSessionPath(dir))
+	if err != nil {
+		return delivery{}, ""
+	}
+	parts := strings.Split(string(data), "\n")
+	if len(parts) != 3 {
+		return delivery{}, ""
+	}
+	return loadDelivery(dir, parts[0], parts[1]), parts[2]
 }
 
 // A cancellation can race the clear. Only requests already queued at
@@ -56,126 +77,153 @@ func clearHead(dir, sid string) delivery {
 	return cancelled
 }
 
-func recoverSource(dir, sid string, resume bool) string {
-	var notes []string
-	ds := readDeliveries(dir, sid)
-	for i, d := range ds {
-		if d.terminal() {
-			if resume && i == len(ds)-1 && d.State == returned {
-				notes = append(notes, d.notice())
-			}
-			continue
+const unconfirmedClear = "Clear source unconfirmed. Prompt held."
+
+// bind makes this session the destination of d. via names the cleared session
+// when the marker led here, and "" when the index did. An empty result means
+// that d is not for this session.
+func (r *recovery) bind(d delivery, via string) (delivery, error) {
+	if via != "" {
+		note, ok := ReadSessionEndNote(r.dir, via)
+		if !ok || note.Reason != "clear" || note.EndTime().Before(d.Created) {
+			r.stuck(d, unconfirmedClear)
+			return delivery{}, nil
 		}
-		if d.Destination != "" {
-			continue
+		next, err := r.follow(d, via, note.TranscriptPath)
+		if err != nil || next.ID == "" {
+			return next, err
 		}
-		next, err := advance(dir, d, deliveryFacts{Resume: resume, Cancel: keptSession(dir, sid)})
-		if err != nil {
-			continue
-		}
-		if next.State == returned {
-			notes = append(notes, next.notice())
-		} else if resume || next.State != d.State {
-			notes = append(notes, heldNotice)
-		}
+		d = next
 	}
-	return joinSessionStartContext(notes...)
+	switch {
+	case d.terminal():
+		if err := writeIncoming(r.dir, r.sid, d); err != nil {
+			return d, err
+		}
+	case d.Destination == "":
+		if !claimDelivery(r.dir, d, r.sid) {
+			return d, errDeliveryChanged
+		}
+		d = loadDelivery(r.dir, d.Source, d.ID)
+	}
+	if via != "" {
+		_ = os.Remove(previousSessionPath(r.dir))
+	}
+	return d, nil
 }
 
-func clearSwitch(dir, sid string, now time.Time, result *HookResult) (string, bool) {
-	path := previousSessionPath(dir)
-	data, err := os.ReadFile(path)
+// follow moves a record on from a destination that was cleared in its turn.
+// That session's own move is finished first, so the work goes hop by hop.
+func (r *recovery) follow(d delivery, via, transcript string) (delivery, error) {
+	if d.terminal() || d.Destination == "" || d.Destination == r.sid {
+		return d, nil
+	}
+	if d.Destination != via {
+		return delivery{}, nil
+	}
+	next, err := advance(r.dir, d, deliveryFacts{Now: r.now, ModelAt: d.lastModelCall(transcript)})
+	if err == nil && next.State == cleared {
+		next, err = finishMove(r.dir, next, true)
+	}
+	switch {
+	case err != nil:
+		return d, err
+	case next.State == delivered:
+		_ = os.Remove(previousSessionPath(r.dir))
+		return delivery{}, nil // it ran there, so this is an ordinary clear
+	case next.State == cleared:
+		r.stuck(next, moveFailed)
+		return delivery{}, nil
+	case next.State == returned:
+		return next, nil
+	}
+	if err := writeIncoming(r.dir, r.sid, next); err != nil {
+		return d, err
+	}
+	return advance(r.dir, next, deliveryFacts{Now: r.now, ClearTo: r.sid})
+}
+
+func writeIncoming(dir, to string, d delivery) error {
+	return writeSessionFile(dir, to, "incoming-delivery", []byte(d.Source+"\n"+d.ID))
+}
+
+// workOwner is the session that took over the work of from, or "".
+func workOwner(dir, from string) string {
+	routes, err := sessionmove.Read(usageStoreDir(dir))
 	if err != nil {
-		return "", false
+		LogError("work-owner", from, err.Error())
 	}
-	source, id, _ := strings.Cut(string(data), "\n")
-	d := loadDelivery(dir, source, id)
-	if d.ID == "" || sid == source || d.Destination != "" && d.Destination != sid {
-		return "", true
+	return routes[from].To
+}
+
+// switchHandoff is the handoff the move of d uses. A later ordinary handoff
+// serves as well: the record itself says that a fresh start was asked for.
+func switchHandoff(dir, from string) (rec handoffRecord, used time.Time) {
+	newest, consumed := readHandoffLog(dir)
+	if rec = newest[from]; rec.Session == "" {
+		check := checkHandoff(dir, from, 0)
+		saveHandoff(dir, from, check.item, check.body, 0, true)
+		newest, consumed = readHandoffLog(dir)
+		rec = newest[from]
 	}
-	note, ok := ReadSessionEndNote(dir, source)
+	rec.Fresh = true
+	return rec, consumed[from]
+}
+
+// finishMove moves the work to the destination of d. The ownership receipt
+// survives a crash between the move and our owned write.
+func finishMove(dir string, d delivery, resume bool) (delivery, error) {
+	if !canTakeClaims() {
+		return d, nil
+	}
+	rec, used := switchHandoff(dir, d.mover())
+	claim := ""
+	if rec.Session != "" && used.Before(rec.Time) {
+		claim, _ = consumeHandoff(dir, d.Destination, rec, false, time.Now())
+		_, used = switchHandoff(dir, d.mover())
+	}
+	switch owner := workOwner(dir, d.mover()); {
+	case owner != "" && owner != d.Destination:
+		return advance(dir, d, deliveryFacts{ReturnReason: "Session " + owner + " already has this work. Prompt returned."})
+	case owner == "" || used.Before(rec.Time):
+		return d, nil
+	}
+	return advance(dir, d, deliveryFacts{Owned: true, Claim: claim, Resume: resume, Cancel: keptSession(dir, d.Source)})
+}
+
+func handoffBrief(dir, from string) string {
 	newest, _ := readHandoffLog(dir)
-	if !ok || note.Reason != "clear" || note.EndTime().Before(d.Created) || now.Sub(note.EndTime()) > clearPickupWindow || !newest[source].Fresh {
-		return reportDelivery(result, "Clear source unconfirmed. Prompt held."), true
-	}
-	if d.Destination == "" && !claimDelivery(dir, d, sid) {
-		return reportDelivery(result, waitingNotice), true
-	}
-	_ = os.Remove(path)
-	return recoverIncoming(dir, sid, false, result), true
+	data, _ := os.ReadFile(newest[from].Path)
+	return clip(string(data), usageHandoffMax)
 }
 
-func reportDelivery(result *HookResult, note string) string {
-	result.SystemMessage = joinSessionStartContext(result.SystemMessage, note)
-	return note
+// handoffDue reports whether the session after the clear still has to get the
+// handoff of a returned prompt.
+func (r *recovery) handoffDue(d delivery) bool {
+	newest, used := readHandoffLog(r.dir)
+	rec := newest[d.mover()]
+	return canTakeClaims() && !d.SeenByFresh && rec.Session != "" && rec.Session != r.sid && used[rec.Session].Before(rec.Time)
 }
 
-func recoverIncoming(dir, sid string, resume bool, result *HookResult) string {
-	d := incomingDelivery(dir, sid)
-	if d.ID == "" || d.State == delivered {
-		return ""
-	}
-	if d.Destination == "" && !d.terminal() {
-		if !claimDelivery(dir, d, sid) {
-			return reportDelivery(result, waitingNotice)
+// takeHandoff gives this session the handoff although the prompt went back.
+// The person typed the /clear that the held prompt asked for, so an expired
+// prompt moves the work claim too.
+func (r *recovery) takeHandoff(d delivery) {
+	if !r.handoffDue(d) {
+		if workOwner(r.dir, d.mover()) == r.sid && !d.Written && !d.SeenByFresh {
+			r.fx.settled = true // moved, but the response with the brief was lost
+			r.context(joinSessionStartContext(d.Claim, handoffBrief(r.dir, d.mover())))
 		}
-		d = incomingDelivery(dir, sid)
+		return
 	}
-	next, err := advance(dir, d, deliveryFacts{Resume: resume, Cancel: keptSession(dir, d.Source)})
-	if err != nil {
-		return reportDelivery(result, waitingNotice)
+	rec, _ := switchHandoff(r.dir, d.mover())
+	if d.expired(r.now) {
+		rec.Time = r.now.UTC()
 	}
-	d = next
-	var brief string
-	if d.State == cleared {
-		d, brief = resumeMove(dir, sid, d, resume)
-		if d.State == cleared {
-			return reportDelivery(result, moveFailed)
-		}
+	claim, brief := consumeHandoff(r.dir, r.sid, rec, false, r.now)
+	if !usage.LoadConfig(r.dir).Handoff {
+		brief = ""
 	}
-	reportDelivery(result, returnQueue(dir, d))
-	if d.State == returned {
-		reportDelivery(result, d.notice())
-		_ = os.Remove(filepath.Join(sessionDirFor(dir, sid), "incoming-delivery"))
-		return d.Reason
-	}
-	if d.State != owned {
-		return ""
-	}
-	notice := "Work moved from " + d.Source + " to " + sid + "."
-	if !d.Automatic {
-		notice += " Send a follow-up to start the turn."
-		reportDelivery(result, notice)
-		notice += "\nUser prompt:\n" + d.Text
-	}
-	return joinSessionStartContext(brief, notice)
-}
-
-// The ownership receipt survives a crash between the move and our owned write.
-func resumeMove(dir, sid string, d delivery, resume bool) (delivery, string) {
-	if !canTakeClaims() || d.Destination != sid {
-		return d, ""
-	}
-	newest, used := readHandoffLog(dir)
-	rec := newest[d.Source]
-	if !rec.Fresh {
-		return d, ""
-	}
-	var claim, brief string
-	if used[d.Source].Before(rec.Time) {
-		claim, brief = consumeHandoff(dir, sid, rec, false, time.Now())
-		_, used = readHandoffLog(dir)
-	} else {
-		data, _ := os.ReadFile(rec.Path)
-		brief = clip(string(data), usageHandoffMax)
-	}
-	_, destination := sessionSwitchFor(dir, d.Source)
-	if destination != sid || used[d.Source].Before(rec.Time) {
-		return d, ""
-	}
-	next, err := advance(dir, d, deliveryFacts{Owned: true, Resume: resume, Cancel: keptSession(dir, d.Source)})
-	if err != nil {
-		return next, ""
-	}
-	return next, joinSessionStartContext(claim, brief)
+	r.fx.settled = true
+	r.context(joinSessionStartContext(claim, brief))
 }

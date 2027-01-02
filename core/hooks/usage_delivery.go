@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"os"
@@ -13,15 +14,36 @@ import (
 )
 
 // Each delivery belongs to a source session. Its file remains the receipt
-// after the destination accepts the prompt, with the original text removed.
+// after the prompt ran, with the original text removed. The text stays until
+// a later hook proves that, so a lost response is attached again.
 type delivery struct {
 	ID, Source, Destination, Transcript string
-	Text, State, Reason                 string
-	Created, Changed                    time.Time
-	Version                             uint64
-	Digest                              [32]byte
-	Automatic                           bool
+	// From is a destination that was cleared in turn: the work moves from
+	// there to Destination. Empty means from Source.
+	From                string
+	Text, State, Reason string
+	// Claim tells the destination which work item claims it took over.
+	Claim            string
+	Created, Changed time.Time
+	Version          uint64
+	Digest           [32]byte
+	Automatic        bool
+	// Attached: a response was built with the text and handoff in it.
+	// Written: the last such response reached stdout. Sent: a prompt hook let
+	// a submission with the text through.
+	Attached, Written         bool
+	Sent                      time.Time
+	SeenBySource, SeenByFresh bool // a returned prompt was shown there
 }
+
+func (d delivery) mover() string {
+	if d.From != "" {
+		return d.From
+	}
+	return d.Source
+}
+
+func (d delivery) is(prompt string) bool { return sha256.Sum256([]byte(prompt)) == d.Digest }
 
 func deliveryDir(dir, sid string) string {
 	return filepath.Join(sessionDirFor(dir, sid), "deliveries")
@@ -43,7 +65,11 @@ func (d delivery) save(dir string) error {
 	if err != nil {
 		return err
 	}
-	return filelock.WriteFileAtomic(filepath.Join(deliveryDir(dir, d.Source), d.ID+".json"), data, 0600)
+	return filelock.WriteFileAtomic(d.path(dir), data, 0600)
+}
+
+func (d delivery) path(dir string) string {
+	return filepath.Join(deliveryDir(dir, d.Source), d.ID+".json")
 }
 
 func loadDelivery(dir, source, id string) delivery {
@@ -103,7 +129,7 @@ func (d delivery) enqueue(dir string) SwitchDecision {
 	defer unlock()
 	first := activeDelivery(dir, d.Source)
 	if first.Destination != "" {
-		return SwitchDecision{Action: held, Notice: "Work moved to " + first.Destination + "."}
+		return SwitchDecision{Action: held, Notice: first.awayNotice()}
 	}
 	if _, err = advanceLocked(dir, d, deliveryFacts{}); err != nil {
 		return leave("Could not hold this prompt. Continuing here.")
@@ -135,58 +161,27 @@ func claimDelivery(dir string, d delivery, to string) bool {
 	return err == nil && (next.State == cleared || next.State == returned)
 }
 
-// Give the person the other requests as text. Never silently run them as
-// later turns. A retry after interruption finds only unfinished entries.
-func returnQueue(dir string, head delivery) string {
-	var notes []string
+// returnQueue ends the other requests of this clear. They are shown as text,
+// never run as surprise turns. A retry finds only unfinished entries.
+func returnQueue(dir string, head delivery) {
 	for _, d := range pendingDeliveries(dir, head.Source) {
 		if d.ID == head.ID || d.Created.Before(head.Created) {
 			continue
 		}
-		next, err := advance(dir, d, deliveryFacts{ReturnReason: queuedNotice})
-		if err != nil {
+		if _, err := advance(dir, d, deliveryFacts{ReturnReason: queuedNotice}); err != nil {
 			LogError("return-queue", head.Source, err.Error())
-			continue
 		}
-		notes = append(notes, next.notice())
 	}
-	return joinSessionStartContext(notes...)
 }
 
+// DeliveryStatus is the mod's poll. It waits a little for a move in progress.
 func DeliveryStatus(dir, sid, source, id string) SwitchDecision {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		d := loadDelivery(dir, source, id)
-		if d.ID == "" || d.Destination != "" && d.Destination != sid {
-			return SwitchDecision{Action: "done"}
-		}
-		var notice string
-		if d.Destination == sid && d.State == cleared {
-			result := &HookResult{}
-			recoverIncoming(dir, sid, false, result)
-			d = loadDelivery(dir, source, id)
-			notice = result.SystemMessage
-		} else if !d.terminal() {
-			d, _ = advance(dir, d, deliveryFacts{Cancel: keptSession(dir, source)})
-		}
-		switch d.State {
-		case returned:
-			return SwitchDecision{Action: returned, ID: id, Prompt: d.returnText(), Notice: d.Reason}
-		case delivered:
-			return SwitchDecision{Action: "done"}
-		case owned:
-			if !d.Automatic {
-				return SwitchDecision{Action: "done"}
-			}
-			return SwitchDecision{Action: "claimed", ID: id, Prompt: d.Text}
-		case held:
-			return SwitchDecision{Action: "manual", Notice: heldNotice}
-		}
-		if sid == source || time.Now().After(deadline) || notice != "" {
-			if notice == "" {
-				notice = waitingNotice
-			}
-			return SwitchDecision{Action: "waiting", Notice: notice}
+		in := deliveryInput{at: atPoll, dir: dir, sid: sid, source: source, id: id, now: time.Now()}
+		answer := recoverDeliveries(in).answer(in)
+		if answer.Action != "waiting" || answer.Notice != waitingNotice || sid == source || time.Now().After(deadline) {
+			return answer
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

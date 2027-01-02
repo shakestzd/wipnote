@@ -134,3 +134,13 @@ func TestHandoffClaim_PlainClearLeavesTheWorkers(t *testing.T) {
 		t.Errorf("later callers = %v, want none", got.LaterCallers)
 	}
 }
+
+func afterClear(dir, sid string) string {
+	res := &HookResult{}
+	fx := startEffects(&CloudEvent{Source: "clear", Harness: HarnessClaude}, dir, sid)
+	fx.into(res)
+	if fx.settled {
+		return res.AdditionalContext
+	}
+	return joinSessionStartContext(res.AdditionalContext, usageSessionStart(&CloudEvent{Source: "clear"}, dir, sid))
+}
