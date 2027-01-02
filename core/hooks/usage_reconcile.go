@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/shakestzd/wipnote/core/usage"
 )
 
 const (
@@ -207,7 +209,19 @@ func advanceLocked(dir string, d delivery, f deliveryFacts) (delivery, error) {
 		return d, err
 	}
 	next.dropCopy(dir)
+	next.noteOutcome(dir)
 	return next, nil
+}
+
+// noteOutcome tells the threshold event what became of the prompt. Whether the
+// handoff was taken is in the handoffs log.
+func (d delivery) noteOutcome(dir string) {
+	switch d.State {
+	case held:
+		noteOutcome(dir, d.Source, d.Event, usage.OutcomeHeld, heldReason, d.Changed)
+	case returned:
+		noteOutcome(dir, d.Source, d.Event, usage.OutcomeReturned, d.Reason, d.Changed)
+	}
 }
 
 // dropCopy removes the plain text of a finished prompt, so that nothing reads

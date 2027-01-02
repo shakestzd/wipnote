@@ -20,7 +20,9 @@ type delivery struct {
 	ID, Source, Destination, Transcript string
 	// From is a destination that was cleared in turn: the work moves from
 	// there to Destination. Empty means from Source.
-	From                string
+	From string
+	// Event is the threshold event of Source that the prompt was held in.
+	Event               string
 	Text, State, Reason string
 	// Claim tells the destination which work item claims it took over.
 	Claim            string
@@ -131,6 +133,7 @@ func pendingDeliveries(dir, source string) []delivery {
 }
 
 func (d delivery) enqueue(dir string) SwitchDecision {
+	d.Event = openEvent(dir, d.Source)
 	unlock, err := deliveryLock(dir, d.Source)
 	if err != nil {
 		return leave("Could not lock the handoff. Continuing here.")

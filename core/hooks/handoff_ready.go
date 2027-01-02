@@ -14,6 +14,8 @@ type thresholdCheck struct {
 	level, threshold    int
 	context             int64
 	item, body, missing string
+	measured            bool // context is what the transcript says
+	oneHour             bool // the session writes to the 1-hour cache
 }
 
 // Check the same bounded text that Stop would save. No once marker guards reads.
@@ -31,9 +33,10 @@ func checkThreshold(event *CloudEvent, dir, session string) thresholdCheck {
 	}
 	level := usage.HandoffLevel(tail.Context(), cfg.HandoffThresholds)
 	if level < 0 {
-		return thresholdCheck{}
+		return thresholdCheck{context: tail.Context(), measured: true}
 	}
 	check := checkHandoff(dir, session, tail.Context())
+	check.measured, check.oneHour = true, tail.OneHour
 	check.level, check.threshold = level, cfg.HandoffThresholds[level]
 	return check
 }

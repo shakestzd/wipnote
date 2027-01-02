@@ -40,6 +40,13 @@ func (m *FreshMode) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Asks reports whether the store asks the person at the threshold. Any value
+// but auto and off means ask.
+func (m FreshMode) Asks() bool { return m != "auto" && !m.Off() }
+
+// Off reports whether the store switches no session.
+func (m FreshMode) Off() bool { return m == "off" }
+
 // Config holds one switch per lever plus its thresholds. Keys are flat so the
 // layered config merges them one by one. A missing key keeps its default.
 type Config struct {
@@ -83,8 +90,10 @@ type Config struct {
 	// ColdResumeBlock holds the first prompt sent to a cold session, once per
 	// idle gap, so it costs nothing until the user picks a fresh start or
 	// sends it again (needs cold_resume).
-	ColdResumeBlock    bool `json:"cold_resume_block"`
-	FreshSessionTokens int  `json:"fresh_session_tokens"`
+	ColdResumeBlock bool `json:"cold_resume_block"`
+	// FreshSessionTokens is what a fresh session is assumed to write to the
+	// cache first, until MinSample fresh sessions were measured (EstimateFresh).
+	FreshSessionTokens int `json:"fresh_session_tokens"`
 
 	// Delegation hint at session start.
 	DelegateHint bool `json:"delegate_hint"`

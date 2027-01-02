@@ -1,7 +1,6 @@
 package hooks
 
 import (
-	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,31 +23,14 @@ import (
 // SessionStart, never on the tool path, and never for a subagent.
 
 const (
-	usageHandoffFile  = "handoff.md"
-	usageHandoffMax   = 6000 // characters; under 2k tokens
-	handoffPickupAge  = 24 * time.Hour
-	usageHandoffsName = "handoffs.jsonl"
+	usageHandoffFile = "handoff.md"
+	usageHandoffMax  = 6000 // characters; under 2k tokens
+	handoffPickupAge = 24 * time.Hour
 )
 
-// handoffRecord is one line of usage/handoffs.jsonl: a handoff written, or
-// (Consumed set) one picked up by a later session.
-type handoffRecord struct {
-	SwitchID string    `json:"switch_id,omitempty"`
-	Time     time.Time `json:"ts"`
-	Session  string    `json:"session"`
-	Family   string    `json:"family,omitempty"`
-	Item     string    `json:"item,omitempty"`
-	Path     string    `json:"path"`
-	Context  int64     `json:"context,omitempty"`
-	Consumed string    `json:"consumed_by,omitempty"`
-	// Fresh: written because a fresh start was asked for, so the session after
-	// the /clear also takes the work item claim.
-	Fresh bool `json:"fresh_start,omitempty"`
-}
+type handoffRecord = usage.HandoffRecord
 
-func handoffsLog(projectDir string) string {
-	return filepath.Join(usageStoreDir(projectDir), "usage", usageHandoffsName)
-}
+func handoffsLog(projectDir string) string { return usage.HandoffsPath(usageStoreDir(projectDir)) }
 
 // appendHandoffRecord returns once the record is on disk. A receipt ends a
 // switch, so it is written last and must not be lost after the caller moved on.
@@ -95,19 +77,29 @@ func writeHandoff(projectDir, sessionID string, ctx int64, fresh bool) string {
 }
 
 func saveHandoff(projectDir, sessionID, item, body string, ctx int64, fresh bool) string {
-	if err := writeSessionFile(projectDir, sessionID, usageHandoffFile, []byte(body)); err != nil {
-		LogError("usage-handoff", sessionID, fmt.Sprintf("write handoff: %v", err))
-		return ""
-	}
-	path, _ := sessionFilePath(projectDir, sessionID, usageHandoffFile)
-	// A handoff that is not in the log is never picked up, so it counts as not written.
-	if err := appendHandoffRecord(projectDir, handoffRecord{Time: time.Now().UTC(), Session: sessionID,
-		Family: agent.SessionFamilyFor(projectDir, sessionID), Item: item, Path: path, Context: ctx, Fresh: fresh}); err != nil {
-		LogError("usage-handoff", sessionID, fmt.Sprintf("record handoff: %v", err))
+	event := openEvent(projectDir, sessionID)
+	path, err := storeHandoff(projectDir, body, handoffRecord{Event: event, Time: time.Now().UTC(), Session: sessionID,
+		Family: agent.SessionFamilyFor(projectDir, sessionID), Item: item, Context: ctx, Fresh: fresh})
+	if err != nil {
+		LogError("usage-handoff", sessionID, err.Error())
+		noteOutcome(projectDir, sessionID, event, usage.OutcomeFailed, err.Error(), time.Now())
 		return ""
 	}
 	usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionHandoff, Subject: item, Path: path})
 	return path
+}
+
+// storeHandoff writes the brief and its record. A handoff that is not in the
+// log is never picked up, so it counts as not written.
+func storeHandoff(projectDir, body string, rec handoffRecord) (string, error) {
+	if err := writeSessionFile(projectDir, rec.Session, usageHandoffFile, []byte(body)); err != nil {
+		return "", fmt.Errorf("write handoff: %w", err)
+	}
+	rec.Path, _ = sessionFilePath(projectDir, rec.Session, usageHandoffFile)
+	if err := appendHandoffRecord(projectDir, rec); err != nil {
+		return "", fmt.Errorf("record handoff: %w", err)
+	}
+	return rec.Path, nil
 }
 
 // renderUsageHandoff wraps brief, a compaction resume brief, and adds the
@@ -180,6 +172,7 @@ func usageHandoffOnStop(event *CloudEvent, dir, session string) *HookResult {
 
 func thresholdOnStop(event *CloudEvent, dir, session string) *HookResult {
 	check := checkThreshold(event, dir, session)
+	noteThreshold(dir, session, check, time.Now())
 	result := &HookResult{Continue: true}
 	if check.threshold == 0 {
 		return result
@@ -194,7 +187,7 @@ func thresholdOnStop(event *CloudEvent, dir, session string) *HookResult {
 	}
 	if usageOnce(store, session, usage.HandoffKey(check.threshold)) {
 		if path := saveHandoff(dir, session, check.item, check.body, check.context, false); path != "" {
-			result.SystemMessage = usage.HandoffMessage(check.level, check.context, path)
+			result.SystemMessage = usage.HandoffMessage(check.level, check.context, freshEstimate(dir, session, check.oneHour, time.Now()), path)
 		}
 	}
 	return result
@@ -245,7 +238,7 @@ func usageColdResume(event *CloudEvent, projectDir, sessionID string, in coldRes
 		path = writeUsageHandoff(projectDir, sessionID, ctx)
 	}
 	usage.RecordAction(usageStoreDir(projectDir), usage.Action{Session: sessionID, Kind: usage.ActionColdResume, Subject: usage.HumanTokens(float64(ctx))})
-	return usage.ColdResumeMessage(ctx, tail.OneHour, cfg.FreshSessionTokens, path)
+	return usage.ColdResumeMessage(ctx, tail.OneHour, freshEstimate(projectDir, sessionID, tail.OneHour, now), path)
 }
 
 // usageSessionStart is the model-visible context the usage levers add at a
@@ -326,17 +319,9 @@ func consumeHandoff(projectDir, sessionID string, rec handoffRecord, named bool,
 func readHandoffLog(projectDir string) (map[string]handoffRecord, map[string]time.Time) {
 	newest := map[string]handoffRecord{}
 	consumed := map[string]time.Time{}
-	f, err := os.Open(handoffsLog(projectDir))
-	if err != nil {
-		return newest, consumed
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		var r handoffRecord
-		if json.Unmarshal(sc.Bytes(), &r) != nil || r.Session == "" {
-			continue
-		}
+	records, bad := usage.ReadHandoffs(usageStoreDir(projectDir))
+	logUnreadable("usage-handoff", "", bad)
+	for _, r := range records {
 		if r.Consumed != "" {
 			if r.Time.After(consumed[r.Session]) {
 				consumed[r.Session] = r.Time

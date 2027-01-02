@@ -29,7 +29,8 @@ import (
 // temp-then-rename, and a crash between the two leaves a .index-offset-tmp-*
 // file behind (observe/otel/indexer/progress_marker.go). The exact-name
 // pattern matched the marker but not its debris, so leftovers surfaced as
-// untracked noise in a repo that already fights that.
+// untracked noise in a repo that already fights that. **/*.jsonl.tmp.* is the
+// same for what a killed filelock.WriteFileAtomic leaves of a runtime log.
 const wipnoteGitignoreContent = `# Managed by wipnote — do not edit this block manually.
 # Patterns are relative to .wipnote/ (this is a nested .gitignore).
 # See: https://git-scm.com/docs/gitignore
@@ -60,6 +61,7 @@ cigs/
 
 # Runtime telemetry files
 **/*.jsonl
+**/*.jsonl.tmp.*
 **/*.log
 **/*.lock
 .active-session

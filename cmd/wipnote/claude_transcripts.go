@@ -8,7 +8,8 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf16"
+
+	"github.com/shakestzd/wipnote/core/usage"
 )
 
 // claudeTranscriptSession is the newest Claude Code session recorded for a
@@ -40,58 +41,57 @@ func claudeProjectsDir() string {
 	return filepath.Join(home, ".claude", "projects")
 }
 
-// claudeProjectDirName is Claude Code's folder name for a working directory:
-// every character other than an ASCII letter or digit becomes '-'. Claude does
-// this on a JavaScript string, so the unit is a UTF-16 code unit: one '-' per
-// character in the Basic Multilingual Plane, two for a character outside it
-// (an emoji), never one per UTF-8 byte.
-func claudeProjectDirName(path string) string {
-	var b strings.Builder
-	for _, r := range path {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case utf16.RuneLen(r) == 2:
-			b.WriteString("--")
-		default:
-			b.WriteByte('-')
-		}
-	}
-	return b.String()
-}
-
-// claudeTranscriptCandidates bounds how many transcripts are opened, newest
-// first, before giving up: enough to step past a few empty or aborted sessions.
+// claudeTranscriptCandidates bounds how many transcripts of the project are read
+// for a label, newest first, before giving up: enough to step past a few empty
+// or aborted sessions.
 const claudeTranscriptCandidates = 20
 
 // latestClaudeTranscriptSession returns the most recently written Claude session
-// for projectRoot or any worktree under it (managed worktrees live in
-// <root>/.claude/worktrees, so their folders share the root's prefix). Folder
-// names are lossy (a sibling such as /repo/app-copy shares /repo/app's prefix),
-// so each candidate's recorded cwd must be the root or a directory under it.
-// Candidates are tried newest first, so an empty or aborted newest session does
-// not hide an older one. It returns nil when there is none.
+// of the project at projectRoot, its worktrees included; usage.Project.Owns says
+// which those are. Transcripts are tried newest first, so an empty or aborted
+// newest session does not hide an older one. It returns nil when there is none.
 func latestClaudeTranscriptSession(projectsDir, projectRoot string) *claudeTranscriptSession {
 	if projectsDir == "" || strings.TrimSpace(projectRoot) == "" {
 		return nil
 	}
-	root := filepath.Clean(projectRoot)
-	prefix := claudeProjectDirName(root)
+	project, tried := usage.ProjectOf(projectRoot), 0
+	for _, c := range claudeTranscriptFiles(projectsDir) {
+		cwd, err := usage.TranscriptCwd(c.path)
+		if err != nil || !project.Owns(filepath.Base(filepath.Dir(c.path)), cwd) {
+			continue
+		}
+		if tried++; tried > claudeTranscriptCandidates {
+			return nil
+		}
+		// A session whose worktree was removed cannot be resumed: Claude finds
+		// a transcript only from the directory it ran in.
+		if fi, err := os.Stat(cwd); err != nil || !fi.IsDir() {
+			continue
+		}
+		if s := readClaudeTranscriptSession(c.path); s != nil {
+			s.Cwd, s.ModTime = cwd, c.modTime
+			return s
+		}
+	}
+	return nil
+}
+
+type claudeTranscriptFile struct {
+	path    string
+	modTime time.Time
+}
+
+// claudeTranscriptFiles lists the top-level transcripts of every project,
+// newest first.
+func claudeTranscriptFiles(projectsDir string) []claudeTranscriptFile {
 	dirs, err := os.ReadDir(projectsDir)
 	if err != nil {
 		return nil
 	}
-	type candidate struct {
-		path    string
-		modTime time.Time
-	}
-	var candidates []candidate
+	var out []claudeTranscriptFile
 	for _, d := range dirs {
-		if !d.IsDir() || (d.Name() != prefix && !strings.HasPrefix(d.Name(), prefix+"-")) {
-			continue
-		}
 		files, err := os.ReadDir(filepath.Join(projectsDir, d.Name()))
-		if err != nil {
+		if err != nil || !d.IsDir() {
 			continue
 		}
 		for _, f := range files {
@@ -103,45 +103,17 @@ func latestClaudeTranscriptSession(projectsDir, projectRoot string) *claudeTrans
 			if err != nil || info.Size() == 0 {
 				continue
 			}
-			candidates = append(candidates, candidate{filepath.Join(projectsDir, d.Name(), name), info.ModTime()})
+			out = append(out, claudeTranscriptFile{filepath.Join(projectsDir, d.Name(), name), info.ModTime()})
 		}
 	}
-	sort.Slice(candidates, func(i, j int) bool { return candidates[i].modTime.After(candidates[j].modTime) })
-	if len(candidates) > claudeTranscriptCandidates {
-		candidates = candidates[:claudeTranscriptCandidates]
-	}
-	for _, c := range candidates {
-		s := readClaudeTranscriptSession(c.path)
-		if s == nil || !withinRoot(s.Cwd, root) {
-			continue
-		}
-		// A session whose worktree was removed cannot be resumed: Claude finds
-		// a transcript only from the directory it ran in.
-		if fi, err := os.Stat(s.Cwd); err != nil || !fi.IsDir() {
-			continue
-		}
-		s.ModTime = c.modTime
-		return s
-	}
-	return nil
-}
-
-// withinRoot reports whether dir is root or a directory under it. An empty dir
-// (no cwd recorded) cannot be placed, so it does not count.
-func withinRoot(dir, root string) bool {
-	dir = strings.TrimSpace(dir)
-	if dir == "" {
-		return false
-	}
-	dir = filepath.Clean(dir)
-	return dir == root || strings.HasPrefix(dir, root+string(filepath.Separator))
+	sort.Slice(out, func(i, j int) bool { return out[i].modTime.After(out[j].modTime) })
+	return out
 }
 
 // transcriptLine holds the few fields the label needs; everything else in a
 // line is skipped by the decoder.
 type transcriptLine struct {
 	Type        string `json:"type"`
-	Cwd         string `json:"cwd"`
 	IsMeta      bool   `json:"isMeta"`
 	IsSidechain bool   `json:"isSidechain"`
 	Summary     string `json:"summary"`
@@ -152,7 +124,7 @@ type transcriptLine struct {
 	} `json:"message"`
 }
 
-// readClaudeTranscriptSession reads one transcript's id, cwd and label. It
+// readClaudeTranscriptSession reads one transcript's id and label. It
 // returns nil for a transcript with no user prompt at all (an empty or aborted
 // session is not worth offering).
 func readClaudeTranscriptSession(path string) *claudeTranscriptSession {
@@ -168,9 +140,6 @@ func readClaudeTranscriptSession(path string) *claudeTranscriptSession {
 		var l transcriptLine
 		if err := dec.Decode(&l); err != nil {
 			break
-		}
-		if s.Cwd == "" && l.Cwd != "" {
-			s.Cwd = l.Cwd
 		}
 		switch l.Type {
 		case "custom-title":

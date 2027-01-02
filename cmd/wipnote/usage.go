@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path/filepath"
 	"sort"
 	"time"
 
-	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/shakestzd/wipnote/core/usage"
 	"github.com/shakestzd/wipnote/internal/limits"
 	"github.com/spf13/cobra"
@@ -33,7 +31,9 @@ func usageCmd() *cobra.Command {
 		Short: "Show Claude Code session costs and subscription limits",
 		Long: `Read Claude Code transcripts and report usage in API-price-weighted units:
 share by token type, top sessions (peak context, span, idle cache rebuilds),
-top work items, calls per session and the biggest tool outputs.
+top work items, calls per session, the biggest tool outputs, and what the
+fresh start at the context threshold saves. docs/design/fresh-start.md defines
+those figures.
 
 With no flags, also show the latest subscription limits. Use --format text
 or --format json for limits alone. Run 'wipnote usage refresh' to update them.
@@ -61,7 +61,7 @@ Burn and exhaustion estimates need snapshots at least 30 minutes apart.
 			return printUsage(w, "text")
 		},
 	}
-	cmd.Flags().IntVar(&o.days, "days", 30, "Look back this many days")
+	cmd.Flags().IntVar(&o.days, "days", usage.WindowDays, "Look back this many days")
 	cmd.Flags().StringVar(&o.item, "item", "", "Show usage attributed to this work item")
 	cmd.Flags().BoolVar(&o.actions, "actions", false, "List what wipnote did to keep context small")
 	cmd.Flags().BoolVar(&o.jsonOut, "json", false, "Output JSON")
@@ -85,7 +85,8 @@ func usageTranscriptFlag(cmd *cobra.Command) string {
 }
 
 func runUsage(w io.Writer, o usageOpts) error {
-	since := time.Now().Add(-time.Duration(o.days) * 24 * time.Hour)
+	now := usageNow()
+	since := now.Add(-time.Duration(o.days) * 24 * time.Hour)
 	store, _ := findExistingWipnoteDir()
 	switch {
 	case o.item != "":
@@ -97,15 +98,17 @@ func runUsage(w io.Writer, o usageOpts) error {
 	if opts.Root == "" {
 		opts.Root = usage.DefaultProjectsRoot()
 	}
+	log := usage.ReadFreshLog(store)
 	if o.thisProject && store != "" {
-		// Transcripts are filed under the checkout, not an app-owned store's owner.
-		opts.Project = usage.ProjectFolderName(paths.CodeRoot(filepath.Dir(store)))
+		opts.Project = log.Project
 	}
 	agg, err := usage.Scan(opts)
 	if err != nil {
 		return err
 	}
 	rep := agg.Report(since, o.top)
+	fresh := agg.FreshStart(log, since, now)
+	rep.FreshStart, rep.Unreadable = &fresh, append(rep.Unreadable, log.Unreadable...)
 	items := topItems(store, o.top)
 	if o.jsonOut {
 		return json.NewEncoder(w).Encode(struct {
@@ -165,9 +168,11 @@ func printUsageReport(w io.Writer, r usage.Report, items []itemUnits, days int) 
 		r.Top10Share*100, r.MultiDayShare*100, r.SubagentShare*100)
 	fmt.Fprintf(w, "Idle cache rebuilds: %d (%.1f%% of usage) · cache writes at 1-hour TTL: %.0f%%\n\n",
 		r.IdleRebuilds, r.IdleRebuildShare*100, r.OneHourShare*100)
+	printFreshStart(w, r.FreshStart, days)
 	printTopSessions(w, r.TopSessions)
 	printItems(w, items)
 	printTools(w, r)
+	printUnreadable(w, r.Unreadable)
 }
 
 func printTopSessions(w io.Writer, rows []usage.SessionRow) {
@@ -199,6 +204,7 @@ func printTools(w io.Writer, r usage.Report) {
 		}
 		fmt.Fprintf(w, "  %-28s %5.1f%%  %8s chars in %d results\n", clipName(t.Tool, 28), t.Share*100, usage.HumanTokens(float64(t.Chars)), t.Count)
 	}
+	printImages(w, r.Images)
 	fmt.Fprintln(w, "\nBiggest single tool outputs")
 	for _, b := range r.Biggest {
 		fmt.Fprintf(w, "  %8s chars  %-28s %s  %s\n", usage.HumanTokens(float64(b.Chars)), clipName(b.Tool, 28), shortID(b.Session), b.Time.Local().Format("2006-01-02 15:04"))
