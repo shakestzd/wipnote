@@ -61,7 +61,7 @@ func printSwitchCost(w io.Writer, c usage.SwitchCost) {
 		fmt.Fprintln(w, "  Units per call: no comparison, no switch was seen in this store")
 		return
 	}
-	fmt.Fprintf(w, "  Units per call, %d days before and after %s: %s\n", usage.CompareDays, c.Switched.UTC().Format(reportTime), switchCostText(c))
+	fmt.Fprintf(w, "  Units per call in this project, %d days before and after this store's first threshold event (%s): %s\n", usage.CompareDays, c.Switched.UTC().Format(reportTime), switchCostText(c))
 	fmt.Fprintln(w, rootSessionNote)
 }
 
@@ -75,6 +75,9 @@ func switchCostText(c usage.SwitchCost) string {
 		text += ", the check is due on " + c.Due.UTC().Format(reportTime)
 	case c.Compared:
 		text += fmt.Sprintf(", change %+.0f%%", c.Change*100)
+	}
+	if c.Asks {
+		text += " (this store asks, it does not switch by default)"
 	}
 	return text
 }

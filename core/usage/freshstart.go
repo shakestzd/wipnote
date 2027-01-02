@@ -25,8 +25,11 @@ const (
 	CompareSpan = CompareDays * 24 * time.Hour
 )
 
-// FreshLog is what the store recorded about thresholds, handoffs and workers.
+// FreshLog is what the store recorded about thresholds, handoffs and workers,
+// with the project and the setting that these records belong to.
 type FreshLog struct {
+	Project    string    // the project's transcript folder
+	Mode       FreshMode // usage.fresh_start, as it is now
 	Thresholds []ThresholdRecord
 	Handoffs   []HandoffRecord
 	Delegates  map[string]bool // the sessions that run inside a delegate worker
@@ -41,7 +44,8 @@ func ReadFreshLog(storeDir string) FreshLog {
 	t, badT := ReadThresholds(storeDir)
 	h, badH := ReadHandoffs(storeDir)
 	d, badD := readDelegates(storeDir)
-	return FreshLog{Thresholds: t, Handoffs: h, Delegates: d, Unreadable: slices.Concat(badT, badH, badD)}
+	return FreshLog{Project: ProjectFolder(storeDir), Mode: LoadConfig(filepath.Dir(storeDir)).FreshStart,
+		Thresholds: t, Handoffs: h, Delegates: d, Unreadable: slices.Concat(badT, badH, badD)}
 }
 
 // SwitchedAt is when this store got the version that switches by default: the
@@ -117,7 +121,8 @@ const (
 	CompareCut     = "cut"     // the report does not look back to the first span
 )
 
-// SwitchCost is units per call of root sessions on each side of the switch.
+// SwitchCost is units per call of the project's root sessions on each side of
+// the switch.
 // Compared says that Change is set: Status is CompareDone and both sides have
 // calls.
 type SwitchCost struct {
@@ -128,7 +133,10 @@ type SwitchCost struct {
 	Before   SpanCost  `json:"before"`
 	After    SpanCost  `json:"after"`
 	Compared bool      `json:"compared"`
-	Change   float64   `json:"change"`
+	// Asks: the store asks at the threshold, so its first event began no switch
+	// by default.
+	Asks   bool    `json:"store_asks"`
+	Change float64 `json:"change"`
 }
 
 // SpanCost is what the calls of one span cost.
@@ -257,16 +265,17 @@ func realPath(path string) string {
 }
 
 // switchCost compares the calls of root sessions on both sides of the switch,
-// as far as a report of [since, now] can.
+// as far as a report of [since, now] can. The switch belongs to one store, so
+// only the calls of its project count, whatever was scanned.
 func (a *Aggregate) switchCost(log FreshLog, since, now time.Time) SwitchCost {
 	at, ok := log.SwitchedAt()
 	if !ok {
 		return SwitchCost{Status: CompareNone}
 	}
-	c := SwitchCost{From: at.Add(-CompareSpan), Switched: at, Due: at.Add(CompareSpan), Status: CompareDone}
+	c := SwitchCost{From: at.Add(-CompareSpan), Switched: at, Due: at.Add(CompareSpan), Status: CompareDone, Asks: log.Mode.Asks()}
 	known := log.delegates()
 	for _, call := range a.ownCalls {
-		if isRootCall(call, known) {
+		if call.project == log.Project && known.isRoot(call.session) {
 			c.add(call)
 		}
 	}
@@ -304,6 +313,7 @@ type sessionHead struct {
 
 // sessionCall is one API call that a session made itself.
 type sessionCall struct {
+	project string // its transcript folder
 	session string
 	at      time.Time
 	units   float64
@@ -314,9 +324,6 @@ type sessionCall struct {
 func isOwnCall(c Call, subagent bool) bool {
 	return !subagent && !c.Sidechain && c.Context() > 0
 }
-
-// isRootCall reports whether c is an API call of a root session.
-func isRootCall(c sessionCall, known delegates) bool { return known.isRoot(c.session) }
 
 // add folds in one transcript line of the session's own call. again: the line is another
 // block of a call that was counted already.

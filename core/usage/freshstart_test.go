@@ -69,7 +69,7 @@ func TestSwitchCost_SevenDaysEachSide(t *testing.T) {
 		assistantLine("x4", s.Add(7*day), 9_000_000, 0, 0, 0, 0, false)) // too late
 	writeLines(t, filepath.Join(root, "-p", "a", "subagents", "agent-1.jsonl"), assistantLine("sub", s, 500, 0, 0, 0, 0, false))
 	// The switch is the earliest event of the store, whatever the order of the log.
-	log := FreshLog{Thresholds: []ThresholdRecord{opened("later", 250_000, 1, s.Add(time.Hour)), opened("a", 250_000, 1, s)}}
+	log := FreshLog{Project: "-p", Thresholds: []ThresholdRecord{opened("later", 250_000, 1, s.Add(time.Hour)), opened("a", 250_000, 1, s)}}
 	cost := func(log FreshLog, since, now time.Time) SwitchCost {
 		agg, err := Scan(ScanOptions{Root: root, Since: since})
 		if err != nil {

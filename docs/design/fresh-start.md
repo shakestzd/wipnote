@@ -180,7 +180,7 @@ If the fallback wins, the mod shows the prompt and puts it in the prompt box whe
 Fresh start at the context threshold, last 30 days
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
-  Units per call, 7 days before and after 2027-01-01 23:37 UTC: 250k before (20 calls), 31k after (20 calls), change -88%
+  Units per call in this project, 7 days before and after this store's first threshold event (2027-01-01 23:37 UTC): 250k before (20 calls), 31k after (20 calls), change -88%
     Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
@@ -233,7 +233,7 @@ More of such runs in one of the two weeks moves the units per call. The report s
 | Figure | Definition |
 |---|---|
 | Pick-up rate | Events whose handoff was taken, over events with a ready handoff. Only events that opened in the window, in root sessions. A subagent never opens an event, and a delegate worker's events are left out of the rate. A handoff that still waits counts as ready. Shown from 10 ready handoffs |
-| Units per call | Units over calls of root sessions, in the 7 days before and the 7 days after the switch. The switch is the time of the first threshold event in this store, because only the version that switches by default records one |
+| Units per call | Units over calls of root sessions of this project, in the 7 days before and the 7 days after the switch. The switch time belongs to this store, so calls of other projects never count here, with or without `--this-project`. Like that flag, it takes the transcript folder of the checkout, so sessions in a worktree with its own folder are left out. The switch is the time of the first threshold event in this store, because only the version that switches by default records one |
 | First-call cost | Median units of the first API call of each root session that took a handoff in the window, whatever led to that handoff. An API error is no call |
 | Reads | Read calls in the first 20 API calls of those sessions. A repeat is a file that the source session itself read before the fresh session took over. Files that only its subagents read do not count, and neither do sessions whose source has no transcript |
 
@@ -256,6 +256,8 @@ The switch time is different in each store. The check is due 7 days after it, an
 Run `wipnote usage` after the due time and within 23 days of the switch, while the default 30 days still cover both weeks. After that pass a larger `--days`. Claude Code deletes old transcripts, so a late check can miss part of the first week.
 
 The comparison shows what changed, not why. It cannot tell the switch from other changes in those weeks. The first event comes when a session first reaches a threshold, so the version can be older than the switch time. Days between the two count as "before".
+
+A store with `fresh_start: "ask"` records events too, but it never switches by default. The report then says next to the figure that this store asks. It goes by the setting at the time of the report.
 
 ### Limits
 

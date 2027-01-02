@@ -89,7 +89,7 @@ func decideSwitch(dir string, e *CloudEvent, sid string, now time.Time) (SwitchD
 	if check.threshold == 0 || check.missing != "" {
 		return leave(check.missing), check
 	}
-	if cfg.FreshStart == "auto" {
+	if !cfg.FreshStart.Asks() {
 		return SwitchDecision{Action: "switch", Notice: heldNotice}, check
 	}
 	notice := heldNotice

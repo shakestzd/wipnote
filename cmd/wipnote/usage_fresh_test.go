@@ -46,6 +46,11 @@ func (f freshFixture) write(path string, lines ...any) {
 	}
 }
 
+// transcript is where Claude Code files a session of the store's project.
+func (f freshFixture) transcript(session string) string {
+	return filepath.Join(f.root, usage.ProjectFolder(f.store), session+".jsonl")
+}
+
 // call is a transcript line of one API call that reads file.
 func (freshFixture) call(id string, at time.Time, tokens int, file string) string {
 	return fmt.Sprintf(`{"type":"assistant","timestamp":%q,"message":{"id":%q,"content":[{"type":"tool_use","id":"t-%s","name":"Read","input":{"file_path":%q}}],"usage":{"input_tokens":%d}}}`,
@@ -61,11 +66,11 @@ func (f freshFixture) fill(sessions int, now time.Time) {
 		h := usage.HandoffRecord{Event: e.Event, Session: old, Time: after.Add(time.Minute), Path: "/h.md"}
 		events = append(events, e, e.With(usage.OutcomeHeld, "the prompt waits for the switch", after.Add(2*time.Minute)))
 		handoffs = append(handoffs, h)
-		f.write(filepath.Join(f.root, "-p", old+".jsonl"), f.call("o", before, 250_000, "/repo/a.go"))
+		f.write(f.transcript(old), f.call("o", before, 250_000, "/repo/a.go"))
 		if i%2 == 0 {
 			h.Time, h.Consumed = after.Add(3*time.Minute), fresh
 			handoffs = append(handoffs, h)
-			f.write(filepath.Join(f.root, "-p", fresh+".jsonl"), f.call("f1", after.Add(4*time.Minute), 61_000, "/repo/a.go"), f.call("f2", after.Add(5*time.Minute), 1_000, "/repo/new.go"))
+			f.write(f.transcript(fresh), f.call("f1", after.Add(4*time.Minute), 61_000, "/repo/a.go"), f.call("f2", after.Add(5*time.Minute), 1_000, "/repo/new.go"))
 		}
 	}
 	f.write(usage.ThresholdsPath(f.store), events...)
@@ -90,7 +95,7 @@ func TestUsageFreshStartReport(t *testing.T) {
 	want := `Fresh start at the context threshold, last 30 days
   Threshold events by outcome: 20 (taken 10, held 10)
   Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
-  Units per call, 7 days before and after 2027-01-01 23:37 UTC: 250k before (20 calls), 31k after (20 calls), change -88%
+  Units per call in this project, 7 days before and after this store's first threshold event (2027-01-01 23:37 UTC): 250k before (20 calls), 31k after (20 calls), change -88%
     Counts root sessions: every session that this store does not know as a delegate. It cannot tell a headless run (claude -p) or another project's worker apart, so they count too
   First-call cost of fresh sessions, median: 61k units (10 sessions)
   Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
@@ -123,7 +128,7 @@ func TestUsageFreshStartReport_ShortLookBack(t *testing.T) {
 func TestUsageReportNamesUnreadableRecords(t *testing.T) {
 	now := switchedAt.Add(8 * 24 * time.Hour)
 	_, f := freshReport(t, 2, now)
-	torn := filepath.Join(f.root, "-p", "torn.jsonl")
+	torn := f.transcript("torn")
 	f.write(torn, `{"type":"assis`)
 	f.write(usage.HandoffsPath(f.store), "{")
 	out, err := executeUsageCmd("--transcripts", f.root)
@@ -161,14 +166,38 @@ func TestUsageFreshStartReport_WorkerIsNoRootSession(t *testing.T) {
 	_, f := freshReport(t, 0, switchedAt.Add(8*24*time.Hour))
 	f.write(usage.ThresholdsPath(f.store), usage.ThresholdRecord{Event: usage.EventID("person", 250_000, 1), Time: switchedAt, Session: "person",
 		Threshold: 250_000, Ordinal: 1, Root: true, Outcome: usage.OutcomeReached})
-	f.write(filepath.Join(f.root, "-p", "person.jsonl"), f.call("a", switchedAt.Add(-time.Hour), 200_000, "/a"), f.call("b", switchedAt.Add(time.Hour), 200_000, "/a"))
+	f.write(f.transcript("person"), f.call("a", switchedAt.Add(-time.Hour), 200_000, "/a"), f.call("b", switchedAt.Add(time.Hour), 200_000, "/a"))
 	at := switchedAt.Add(2 * time.Hour)
-	f.write(filepath.Join(f.root, "-p", "worker.jsonl"), f.call("w1", at, 10_000, "/a"), f.call("w2", at, 10_000, "/a"), f.call("w3", at, 10_000, "/a"))
+	f.write(f.transcript("worker"), f.call("w1", at, 10_000, "/a"), f.call("w2", at, 10_000, "/a"), f.call("w3", at, 10_000, "/a"))
 	if _, err := delegationledger.NewStore(f.store).Open(delegationledger.Record{Mode: delegationledger.ModeOneshot, Harness: "claude-print", Started: at, WorkerSessions: []string{"worker"}}); err != nil {
 		t.Fatal(err)
 	}
 	out, err := executeUsageCmd("--transcripts", f.root)
 	if want := "200k before (1 calls), 200k after (1 calls), change +0%\n"; err != nil || !strings.Contains(out, want) {
+		t.Errorf("%v: missing %q in\n%s", err, want, out)
+	}
+}
+
+// A new store: another project's cheaper calls are no "before" of its switch.
+func TestUsageFreshStartReport_OtherProjectsGiveNoComparison(t *testing.T) {
+	_, f := freshReport(t, 0, switchedAt.Add(8*24*time.Hour))
+	f.write(usage.ThresholdsPath(f.store), usage.ThresholdRecord{Event: usage.EventID("person", 250_000, 1), Time: switchedAt, Session: "person",
+		Threshold: 250_000, Ordinal: 1, Root: true, Outcome: usage.OutcomeReached})
+	f.write(f.transcript("person"), f.call("a", switchedAt.Add(time.Hour), 100_000, "/a"))
+	f.write(filepath.Join(f.root, "-other", "cheap.jsonl"), f.call("b", switchedAt.Add(-time.Hour), 50_000, "/a"))
+	for _, args := range [][]string{nil, {"--this-project"}} {
+		out, err := executeUsageCmd(append([]string{"--transcripts", f.root}, args...)...)
+		if want := "(2027-01-01 23:37 UTC): no calls before, 100k after (1 calls)\n"; err != nil || !strings.Contains(out, want) {
+			t.Errorf("%v %v: missing %q in\n%s", args, err, want, out)
+		}
+	}
+}
+
+func TestUsageFreshStartReport_StoreThatAsks(t *testing.T) {
+	_, f := freshReport(t, 4, switchedAt.Add(8*24*time.Hour))
+	f.write(filepath.Join(f.store, "config.json"), `{"usage":{"fresh_start":"ask"}}`)
+	out, err := executeUsageCmd("--transcripts", f.root)
+	if want := "change -88% (this store asks, it does not switch by default)\n"; err != nil || !strings.Contains(out, want) {
 		t.Errorf("%v: missing %q in\n%s", err, want, out)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shakestzd/wipnote/core/paths"
 	"github.com/tidwall/gjson"
 )
 
@@ -37,6 +38,12 @@ func ProjectFolderName(projectDir string) string {
 		}
 		return '-'
 	}, projectDir)
+}
+
+// ProjectFolder is the transcript folder of the project that owns a store.
+// Transcripts are filed under the checkout, not under an app-owned store.
+func ProjectFolder(storeDir string) string {
+	return ProjectFolderName(paths.CodeRoot(filepath.Dir(storeDir)))
 }
 
 // Scan reads every transcript under o.Root changed since o.Since and returns
@@ -161,7 +168,7 @@ func (a *Aggregate) scanLine(fs *fileScan, line []byte, since time.Time) {
 		if !c.Time.Before(since) {
 			a.addCall(fs, c)
 			if own {
-				a.ownCalls = append(a.ownCalls, sessionCall{fs.meta.session, c.Time, c.Units()})
+				a.ownCalls = append(a.ownCalls, sessionCall{fs.meta.project, fs.meta.session, c.Time, c.Units()})
 			}
 		}
 		fs.prev, fs.hasPrev = c, true

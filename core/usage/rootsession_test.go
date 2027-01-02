@@ -23,10 +23,10 @@ func reportOf(t *testing.T, store, root string, since, now time.Time) FreshRepor
 }
 
 // workerCalls is three cheap calls after the switch.
-func workerCalls(t *testing.T, root, session string) {
+func workerCalls(t *testing.T, store, root, session string) {
 	t.Helper()
 	at := storeSwitch.Add(2 * time.Hour)
-	writeLines(t, filepath.Join(root, "-p", session+".jsonl"),
+	writeLines(t, filepath.Join(root, ProjectFolder(store), session+".jsonl"),
 		assistantLine("w1", at, 10_000, 0, 0, 0, 0, false),
 		assistantLine("w2", at, 10_000, 0, 0, 0, 0, false),
 		assistantLine("w3", at, 10_000, 0, 0, 0, 0, false))
@@ -56,10 +56,10 @@ func TestUnitsPerCall_LeavesEveryKnownWorkerOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			store, root := t.TempDir(), t.TempDir()
-			writeLines(t, filepath.Join(root, "-p", "person.jsonl"),
+			writeLines(t, filepath.Join(root, ProjectFolder(store), "person.jsonl"),
 				assistantLine("a", storeSwitch.Add(-time.Hour), 200_000, 0, 0, 0, 0, false),
 				assistantLine("b", storeSwitch.Add(time.Hour), 200_000, 0, 0, 0, 0, false))
-			workerCalls(t, root, "worker")
+			workerCalls(t, store, root, "worker")
 			if err := AppendThreshold(store, opened("person", 250_000, 1, storeSwitch)); err != nil {
 				t.Fatal(err)
 			}
@@ -85,7 +85,7 @@ func TestRootSession_IsTheSameForEveryFigure(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	workerCalls(t, root, "worker2")
+	workerCalls(t, store, root, "worker2")
 	if _, err := delegationledger.NewStore(store).Open(delegationledger.Record{Mode: delegationledger.ModeInteractive,
 		Harness: "claude", Started: storeSwitch, WorkerSessions: []string{"worker", "worker2"}}); err != nil {
 		t.Fatal(err)
