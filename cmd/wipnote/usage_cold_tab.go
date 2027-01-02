@@ -44,6 +44,10 @@ type newSessionStatus struct {
 // caller's box still holds it.
 func startNewSession(projectDir, sid, transcript, draft string, now time.Time) newSessionStatus {
 	st := newSessionStatus{ColdStatus: hooks.FreshStartHandoff(projectDir, sid, transcript, now)}
+	if st.NotReady != "" {
+		st.OpenError = st.NotReady
+		return st
+	}
 	st.DraftFile, st.DraftSaved = saveDraft(projectDir, sid, draft, st.Prompt)
 	if st.Handoff == "" {
 		st.OpenError = "no handoff was written"

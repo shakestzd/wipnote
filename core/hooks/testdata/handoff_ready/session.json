@@ -1,0 +1,35 @@
+{
+  "source": "The last two overlapping claims before the January 1 abandonment. Keep the final next action and subsequent note kinds. Shift dates, round times and replace identifiers and prose.",
+  "Items": [
+    {
+      "ID": "feat-first",
+      "Properties": {
+        "progress_notes": [
+          {"kind":"next","time":"2026-01-01T11:46:00Z","text":"Verify A"},
+          {"kind":"state","time":"2026-01-01T12:46:00Z","text":"Started A"},
+          {"kind":"verified","time":"2026-01-01T12:58:00Z","text":"Checked A"},
+          {"kind":"state","time":"2026-01-01T13:50:00Z","text":"Started B"},
+          {"kind":"state","time":"2026-01-01T14:11:00Z","text":"Finished B"},
+          {"kind":"decided","time":"2026-01-01T21:44:00Z","text":"Use A"},
+          {"kind":"decided","time":"2026-01-01T21:53:00Z","text":"Keep B"}
+        ]
+      },
+      "Want": "wipnote note feat-first --kind next \"what to do next\""
+    },
+    {
+      "ID": "feat-second",
+      "Properties": {
+        "progress_notes": [
+          {"kind":"next","time":"2026-01-02T02:14:00Z","text":"Verify C"},
+          {"kind":"verified","time":"2026-01-02T02:18:00Z","text":"Checked C"},
+          {"kind":"failed","time":"2026-01-02T02:19:00Z","text":"D failed"},
+          {"kind":"verified","time":"2026-01-02T02:25:00Z","text":"Checked D"},
+          {"kind":"decided","time":"2026-01-02T02:28:00Z","text":"Use D"},
+          {"kind":"failed","time":"2026-01-02T03:00:00Z","text":"E failed"},
+          {"kind":"verified","time":"2026-01-02T03:08:00Z","text":"Checked E"}
+        ]
+      },
+      "Want": "wipnote note feat-second --kind next \"what to do next\""
+    }
+  ]
+}

@@ -22,13 +22,16 @@ const resumeBriefMaxChars = 2500
 
 type resumeState struct {
 	resumeItem
-	Workers    []resumeWorker
-	Incomplete bool
-	History    []resumeItem
-	Tasks      []resumeStep
+	MovingTo    string
+	Workers     []resumeWorker
+	Diagnostics []string
+	History     []resumeItem
+	Tasks       []resumeStep
 }
 
 type resumeItem struct {
+	Claimed   bool
+	Changed   time.Time
 	Owner     string
 	Touched   time.Time
 	Done      bool
@@ -58,6 +61,14 @@ func (s *resumeState) nextOpenStep() string {
 
 // A handover may already know which claim will move to the new session.
 func loadResumeState(projectDir, sessionID, item string) *resumeState {
+	st := readResumeState(projectDir, sessionID, item)
+	for _, msg := range st.Diagnostics {
+		debugLog(projectDir, "[resume] session %s reading %s", sessionID, msg)
+	}
+	return st
+}
+
+func readResumeState(projectDir, sessionID, item string) *resumeState {
 	st := &resumeState{}
 	if projectDir == "" || sessionID == "" {
 		return st
@@ -78,6 +89,7 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 	}
 	// Reading through the task command can finish a pending transfer.
 	if tasks, err := htmlparse.ParseFile(filepath.Join(dir, "tasks", paths.FamilyTaskID(family)+".html")); err == nil {
+		st.MovingTo, _ = tasks.Properties["task-destination"].(string)
 		st.Tasks = openResumeSteps(tasks)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		reader.failed("family tasks", err)
@@ -86,11 +98,12 @@ func loadResumeState(projectDir, sessionID, item string) *resumeState {
 }
 
 func (r resumeReader) activeItem(id string, node *models.Node) resumeItem {
-	st := resumeItem{ID: id}
+	st := resumeItem{ID: id, Claimed: true}
 	if node == nil {
 		r.failed(id, errors.New("active item missing or unreadable"))
 		return st
 	}
+	st.Changed = node.UpdatedAt
 	st.Done = node.Status == models.StatusDone
 	st.Title = node.Title
 	var err error
@@ -141,7 +154,7 @@ func renderResumeBrief(st *resumeState) string {
 
 func renderBriefWith(st *resumeState, l briefLimits) string {
 	var b strings.Builder
-	if st.Incomplete {
+	if len(st.Diagnostics) > 0 {
 		b.WriteString("Some records could not be read. This list may be incomplete.\n")
 	}
 	if st.ID != "" {

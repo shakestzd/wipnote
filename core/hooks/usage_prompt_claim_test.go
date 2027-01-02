@@ -108,7 +108,7 @@ func TestClaimHeldPrompt_KilledLaunchLeavesTheFile(t *testing.T) {
 
 // --fresh-start takes only the prompt it returns.
 func TestPrepareFreshStart_KeepsAPromptItDoesNotReturn(t *testing.T) {
-	dir := usageTestProject(t)
+	dir := readyProject(t, "old")
 	transcript := heldIn(t, dir, "keep going")
 	if st := PrepareFreshStart(dir, "old", "", time.Now()); st.Prompt != "" || len(promptFiles(t, dir)) != 1 {
 		t.Errorf("no transcript: prompt %q, files %q", st.Prompt, promptFiles(t, dir))

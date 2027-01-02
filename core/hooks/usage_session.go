@@ -79,6 +79,10 @@ func writeHandoff(projectDir, sessionID string, ctx int64, fresh bool) string {
 	st := loadResumeState(projectDir, sessionID, "")
 	item := st.ID
 	body := renderUsageHandoff(projectDir, sessionID, item, renderResumeBrief(st), ctx)
+	return saveHandoff(projectDir, sessionID, item, body, ctx, fresh)
+}
+
+func saveHandoff(projectDir, sessionID, item, body string, ctx int64, fresh bool) string {
 	if err := writeSessionFile(projectDir, sessionID, usageHandoffFile, []byte(body)); err != nil {
 		LogError("usage-handoff", sessionID, fmt.Sprintf("write handoff: %v", err))
 		return ""
@@ -97,6 +101,10 @@ func writeHandoff(projectDir, sessionID string, ctx int64, fresh bool) string {
 // renderUsageHandoff wraps brief, a compaction resume brief, and adds the
 // files the session changed.
 func renderUsageHandoff(projectDir, sessionID, item, brief string, ctx int64) string {
+	return handoffBody(sessionID, item, brief, ctx, sessionFilesTouched(projectDir, sessionID, 20))
+}
+
+func handoffBody(sessionID, item, brief string, ctx int64, files []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Handoff from session %s\n", sessionID[:minSessionLen(sessionID)])
 	size := "" // unknown after a compaction that did not record it
@@ -110,7 +118,7 @@ func renderUsageHandoff(projectDir, sessionID, item, brief string, ctx int64) st
 	} else if item == "" {
 		b.WriteString("No active work item. Check `wipnote wip` for what was in progress.\n")
 	}
-	if files := sessionFilesTouched(projectDir, sessionID, 20); len(files) > 0 {
+	if len(files) > 0 {
 		b.WriteString("\n**Files touched:**\n")
 		for _, f := range files {
 			b.WriteString("- " + f + "\n")
@@ -121,6 +129,12 @@ func renderUsageHandoff(projectDir, sessionID, item, brief string, ctx int64) st
 
 // sessionFilesTouched lists the files the session wrote, newest first.
 func sessionFilesTouched(projectDir, sessionID string, limit int) []string {
+	files, _ := sessionEdits(projectDir, sessionID, limit)
+	return files
+}
+
+func sessionEdits(projectDir, sessionID string, limit int) ([]string, time.Time) {
+	var edited time.Time
 	events, _ := readCanonicalToolEvents(projectDir, sessionID)
 	seen := map[string]bool{}
 	var out []string
@@ -130,37 +144,37 @@ func sessionFilesTouched(projectDir, sessionID string, limit int) []string {
 		default:
 			continue
 		}
+		if events[i].TS > edited.Unix() {
+			edited = time.Unix(events[i].TS, 0)
+		}
 		if f := strings.TrimSpace(events[i].Summary); f != "" && !seen[f] {
 			seen[f] = true
 			out = append(out, f)
 		}
 	}
-	return out
+	return out, edited
 }
 
-// usageHandoffOnStop writes a handoff the first time the session's context
-// reaches each threshold and returns the user-only note to show, or "".
-func usageHandoffOnStop(event *CloudEvent, projectDir, sessionID string) string {
-	if !mainSessionTranscript(event) {
-		return ""
+func usageHandoffOnStop(event *CloudEvent, dir, session string) *HookResult {
+	check := checkThreshold(event, dir, session)
+	result := &HookResult{Continue: true}
+	if check.threshold == 0 {
+		return result
 	}
-	cfg := usage.LoadConfig(projectDir)
-	if !cfg.Handoff {
-		return ""
+	store := usageStoreDir(dir)
+	if check.missing != "" {
+		if !event.StopHookActive && usageOnce(store, session, usage.HandoffBlockKey(check.threshold)) {
+			return &HookResult{Decision: "block", Reason: check.missing}
+		}
+		result.SystemMessage = check.missing
+		return result
 	}
-	tail, err := usage.Tail(event.TranscriptPath, usage.DefaultTailBudget)
-	if err != nil || !tail.Found {
-		return ""
+	if usageOnce(store, session, usage.HandoffKey(check.threshold)) {
+		if path := saveHandoff(dir, session, check.item, check.body, check.context, false); path != "" {
+			result.SystemMessage = usage.HandoffMessage(check.level, check.context, path)
+		}
 	}
-	level := usage.HandoffLevel(tail.Context(), cfg.HandoffThresholds)
-	if level < 0 || !usageOnce(usageStoreDir(projectDir), sessionID, usage.HandoffKey(cfg.HandoffThresholds[level])) {
-		return ""
-	}
-	path := writeUsageHandoff(projectDir, sessionID, tail.Context())
-	if path == "" {
-		return ""
-	}
-	return usage.HandoffMessage(level, tail.Context(), path)
+	return result
 }
 
 // mainSessionTranscript reports whether event belongs to a main session with

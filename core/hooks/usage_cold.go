@@ -34,8 +34,9 @@ type ColdStatus struct {
 	// WarmUntil is when the cache expires; zero when no call is known.
 	WarmUntil time.Time `json:"warm_until,omitzero"`
 	// Prompt is the prompt the guard held, until a fresh start takes it.
-	Prompt  string `json:"prompt,omitempty"`
-	Handoff string `json:"handoff,omitempty"`
+	Prompt   string `json:"prompt,omitempty"`
+	Handoff  string `json:"handoff,omitempty"`
+	NotReady string `json:"not_ready,omitempty"`
 	// Label is the band's one-line summary when FreshStart is set.
 	Label string `json:"label,omitempty"`
 }
@@ -70,8 +71,15 @@ func ColdResumeStatus(projectDir, sessionID, transcript string, now time.Time) C
 // /clear and takes the held prompt it returns, so it is given back once. It returns
 // the status with Handoff set ("" when handoffs are off or the write failed).
 func PrepareFreshStart(projectDir, sessionID, transcript string, now time.Time) ColdStatus {
-	st := FreshStartHandoff(projectDir, sessionID, transcript, now)
-	DropReturnedPrompt(projectDir, st)
+	return ManualFreshStart(projectDir, sessionID, transcript, now, false)
+}
+
+// ManualFreshStart gives the caller diagnostics even when it explicitly overrides them.
+func ManualFreshStart(projectDir, sessionID, transcript string, now time.Time, force bool) ColdStatus {
+	st := freshStart(projectDir, sessionID, transcript, now, force)
+	if st.Handoff != "" {
+		DropReturnedPrompt(projectDir, st)
+	}
 	return st
 }
 
@@ -94,10 +102,22 @@ func DropReturnedPrompt(projectDir string, st ColdStatus) {
 // the held prompt in place, for a new session that has yet to take it. The
 // handoff is marked, so the session that takes it also takes the claim.
 func FreshStartHandoff(projectDir, sessionID, transcript string, now time.Time) ColdStatus {
+	return freshStart(projectDir, sessionID, transcript, now, false)
+}
+
+func freshStart(projectDir, sessionID, transcript string, now time.Time, force bool) ColdStatus {
 	st := ColdResumeStatus(projectDir, sessionID, transcript, now)
 	// WarmUntil is set when a last call was found; the size can be unknown.
 	if !st.WarmUntil.IsZero() && usage.LoadConfig(projectDir).Handoff {
-		st.Handoff = writeHandoff(projectDir, sessionID, st.Context, true)
+		check := checkHandoff(projectDir, sessionID, st.Context)
+		st.NotReady = check.missing
+		if st.NotReady != "" && !force {
+			st.FreshStart = false
+			st.Label = ""
+			st.Prompt = ""
+			return st
+		}
+		st.Handoff = saveHandoff(projectDir, sessionID, check.item, check.body, st.Context, true)
 	}
 	return st
 }
