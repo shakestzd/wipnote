@@ -37,8 +37,8 @@ keep watching. The watch ends on done, idle_no_result, idle_shell, ready,
 blocked, gone, stopped, not_started, unknown or the timeout. --timeout defaults to 25
 minutes, under Monitor's 30-minute cap; on a timeout the last line says to run
 watch again. Polls at most twice a second and writes no run state. Exit status
-is wait's: 124 for a timeout, 3 for gone, 4 for blocked, 5 for not_started, 6
-for unknown, 0 for every other outcome, 1 for an error.`,
+is wait's:
+` + waitExitHelp,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := ""

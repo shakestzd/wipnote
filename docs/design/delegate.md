@@ -23,7 +23,7 @@ Run `wipnote cloud probe --harness codex` or `wipnote cloud probe --harness clau
 The probe sends setup checks to the selected vendor and records the result against the YAML hash.
 Run it again after editing the definition. Dispatch requires a valid environment ID and current passing proof for that harness.
 Keep brief and follow-up files inside the checkout.
-Cloud runs have six slots independent of the local load guard and pane count.
+Cloud runs have 6 slots independent of the local load guard and pane count.
 
 1. Run `wipnote delegate list` to find the worker.
 2. Run `wipnote delegate wait parser --timeout 20m` or `wipnote delegate watch parser`.
@@ -46,17 +46,18 @@ Send again after any failed Codex turn that has a session. A send during a runni
 
 Result collects commits and default-branch changes also when the worker failed. It then prints them with `"result": "failed"` and exits 1.
 A failed worker keeps its slot until `stop`.
-Collection reads GitHub without the lock that `list` and `stop` need. One Git call may take 30 seconds. Only the first fetch and the checkout of a clone may take longer.
+Collection reads GitHub without the lock that `list` and `stop` need. One Git call may take 30 seconds. A fetch and the checkout of a clone may take 10 minutes.
 A report branch without text in `result.md` gives a reply that says so and holds its last commit message.
 **That report is public in a public repository.** Collection deletes only the run's own report branches, each with a lease.
 Review `delegate/<run>` yourself. Collection never merges it.
 Check stray commits before merging. Each collection reports the default-branch commits since the last one that had no error, including concurrent work by others, and a default branch that was rewound.
 On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head: all its check runs and commit statuses. With none, `reason` says whether the repository has workflows.
 Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review. A review or probe names stray commits on stderr and closes itself.
-The first Ctrl-C ends the wait and leaves 30 seconds to collect. A second one ends the collection too. When the command is killed, the next `list` or cloud start on that computer ends its local process and releases its slot.
+The first Ctrl-C ends the wait and leaves 30 seconds to collect. A second one ends the collection too. When the command is killed, the next cloud start or `list` on that computer, or a `wait`, `watch` or `result` of that run, ends its local process and releases its slot.
 Every other call is judged by `internal/delegate/cloudgate`, where the process starts: in `delegate run`, in its pane, and in a worker's boot, after all flags, containers, saved starts and defaults are resolved. The gate knows the flags that keep work on this computer and refuses the rest, so it needs no list of cloud spellings. Only the cloud service holds a pass, after the environment proof, the text check, the cap and the ledger row.
 When a new local flag of Claude, Codex or agy is refused, add it to `cloudgate/flags.go` and to the recorded list in `cloudgate/testdata`. Put a prompt of several words in one pair of quotes: a tool can run its first word as a command.
-The rules of a cloud worker's life are in `internal/delegate/cloud` (`Service`). Commands only parse and print.
+Leave a new cloud flag out of `flags.go`. Add it to the recorded list, to `away` in `cloudgate_test.go` and to `cloudWords` in `cmd/wipnote/delegate_cloud_gate_test.go`.
+The rules of a cloud worker's life are in `internal/delegate/cloud` (`Service`), and every sentence that wipnote adds to a brief is in its `brief.go`. Commands parse, collect the text of the task and print.
 
 **Status words.** "Available" means the command is on main today, and its flags and exit codes here
 are taken from the code. "Planned (slice N)" means plan-28b4a7f6 slice N will add it. A planned

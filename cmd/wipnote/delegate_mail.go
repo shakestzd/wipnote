@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/shakestzd/wipnote/internal/delegate/cloud"
 	"github.com/shakestzd/wipnote/internal/delegate/session"
 )
 
@@ -83,6 +84,12 @@ the worker's next report settles it.`,
 // replace it.
 var delegateWaitExit = os.Exit
 
+// waitExitHelp is the exit status of wait and watch, in the help of both.
+var waitExitHelp = fmt.Sprintf(`%d for a timeout (which changes no claim), %d for gone (the worker is lost),
+%d for blocked (the worker waits at a dialog in its pane), %d for not_started,
+%d for unknown, 0 for every other outcome, 1 for an error.`,
+	session.TimeoutExit, session.GoneExit, session.BlockedExit, session.NotStartedExit, session.UnknownExit)
+
 func delegateWaitCmd() *cobra.Command {
 	var timeout time.Duration
 	cmd := &cobra.Command{
@@ -96,7 +103,7 @@ line are never read as done. Polls at most twice a second and writes no run
 state. Prints {run, name, turn, outcome, task, detail, asks}: outcome is ready,
 done, asks, idle_no_result, idle_shell, blocked, timeout, gone, stopped,
 not_started or unknown (a cloud worker may have got its message or not, and no
-report came for 15 minutes).
+report came for ` + fmt.Sprintf("%.0f minutes", cloud.PendingAge.Minutes()) + `).
 
 A NAME whose start is queued (spawn --queue) waits for the start and then for
 the worker, within the one --timeout. Until the worker starts the payload has
@@ -107,10 +114,8 @@ ends the wait as not_started, with the reason in detail. While it runs, wait
 drains the spawn queue about every 20 seconds, so a queued start begins when
 the load falls.
 
---timeout is required. Exit status: 124 for a timeout (which changes no
-claim), 3 for gone (the worker is lost), 4 for blocked (the worker waits at a
-dialog in its pane), 5 for not_started, 6 for unknown, 0 for every other
-outcome, 1 for an error.`,
+--timeout is required. Exit status:
+` + waitExitHelp,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if !cmd.Flags().Changed("timeout") {
