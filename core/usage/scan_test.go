@@ -51,3 +51,50 @@ func TestScan_SharesSubagentsRebuildsAndToolOutput(t *testing.T) {
 		t.Errorf("top = %+v", r.TopSessions[0])
 	}
 }
+
+func TestScan_ImageResultsApartFromText(t *testing.T) {
+	root := t.TempDir()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	ts := now.Format(time.RFC3339Nano)
+	writeLines(t, filepath.Join(root, "-proj", "s.jsonl"),
+		`{"type":"assistant","timestamp":"`+ts+`","message":{"id":"a","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/a.png"}},{"type":"tool_use","id":"t2","name":"Shot","input":{}}],"usage":{"input_tokens":5}}}`,
+		`{"type":"user","timestamp":"`+ts+`","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAABBBB"}}]}]}}`,
+		`{"type":"user","timestamp":"`+ts+`","message":{"content":[{"type":"tool_result","tool_use_id":"t2","content":[{"type":"text","text":"12345"},{"type":"image","source":{"type":"base64","data":"CCCC"}}]}]}}`,
+	)
+	agg, err := Scan(ScanOptions{Root: root, Since: now.Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := agg.Report(now.Add(-time.Hour), 10)
+	if len(r.Tools) != 1 || r.Tools[0].Tool != "Shot" || r.Tools[0].Chars != 5 || r.Tools[0].Count != 1 {
+		t.Errorf("text = %+v, want only the 5 characters of Shot", r.Tools)
+	}
+	want := []ImageRow{{Tool: "Read", Images: 1, EncodedChars: 8}, {Tool: "Shot", Images: 1, EncodedChars: 4}}
+	if fmt.Sprint(r.Images) != fmt.Sprint(want) {
+		t.Errorf("images = %+v, want %+v", r.Images, want)
+	}
+	for _, b := range r.Biggest {
+		if b.Chars > 5 {
+			t.Errorf("an image is listed as a big text output: %+v", b)
+		}
+	}
+}
+
+func TestScan_ReportsWhatItCannotRead(t *testing.T) {
+	root := t.TempDir()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	p := filepath.Join(root, "-proj", "s.jsonl")
+	writeLines(t, p, assistantLine("a", now, 10, 0, 0, 0, 0, false), `{"type":"assistant","message":{"usa`, assistantLine("b", now, 10, 0, 0, 0, 0, false))
+	agg, err := Scan(ScanOptions{Root: root, Since: now.Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := agg.Report(now.Add(-time.Hour), 10)
+	if r.Calls != 2 || len(r.Unreadable) != 1 || r.Unreadable[0].Path != p || r.Unreadable[0].Line != 2 {
+		t.Errorf("calls=%d unreadable=%+v", r.Calls, r.Unreadable)
+	}
+	agg, err = Scan(ScanOptions{Root: filepath.Join(root, "none")})
+	if err != nil || len(agg.Report(now, 1).Unreadable) != 0 {
+		t.Errorf("no transcripts yet is no problem: %v", err)
+	}
+}
