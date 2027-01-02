@@ -180,6 +180,16 @@ func (d delivery) needsRecall(sid string) bool {
 
 const recallNotice = "The held prompt that wipnote showed in this session was taken back. Do not start it or go on with it, even if this message says to continue. Run it only if the person sends its text again."
 
+// KeepNotice is what the output of `wipnote usage keep` has to tell the model in
+// sid, or "". Claude Code answers that command in a turn no hook can warn.
+func KeepNotice(dir, sid string) string {
+	d, _ := findIncoming(dir, sid)
+	if reconcile(d, deliveryFacts{Cancel: true}).needsRecall(sid) {
+		return recallNotice
+	}
+	return ""
+}
+
 // recall tells the model that a prompt it may hold is no longer to be run.
 func (r *recovery) recall(d delivery) {
 	switch {
