@@ -172,6 +172,68 @@ If the fallback wins, the mod shows the prompt and puts it in the prompt box whe
 
 `fresh_start: "off"` turns off the switch. It also turns off the handoff at the threshold and the readiness check.
 
+## What the report measures
+
+`wipnote usage` prints a section named "Fresh start at the context threshold". It covers this project's threshold events and the scanned transcripts, for the last 30 days or for `--days`. `--json` holds the same figures under `fresh_start`.
+
+```
+Fresh start at the context threshold, last 30 days
+  Threshold events by outcome: 20 (taken 10, held 10)
+  Pick-up rate of ready handoffs: 50% (10 of 20, root sessions)
+  Units per call, 7 days before and after 2027-01-01: 250k before (20 calls), 31k after (20 calls), change -88%
+  First-call cost of fresh sessions, median: 61k units (10 sessions)
+  Reads in the first 20 calls of a fresh session: median 2, total 20 in 10 sessions, 10 of 20 repeat a file that the source session read
+```
+
+These numbers come from a test fixture, not from real use.
+
+### A threshold event
+
+A threshold event is one crossing. It opens when a check first finds the context at or over a configured threshold. It closes when a later check finds the context below it, for example after a compaction. The next crossing is a new event.
+
+Its id is `<session>:<threshold>:<ordinal>`. Every record of the event carries that id, so a retry, a second held prompt or a rewritten handoff adds no event. Two logs under `.wipnote/usage/` hold the records:
+
+- `thresholds.jsonl`: reached, not ready, failed, held, returned, kept and below, each with its reason.
+- `handoffs.jsonl`: a handoff written (ready) and a handoff picked up (taken).
+
+The outcome of an event is the furthest step it got to. Within one row of this table the latest record counts.
+
+| Step | Outcome | Meaning |
+|---|---|---|
+| 5 | taken | A later session took the handoff |
+| 4 | kept | The person ran `wipnote usage keep` |
+| 3 | held, returned | A prompt waits for the switch, or went back to the person |
+| 2 | ready, not ready, failed | A handoff was saved, missed something, or could not be written |
+| 1 | reached | Nothing else happened yet |
+
+### The figures
+
+| Figure | Definition |
+|---|---|
+| Pick-up rate | Events whose handoff was taken, over events with a ready handoff. Only events that opened in the window, in root sessions. A subagent never opens an event, and a delegate worker's events are left out of the rate. A handoff that still waits counts as ready. Shown from 10 ready handoffs |
+| Units per call | Units over calls of root sessions, in the 7 days before and the 7 days after 2027-01-01 23:37 UTC. That is the commit that made the switch the default |
+| First-call cost | Median units of the first API call of each session that took a handoff in the window, whatever led to that handoff. An API error is no call |
+| Reads | Read calls in the first 20 API calls of those sessions. A repeat names a file that the source session itself read. Files that only its subagents read do not count, and neither do sessions whose source has no transcript |
+
+The minimum sample, the windows and the switch time are named values in `core/usage/freshstart.go`.
+
+### The estimate in the notices
+
+The notice at the threshold and the cold-cache notices use the same first-call median, always over the last 30 days. Below 10 measured sessions they use `usage.fresh_session_tokens`, priced as a cache write at the rate that the session pays. Each notice says which of the two it shows.
+
+Until this change the notices always showed 30,000 tokens at the 5-minute rate, which is the 38k units that people saw.
+
+### The 7-day comparison is a later check
+
+The second week ends on 2027-01-08. Until then the report prints the calls so far and the due date, and no change. Run `wipnote usage` on or after 2027-01-08 and before 2027-01-24, while the default 30 days still cover both weeks. After that pass a larger `--days`. Claude Code deletes old transcripts, so a late check can miss part of the first week.
+
+The comparison shows what changed, not why. It cannot tell the switch from other changes in those weeks. A machine that got the new default later than that commit has old behavior in its second week.
+
+### Limits
+
+- Events are recorded from this version on. Earlier handoffs have no event id, so they count for the first-call cost and the Reads, but not for the pick-up rate.
+- A record or transcript that cannot be read is listed with its path at the end of the report.
+
 ## Limits of the terminal experiment
 
 The original experiment did not test the desktop app, Herdr, attachments, interruptions, repeated Enter or a failed clear.

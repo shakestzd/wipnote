@@ -21,7 +21,7 @@ API-price-weighted.
 | Read limit | PreToolUse on a Read of a large file with no offset/limit | one line telling the model how to read further | `read_limit`, `read_limit_bytes`, `read_limit_lines` |
 | MCP and browser clip | PostToolUse on `mcp__*` tools | the result's head and tail plus a footer naming the saved file | `clip_mcp`, `clip_mcp_chars` |
 | Handoff | end of a turn, first time context reaches 250k, then 500k | "Handoff saved. /clear and the next session picks it up." (user-only) | `handoff`, `handoff_thresholds` |
-| Cold resume | resume or prompt after the cache expired, context ≥ 100k | what resuming costs against a fresh session (user-only) | `cold_resume`, `cold_resume_min_context`, `fresh_session_tokens` |
+| Cold resume | resume or prompt after the cache expired, context ≥ 100k | what resuming costs against the median first call of the fresh sessions measured here; `fresh_session_tokens` counts until 10 were measured (user-only) | `cold_resume`, `cold_resume_min_context`, `fresh_session_tokens` |
 | Cold-resume hold | first prompt of an idle gap after the cache expired, context ≥ 100k | holds the prompt (no tokens spent) and saves it; send again to resume, or press Fresh start in the orchestra band to start fresh with the handoff and the prompt (see [Fresh start](#fresh-start)) | `cold_resume_block` |
 | Delegation hint | once at startup or /clear | two lines asking the agent to send noisy work to a subagent | `delegate_hint` |
 
@@ -95,6 +95,10 @@ wipnote usage --days 30 --json
 wipnote usage --item feat-1234   # what one work item cost
 wipnote usage --actions          # what wipnote did: clipped N outputs, saved X chars, wrote N handoffs
 ```
+
+The first command also reports the fresh start at the threshold. Its figures are
+defined in [the design page](../design/fresh-start.md#what-the-report-measures).
+Image results are listed apart from text.
 
 ## Fresh start
 
