@@ -6,6 +6,59 @@ interactive Claude and Codex workers in herdr panes. Every run is one canonical 
 plan-28b4a7f6 and the owner's answers in it. History: [orch-integration.md](orch-integration.md)
 (feat-ac66c687). Port checklist: [orch-inventory.md](orch-inventory.md).
 
+## Cloud workers
+
+Run `wipnote delegate spawn parser --cloud --work-item ID --base main` to send a self-contained brief to the vendor.
+Only opt in when the vendor may read the repository and task.
+Use a branch already on GitHub. The clean clone refuses unpublished commits.
+The brief includes the item title, description, acceptance criteria, files, unfinished steps and any extra instructions.
+The text check names the line of a suspected credential, home path or item ID.
+
+Codex 0.175.0 or later runs headless. A local CLI process streams JSON while the worker runs remotely.
+If Codex is absent, Claude needs a Herdr terminal for its start.
+Select either explicitly with `--harness codex` or `--harness claude`.
+Run `wipnote cloud env write` and `wipnote cloud env open` to prepare setup.
+Set `codex_environment` or `claude_environment` at the top level of the stored YAML to choose an environment.
+Run `wipnote cloud probe --harness codex` or `wipnote cloud probe --harness claude` to check that environment.
+The probe sends setup checks to the selected vendor and records the result against the YAML hash.
+Run it again after editing the definition. Dispatch requires a valid environment ID and current passing proof for that harness.
+Keep brief and follow-up files inside the checkout.
+Cloud runs have 6 slots independent of the local load guard and pane count.
+
+1. Run `wipnote delegate list` to find the worker.
+2. Run `wipnote delegate wait parser --timeout 20m` or `wipnote delegate watch parser`.
+3. Send another task with `wipnote delegate send parser "Check the edge cases"`.
+4. Run `wipnote delegate result parser` to read the reply, fetch work, link commits and report CI. The worker stays open.
+5. Run `wipnote delegate stop parser` to release the local slot and claim. It ends the local Codex process. Stop the vendor session by hand.
+
+The ledger records cloud runs by name. The run folder stores the vendor session and reply.
+Codex returns its final message. Claude pushes `result.md` to `delegate/<run>-result`.
+Each follow-up adds a turn number to the report branch. Only `stop` closes the worker, and a closed worker takes no follow-up.
+The list command leaves reports alone. Wait checks for the remote ref at once, again after 2 seconds, and then ever more rarely, down to every 30 seconds.
+A failed check is tried again until the timeout. Only result fetches reports. It returns and removes those of every turn.
+
+A follow-up is saved as pending before it is sent. When its outcome is unknown, `send` prints `"status": "unknown"` and the reason.
+The report of that turn settles it. Until then `result` is `none` and never repeats the older reply. You can send again: each send has its own number.
+After 15 minutes the next `list`, `wait` or `result` asks GitHub for the report. Without one the worker is `unknown`, and `wait` exits 6. A report that comes later still counts.
+
+A Codex process waits until its id is saved, and only then sends the turn. After a crash the turn is therefore `gone` as not sent, or its process is known.
+Send again after any failed Codex turn that has a session. A send during a running turn is refused as still running. A start that was killed is `gone`, and `stop` releases its slot.
+
+Result collects commits and default-branch changes also when the worker failed. It then prints them with `"result": "failed"` and exits 1.
+A failed worker keeps its slot until `stop`.
+Collection reads GitHub without the lock that `list` and `stop` need. One Git call may take 30 seconds. A fetch and the checkout of a clone may take 10 minutes.
+A report branch without text in `result.md` gives a reply that says so and holds its last commit message.
+**That report is public in a public repository.** Collection deletes only the run's own report branches, each with a lease.
+Review `delegate/<run>` yourself. Collection never merges it.
+Check stray commits before merging. Each collection reports the default-branch commits since the last one that had no error, including concurrent work by others, and a default branch that was rewound.
+On other branches it checks matching SHAs and session or run trailers. Without a pull request, CI follows the worker branch head: all its check runs and commit statuses. With none, `reason` says whether the repository has workflows.
+Use `wipnote delegate run -- codex exec --cloud "Review the parser"` for a one-shot review. A review or probe names stray commits on stderr and closes itself.
+The first Ctrl-C ends the wait and leaves 30 seconds to collect. A second one ends the collection too. When the command is killed, the next cloud start or `list` on that computer, or a `wait`, `watch` or `result` of that run, ends its local process and releases its slot.
+Every other call is judged by `internal/delegate/cloudgate`, where the process starts: in `delegate run`, in its pane, and in a worker's boot, after all flags, containers, saved starts and defaults are resolved. The gate knows the flags that keep work on this computer and refuses the rest, so it needs no list of cloud spellings. Only the cloud service holds a pass, after the environment proof, the text check, the cap and the ledger row.
+When a new local flag of Claude, Codex or agy is refused, add it to `cloudgate/flags.go` and to the recorded list in `cloudgate/testdata`. Put a prompt of several words in one pair of quotes: a tool can run its first word as a command.
+Leave a new cloud flag out of `flags.go`. Add it to the recorded list, to `away` in `cloudgate_test.go` and to `cloudWords` in `cmd/wipnote/delegate_cloud_gate_test.go`.
+The rules of a cloud worker's life are in `internal/delegate/cloud` (`Service`), and every sentence that wipnote adds to a brief is in its `brief.go`. Commands parse, collect the text of the task and print.
+
 **Status words.** "Available" means the command is on main today, and its flags and exit codes here
 are taken from the code. "Planned (slice N)" means plan-28b4a7f6 slice N will add it. A planned
 command does not exist yet. Do not call it.
@@ -341,7 +394,7 @@ Projects Overview group (decision P). `internal/delegate/session/groups.go` hold
 | Group | States |
 |-------|--------|
 | Working | `starting`, `working`, `idle_shell`, `running` (an open one-shot run) |
-| Waiting on you | `question`, `blocked`, `idle_no_result`, `gone` (incl. a run ended `gone`), `failed` (ended with a non-zero exit) |
+| Waiting on you | `question`, `blocked`, `idle_no_result`, `gone` (incl. a run ended `gone`), `failed` (ended with a non-zero exit), `unknown` (a cloud send without an outcome) |
 | Ready for review | `done` (the result file waits to be read); any idle or ended run with an open PR |
 | Landing | an idle or ended run whose PR is approved or queued |
 | Idle | `ready` |
@@ -782,6 +835,7 @@ cancels the failure. `wait` has no such grace and reports what it sees.
 | 3 | wait: `gone`, the worker is lost (pane or harness gone, or its run ended `gone`) |
 | 4 | wait: `blocked`, the worker waits at a dialog in its pane (folder trust) |
 | 5 | wait, watch: `not_started`, the queued start of that name stopped or was cancelled (2.5.1) |
+| 6 | wait, watch: `unknown`, a cloud worker may have got its message or not, and no report came |
 | 124 | wait: the timeout passed |
 | 1 | a refusal or error, including wait without `--timeout` |
 
