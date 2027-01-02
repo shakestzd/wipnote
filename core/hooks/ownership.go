@@ -107,7 +107,7 @@ func (tx ownershipSwitch) run() (string, string, error) {
 	} else {
 		body, err = tx.finish(rec.Session, nil, "", nil)
 	}
-	return h.announce(moved) + notices, body, err
+	return h.announce(moved) + h.unowned() + notices, body, err
 }
 
 func (tx ownershipSwitch) finish(reader string, moved []string, id string, validate func() error) (string, error) {

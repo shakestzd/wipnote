@@ -44,6 +44,9 @@ The migration marker records that discovery finished. A crash before the marker 
 Archiving selects idle session files, then locks and reads each one again before it merges and removes it.
 A session that wrote after the selection keeps its file. The lock files stay, since another process may wait on one.
 
+A named launch does not take work from a source that ended before the switch began. That end released the item.
+The new session's start message names each such item that is still in progress and has no owner.
+
 ## Damaged holders
 
 A holder that does not parse makes only its own item unavailable. Readers skip it and report its path.
@@ -81,6 +84,9 @@ The receiver uses the stable `task=` value to drop a repeated terminal result.
 The run or queue ID identifies work that has no mailbox task yet.
 The ledger records the last acknowledged task after output succeeds.
 A watch revisits a closed worker until the latest task has a receipt.
+A worker that never had a task is reported by its run ID when it closes.
+Closing a run marks its notice as due. Runs that an older version closed have no mark, so a watch skips them.
+`delegate wait` records a receipt after it prints a final result. A ready, blocked or asking worker gets none.
 A crash between output and acknowledgement can repeat a line. An in-flight line can finish after a route changes.
 
 A missing ID, missing time or malformed switch index blocks new switches.

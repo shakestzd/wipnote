@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -196,6 +197,52 @@ func (h claimHandover) moveClaims() ([]string, error) {
 		return nil
 	})
 	return moved, err
+}
+
+// unowned names the work a named source dropped when it ended before the
+// switch. That end released it, so the switch moves nothing and the new
+// session must take it on purpose.
+func (h claimHandover) unowned() string {
+	if h.store == nil || !h.transfer.Named {
+		return ""
+	}
+	rows, err := h.droppedAtEnd()
+	if err != nil {
+		LogError("handoff-claim", h.sessionID, err.Error())
+		return ""
+	}
+	note := ""
+	for _, e := range rows {
+		prefix, _, _ := strings.Cut(e.WorkItemID, "-")
+		note += fmt.Sprintf(" Session %s ended before this handoff, so %s has no owner. Run `wipnote %s start %s` to take it.",
+			h.source, e.WorkItemID, workItemKinds[prefix].kind, e.WorkItemID)
+	}
+	return note
+}
+
+// droppedAtEnd is the source's own work that its last end released and that is
+// still in progress with no owner.
+func (h claimHandover) droppedAtEnd() ([]claimledger.Episode, error) {
+	past, err := h.store.ForSession(h.source)
+	if err != nil {
+		return nil, err
+	}
+	var last time.Time
+	for _, e := range past {
+		if e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.After(last) {
+			last = e.EndedAt
+		}
+	}
+	current, err := h.store.ReadActiveShards()
+	if err != nil {
+		return nil, err
+	}
+	owners := claimledger.OpenOwners(current)
+	return slices.DeleteFunc(past, func(e claimledger.Episode) bool {
+		ours := e.SessionID == h.source && (e.AgentID == db.AgentRootSentinel || e.AgentID == h.rootAgent)
+		dropped := e.Outcome == claimledger.OutcomeAbandoned && e.EndedAt.Equal(last)
+		return !ours || !dropped || owners[e.WorkItemID] != "" || !h.inProgress(e.WorkItemID)
+	}), nil
 }
 
 // The holder changes once. The ledger repairs either audit row on retry.

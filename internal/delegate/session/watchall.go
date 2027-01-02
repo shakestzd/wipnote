@@ -77,11 +77,13 @@ func watchRound(ctx context.Context, d Deps, last map[string]string, finished ma
 	watched := 0
 	for _, r := range recs {
 		if !r.IsOpen() {
+			// An older version closed this row without tracking its notice.
+			if !r.NoticeDue && r.NotifiedTask == "" && r.SwitchID == "" {
+				continue
+			}
 			task := r.ID
 			if t, ok := newestTask(d.Store, r.Name, r.ID); ok {
 				task = t.msg.ID
-			} else if r.SwitchID == "" {
-				continue
 			}
 			if r.NotifiedTask == task {
 				continue

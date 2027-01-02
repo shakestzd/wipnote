@@ -75,16 +75,24 @@ type watchOutput struct {
 	write func(string) error
 }
 
-// The wait outcome of a closed worker names its run. A watch also needs
-// the newest task so an earlier receipt cannot hide a follow-up.
-func (out watchOutput) worker(res WaitResult, settled bool) error {
-	if settled && res.Run != "" && res.Task == "" {
-		if t, ok := newestTask(out.deps.Store, res.Name, res.Run); ok {
-			res.Task = t.msg.ID
-			if _, answered, _ := t.mb.Result(res.Task); answered {
-				res.Outcome = OutcomeDone
-			}
+// withNewestTask names the newest task of a closed worker, whose wait outcome
+// names only its run. An earlier receipt then cannot hide a follow-up.
+func withNewestTask(d Deps, res WaitResult) WaitResult {
+	if res.Run == "" || res.Task != "" {
+		return res
+	}
+	if t, ok := newestTask(d.Store, res.Name, res.Run); ok {
+		res.Task = t.msg.ID
+		if _, answered, _ := t.mb.Result(res.Task); answered {
+			res.Outcome = OutcomeDone
 		}
+	}
+	return res
+}
+
+func (out watchOutput) worker(res WaitResult, settled bool) error {
+	if settled {
+		res = withNewestTask(out.deps, res)
 	}
 	return out.deps.Ledger.DeliverNotice(res.Run, out.sid, res.Task, settled && res.Outcome != OutcomeAsks, func() error {
 		return out.write(WatchLine(res, settled))

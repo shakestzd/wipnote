@@ -70,7 +70,7 @@ func TestLedger_OpenCloseEnrichRoundTrip(t *testing.T) {
 	}
 
 	want := full
-	want.Ended, want.Exit, want.EndReason = end, intp(0), EndStop
+	want.Ended, want.Exit, want.EndReason, want.NoticeDue = end, intp(0), EndStop, true
 	want.WorkerSessions = []string{"sess-b", "sess-a"}
 	want.UsageInput, want.UsageCached, want.UsageOutput = 1200, 300, 45
 

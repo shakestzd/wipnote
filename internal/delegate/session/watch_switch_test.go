@@ -57,8 +57,7 @@ func TestOwnershipClosedDuringSwitch(t *testing.T) {
 	if err := e.deps.Ledger.SwitchCaller(m); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEX_THREAD_ID", "fresh")
-	t.Setenv("WIPNOTE_SESSION_ID", "fresh")
+	watchAs(t, "fresh")
 	count := 0
 	for range 2 {
 		_, err := WatchAll(context.Background(), e.deps, WaitOptions{Timeout: time.Second}, func(line string) {
@@ -117,9 +116,8 @@ func TestOwnershipOldWatchStopsBeforeQueue(t *testing.T) {
 	e := newEnv(t)
 	w := e.queued("w1")
 	w.busy.Store(true)
-	sid, _ := agent.CallerSessionID("old")
-	t.Setenv("WIPNOTE_SESSION_ID", sid)
-	t.Setenv("CODEX_THREAD_ID", sid)
+	const sid = "old"
+	watchAs(t, sid)
 	if err := sessionmove.Save(e.deps.Ledger.Dir(), sessionmove.Move{ID: "transfer", From: sid, To: "fresh", At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

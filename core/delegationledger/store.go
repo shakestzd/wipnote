@@ -155,7 +155,7 @@ func (s *Store) CloseIfOpen(runID string, c CloseInfo) (bool, error) {
 		if c.Ended.Before(r.Started) {
 			c.Ended = r.Started
 		}
-		r.Ended, r.Exit, r.EndReason = c.Ended, c.Exit, c.Reason
+		r.Ended, r.Exit, r.EndReason, r.NoticeDue = c.Ended, c.Exit, c.Reason, true
 		closed = true
 		return true
 	})

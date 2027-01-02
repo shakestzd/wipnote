@@ -38,8 +38,7 @@ func switchWorker(t *testing.T, e *env, from, to string) {
 	if err := e.deps.Ledger.SwitchCaller(m); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("CODEX_THREAD_ID", to)
-	t.Setenv("WIPNOTE_SESSION_ID", to)
+	watchAs(t, to)
 }
 
 func TestRouteCanChangeDuringPrint(t *testing.T) {

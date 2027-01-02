@@ -83,6 +83,7 @@ func set(vs ...string) map[string]bool {
 type Record struct {
 	SwitchID      string
 	NotifiedTask  string
+	NoticeDue     bool   // closed by a version that reports ends; a watch skips older rows
 	ID            string // dlg-<12 hex>, also the row's fragment id
 	Mode          string // oneshot | interactive
 	Harness       string // claude | claude-print | codex | codex-review | ccx | antigravity | antigravity-print
