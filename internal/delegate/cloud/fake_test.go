@@ -242,7 +242,7 @@ func (e env) read(name string) string {
 const testRun = "dlg-0123456789ab"
 
 func (e env) request() StartRequest {
-	return StartRequest{RunID: testRun, ProjectDir: e.project, Branch: "main", Brief: "Fix the flaky test.", Pass: cloudgate.Grant()}
+	return StartRequest{RunID: testRun, ProjectDir: e.project, Branch: "main", Brief: "Fix the flaky test.", Environment: "env-test", Pass: cloudgate.Grant()}
 }
 
 func (e env) start() (Session, error) { return e.claude.Start(context.Background(), e.request()) }

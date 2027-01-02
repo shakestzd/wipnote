@@ -70,12 +70,8 @@ func (c *Codex) Start(ctx context.Context, r StartRequest) (Session, error) {
 	if err := writeRunFiles(run, r.Branch, brief, runstore.HostNone); err != nil {
 		return Session{}, err
 	}
-	args := []string{"exec", "--cloud", "--json"}
-	if r.Environment != "" {
-		args = append(args, "--env", r.Environment)
-	}
 	return withRecord(run, func(Session) (Session, error) {
-		return startTurn(run, s, cl.dir, r.Pass, append([]string{bin}, append(args, brief)...))
+		return startTurn(run, s, cl.dir, r.Pass, []string{bin, "exec", "--cloud", "--json", "--env", r.Environment, brief})
 	})
 }
 

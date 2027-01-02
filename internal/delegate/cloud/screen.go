@@ -13,18 +13,15 @@ import (
 )
 
 // paneScript runs in the pane. Its words are the clone, claude, the brief file,
-// the run's marker and the exit file. It reads the brief from the file, so no
+// the run's marker, the exit file and the environment. It reads the brief from the file, so no
 // brief text is in the typed line. The marker lines frame what claude printed.
 // The exit file comes last, so all output was printed when it is there.
-const paneScript = `printf "\n%s begins\n" "$4"; cd "$1" && brief=$(cat "$3") && "$2" --cloud "$brief" ${6:+"$6"} ${7:+"$7"}; status=$?; printf "\n%s ends\n" "$4"; echo "$status" >"$5"`
+const paneScript = `printf "\n%s begins\n" "$4"; cd "$1" && brief=$(cat "$3") && "$2" --cloud "$brief" --environment "$6"; status=$?; printf "\n%s ends\n" "$4"; echo "$status" >"$5"`
 
 func paneLine(clone, bin string, run *runstore.RunFolder, environment string) string {
 	words := []string{"sh", "-c", session.Quote(paneScript), "sh"}
-	for _, w := range []string{clone, bin, filepath.Join(run.Dir(), runstore.FileBrief), marker(run.ID()), filepath.Join(run.Dir(), runstore.FileCloudExit)} {
+	for _, w := range []string{clone, bin, filepath.Join(run.Dir(), runstore.FileBrief), marker(run.ID()), filepath.Join(run.Dir(), runstore.FileCloudExit), environment} {
 		words = append(words, session.Quote(w))
-	}
-	if environment != "" {
-		words = append(words, "--environment", session.Quote(environment))
 	}
 	return strings.Join(words, " ")
 }
